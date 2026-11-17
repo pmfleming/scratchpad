@@ -295,6 +295,9 @@ fn open_settings_with_tab_selection(app: &mut ScratchpadApp, preserve_tab_select
     if !crate::app::app_state::settings_state::settings_tab_open(app) {
         app.state.settings_preview_quote_index = (app.state.settings_preview_quote_index + 1)
             % crate::app::ui::settings::PREVIEW_QUOTES.len();
+        // Opening Settings adds a tab, so it follows "Place new tabs" too.
+        app.state.settings_tab_index =
+            crate::app::app_state::workspace::lifecycle::new_tab_insert_index(app);
     }
     if set_settings_surface(app, AppSurface::Settings, true) {
         persist_settings_or_error(app);

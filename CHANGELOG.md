@@ -21,6 +21,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 ### Changed
 
 - Buttons use flat, square styling across toolbars, window and tile controls, settings, and dialogs, with hover and keyboard-focus feedback.
+- Opening Settings (Ctrl+,) places its tab according to Place new tabs; an already open Settings tab stays where it is.
 
 - Window, tab, tile and floating-panel close controls share one flat button, with a red background and white X on hover, sized for each location.
 

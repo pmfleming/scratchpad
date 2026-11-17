@@ -327,3 +327,45 @@ mod appearance {
         );
     }
 }
+
+#[test]
+fn opening_settings_places_its_tab_like_a_new_tab() {
+    use crate::app::app_state::workspace::display_tabs;
+    use crate::app::services::settings_store::NewTabPlacement;
+
+    for (placement, expected_slot) in [
+        (NewTabPlacement::Start, 0),
+        (NewTabPlacement::End, 3),
+        (NewTabPlacement::BeforeSelection, 1),
+        (NewTabPlacement::AfterSelection, 2),
+    ] {
+        let mut app = test_app(["one.txt", "two.txt", "three.txt"]);
+        settings_controller::set_new_tab_placement(&mut app, placement);
+        settings_controller::close_settings(&mut app);
+        app.tab_manager.active_tab_index = 1;
+        display_tabs::select_only_tab_slot(&mut app, 1);
+
+        settings_controller::open_settings(&mut app);
+
+        assert!(
+            display_tabs::tab_slot_is_settings(&app, expected_slot),
+            "{placement:?}"
+        );
+        assert_eq!(display_tabs::active_tab_slot_index(&app), expected_slot);
+    }
+}
+
+#[test]
+fn reopening_an_open_settings_tab_keeps_its_place() {
+    use crate::app::app_state::workspace::display_tabs;
+    use crate::app::services::settings_store::NewTabPlacement;
+
+    let mut app = test_app(["one.txt", "two.txt", "three.txt"]);
+    settings_controller::set_new_tab_placement(&mut app, NewTabPlacement::Start);
+    app.state.settings_tab_index = 2;
+    settings_controller::activate_workspace_surface(&mut app);
+
+    settings_controller::open_settings(&mut app);
+
+    assert!(display_tabs::tab_slot_is_settings(&app, 2));
+}

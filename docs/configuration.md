@@ -102,6 +102,9 @@ tab_list_auto_hide_delay_seconds = 3.0
 recent_files_enabled = true
 ```
 
+`new_tab_placement` also decides where the Settings tab appears when it is
+opened; once open, it stays where it is until closed.
+
 Scratchpad also writes `recently_closed_files` in this table. It is runtime
 history rather than a setting normally managed by hand. Entries contain `path`
 and `closed_at_unix_seconds`; older path-only entries are still accepted and
