@@ -7,7 +7,7 @@ use crate::app::app_state::{
     test_support::{test_app, ui_harness},
 };
 use crate::app::domain::{BufferState, WorkspaceTab};
-use crate::app::theme::TAB_HEIGHT;
+use crate::app::theme::{TAB_HEIGHT, TAB_LIST_SCROLLBAR_GUTTER};
 use eframe::egui;
 use egui_kittest::{Harness, kittest::Queryable};
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
@@ -144,4 +144,36 @@ fn row_clicks_close_or_activate_tabs_and_settings_and_escape_dismisses() {
     harness.key_press(egui::Key::Escape);
     harness.run_steps(3);
     assert!(!list_is_open(&harness));
+}
+
+#[test]
+fn rows_span_the_popup_when_the_key_hints_are_its_widest_line() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = test_app(root.path());
+    let tabs = ["alpha.txt", "beta.txt"]
+        .map(|name| WorkspaceTab::new(BufferState::new(name.into(), String::new(), None)));
+    app.tab_manager.set_tabs(tabs.into(), 0);
+    let window_width = 800.0;
+    // The button sits at the right edge, as in the tab strip, so the rows alone are narrow.
+    let mut harness = ui_harness(egui::vec2(window_width, 500.0), app, |ui, app| {
+        let ctx = ui.ctx().clone();
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            let mut open = app.state.window.overflow_popup_open;
+            show_overflow_button(&ctx, ui, app, &mut open, &HashMap::new());
+            app.state.window.overflow_popup_open = open;
+        });
+    });
+    open_list(&mut harness);
+
+    let row = harness.get_by_label("alpha.txt").rect();
+    let hints = harness.get_by_label(super::OVERFLOW_KEY_HINTS).rect();
+    assert!(
+        hints.right() <= row.right(),
+        "hints {hints:?} overhang row {row:?}"
+    );
+    let gap = window_width - row.right();
+    assert!(
+        gap <= TAB_LIST_SCROLLBAR_GUTTER + 2.0,
+        "row {row:?} stops {gap} short of the window edge"
+    );
 }

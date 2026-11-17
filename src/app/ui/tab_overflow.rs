@@ -142,12 +142,11 @@ fn show_overflow_popup(
     )
     .inner_margin(egui::Margin::symmetric(0, 6));
     // Keep the list's left edge by the tabs and use the space beyond the button.
-    let popup_width =
-        (crate::app::chrome::tab_button_width(request.app.state.app_settings.font_size())
+    let max_popup_width = (viewport.width() - frame.total_margin().sum().x).max(0.0);
+    let base_popup_width =
+        crate::app::chrome::tab_button_width(request.app.state.app_settings.font_size())
             + TAB_LIST_SCROLLBAR_GUTTER
-            + (viewport.right() - request.anchor.x).max(0.0))
-        .min((viewport.width() - frame.total_margin().sum().x).max(0.0));
-    let row_width = (popup_width - TAB_LIST_SCROLLBAR_GUTTER).max(0.0);
+            + (viewport.right() - request.anchor.x).max(0.0);
     let popup_max_height = overflow_popup_max_height(ctx, request.anchor, request.pivot);
     let visible_row_count = matching.len();
     let row_height =
@@ -161,9 +160,15 @@ fn show_overflow_popup(
         .pivot(request.pivot)
         .show(ctx, |ui| {
             frame.show(ui, |ui| {
+                crate::app::ui::panel_style::apply(ui);
+                // The key hints don't wrap, so size the list to them; otherwise
+                // they widen the frame and leave a gap right of the rows.
+                let popup_width = base_popup_width
+                    .max(filter_footer_width(ui))
+                    .min(max_popup_width);
+                let row_width = (popup_width - TAB_LIST_SCROLLBAR_GUTTER).max(0.0);
                 ui.set_width(popup_width);
                 ui.set_min_width(popup_width);
-                crate::app::ui::panel_style::apply(ui);
                 filter_field(ui, &mut filter, opening, matching.len());
 
                 let mut menu = OverflowMenuContext {
@@ -705,7 +710,25 @@ fn filter_footer(ui: &mut egui::Ui, filter: &OverflowFilter, rows: &[tab_drag::T
     }
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        ui.add_space(10.0);
-        ui.label(egui::RichText::new(OVERFLOW_KEY_HINTS).size(11.0).weak());
+        ui.add_space(FILTER_FOOTER_INSET);
+        // Wrap only when the window is too narrow for the hints on one line.
+        ui.add(egui::Label::new(filter_footer_hints()).wrap());
     });
+}
+
+const FILTER_FOOTER_INSET: f32 = 10.0;
+
+fn filter_footer_hints() -> egui::RichText {
+    egui::RichText::new(OVERFLOW_KEY_HINTS).size(11.0).weak()
+}
+
+/// The width the key hints need on one line, with their inset on both sides.
+fn filter_footer_width(ui: &egui::Ui) -> f32 {
+    let galley = egui::WidgetText::from(filter_footer_hints()).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Body,
+    );
+    galley.size().x + 2.0 * FILTER_FOOTER_INSET
 }
