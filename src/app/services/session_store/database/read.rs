@@ -118,8 +118,7 @@ impl Database {
             manifest
                 .tabs
                 .get_mut(active)
-                .map(std::slice::from_mut)
-                .unwrap_or_default()
+                .map_or_default(std::slice::from_mut)
         } else {
             &mut manifest.tabs
         };
@@ -145,8 +144,7 @@ impl Database {
                     manifest
                         .tabs
                         .get(manifest.active_tab_index)
-                        .map(std::slice::from_ref)
-                        .unwrap_or_default(),
+                        .map_or_default(std::slice::from_ref),
                 )
                 .await?;
             }

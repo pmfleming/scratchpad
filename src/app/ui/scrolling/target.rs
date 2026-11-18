@@ -31,7 +31,7 @@ impl ScrollAlign {
         let view_max = current_offset + viewport_size;
         let new = match self {
             ScrollAlign::Center => {
-                let mid = 0.5 * (target.min + target.max);
+                let mid = f32::midpoint(target.min, target.max);
                 mid - 0.5 * viewport_size
             }
             ScrollAlign::NearestWithMargin(margin) => {

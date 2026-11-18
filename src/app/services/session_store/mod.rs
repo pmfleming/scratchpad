@@ -221,7 +221,7 @@ impl SessionStore {
         let stored = self.read_session(ReadScope::All)?;
         let mut profile = SessionRestoreProfile {
             manifest_read_parse_ns: start.elapsed().as_nanos(),
-            ..stored.as_ref().map(|s| s.profile).unwrap_or_default()
+            ..stored.as_ref().map_or_default(|s| s.profile)
         };
         let restored = stored
             .map(|stored| {
@@ -303,8 +303,7 @@ impl SessionStore {
         } else {
             let prefix = summary
                 .into_status()
-                .map(|status| format!("{} ", status.message))
-                .unwrap_or_default();
+                .map_or_default(|status| format!("{} ", status.message));
             Some(RestoreStatus {
                 level: RestoreStatusLevel::Warning,
                 message: format!(

@@ -106,8 +106,7 @@ pub(super) fn resolve_cursor_anchor_range(
 pub(super) fn take_cursor_anchors(anchored: &mut Option<AnchoredCursorRange>) -> Vec<AnchorId> {
     anchored
         .take()
-        .map(|range| vec![range.primary.anchor, range.secondary.anchor])
-        .unwrap_or_default()
+        .map_or_default(|range| vec![range.primary.anchor, range.secondary.anchor])
 }
 
 pub(super) fn take_search_anchors(anchors: &mut Vec<AnchoredSearchRange>) -> Vec<AnchorId> {

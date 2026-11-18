@@ -53,8 +53,8 @@ impl PaneRect {
     }
 
     fn focal_point(self, direction: TileDirection) -> (f32, f32) {
-        let center_x = (self.min_x + self.max_x) * 0.5;
-        let center_y = (self.min_y + self.max_y) * 0.5;
+        let center_x = f32::midpoint(self.min_x, self.max_x);
+        let center_y = f32::midpoint(self.min_y, self.max_y);
         match direction {
             TileDirection::Left => (self.min_x - FOCAL_POINT_OFFSET, center_y),
             TileDirection::Right => (self.max_x + FOCAL_POINT_OFFSET, center_y),
@@ -176,8 +176,8 @@ impl PaneNode {
 }
 
 fn smart_split_placement(target: PaneRect, focal_point: (f32, f32)) -> (SplitAxis, bool) {
-    let center_x = (target.min_x + target.max_x) * 0.5;
-    let center_y = (target.min_y + target.max_y) * 0.5;
+    let center_x = f32::midpoint(target.min_x, target.max_x);
+    let center_y = f32::midpoint(target.min_y, target.max_y);
     let delta_x = focal_point.0 - center_x;
     let delta_y = focal_point.1 - center_y;
     let target_aspect = (target.max_y - target.min_y) / (target.max_x - target.min_x);

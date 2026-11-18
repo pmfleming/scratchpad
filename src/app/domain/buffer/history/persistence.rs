@@ -97,8 +97,7 @@ impl PersistedHistoryEdit {
             payload
                 .as_deref()
                 .map(append)
-                .map(|span| vec![span])
-                .unwrap_or_default()
+                .map_or_default(|span| vec![span])
         };
         match self {
             Self::Inserted {

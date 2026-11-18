@@ -92,23 +92,19 @@ impl ScratchpadApp {
         if cold {
             return;
         }
-        let actions = self
-            .tab_manager
-            .active_tab_mut()
-            .map(|tab| {
-                tab.buffers_mut()
-                    .filter_map(|buffer| {
-                        if !std::mem::take(&mut buffer.pending_source_check) {
-                            return None;
-                        }
-                        super::PendingReloadBufferAction::new(
-                            buffer,
-                            super::PendingReloadMode::ObserveDiskChange,
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let actions = self.tab_manager.active_tab_mut().map_or_default(|tab| {
+            tab.buffers_mut()
+                .filter_map(|buffer| {
+                    if !std::mem::take(&mut buffer.pending_source_check) {
+                        return None;
+                    }
+                    super::PendingReloadBufferAction::new(
+                        buffer,
+                        super::PendingReloadMode::ObserveDiskChange,
+                    )
+                })
+                .collect::<Vec<_>>()
+        });
         for action in actions {
             self.queue_background_path_loads(
                 vec![action.expected_path.clone()],

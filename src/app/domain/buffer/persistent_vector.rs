@@ -52,7 +52,6 @@ impl<T> PersistentVector<T> {
     pub fn get(&self, index: usize) -> Option<&T> {
         (index < self.len).then(|| &self[index])
     }
-    #[must_use]
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T> + ExactSizeIterator {
         (0..self.len).map(|i| &self[i])
     }

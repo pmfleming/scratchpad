@@ -169,16 +169,21 @@ impl Span {
         if !packed.len().is_multiple_of(PACKED_SPAN_BYTES) {
             return None;
         }
-        let record = |bytes: &[u8]| {
+        let record = |bytes: &[u8; PACKED_SPAN_BYTES]| {
             let mut fields = [0; 8];
-            for (field, chunk) in fields.iter_mut().zip(bytes.chunks_exact(8)) {
-                let mut le = [0; 8];
-                le.copy_from_slice(chunk);
-                *field = u64::from_le_bytes(le);
+            for (field, chunk) in fields.iter_mut().zip(bytes.as_chunks::<8>().0) {
+                *field = u64::from_le_bytes(*chunk);
             }
             Self(fields)
         };
-        Some(packed.chunks_exact(PACKED_SPAN_BYTES).map(record).collect())
+        Some(
+            packed
+                .as_chunks::<PACKED_SPAN_BYTES>()
+                .0
+                .iter()
+                .map(record)
+                .collect(),
+        )
     }
     fn pack(spans: &[Self]) -> Vec<u8> {
         spans

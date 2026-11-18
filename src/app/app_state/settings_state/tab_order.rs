@@ -306,8 +306,7 @@ fn tab_path_label(tab: &WorkspaceTab) -> String {
         .buffer
         .path
         .as_ref()
-        .map(|path| path.display().to_string())
-        .unwrap_or_default()
+        .map_or_default(|path| path.display().to_string())
 }
 
 fn tab_total_size(tab: &WorkspaceTab) -> u64 {

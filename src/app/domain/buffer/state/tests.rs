@@ -145,7 +145,7 @@ fn storage_acknowledgement_survives_anchor_cow_but_rejects_a_divergent_edit() {
         .document_mut()
         .piece_tree_mut()
         .create_anchor(2, super::super::AnchorBias::Right);
-    assert!(buffer.storage_revision() == committed);
+    assert_eq!(buffer.storage_revision(), committed);
     buffer.acknowledge_storage(&committed);
     buffer.update_storage_attention(true);
     assert!(buffer.storage_attention.is_none());
@@ -155,7 +155,7 @@ fn storage_acknowledgement_survives_anchor_cow_but_rejects_a_divergent_edit() {
         .replace_text("other accepted text".into());
     divergent.acknowledge_storage(&committed);
     divergent.update_storage_attention(true);
-    assert!(divergent.storage_revision() != committed);
+    assert_ne!(divergent.storage_revision(), committed);
     assert!(divergent.storage_attention.is_some());
     assert_eq!(capture.extract_text(), "accepted");
 }

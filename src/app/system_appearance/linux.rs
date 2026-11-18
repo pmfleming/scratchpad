@@ -22,10 +22,7 @@ pub(super) fn detect_font_family() -> Option<String> {
 }
 
 pub(super) fn detect_color_scheme() -> Option<SystemColorScheme> {
-    if std::env::var("GTK_THEME")
-        .ok()
-        .is_some_and(|theme| theme.to_ascii_lowercase().contains("dark"))
-    {
+    if std::env::var("GTK_THEME").is_ok_and(|theme| theme.to_ascii_lowercase().contains("dark")) {
         return Some(SystemColorScheme::Dark);
     }
 

@@ -88,10 +88,7 @@ impl DocumentRow {
             search_text: format!(
                 "{}\n{}",
                 b.name,
-                b.path
-                    .as_deref()
-                    .map(|p| p.to_string_lossy())
-                    .unwrap_or_default()
+                b.path.as_deref().map_or_default(|p| p.to_string_lossy())
             )
             .to_lowercase(),
             is_dirty: b.is_dirty,

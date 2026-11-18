@@ -204,8 +204,7 @@ fn tab_buffer_ids(app: &ScratchpadApp, index: usize) -> Vec<BufferId> {
         .tabs
         .as_slice()
         .get(index)
-        .map(|tab| tab.buffers().map(|buffer| buffer.id).collect())
-        .unwrap_or_default()
+        .map_or_default(|tab| tab.buffers().map(|buffer| buffer.id).collect())
 }
 
 fn tab_buffer_paths(app: &ScratchpadApp, index: usize) -> Vec<(BufferId, PathBuf)> {
@@ -213,12 +212,11 @@ fn tab_buffer_paths(app: &ScratchpadApp, index: usize) -> Vec<(BufferId, PathBuf
         .tabs
         .as_slice()
         .get(index)
-        .map(|tab| {
+        .map_or_default(|tab| {
             tab.buffers()
                 .filter_map(|buffer| buffer.path.clone().map(|path| (buffer.id, path)))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 fn request_close_tab(app: &mut ScratchpadApp, index: usize) -> bool {

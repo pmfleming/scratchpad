@@ -594,8 +594,7 @@ pub(crate) fn register_existing_buffer_id(id: BufferId) {
 fn next_temp_id() -> String {
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or_default();
+        .map_or_default(|duration| duration.as_nanos());
     let sequence = NEXT_TEMP_BUFFER_ID.fetch_add(1, Ordering::Relaxed);
     format!("buffer-{timestamp}-{sequence}")
 }

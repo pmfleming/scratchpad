@@ -24,8 +24,7 @@ impl MemorySample {
             available = available.min(profile);
         }
         let pressure = std::fs::read_to_string("/proc/pressure/memory")
-            .ok()
-            .is_some_and(|text| memory_pressure(&text));
+            .is_ok_and(|text| memory_pressure(&text));
         Self {
             available,
             pressure,

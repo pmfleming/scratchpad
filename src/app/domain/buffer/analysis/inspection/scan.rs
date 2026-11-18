@@ -274,7 +274,7 @@ mod fast_scan_tests {
 
     #[test]
     fn every_byte_and_position_preserves_control_and_utf8_detection() {
-        for padding in [b' ', b'~', b'a'] {
+        for padding in *b" ~a" {
             for index in 0..32 {
                 for byte in 0..=255 {
                     let mut block = [padding; 32];

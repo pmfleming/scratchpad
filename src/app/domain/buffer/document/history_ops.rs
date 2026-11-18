@@ -39,8 +39,7 @@ impl TextDocument {
                 deleted_text: self.text_for_spans(edit.deleted_spans()),
                 inserted_text: edit
                     .inserted_span()
-                    .map(|span| self.content.piece_tree.text_for_span(span).to_string())
-                    .unwrap_or_default(),
+                    .map_or_default(|span| self.content.piece_tree.text_for_span(span).to_string()),
                 deleted_spans: edit.deleted_spans().to_vec(),
             })
             .collect();

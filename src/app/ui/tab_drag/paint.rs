@@ -151,10 +151,10 @@ fn reorder_marker_rect(zone: &TabDropZone, drop_slot: usize) -> Option<egui::Rec
             } else if past_end {
                 last.rect.right()
             } else {
-                (previous.right() + target.left()) * 0.5
+                f32::midpoint(previous.right(), target.left())
             };
             egui::Rect::from_center_size(
-                egui::pos2(x, (first.top() + last.rect.bottom()) * 0.5),
+                egui::pos2(x, f32::midpoint(first.top(), last.rect.bottom())),
                 egui::vec2(3.0, (first.height() - 6.0).max(1.0)),
             )
         }
@@ -164,10 +164,10 @@ fn reorder_marker_rect(zone: &TabDropZone, drop_slot: usize) -> Option<egui::Rec
             } else if past_end {
                 last.rect.bottom()
             } else {
-                (previous.bottom() + target.top()) * 0.5
+                f32::midpoint(previous.bottom(), target.top())
             };
             egui::Rect::from_center_size(
-                egui::pos2((first.left() + last.rect.right()) * 0.5, y),
+                egui::pos2(f32::midpoint(first.left(), last.rect.right()), y),
                 egui::vec2(first.width().max(24.0) - 8.0, 3.0),
             )
         }

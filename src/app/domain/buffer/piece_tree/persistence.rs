@@ -158,13 +158,12 @@ impl PieceTreeLite {
             PieceTreeStorage::restore_storage(store, blocks, tail, value(8)?, value(16)?)?;
         let bytes = &bytes[24..];
         let mut pieces = Vec::with_capacity(bytes.len() / 56);
-        for record in bytes.chunks_exact(56) {
+        for record in bytes.as_chunks::<56>().0 {
             let fields = record
-                .chunks_exact(8)
-                .map(|b| {
-                    usize::try_from(u64::from_le_bytes(b.try_into().expect("eight byte field")))
-                        .map_err(io::Error::other)
-                })
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|&b| usize::try_from(u64::from_le_bytes(b)).map_err(io::Error::other))
                 .collect::<io::Result<Vec<_>>>()?;
             let buffer = match fields[0] {
                 0 => PieceBuffer::Original,

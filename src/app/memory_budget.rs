@@ -51,7 +51,7 @@ pub fn record_free(category: BudgetCategory, bytes: usize) {
     let (current, _peak, _cap) = counters(category);
     let bytes = bytes as u64;
     // `fetch_update` only fails when the closure returns `None`, which it never does.
-    let _ = current.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |existing| {
+    let _ = current.try_update(Ordering::Relaxed, Ordering::Relaxed, |existing| {
         Some(existing.saturating_sub(bytes))
     });
 }

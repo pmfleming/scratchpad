@@ -81,8 +81,7 @@ pub(super) fn collect_active_status_details(
     let view_status = tab
         .layout
         .active_view()
-        .map(|view| buffer.view_status(status_cursor_range(view)))
-        .unwrap_or_default();
+        .map_or_default(|view| buffer.view_status(status_cursor_range(view)));
     let (icon, icon_tooltip, icon_color) = artifact_icon(buffer.show_control_chars, dark_mode);
 
     Some(ActiveStatusDetails {

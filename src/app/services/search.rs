@@ -120,7 +120,7 @@ impl SearchProgram {
         }
         let reserved = budget
             .used
-            .fetch_update(Relaxed, Relaxed, |used| {
+            .try_update(Relaxed, Relaxed, |used| {
                 used.checked_add(count)
                     .filter(|total| *total <= budget.limit)
             })
@@ -200,8 +200,7 @@ pub fn find_matches(text: &str, query: &str, options: SearchOptions) -> Vec<Rang
         return Vec::new();
     }
     SearchProgram::compile(query, options)
-        .map(|program| search_program(text, &program).matches)
-        .unwrap_or_default()
+        .map_or_default(|program| search_program(text, &program).matches)
 }
 
 #[must_use]

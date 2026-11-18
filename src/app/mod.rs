@@ -1,5 +1,7 @@
 #![warn(clippy::pedantic)]
 #![allow(
+    // Rust 1.100 pedantic: `assert!(v.is_empty())` reads better than `assert_eq!(v, [] as [T; 0])`.
+    clippy::assert_is_empty,
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     clippy::cast_precision_loss,

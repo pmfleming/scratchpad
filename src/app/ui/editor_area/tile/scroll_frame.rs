@@ -48,16 +48,14 @@ pub(super) fn virtual_editor_content_height(
     viewport_height: f32,
     previous_snapshot: Option<&DisplaySnapshot>,
 ) -> f32 {
-    tab.buffer_for_view(view_id)
-        .map(|buffer| {
-            extent::scroll_content_height(
-                buffer.line_count.max(1),
-                virtual_row_height,
-                viewport_height,
-                previous_snapshot,
-            )
-        })
-        .unwrap_or_default()
+    tab.buffer_for_view(view_id).map_or_default(|buffer| {
+        extent::scroll_content_height(
+            buffer.line_count.max(1),
+            virtual_row_height,
+            viewport_height,
+            previous_snapshot,
+        )
+    })
 }
 
 pub(super) fn publish_scroll_manager_metrics(

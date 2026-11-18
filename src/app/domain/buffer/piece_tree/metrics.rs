@@ -95,7 +95,7 @@ impl NodeMetricIndex {
         let mut cursor = index + 1;
         while cursor < tree.len() {
             tree[cursor] = tree[cursor].saturating_add(value);
-            cursor += cursor & cursor.wrapping_neg();
+            cursor += cursor.isolate_lowest_one();
         }
     }
 
@@ -103,7 +103,7 @@ impl NodeMetricIndex {
         let mut cursor = index + 1;
         while cursor < tree.len() {
             tree[cursor] = Self::replace_total(tree[cursor], old, new);
-            cursor += cursor & cursor.wrapping_neg();
+            cursor += cursor.isolate_lowest_one();
         }
     }
 

@@ -82,9 +82,11 @@ impl RecoveredText {
     /// Text for one piece record, or `None` when the record itself is unusable.
     fn piece_fragments(&self, record: &[u8]) -> Option<Fragments> {
         let f = record
-            .chunks_exact(8)
-            .map(|b| b.try_into().ok().map(u64::from_le_bytes))
-            .collect::<Option<Vec<_>>>()?;
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|&b| u64::from_le_bytes(b))
+            .collect::<Vec<_>>();
         if f[0] > 1 || f[2] == 0 || f[3] == 0 || f[5] > 1 || f[6] > 1 {
             return None;
         }

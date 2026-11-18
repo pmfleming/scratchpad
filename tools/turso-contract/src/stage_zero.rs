@@ -166,7 +166,7 @@ async fn history(path: &Path) -> Result<()> {
                 if use_packed {
                     let body = row.get::<Vec<u8>>(0)?;
                     assert_eq!(body.len() % 56, 0);
-                    for span in body.chunks_exact(56) {
+                    for span in body.as_chunks::<56>().0 {
                         assert_eq!(i64::from_le_bytes(span[40..48].try_into()?), 1);
                         spans += 1;
                     }

@@ -68,7 +68,7 @@ fn replay_across_a_barrier_is_atomic_in_both_directions() {
             .is_err()
     );
     assert_eq!(document.extract_text(), "λ".repeat(40));
-    assert!(document.revision_key() == revision);
+    assert_eq!(document.revision_key(), revision);
     assert_eq!(document.history_revision_counter(), history_revision);
     assert!(document.history_entries().iter().all(|e| !e.is_undone()));
 

@@ -246,8 +246,10 @@ fn decode_path(reader: &mut Reader<'_>) -> io::Result<PathBuf> {
         .ok_or_else(|| invalid_data("path length overflow"))?;
     let raw = reader.read_exact(byte_count)?;
     let units = raw
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&pair| u16::from_le_bytes(pair))
         .collect::<Vec<_>>();
     Ok(PathBuf::from(OsString::from_wide(&units)))
 }

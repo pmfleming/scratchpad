@@ -349,12 +349,11 @@ fn tab_file_paths(app: &ScratchpadApp, index: usize) -> Vec<PathBuf> {
         .tabs
         .as_slice()
         .get(index)
-        .map(|tab| {
+        .map_or_default(|tab| {
             tab.buffers()
                 .filter_map(|buffer| buffer.path.clone())
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 fn save_all_targets(app: &ScratchpadApp) -> Vec<(usize, ViewId)> {

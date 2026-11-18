@@ -270,7 +270,7 @@ fn search_highlights_for_tab(
         .tabs
         .as_slice()
         .get(tab_index)
-        .map(|tab| {
+        .map_or_default(|tab| {
             tab.layout
                 .views()
                 .iter()
@@ -287,7 +287,6 @@ fn search_highlights_for_tab(
                 })
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 pub(super) fn clear_search_highlights(app: &mut ScratchpadApp) {
