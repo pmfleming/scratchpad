@@ -25,7 +25,9 @@ target_is_available() {
     return $?
   fi
 
-  return 1
+  # Toolchains without rustup (for example the Nix shell) ship targets in the sysroot.
+  [[ -d "$(rustc --print sysroot)/lib/rustlib/$target/lib" ]]
+  return $?
 }
 
 for target in "${requested_targets[@]}"; do

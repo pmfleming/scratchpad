@@ -77,8 +77,8 @@ separate editor.
 
 ## Run and Develop
 
-The repository pins Rust 1.95 in `rust-toolchain.toml`. A Nix development shell
-is also provided.
+The repository pins Rust 1.100 in `rust-toolchain.toml`; the Nix development shell
+builds the same toolchain from that file.
 
 ```sh
 cargo run --release

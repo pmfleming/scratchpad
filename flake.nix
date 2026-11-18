@@ -4,27 +4,38 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
     crane.url = "github:ipetkov/crane/47b6b27ed9a3a9181415e4367d0c30ab2a0e0250";
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
-    { nixpkgs, crane, ... }:
+    {
+      nixpkgs,
+      crane,
+      rust-overlay,
+      ...
+    }:
     let
       system = "x86_64-linux";
-      pkgs = import nixpkgs { inherit system; };
+      pkgs = import nixpkgs {
+        inherit system;
+        overlays = [ rust-overlay.overlays.default ];
+      };
       lib = pkgs.lib;
+
+      # One toolchain pin shared by Nix, rustup and CI: rust-toolchain.toml.
+      rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+      llvmTools = "${rustToolchain}/lib/rustlib/${pkgs.stdenv.hostPlatform.rust.rustcTarget}/bin";
 
       nativeBuildInputs = with pkgs; [
         actionlint
-        cargo
         cargo-audit
         cargo-hack
         cargo-llvm-cov
-        clippy
-        llvmPackages.llvm
         pkg-config
-        rust-analyzer
-        rustc
-        rustfmt
+        rustToolchain
         shellcheck
         stdenv.cc
       ];
@@ -69,7 +80,7 @@
         StartupWMClass=scratchpad
       '';
 
-      craneLib = crane.mkLib pkgs;
+      craneLib = (crane.mkLib pkgs).overrideToolchain (_: rustToolchain);
       scratchpadArgs = {
         pname = "scratchpad";
         version = "0.4.2";
@@ -192,8 +203,8 @@
         packages = nativeBuildInputs ++ buildInputs ++ [ pkgs.git pkgs.python3 ];
 
         LD_LIBRARY_PATH = runtimeLibraryPath;
-        LLVM_COV = "${pkgs.llvmPackages.llvm}/bin/llvm-cov";
-        LLVM_PROFDATA = "${pkgs.llvmPackages.llvm}/bin/llvm-profdata";
+        LLVM_COV = "${llvmTools}/llvm-cov";
+        LLVM_PROFDATA = "${llvmTools}/llvm-profdata";
 
         shellHook = ''
           echo "Scratchpad dev shell"
