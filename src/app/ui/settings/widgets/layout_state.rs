@@ -1,4 +1,5 @@
 use super::egui;
+use std::mem::DropGuard;
 
 thread_local! {
     static SETTINGS_CONTROL_LANE: std::cell::Cell<Option<egui::Rect>> =
@@ -79,34 +80,14 @@ fn record_measurement(
 }
 
 pub(super) fn active_settings_control_lane() -> Option<egui::Rect> {
-    SETTINGS_CONTROL_LANE.with(|lane| lane.get())
+    SETTINGS_CONTROL_LANE.get()
 }
 
 pub(super) fn with_settings_control_lane<R>(
     rect: egui::Rect,
     add_contents: impl FnOnce() -> R,
 ) -> R {
-    let _guard = SettingsControlLaneGuard::push(rect);
+    let previous = SETTINGS_CONTROL_LANE.replace(Some(rect));
+    let _restore = DropGuard::new(previous, |previous| SETTINGS_CONTROL_LANE.set(previous));
     add_contents()
-}
-
-struct SettingsControlLaneGuard {
-    previous: Option<egui::Rect>,
-}
-
-impl SettingsControlLaneGuard {
-    fn push(rect: egui::Rect) -> Self {
-        let previous = SETTINGS_CONTROL_LANE.with(|lane| {
-            let previous = lane.get();
-            lane.set(Some(rect));
-            previous
-        });
-        Self { previous }
-    }
-}
-
-impl Drop for SettingsControlLaneGuard {
-    fn drop(&mut self) {
-        SETTINGS_CONTROL_LANE.with(|lane| lane.set(self.previous));
-    }
 }

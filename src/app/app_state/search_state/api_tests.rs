@@ -4,6 +4,7 @@ use crate::app::commands::{AppCommand, SearchCommand, WorkspaceCommand};
 use crate::app::domain::{BufferState, WorkspaceTab};
 use crate::app::services::search::find_matches;
 use crate::app::ui::editor_content::native_editor::CursorRange;
+use std::assert_matches;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
@@ -686,10 +687,10 @@ fn result_limit_keeps_bounded_previews_and_reviews_every_replacement() {
     start_replace(&mut app, "foo", "bar");
     wait_for_search_results(&mut app);
     assert_eq!(app.search_match_count(), 50_000);
-    assert!(matches!(
+    assert_matches!(
         app.state.search_state.runtime.status,
         super::SearchStatus::Error(_)
-    ));
+    );
     assert!(app.replace_all_search_matches());
     poll_until(&mut app, 30000, super::replace::limited::poll, |app| {
         app.state.search_state.replace.planning.is_none()

@@ -14,6 +14,7 @@ use crate::app::{
     },
 };
 use futures_lite::future::block_on;
+use std::assert_matches;
 
 #[test]
 fn activity_alone_commits_and_repeated_captures_are_idempotent() {
@@ -104,15 +105,9 @@ fn open_edit_close_reopen_and_restart_keep_one_ordered_feed() {
         .unwrap()
         .rows;
     assert_eq!(rows.len(), 3);
-    assert!(matches!(
-        rows[0].kind,
-        TimelineKind::Activity(ActivityKind::Closed)
-    ));
+    assert_matches!(rows[0].kind, TimelineKind::Activity(ActivityKind::Closed));
     assert!(rows[1].node().is_some());
-    assert!(matches!(
-        rows[2].kind,
-        TimelineKind::Activity(ActivityKind::Opened)
-    ));
+    assert_matches!(rows[2].kind, TimelineKind::Activity(ActivityKind::Opened));
     FileController::open_paths(&mut app, vec![path.clone()]);
     session_manager::persist_session_now(&mut app).unwrap();
     assert_eq!(
@@ -266,10 +261,7 @@ fn closing_a_second_view_does_not_close_the_document() {
         .unwrap()
         .rows;
     assert_eq!(rows.len(), 1);
-    assert!(matches!(
-        rows[0].kind,
-        TimelineKind::Activity(ActivityKind::Opened)
-    ));
+    assert_matches!(rows[0].kind, TimelineKind::Activity(ActivityKind::Opened));
 }
 
 #[test]

@@ -154,7 +154,7 @@ fn show_copyable_path_sized(ui: &mut egui::Ui, label: &str, width: f32) {
     ));
     paint_left_aligned_status_text(ui, response.rect, &display_label);
     if response.double_clicked() {
-        let copied = label.strip_prefix("Path: ").unwrap_or(label);
+        let copied = label.trim_prefix("Path: ");
         ui.copy_text(copied.to_owned());
     }
 }

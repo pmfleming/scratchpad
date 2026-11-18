@@ -25,7 +25,7 @@ pub(crate) fn normalize_inserted_text_line_endings(
             let mut normalized = String::with_capacity(text.len());
             for line in text.split_inclusive('\n') {
                 if let Some(body) = line.strip_suffix('\n') {
-                    normalized.push_str(body.strip_suffix('\r').unwrap_or(body));
+                    normalized.push_str(body.trim_suffix('\r'));
                     normalized.push_str(replacement);
                 } else {
                     normalized.push_str(line);

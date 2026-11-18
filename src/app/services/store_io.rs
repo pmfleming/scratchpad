@@ -13,7 +13,7 @@ where
 {
     let parent = path
         .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
+        .filter(|parent| !parent.is_empty())
         .unwrap_or_else(|| Path::new("."));
     // Each writer owns one same-filesystem stage. Dropping it cleans up on
     // every early return, including a failed replacement and unwinding.

@@ -13,6 +13,7 @@ pub(crate) use state::{
     begin_tab_drag_if_needed, is_drag_active_for_context,
 };
 
+#[derive(Debug)]
 pub(crate) enum TabDragCommit {
     Reorder {
         from_index: usize,

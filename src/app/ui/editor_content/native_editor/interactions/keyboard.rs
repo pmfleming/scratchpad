@@ -607,7 +607,7 @@ fn reference_changes(
                         .sum::<usize>();
                     let inserted = edit
                         .inserted_span()
-                        .map_or(0, |span| span.char_len as usize);
+                        .map_or_default(|span| span.char_len as usize);
                     (start..start + removed, inserted)
                 })
                 .collect()
@@ -669,6 +669,7 @@ mod tests {
     use crate::app::platform::PlatformProfile;
     use crate::app::services::settings_store::ShortcutSettings;
     use eframe::egui;
+    use std::assert_matches;
 
     #[test]
     fn ime_preedit_event_is_kept_separate_from_committed_text() {
@@ -677,21 +678,21 @@ mod tests {
             active_range_chars: Some(1..3),
         });
 
-        assert!(matches!(
+        assert_matches!(
             relevant_input_event(event),
             Some(RelevantInputEvent::ImePreedit { text, active_range_chars })
                 if text == "kana" && active_range_chars == Some(1..3)
-        ));
+        );
     }
 
     #[test]
     fn ime_commit_event_becomes_insertable_text() {
         let event = egui::Event::Ime(egui::ImeEvent::Commit("かな".to_owned()));
 
-        assert!(matches!(
+        assert_matches!(
             relevant_input_event(event),
             Some(RelevantInputEvent::Text(text)) if text == "かな"
-        ));
+        );
     }
 
     #[test]
@@ -716,10 +717,10 @@ mod tests {
             modifiers: egui::Modifiers::ALT,
         };
 
-        assert!(matches!(
+        assert_matches!(
             relevant_input_event(event),
             Some(RelevantInputEvent::Key(_))
-        ));
+        );
     }
 
     #[test]

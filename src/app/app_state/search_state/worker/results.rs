@@ -99,6 +99,7 @@ mod tests {
     use super::{SearchResultAccumulator, SearchStatus};
     use crate::app::app_state::search_state::helpers::build_search_target;
     use crate::app::domain::{BufferState, WorkspaceTab};
+    use std::assert_matches;
     #[test]
     fn accumulator_groups_all_matches_without_eager_preview_entries() {
         let text = (0..280).map(|_| "plan").collect::<Vec<_>>().join("\n");
@@ -113,14 +114,14 @@ mod tests {
 
         accumulator.push_target_matches(&target, &[]);
         assert!(accumulator.result_groups.is_empty());
-        assert!(matches!(
+        assert_matches!(
             SearchResultAccumulator::default().finish(1).status,
             SearchStatus::NoMatches
-        ));
+        );
         accumulator.push_target_matches(&target, &ranges);
         let result = accumulator.finish(1);
 
-        assert!(matches!(result.status, SearchStatus::Ready));
+        assert_matches!(result.status, SearchStatus::Ready);
         assert_eq!(result.matches.len(), 280);
         assert_eq!(result.displayed_match_count, 280);
         assert_eq!(result.result_groups.len(), 1);

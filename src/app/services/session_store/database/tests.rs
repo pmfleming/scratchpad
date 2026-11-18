@@ -3,6 +3,7 @@ use super::{Database, DatabaseWorker, ReadScope};
 use crate::app::domain::SplitAxis;
 use crate::app::services::session_store::{SessionPersistRequest, model::SessionPaneNode};
 use futures_lite::future::block_on;
+use std::assert_matches;
 
 #[test]
 fn writer_retries_a_busy_transaction_until_the_other_connection_releases_it() {
@@ -28,7 +29,7 @@ fn writer_busy_wait_is_bounded_and_can_be_retried_after_timeout() {
         let started = std::time::Instant::now();
         let result = db.conn.execute("BEGIN IMMEDIATE", ()).await;
         let elapsed = started.elapsed();
-        assert!(matches!(result, Err(turso::Error::Busy(_))), "{result:?}");
+        assert_matches!(result, Err(turso::Error::Busy(_)));
         assert!(
             elapsed
                 >= super::WRITER_BUSY_TIMEOUT.saturating_sub(std::time::Duration::from_millis(10)),

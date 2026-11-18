@@ -4,6 +4,7 @@ use futures_lite::future::block_on;
 use std::{
     fs::File,
     io,
+    mem::DropGuard,
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -32,18 +33,6 @@ struct Worker {
     reset_documents:
         Mutex<std::collections::HashMap<String, crate::app::domain::buffer::HistorySnapshot>>,
 }
-struct WorkerHealthGuard {
-    blocked: Arc<AtomicBool>,
-    chunks: Option<ChunkStoreHandle>,
-}
-impl Drop for WorkerHealthGuard {
-    fn drop(&mut self) {
-        self.blocked.store(true, Ordering::Release);
-        if let Some(store) = &self.chunks {
-            store.set_health(Health::Unavailable("Session writer has stopped".into()));
-        }
-    }
-}
 struct Actor {
     root: PathBuf,
     ownership: Option<File>,
@@ -65,10 +54,14 @@ impl Actor {
             worker_wake_pending,
         } = self;
 
-        let mut health = WorkerHealthGuard {
-            blocked: worker_blocked.clone(),
-            chunks: None,
-        };
+        // However this thread ends (return, disconnect or panic), mark the writer
+        // blocked and, once the store is open, report it unavailable.
+        let mut health = DropGuard::new(None::<ChunkStoreHandle>, |chunks| {
+            worker_blocked.store(true, Ordering::Release);
+            if let Some(store) = chunks {
+                store.set_health(Health::Unavailable("Session writer has stopped".into()));
+            }
+        });
         let (mut database, chunks) = match open_database(&root, ownership) {
             Ok(opened) => opened,
             Err(cause) => {
@@ -76,7 +69,7 @@ impl Actor {
                 return;
             }
         };
-        health.chunks = Some(chunks.clone());
+        *health = Some(chunks.clone());
         publish_notices(&mut database, &worker_notices);
         let _ = ready_tx.send(Ok(chunks.clone()));
         let mut retry = Retry::new();
@@ -376,6 +369,7 @@ fn publish_notices(database: &mut Database, notices: &Mutex<Vec<super::super::Re
 #[cfg(test)]
 mod tests {
     use super::{Database, DatabaseWorker, Health, Job, block_on, error};
+    use std::assert_matches;
     use std::sync::{Arc, mpsc};
     use std::thread;
     use std::time::{Duration, Instant};
@@ -393,10 +387,7 @@ mod tests {
             .unwrap();
         let ownership = worker.close_for_replacement().unwrap();
         assert!(worker.writes_blocked());
-        assert!(matches!(
-            worker.chunk_store().health(),
-            Health::Unavailable(_)
-        ));
+        assert_matches!(worker.chunk_store().health(), Health::Unavailable(_));
         let other = super::super::private_file(&root.path().join("session.db.lock")).unwrap();
         assert!(other.try_lock().is_err());
         assert!(worker.call(|_| Ok(())).is_err());

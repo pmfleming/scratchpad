@@ -65,7 +65,7 @@ fn sync_directory_and_parent(path: &Path) -> io::Result<()> {
     File::open(path)?.sync_all()?;
     let parent = path
         .parent()
-        .filter(|path| !path.as_os_str().is_empty())
+        .filter(|path| !path.is_empty())
         .unwrap_or(Path::new("."));
     File::open(parent)?.sync_all()
 }

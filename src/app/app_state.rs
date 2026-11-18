@@ -388,7 +388,7 @@ impl StatusState {
             detail,
             time: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs()),
+                .map_or_default(|d| d.as_secs()),
         };
         self.next_id = self.next_id.saturating_add(1);
         self.current = Some(status.clone());

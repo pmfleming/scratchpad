@@ -1,5 +1,6 @@
 use super::{ElectionResult, LaunchRequest, PrimaryInstance};
 use crate::app::startup::StartupOptions;
+use std::assert_matches;
 use std::fs::OpenOptions;
 use std::time::{Duration, Instant};
 
@@ -23,10 +24,7 @@ fn ownership_lock_prevents_a_second_primary() {
         .write(true)
         .open(directory.path().join("instance.lock"))
         .unwrap();
-    assert!(matches!(
-        lock.try_lock(),
-        Err(std::fs::TryLockError::WouldBlock)
-    ));
+    assert_matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock));
 }
 
 #[test]
@@ -66,5 +64,5 @@ fn clean_request_is_rejected_by_primary() {
         ..request(3)
     };
     let validation = request.validate_for_existing_primary();
-    assert!(matches!(validation, Err(reason) if reason.contains("/clean")));
+    assert_matches!(validation, Err(reason) if reason.contains("/clean"));
 }

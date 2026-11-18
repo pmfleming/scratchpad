@@ -112,10 +112,10 @@ impl Cache {
     pub(super) fn owner_loaded(&self, owner: u64) -> usize {
         self.owners
             .get(&owner)
-            .map_or(0, |state| state.accesses.len())
+            .map_or_default(|state| state.accesses.len())
     }
     pub(super) fn owner_bytes(&self, owner: u64) -> usize {
-        self.owners.get(&owner).map_or(0, |state| state.bytes)
+        self.owners.get(&owner).map_or_default(|state| state.bytes)
     }
 }
 

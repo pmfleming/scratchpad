@@ -307,7 +307,7 @@ impl PieceTreeStorage {
         self.add
             .store
             .as_ref()
-            .map_or(0, |store| store.owner_loaded(self.add.owner))
+            .map_or_default(|store| store.owner_loaded(self.add.owner))
     }
     pub(super) fn chunk_cache_bytes(&self) -> (usize, usize) {
         self.add.store.as_ref().map_or((0, 0), |store| {
@@ -321,7 +321,7 @@ impl PieceTreeStorage {
         self.add
             .store
             .as_ref()
-            .map_or(0, |store| store.owner_cache_limit() / (16 * 1024 - 3) + 1)
+            .map_or_default(|store| store.owner_cache_limit() / (16 * 1024 - 3) + 1)
     }
 
     #[cfg(test)]
@@ -530,7 +530,7 @@ impl AddTextStorage {
     fn len(&self) -> usize {
         self.chunks
             .last()
-            .map_or(0, |chunk| chunk.start_byte + chunk.text.len())
+            .map_or_default(|chunk| chunk.start_byte + chunk.text.len())
     }
 
     fn is_empty(&self) -> bool {

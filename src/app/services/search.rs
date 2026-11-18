@@ -337,6 +337,7 @@ mod tests {
         SearchError, SearchMode, SearchOptions, SearchProgram, find_matches,
         preserve_replacement_case, search_program, search_program_interruptible,
     };
+    use std::assert_matches;
 
     #[test]
     fn matcher_matrix_preserves_ranges_limits_and_compiled_search() {
@@ -464,13 +465,13 @@ mod tests {
             whole_word: false,
         };
         let error = SearchProgram::compile("a*", options).unwrap_err();
-        assert!(matches!(error, SearchError::UnsupportedRegex(_)));
+        assert_matches!(error, SearchError::UnsupportedRegex(_));
         assert!(!error.message().is_empty());
         assert!(find_matches("a", "a*", options).is_empty());
-        assert!(matches!(
+        assert_matches!(
             SearchProgram::compile("(", options),
             Err(SearchError::InvalidRegex(_))
-        ));
+        );
         let program = SearchProgram::compile(r"([a-z]{1,8})-([0-9]{1,4})", options).unwrap();
         assert_eq!(
             program
@@ -478,10 +479,10 @@ mod tests {
                 .unwrap(),
             "42:item"
         );
-        assert!(matches!(
+        assert_matches!(
             program.expand_replacement_at("stale", 0..5, "$2:$1"),
             Err(SearchError::ReplacementMismatch(_))
-        ));
+        );
     }
 
     #[test]

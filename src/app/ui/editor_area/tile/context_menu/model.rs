@@ -114,6 +114,7 @@ mod tests {
     use crate::app::domain::SplitAxis;
     use crate::app::shortcut_tooltips;
     use crate::app::ui::tile_header::TileAction;
+    use std::assert_matches;
 
     #[test]
     fn every_split_menu_item_queues_its_named_direction_and_equal_split() {
@@ -128,11 +129,8 @@ mod tests {
             assert_eq!(item.label, label);
             let mut actions = Vec::new();
             queue_split_action(&mut actions, item.direction);
-            assert!(
-                matches!(actions.as_slice(), [TileAction::Split { axis, new_view_first, ratio }]
-                if (*axis, *new_view_first, *ratio) == (expected_axis, first, 0.5)),
-                "{label}"
-            );
+            assert_matches!(actions.as_slice(), [TileAction::Split { axis, new_view_first, ratio }]
+                if (*axis, *new_view_first, *ratio) == (expected_axis, first, 0.5), "{label}");
         }
     }
 

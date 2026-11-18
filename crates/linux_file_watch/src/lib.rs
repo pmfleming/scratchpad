@@ -259,6 +259,7 @@ fn report_error(
 #[cfg(test)]
 mod tests {
     use super::{CreateFlags, FileWatchEvent, FileWatchService, ReadFlags, Watches, inotify};
+    use std::assert_matches;
     use std::{
         collections::BTreeSet,
         fs,
@@ -318,9 +319,7 @@ mod tests {
             BTreeSet::from([root.path().to_owned(), missing.clone()]),
         );
         watches.retry_missing(&fd, &events);
-        assert!(
-            matches!(received.try_recv().unwrap(), FileWatchEvent::WatchError { path: Some(path), .. } if path == missing)
-        );
+        assert_matches!(received.try_recv().unwrap(), FileWatchEvent::WatchError { path: Some(path), .. } if path == missing);
         watches.retry_missing(&fd, &events);
         assert!(
             received.try_recv().is_err(),

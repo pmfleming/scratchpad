@@ -280,6 +280,7 @@ mod tests {
     use super::MAX_CHUNK_BATCH_BYTES;
     use crate::app::services::chunk_store::Health;
     use futures_lite::future::block_on;
+    use std::assert_matches;
     use std::sync::Arc;
     use turso::params;
 
@@ -371,7 +372,7 @@ mod tests {
             assert!(duplicate.reference().is_none());
             assert_eq!(duplicate.pending_body().unwrap().as_str(), text);
             assert_eq!(duplicate.load(false, true).unwrap().as_str(), text);
-            assert!(matches!(store.health(), Health::Failing(_)));
+            assert_matches!(store.health(), Health::Failing(_));
             db.execute_cached(
                 "UPDATE chunk_bodies SET body=? WHERE chunk_id=?",
                 params![text.as_bytes(), id],
@@ -460,7 +461,7 @@ mod tests {
             chunk.pending_body().unwrap().as_str(),
             "accepted λ".repeat(4096)
         );
-        assert!(matches!(store.health(), Health::Failing(_)));
+        assert_matches!(store.health(), Health::Failing(_));
         worker
             .call(|db| {
                 block_on(async {
@@ -471,7 +472,7 @@ mod tests {
                 })
             })
             .unwrap();
-        assert!(matches!(store.health(), Health::Healthy));
+        assert_matches!(store.health(), Health::Healthy);
         assert_eq!(store.pending_bytes(), 0);
         let duplicate = store.seal(Arc::new("accepted λ".repeat(4096)), 2);
         worker.call(|db| block_on(db.drain_chunk_batch())).unwrap();

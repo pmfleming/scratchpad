@@ -3,6 +3,7 @@ use super::{
     source_hash,
 };
 use serde_json::json;
+use std::assert_matches;
 use std::{ffi::OsStr, fs, process::Command};
 
 #[test]
@@ -143,7 +144,7 @@ fn commands_distinguish_failures_from_unavailable_tools() {
         .unwrap(),
         Outcome::Passed
     );
-    assert!(matches!(
+    assert_matches!(
         execute(
             root.path(),
             root.path(),
@@ -153,8 +154,8 @@ fn commands_distinguish_failures_from_unavailable_tools() {
         )
         .unwrap(),
         Outcome::Failed { .. }
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         execute(
             root.path(),
             root.path(),
@@ -164,7 +165,7 @@ fn commands_distinguish_failures_from_unavailable_tools() {
         )
         .unwrap(),
         Outcome::Unavailable { .. }
-    ));
+    );
 }
 
 #[test]

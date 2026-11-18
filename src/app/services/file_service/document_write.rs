@@ -36,6 +36,7 @@ mod imp {
     use super::{File, OpenOptions, Path, PathBuf, Seek, Write, diagnostics, fs, io};
     use rustix::fs::XattrFlags;
     use std::ffi::{OsStr, OsString};
+    use std::mem::DropGuard;
     use std::os::linux::fs::MetadataExt;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::OpenOptionsExt;
@@ -55,18 +56,18 @@ mod imp {
         drop(stage_file);
 
         let Some((original, metadata)) = existing else {
-            fs::rename(stage.path(), &target)?;
+            fs::rename(stage.as_path(), &target)?;
             sync_parent(&target)?;
             return Ok(());
         };
 
         if metadata.st_nlink() > 1 {
-            return replace_in_place_with_recovery(&target, stage.path());
+            return replace_in_place_with_recovery(&target, stage.as_path());
         }
 
-        match prepare_atomic_replacement(stage.path(), &original, &metadata) {
+        match prepare_atomic_replacement(stage.as_path(), &original, &metadata) {
             Ok(()) => {
-                fs::rename(stage.path(), &target)?;
+                fs::rename(stage.as_path(), &target)?;
                 sync_parent(&target)?;
                 Ok(())
             }
@@ -79,7 +80,7 @@ mod imp {
                         "Could not copy all Unix metadata to an atomic replacement; using a recovery-backed in-place save: {error}"
                     ),
                 );
-                replace_in_place_with_recovery(&target, stage.path())
+                replace_in_place_with_recovery(&target, stage.as_path())
             }
         }
     }
@@ -95,7 +96,7 @@ mod imp {
                 })?;
                 let parent = path
                     .parent()
-                    .filter(|parent| !parent.as_os_str().is_empty())
+                    .filter(|parent| !parent.is_empty())
                     .unwrap_or_else(|| Path::new("."));
                 Ok(fs::canonicalize(parent)?.join(file_name))
             }
@@ -178,7 +179,7 @@ mod imp {
     }
 
     fn replace_in_place_with_recovery(target: &Path, staged: &Path) -> io::Result<()> {
-        let (mut recovery, mut recovery_file) = create_artifact(target, "recovery", 0o600)?;
+        let (recovery, mut recovery_file) = create_artifact(target, "recovery", 0o600)?;
         let mut original = File::open(target)?;
         io::copy(&mut original, &mut recovery_file)?;
         recovery_file.flush()?;
@@ -196,25 +197,25 @@ mod imp {
             target_file.sync_all()
         })();
 
+        // From here on the recovery copy is either retained or removed explicitly.
+        let recovery = DropGuard::dismiss(recovery);
         if let Err(error) = result {
-            recovery.preserve();
             return Err(io::Error::new(
                 error.kind(),
                 format!(
                     "in-place save failed; recovery copy retained at {}: {error}",
-                    recovery.path().display()
+                    recovery.display()
                 ),
             ));
         }
 
-        if let Err(error) = recovery.remove() {
-            recovery.preserve();
+        if let Err(error) = fs::remove_file(&recovery) {
             diagnostics::record_io_error_with_details(
                 "document_recovery_cleanup",
                 Some(target),
                 "file_service::document_write",
                 &error,
-                [("recovery_path", recovery.path().display().to_string())],
+                [("recovery_path", recovery.display().to_string())],
             );
         } else if let Err(error) = sync_parent(target) {
             diagnostics::record_io_error(
@@ -250,7 +251,7 @@ mod imp {
                 .mode(mode)
                 .open(&artifact_path)
             {
-                Ok(file) => return Ok((Artifact::new(artifact_path), file)),
+                Ok(file) => return Ok((DropGuard::new(artifact_path, remove_artifact), file)),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
             }
@@ -269,38 +270,11 @@ mod imp {
         File::open(parent)?.sync_all()
     }
 
-    struct Artifact {
-        path: PathBuf,
-        preserve: bool,
-    }
+    /// A save artifact path that is removed on drop unless the guard is dismissed.
+    type Artifact = DropGuard<PathBuf, fn(PathBuf)>;
 
-    impl Artifact {
-        fn new(path: PathBuf) -> Self {
-            Self {
-                path,
-                preserve: false,
-            }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-
-        fn preserve(&mut self) {
-            self.preserve = true;
-        }
-
-        fn remove(&mut self) -> io::Result<()> {
-            fs::remove_file(&self.path)
-        }
-    }
-
-    impl Drop for Artifact {
-        fn drop(&mut self) {
-            if !self.preserve {
-                let _ = fs::remove_file(&self.path);
-            }
-        }
+    fn remove_artifact(path: PathBuf) {
+        let _ = fs::remove_file(path);
     }
 
     #[cfg(test)]

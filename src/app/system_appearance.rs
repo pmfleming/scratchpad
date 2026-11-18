@@ -179,7 +179,7 @@ fn load_system_appearance_bridge() -> Option<SystemAppearanceBridge> {
 fn system_appearance_bridge_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
     if let Some(path) = std::env::var_os("SCRATCHPAD_SYSTEM_APPEARANCE_FILE")
-        && !path.as_os_str().is_empty()
+        && !path.is_empty()
     {
         paths.push(PathBuf::from(path));
     }

@@ -9,6 +9,11 @@ repository = "https://github.com/pmfleming/scratchpad"
 readme = "README.md"
 default-run = "scratchpad"
 
+[lints.rust]
+# Opt-in (Rust 1.99): flag references that immediately decay into raw pointers,
+# which can assert validity the unsafe code does not intend.
+raw_borrows_via_references = "warn"
+
 [features]
 inspection = ["eframe/inspection"]
 count-lines = ["dep:proc-macro2", "dep:syn"]

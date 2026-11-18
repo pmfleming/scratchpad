@@ -37,7 +37,7 @@ fn scroll_key() -> egui::Id {
 pub(super) fn row_count(groups: &[SearchResultGroup]) -> usize {
     groups
         .last()
-        .map_or(0, |group| group.first_match_index + group.total_match_count)
+        .map_or_default(|group| group.first_match_index + group.total_match_count)
 }
 
 pub(super) fn group_for(

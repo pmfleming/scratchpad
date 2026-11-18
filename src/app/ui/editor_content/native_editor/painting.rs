@@ -731,6 +731,7 @@ pub(super) fn consume_cursor_reveal(view: &mut EditorViewState, reveal_attempted
 mod tests {
     use super::replacement_preview_rect;
     use eframe::egui;
+    use std::assert_matches;
 
     #[test]
     fn unfocused_reveal_scrolls_without_painting_a_caret_or_publishing_ime() {
@@ -763,13 +764,13 @@ mod tests {
             });
             let outcome = outcome.unwrap();
             assert!(outcome.reveal_attempted);
-            assert!(matches!(
+            assert_matches!(
                 outcome.reveal_intent,
                 Some(super::ScrollIntent::Reveal {
                     align_y: Some(super::ScrollAlign::Center),
                     ..
                 })
-            ));
+            );
             assert_eq!(outcome.ime_geometry.is_some(), focused);
             assert_eq!(
                 output

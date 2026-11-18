@@ -10,3 +10,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Stora
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+[lints.rust]
+# Opt-in (Rust 1.99): flag references that immediately decay into raw pointers.
+raw_borrows_via_references = "warn"

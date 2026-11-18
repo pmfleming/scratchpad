@@ -55,17 +55,17 @@ impl PersistedHistoryEdit {
         match self {
             Self::Inserted {
                 inserted_payload, ..
-            } => inserted_payload.as_ref().map_or(0, String::len),
+            } => inserted_payload.as_ref().map_or_default(String::len),
             Self::Deleted {
                 deleted_payload, ..
-            } => deleted_payload.as_ref().map_or(0, String::len),
+            } => deleted_payload.as_ref().map_or_default(String::len),
             Self::Replaced {
                 deleted_payload,
                 inserted_payload,
                 ..
             } => {
-                deleted_payload.as_ref().map_or(0, String::len)
-                    + inserted_payload.as_ref().map_or(0, String::len)
+                deleted_payload.as_ref().map_or_default(String::len)
+                    + inserted_payload.as_ref().map_or_default(String::len)
             }
         }
     }

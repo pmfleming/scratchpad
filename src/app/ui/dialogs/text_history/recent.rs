@@ -275,7 +275,7 @@ fn short_folder(path: &std::path::Path) -> String {
     if let Some(home) = home
         && let Ok(relative) = path.strip_prefix(std::path::Path::new(&home))
     {
-        return if relative.as_os_str().is_empty() {
+        return if relative.is_empty() {
             "~".into()
         } else {
             format!("~{}{}", std::path::MAIN_SEPARATOR, relative.display())

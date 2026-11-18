@@ -314,6 +314,7 @@ mod partial_tests {
     use crate::app::app_state::search_state::worker::SearchFileIdentity;
     use crate::app::domain::TextDocument;
     use crate::app::services::search::SearchOptions;
+    use std::assert_matches;
 
     fn request(count: usize) -> SearchRequest {
         let text = TextDocument::new("needle ".repeat(50)).snapshot();
@@ -371,7 +372,7 @@ mod partial_tests {
                 prefixes.iter().map(|(_, matches)| matches).sum::<usize>()
                     <= 2 * result.matches.len()
             );
-            assert!(matches!(result.status, SearchStatus::Ready));
+            assert_matches!(result.status, SearchStatus::Ready);
             for (index, matched) in result.matches.iter().enumerate() {
                 assert_eq!(matched.tab_index, 1 + index / 50);
                 assert_eq!(matched.range, (index % 50) * 7..(index % 50) * 7 + 6);
@@ -406,6 +407,7 @@ mod budget_tests {
     use crate::app::app_state::search_state::worker::SearchFileIdentity;
     use crate::app::domain::TextDocument;
     use crate::app::services::search::SearchOptions;
+    use std::assert_matches;
 
     #[test]
     fn recommended_limit_bounds_previews_and_unlimited_preserves_all_matches() {
@@ -443,13 +445,13 @@ mod budget_tests {
             )
             .unwrap();
             if limit == usize::MAX {
-                assert!(matches!(result.status, SearchStatus::Ready));
+                assert_matches!(result.status, SearchStatus::Ready);
                 assert_eq!(
                     result.matches.len(),
                     (MAX_SEARCH_RESULTS / count + 1) * count
                 );
             } else {
-                assert!(matches!(result.status, SearchStatus::Error(_)));
+                assert_matches!(result.status, SearchStatus::Error(_));
                 assert_eq!(result.matches.len(), limit);
                 assert!(!result.result_groups.is_empty());
             }

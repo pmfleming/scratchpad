@@ -74,9 +74,9 @@ fn execute(
 fn git(root: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
     let result = Command::new("git").args(args).current_dir(root).output()?;
     if !result.status.success() {
-        return Err(io::Error::other(
-            String::from_utf8_lossy(&result.stderr).into_owned(),
-        ));
+        return Err(io::Error::other(String::from_utf8_lossy_owned(
+            result.stderr,
+        )));
     }
     Ok(result.stdout)
 }
@@ -216,7 +216,7 @@ struct RunIdentity {
 
 fn prepare_run(root: &Path, tool: &Path, output: &Path) -> io::Result<std::path::PathBuf> {
     // Exclusive creation also rejects symlinks and existing empty directories.
-    if let Some(parent) = output.parent().filter(|path| !path.as_os_str().is_empty()) {
+    if let Some(parent) = output.parent().filter(|path| !path.is_empty()) {
         fs::create_dir_all(parent)?;
     }
     fs::create_dir(output)?;

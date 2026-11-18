@@ -27,7 +27,7 @@ pub struct SplitPreviewOverlay {
     pub preview_lines: Vec<String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub enum TileAction {
     Activate(ViewId),
     Close(ViewId),

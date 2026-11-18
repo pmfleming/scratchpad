@@ -1,6 +1,7 @@
 use super::{ScratchpadApp, SearchScope, collect_search_targets, search_tab_label};
 use crate::app::domain::{BufferState, WorkspaceTab};
 use crate::app::services::session_store::SessionStore;
+use std::assert_matches;
 
 #[test]
 fn batched_search_labels_preserve_duplicate_names_and_active_first_order() {
@@ -56,8 +57,5 @@ fn result_bursts_keep_the_terminal_result_and_ignore_stale_generations() {
     assert_ne!(app.state.search_state.runtime.applied_generation, 2);
     poll_search_results(&mut app);
     assert_eq!(app.state.search_state.runtime.applied_generation, 2);
-    assert!(matches!(
-        app.state.search_state.runtime.status,
-        SearchStatus::Ready
-    ));
+    assert_matches!(app.state.search_state.runtime.status, SearchStatus::Ready);
 }

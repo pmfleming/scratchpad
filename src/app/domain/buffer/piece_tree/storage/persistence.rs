@@ -315,7 +315,7 @@ fn overlaps_any(ranges: &[Range<u64>], start: usize, len: usize) -> bool {
 fn original_end(chunks: &[OriginalChunk]) -> usize {
     chunks
         .last()
-        .map_or(0, |chunk| chunk.logical_start + chunk.byte_len)
+        .map_or_default(|chunk| chunk.logical_start + chunk.byte_len)
 }
 
 /// Covers the gap before `offset` with a released placeholder chunk.

@@ -1,5 +1,6 @@
 use super::BufferState;
 use crate::app::domain::{CharCursor, CursorRange};
+use std::assert_matches;
 
 #[test]
 fn unreadable_reload_preserves_dirty_metadata_and_history() {
@@ -118,10 +119,10 @@ fn failed_store_refuses_large_preparation_atomically_and_old_ack_cannot_clear_ne
     buffer.document_mut().insert_direct(0, "typing");
     buffer.acknowledge_storage(&previous);
     buffer.update_storage_attention(true);
-    assert!(matches!(
+    assert_matches!(
         buffer.storage_attention,
         Some(super::StorageAttention::Unsaved)
-    ));
+    );
     let current = buffer.storage_revision();
     buffer.acknowledge_storage(&current);
     assert!(buffer.storage_attention.is_none());
@@ -130,10 +131,10 @@ fn failed_store_refuses_large_preparation_atomically_and_old_ack_cannot_clear_ne
         .piece_tree()
         .inject_read_failure_for_test();
     buffer.update_storage_attention(false);
-    assert!(matches!(
+    assert_matches!(
         buffer.storage_attention,
         Some(super::StorageAttention::Unreadable(_))
-    ));
+    );
 }
 
 #[test]

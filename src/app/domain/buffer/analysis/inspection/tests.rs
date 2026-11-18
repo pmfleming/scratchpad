@@ -1,6 +1,7 @@
 use super::{
     LineEndingStyle, TextInspection, TextScanSummary, normalize_inserted_text_line_endings,
 };
+use std::assert_matches;
 use std::borrow::Cow;
 
 #[test]
@@ -63,9 +64,7 @@ fn inserted_line_endings_preserve_unicode_lone_cr_and_borrowed_fast_paths() {
             assert_eq!(normalize_inserted_text_line_endings(input, style), ending);
         }
         for input in ["", "λ🦀", "a\rb\r"] {
-            assert!(
-                matches!(normalize_inserted_text_line_endings(input, style), Cow::Borrowed(text) if text == input)
-            );
+            assert_matches!(normalize_inserted_text_line_endings(input, style), Cow::Borrowed(text) if text == input);
         }
         for (input, expected) in [
             ("λ\r\n🦀\n尾\r", format!("λ{ending}🦀{ending}尾\r")),
@@ -79,10 +78,10 @@ fn inserted_line_endings_preserve_unicode_lone_cr_and_borrowed_fast_paths() {
             );
         }
     }
-    assert!(matches!(
+    assert_matches!(
         normalize_inserted_text_line_endings("λ\n🦀", LineEndingStyle::Lf),
         Cow::Borrowed(_)
-    ));
+    );
 }
 
 #[test]

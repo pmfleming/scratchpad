@@ -8,6 +8,7 @@ use std::ops::Range;
 pub(crate) const TEXT_HISTORY_SOFT_DIVIDER_PAUSE: std::time::Duration =
     std::time::Duration::from_millis(400);
 
+#[derive(Debug)]
 pub(crate) enum CoalescedEdit {
     Record(TextDocumentOperationRecord),
     Noop,
@@ -210,6 +211,7 @@ mod tests {
         TextDocumentOperationRecord, coalesced_local_edit_record, entry_sealed_by_divider,
     };
     use crate::app::domain::{CharCursor, CursorRange};
+    use std::assert_matches;
     use std::time::Duration;
 
     fn cursor(index: usize) -> CursorRange {
@@ -315,7 +317,7 @@ mod tests {
         for (case, latest, incoming, cancels) in cases {
             let merged = coalesced_local_edit_record(latest, &incoming);
             if cancels {
-                assert!(matches!(merged, Some(CoalescedEdit::Noop)), "{case}");
+                assert_matches!(merged, Some(CoalescedEdit::Noop), "{case}");
             } else {
                 assert!(merged.is_none(), "{case}");
             }

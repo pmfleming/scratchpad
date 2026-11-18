@@ -116,8 +116,7 @@ impl HistoryPreview {
         }
         summary == "Replace match"
             || summary.split_once('"').is_some_and(|(_, text)| {
-                let text = text.strip_suffix('"').unwrap_or(text);
-                let text = text.strip_suffix("...").unwrap_or(text);
+                let text = text.trim_suffix('"').trim_suffix("...");
                 !text.is_empty() && text.chars().all(char::is_whitespace)
             })
     }

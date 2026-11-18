@@ -1,6 +1,7 @@
 //! Live-text go/no-go checks. Every database is disposable, never a user session.
 use super::{Result, WalMode, open};
 use futures_lite::future::block_on;
+use std::assert_matches;
 use std::{
     fs, io,
     path::Path,
@@ -130,7 +131,7 @@ async fn checkpoint(connection: &turso::Connection) -> Result<Vec<Option<i64>>> 
 fn wal_bytes(path: &Path) -> u64 {
     let mut wal = path.as_os_str().to_owned();
     wal.push("-wal");
-    fs::metadata(wal).map_or(0, |metadata| metadata.len())
+    fs::metadata(wal).map_or_default(|metadata| metadata.len())
 }
 
 fn distribution(name: &str, mode: WalMode, mut samples: Vec<u128>) {
@@ -176,7 +177,7 @@ pub(super) fn check(path: &Path, mode: WalMode, overflow: bool) -> Result<()> {
         let contender = _database.connect()?;
         let start = Instant::now();
         let busy = contender.execute("BEGIN IMMEDIATE", ()).await.unwrap_err();
-        assert!(matches!(busy, turso::Error::Busy(_)), "{busy:?}");
+        assert_matches!(busy, turso::Error::Busy(_));
         println!(
             "METRIC wal={} name=contending_writer_busy elapsed_us={}",
             mode.name(),
@@ -394,7 +395,7 @@ pub(super) fn check(path: &Path, mode: WalMode, overflow: bool) -> Result<()> {
             )
             .await
             .unwrap_err();
-        assert!(matches!(full, turso::Error::DatabaseFull(_)), "{full:?}");
+        assert_matches!(full, turso::Error::DatabaseFull(_));
         if !writer.is_autocommit()? {
             writer.execute("ROLLBACK", ()).await?;
         }

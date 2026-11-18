@@ -22,8 +22,10 @@ impl Database {
             }
         }
         while !pending.is_empty() {
-            let count = 1usize << (pending.len() / N).ilog2();
-            let tail = pending.split_off(count * N);
+            // `pending` holds whole rows, so there is at least one; take the
+            // largest power-of-two prefix of them.
+            let rows = (pending.len() / N).isolate_highest_one();
+            let tail = pending.split_off(rows * N);
             self.insert_values(prefix, N, pending).await?;
             pending = tail;
         }

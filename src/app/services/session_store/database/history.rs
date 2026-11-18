@@ -746,7 +746,7 @@ impl Database {
     pub(super) async fn insert_histories(&self, histories: &[NewHistory<'_>]) -> io::Result<()> {
         if histories
             .iter()
-            .any(|h| h.rows.map_or(0, HistoryRows::len) != h.entries.len())
+            .any(|h| h.rows.map_or_default(HistoryRows::len) != h.entries.len())
         {
             return Err(invalid("new document history is incomplete"));
         }

@@ -46,7 +46,7 @@ fn reg_query(key: &str, value: &str) -> Option<String> {
     if !output.status.success() {
         return None;
     }
-    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+    Some(String::from_utf8_lossy_owned(output.stdout))
 }
 
 fn parse_reg_dword(raw: &str) -> Option<u32> {

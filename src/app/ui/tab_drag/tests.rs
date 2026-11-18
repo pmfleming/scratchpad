@@ -4,6 +4,7 @@ use super::{
     drag_sources_allow_combine,
 };
 use eframe::egui;
+use std::assert_matches;
 
 fn reorder(drop_slot: usize) -> TabDropIntent {
     TabDropIntent::Reorder {
@@ -22,33 +23,33 @@ fn combine(target_index: usize) -> TabDropIntent {
 #[test]
 fn released_drags_commit_only_changes_that_move_or_merge_tabs() {
     let single = |intent| commit_for_drop(intent, 1, vec![1], 4);
-    assert!(matches!(
+    assert_matches!(
         single(reorder(4)),
         Some(TabDragCommit::Reorder {
             from_index: 1,
             to_index: 3
         })
-    ));
+    );
     assert!(single(reorder(1)).is_none());
     assert!(single(reorder(2)).is_none());
-    assert!(matches!(
+    assert_matches!(
         single(combine(3)),
         Some(TabDragCommit::Combine {
             source_index: 1,
             target_index: 3
         })
-    ));
+    );
     assert!(single(combine(1)).is_none());
 
     let group = |intent| commit_for_drop(intent, 1, vec![1, 2], 4);
-    assert!(matches!(
+    assert_matches!(
         group(reorder(9)),
         Some(TabDragCommit::ReorderGroup { from_indices, to_index: 4 }) if from_indices == [1, 2]
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         group(combine(0)),
         Some(TabDragCommit::CombineGroup { source_indices, target_index: 0 }) if source_indices == [1, 2]
-    ));
+    );
     assert!(group(combine(2)).is_none());
 }
 
