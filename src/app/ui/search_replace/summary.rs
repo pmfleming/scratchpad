@@ -25,18 +25,33 @@ pub(super) fn show(
     let updating = state.progress.searching || state.progress.freshness == SearchFreshness::Stale;
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            navigation(ui, state, actions);
+            // The result limit is signalled by colouring the status line, not a warning row.
+            let color = if limited && !updating {
+                ui.visuals().warn_fg_color
+            } else {
+                text_muted(ui)
+            };
+            navigation(ui, state, actions, color);
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                let response = ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(status_text(app, state, limited, updating))
-                            .size(STATUS_TEXT_SIZE)
-                            .color(text_muted(ui)),
-                    )
-                    .truncate(),
-                );
+                let label = egui::Label::new(
+                    egui::RichText::new(status_text(app, state, limited, updating))
+                        .size(STATUS_TEXT_SIZE)
+                        .color(color),
+                )
+                .truncate();
                 if updating {
-                    response.on_hover_text("Replace is available when the search finishes.");
+                    ui.add(label)
+                        .on_hover_text("Replace is available when the search finishes.");
+                } else if limited {
+                    actions.settings_requested |= ui
+                        .add(label.sense(egui::Sense::click()))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(
+                            "Search result limit reached. Click to change the limit in Settings → Search.",
+                        )
+                        .clicked();
+                } else {
+                    ui.add(label);
                 }
             });
         });
@@ -53,7 +68,9 @@ pub(super) fn show(
                 .corner_radius(0)
                 .animate(true),
         );
-    } else if let SearchStatus::Error(message) = &state.progress.status {
+    } else if let SearchStatus::Error(message) = &state.progress.status
+        && !limited
+    {
         ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new(icons::WARNING)
@@ -80,7 +97,12 @@ pub(super) fn show(
     }
 }
 
-fn navigation(ui: &mut egui::Ui, state: &SearchStripState, actions: &mut SearchStripActions) {
+fn navigation(
+    ui: &mut egui::Ui,
+    state: &SearchStripState,
+    actions: &mut SearchStripActions,
+    color: egui::Color32,
+) {
     let enabled = state.replace_availability.allows_actions();
     actions.next_requested |= panel_style::icon_button_with_hint(
         ui,
@@ -107,7 +129,7 @@ fn navigation(ui: &mut egui::Ui, state: &SearchStripState, actions: &mut SearchS
             state.match_count
         ))
         .size(STATUS_TEXT_SIZE)
-        .color(text_muted(ui)),
+        .color(color),
     );
 }
 
