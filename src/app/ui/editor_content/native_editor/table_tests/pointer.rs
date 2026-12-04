@@ -1,0 +1,218 @@
+//! Pointer input in grid tables: the cell under the pointer is resolved
+//! first, for clicks, right-clicks, middle-clicks, double-clicks and drags.
+use super::support::{Ed, Frame, SCALES, char_index, glyph_left, glyph_right, metrics_guard};
+use eframe::egui;
+
+const TABLE: &str = "| Name | A much wider header | Notes |\n|---|---|---|\n| alpha | 1 | wide content here |\n| b || z |\n";
+
+struct Grid {
+    ed: Ed,
+    text: String,
+    frame: Frame,
+}
+
+impl Grid {
+    fn new(scale: f32) -> Self {
+        let text = format!("Intro\n\n{TABLE}\nAfter");
+        let mut ed = Ed::new(&text, true).with_proportional_font(18.0);
+        ed.ctx.set_pixels_per_point(scale);
+        let frame = ed.settle();
+        assert!(ed.parts().is_some(), "a grid");
+        Self { ed, text, frame }
+    }
+
+    fn index(&self, needle: &str) -> usize {
+        char_index(&self.text, needle)
+    }
+
+    /// Screen point at galley-local `x`, in the middle of the row of `index`.
+    fn point(&self, index: usize, x: f32) -> egui::Pos2 {
+        let (_, _, y) = glyph_left(&self.frame.galley, index);
+        self.frame.origin + egui::vec2(x, y)
+    }
+
+    fn left(&self, index: usize) -> f32 {
+        glyph_left(&self.frame.galley, index).1
+    }
+
+    fn right(&self, index: usize) -> f32 {
+        glyph_right(&self.frame.galley, index)
+    }
+
+    fn click_at(&mut self, index: usize, x: f32) -> usize {
+        let pos = self.point(index, x);
+        self.ed.click(pos);
+        self.ed.cursor()
+    }
+}
+
+#[test]
+fn a_click_anywhere_in_a_cell_lands_in_that_cell() {
+    let _metrics = metrics_guard();
+    for scale in SCALES {
+        let mut grid = Grid::new(scale);
+        let one = grid.index("1 | wide");
+        let cell_end = one + 2;
+        let (content_right, pipe) = (grid.right(one + 1), grid.left(cell_end));
+        assert!(pipe - content_right > 40.0, "a wide gap");
+        for fraction in [0.1, 0.5, 0.9] {
+            let x = content_right + (pipe - content_right) * fraction;
+            assert_eq!(
+                grid.click_at(one, x),
+                cell_end,
+                "ppp={scale} gap {fraction}"
+            );
+        }
+        let pipe_right = grid.right(cell_end);
+        assert_eq!(
+            grid.click_at(one, pipe_right - 0.5),
+            cell_end + 1,
+            "right half of a pipe"
+        );
+        assert_eq!(
+            grid.click_at(one, pipe + 0.5),
+            cell_end,
+            "left half of a pipe"
+        );
+        let alpha = grid.index("alpha");
+        let l_left = grid.left(alpha + 1);
+        assert_eq!(
+            grid.click_at(alpha, l_left + 1.0),
+            alpha + 1,
+            "inside a word"
+        );
+        assert_eq!(grid.click_at(alpha, -5.0), alpha - 1, "left of the table");
+        let last_pipe = grid.index("| wide content here |") + "| wide content here ".len();
+        let beyond = grid.right(last_pipe) + 30.0;
+        assert_eq!(
+            grid.click_at(alpha, beyond),
+            last_pipe,
+            "right of the table"
+        );
+        let empty = grid.index("|| z") + 1;
+        let (open, close) = (grid.right(empty - 1), grid.left(empty));
+        for fraction in [0.2, 0.5, 0.8] {
+            let x = open + (close - open) * fraction;
+            assert_eq!(grid.click_at(empty, x), empty, "ppp={scale}: an empty cell");
+        }
+    }
+}
+
+#[test]
+fn right_and_middle_clicks_place_the_caret_in_the_cell_first() {
+    let _metrics = metrics_guard();
+    let mut grid = Grid::new(1.0);
+    let one = grid.index("1 | wide");
+    let gap = grid.right(one + 1) + 30.0;
+    let pos = grid.point(one, gap);
+    grid.ed
+        .click_with(pos, egui::PointerButton::Secondary, egui::Modifiers::NONE);
+    assert_eq!(grid.ed.cursor(), one + 2, "a right-click in a gap");
+    // Right of the row: the last cell's end, not past the closing pipe.
+    let last_pipe = grid.index("| wide content here |") + "| wide content here ".len();
+    let pos = grid.point(one, grid.right(last_pipe) + 30.0);
+    grid.ed
+        .click_with(pos, egui::PointerButton::Secondary, egui::Modifiers::NONE);
+    assert_eq!(
+        grid.ed.cursor(),
+        last_pipe,
+        "a right-click right of the table"
+    );
+    // A middle press pastes the primary selection on the same frame: the caret
+    // must be in the cell before the paste is applied. Left of the row, that
+    // is the first cell's start, not before the opening pipe.
+    let alpha = grid.index("alpha");
+    let pos = grid.point(alpha, -4.0);
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Middle,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let _ = grid.ed.frame(vec![
+        egui::Event::PointerMoved(pos),
+        button(true),
+        egui::Event::Paste("X".to_owned()),
+    ]);
+    let _ = grid.ed.frame(vec![button(false)]);
+    let text = grid.ed.buffer.document().piece_tree().extract_text();
+    assert!(text.contains("|X alpha | 1 |"), "{text}");
+}
+
+#[test]
+fn a_double_click_selects_a_word_without_crossing_a_pipe() {
+    let _metrics = metrics_guard();
+    for scale in SCALES {
+        let mut grid = Grid::new(scale);
+        let double = |grid: &mut Grid, index: usize, x: f32| {
+            let pos = grid.point(index, x);
+            grid.ed.click(pos);
+            grid.ed.click(pos);
+            grid.ed.selection()
+        };
+        let one = grid.index("1 | wide");
+        let gap = grid.right(one + 1) + 30.0;
+        let selected = double(&mut grid, one, gap);
+        assert!(
+            selected.end <= one + 2,
+            "ppp={scale}: {selected:?} crossed the pipe"
+        );
+        let alpha = grid.index("alpha");
+        let x = grid.left(alpha + 2);
+        assert_eq!(double(&mut grid, alpha, x), alpha..alpha + 5, "a word");
+        let rule = grid.index("|---|---|---|") + 2;
+        let x = grid.left(rule);
+        let selected = double(&mut grid, rule, x);
+        assert!(
+            selected.start >= rule - 1 && selected.end <= rule + 2,
+            "{selected:?}"
+        );
+        let empty = grid.index("|| z") + 1;
+        let x = f32::midpoint(grid.right(empty - 1), grid.left(empty));
+        let selected = double(&mut grid, empty, x);
+        assert_eq!(selected, empty..empty, "ppp={scale}: an empty cell");
+    }
+}
+
+#[test]
+fn drags_and_shift_clicks_select_across_cells() {
+    let _metrics = metrics_guard();
+    let mut grid = Grid::new(1.25);
+    let alpha = grid.index("alpha");
+    let wide = grid.index("wide content");
+    let start = grid.point(alpha, grid.left(alpha + 1));
+    let end = grid.point(wide, grid.left(wide + 4));
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let _ = grid
+        .ed
+        .frame(vec![egui::Event::PointerMoved(start), button(start, true)]);
+    for step in 1..=6 {
+        let pos = start + (end - start) * (step as f32 / 6.0);
+        let _ = grid.ed.frame(vec![egui::Event::PointerMoved(pos)]);
+    }
+    let _ = grid.ed.frame(vec![button(end, false)]);
+    assert_eq!(
+        grid.ed.selection(),
+        alpha + 1..wide + 4,
+        "a drag across cells"
+    );
+
+    for _ in 0..30 {
+        let _ = grid.ed.frame(Vec::new()); // past the double-click interval
+    }
+    grid.ed.click(start);
+    let below = grid.index("| z |") + 2;
+    let pos = grid.point(below, grid.right(below) + 40.0);
+    grid.ed
+        .click_with(pos, egui::PointerButton::Primary, egui::Modifiers::SHIFT);
+    assert_eq!(
+        grid.ed.selection(),
+        alpha + 1..below + 2,
+        "shift+click to a cell end"
+    );
+}

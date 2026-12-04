@@ -37,6 +37,8 @@ pub(super) struct Ed {
     pub(super) right_to_left: bool,
     /// The first line of the viewport.
     pub(super) top_line: usize,
+    /// Frames run so far: the input clock, at 60 frames a second.
+    frames: u32,
     _store: Option<(SessionStore, tempfile::TempDir)>,
 }
 
@@ -91,6 +93,7 @@ impl Ed {
             word_wrap: true,
             right_to_left: false,
             top_line: 0,
+            frames: 0,
             _store: store,
         };
         ed.set_markdown(markdown);
@@ -142,6 +145,7 @@ impl Ed {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
             events,
+            time: Some(f64::from(self.frames) / 60.0),
             ..Default::default()
         };
         let Self {
@@ -156,6 +160,7 @@ impl Ed {
             top_line,
             ..
         } = self;
+        self.frames += 1;
         let mut output = ctx.run_ui(input, |ui| {
             let row_height = ui.fonts_mut(|fonts| fonts.row_height(font));
             let top = egui::pos2(0.0, *top_line as f32 * row_height);
@@ -178,6 +183,42 @@ impl Ed {
     pub(super) fn settle(&mut self) -> Frame {
         let _ = self.frame(Vec::new());
         self.frame(Vec::new())
+    }
+
+    /// Presses and releases `button` at screen `pos`, over two frames.
+    pub(super) fn click_with(
+        &mut self,
+        pos: egui::Pos2,
+        button: egui::PointerButton,
+        modifiers: egui::Modifiers,
+    ) -> Frame {
+        let event = |pressed| egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers,
+        };
+        let _ = self.frame(vec![
+            egui::Event::ModifiersChanged(modifiers),
+            egui::Event::PointerMoved(pos),
+            event(true),
+        ]);
+        self.frame(vec![
+            event(false),
+            egui::Event::ModifiersChanged(egui::Modifiers::NONE),
+        ])
+    }
+
+    pub(super) fn click(&mut self, pos: egui::Pos2) -> Frame {
+        self.click_with(pos, egui::PointerButton::Primary, egui::Modifiers::NONE)
+    }
+
+    pub(super) fn cursor(&self) -> usize {
+        self.view.cursor_range.unwrap().primary.index
+    }
+
+    pub(super) fn selection(&self) -> std::ops::Range<usize> {
+        self.view.cursor_range.unwrap().as_sorted_char_range()
     }
 
     pub(super) fn set_cursor(&mut self, cursor: CursorRange) {

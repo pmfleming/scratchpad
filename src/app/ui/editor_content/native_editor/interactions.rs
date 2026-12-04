@@ -16,6 +16,8 @@ pub(super) struct MouseInteractionRequest<'a> {
     pub(super) piece_tree: &'a PieceTreeLite,
     pub(super) char_offset_base: usize,
     pub(super) display_map: Option<&'a DisplayTextMap>,
+    /// The table geometry of a galley joined from parts.
+    pub(super) tables: Option<&'a crate::app::domain::PartedLayout>,
 }
 
 pub(super) struct KeyboardInputRequest<'a> {

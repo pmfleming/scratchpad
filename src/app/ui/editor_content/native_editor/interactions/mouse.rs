@@ -1,7 +1,7 @@
 use super::super::{CharCursor, CursorRange, word_boundary};
 use super::MouseInteractionRequest;
-use crate::app::domain::EditorViewState;
-use crate::app::ui::editor_content::native_editor::layout::DisplayTextMap;
+use crate::app::domain::{EditorViewState, PartedLayout};
+use crate::app::ui::editor_content::native_editor::layout::{DisplayTextMap, hit_test};
 use crate::app::ui::editor_content::native_editor::painting::galley_screen_offset;
 use eframe::egui;
 
@@ -25,6 +25,7 @@ struct MouseInteractionContext<'a> {
     piece_tree: &'a crate::app::domain::buffer::PieceTreeLite,
     char_offset_base: usize,
     display_map: Option<&'a DisplayTextMap>,
+    tables: Option<&'a PartedLayout>,
 }
 
 #[derive(Clone, Copy)]
@@ -35,11 +36,13 @@ struct ClickSelectionContext<'a> {
     display_map: Option<&'a DisplayTextMap>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct PointerSelection {
     cursor_at_pointer: egui::text::CCursor,
     char_cursor: CharCursor,
     click_count: u32,
+    /// The document char range of the table cell under the pointer, if any.
+    cell: Option<std::ops::Range<usize>>,
 }
 
 pub(super) fn handle_mouse_interaction(
@@ -55,6 +58,7 @@ pub(super) fn handle_mouse_interaction(
         piece_tree: request.piece_tree,
         char_offset_base: request.char_offset_base,
         display_map: request.display_map,
+        tables: request.tables,
     };
     update_hover_cursor(ui, context.rect);
 
@@ -178,15 +182,25 @@ fn apply_click_selection(
     );
 
     view.cursor_range = Some(match click_count {
-        2 => {
-            let start = word_boundary::word_start(context.piece_tree, selection.char_cursor.index);
-            let end = word_boundary::word_end(context.piece_tree, selection.char_cursor.index);
-            CursorRange::two(start, end)
-        }
+        2 => word_selection(context, &selection),
         n if n >= 3 => line_selection_range(context, selection.cursor_at_pointer),
         _ => cursor_range_after_click(ui, view.cursor_range, selection.char_cursor),
     });
     view.clear_cursor_horizontal_goal();
+}
+
+/// The word around the pointer; inside a table cell, never past its pipes.
+fn word_selection(context: ClickSelectionContext<'_>, selection: &PointerSelection) -> CursorRange {
+    let index = selection.char_cursor.index;
+    let start = word_boundary::word_start(context.piece_tree, index);
+    let end = word_boundary::word_end(context.piece_tree, index);
+    match &selection.cell {
+        Some(cell) => CursorRange::two(
+            start.max(cell.start).min(index),
+            end.min(cell.end).max(index),
+        ),
+        None => CursorRange::two(start, end),
+    }
 }
 
 fn line_selection_range(
@@ -246,14 +260,24 @@ fn pointer_selection(
         ui.input(|input| input.pointer.latest_pos()),
         context.response.dragged_by(egui::PointerButton::Primary),
     )?;
-    let cursor_at_pointer = context
-        .galley
-        .cursor_from_pos(pointer_pos - galley_screen_offset(context.galley, context.galley_pos));
+    let local = pointer_pos - galley_screen_offset(context.galley, context.galley_pos);
+    // In a table row the cell under the pointer is resolved first: the gap
+    // before a pipe has no cursor stop of its own.
+    let hit = context
+        .tables
+        .and_then(|tables| hit_test(tables, context.galley, local));
+    let cursor_at_pointer = hit.as_ref().map_or_else(
+        || context.galley.cursor_from_pos(local),
+        |hit| egui::text::CCursor::new(hit.index),
+    );
     let char_cursor = char_cursor_with_offset(
         cursor_at_pointer,
         context.char_offset_base,
         context.display_map,
     );
+    let cell = hit.map(|hit| {
+        context.char_offset_base + hit.cell.start..context.char_offset_base + hit.cell.end
+    });
 
     Some((
         pointer_pos,
@@ -261,6 +285,7 @@ fn pointer_selection(
             cursor_at_pointer,
             char_cursor,
             click_count: 1,
+            cell,
         },
     ))
 }

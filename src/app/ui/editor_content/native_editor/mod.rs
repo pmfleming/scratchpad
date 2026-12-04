@@ -143,6 +143,7 @@ fn render_editor_frame(
             char_offset_base: galley_context.char_offset_base,
             slice_chars: galley_context.slice_chars,
             display_map: galley_context.display_map.as_ref(),
+            tables: galley_context.tables.as_deref(),
         },
     );
 
@@ -303,6 +304,7 @@ struct EditorInputRequest<'a> {
     char_offset_base: usize,
     slice_chars: usize,
     display_map: Option<&'a layout::DisplayTextMap>,
+    tables: Option<&'a crate::app::domain::PartedLayout>,
 }
 
 fn process_editor_input(
@@ -325,6 +327,7 @@ fn process_editor_input(
             piece_tree: buffer.document().piece_tree(),
             char_offset_base: request.char_offset_base,
             display_map: request.display_map,
+            tables: request.tables,
         },
     );
     let cursor_after_mouse = view.cursor_range;

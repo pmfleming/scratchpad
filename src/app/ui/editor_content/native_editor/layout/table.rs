@@ -14,12 +14,14 @@
 //! window or right-to-left reading order.
 mod geometry;
 mod measure;
+mod pointer;
 mod rows;
 
 pub(in crate::app::ui::editor_content::native_editor) use geometry::{
     caret_x, cell_rect, paint_grid,
 };
 pub(super) use measure::forget_widths;
+pub(in crate::app::ui::editor_content::native_editor) use pointer::hit_test;
 
 use super::super::highlighting::{
     GalleyHighlights, HighlightLayoutStyle, StyledSegments, text_part_job,

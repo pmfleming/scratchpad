@@ -259,6 +259,11 @@ Only a strict table becomes a grid:
 
 Anything else is shown as plain text.
 
+A click anywhere in a cell, including the empty space after its text, puts the
+caret in that cell; right-click and middle-click do the same before the menu or
+paste acts. A double click selects a word without crossing a pipe. Dragging
+across cells selects as in plain text.
+
 ## Search and Replace
 
 Open search with:

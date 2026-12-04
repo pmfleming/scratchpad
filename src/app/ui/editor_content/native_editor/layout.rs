@@ -23,7 +23,7 @@ use display_text::{
     compose_display_maps, display_search_highlights, display_selection_highlight,
     display_text_slice, preview_text_slice,
 };
-pub(super) use table::{caret_x, cell_rect, paint_grid};
+pub(super) use table::{caret_x, cell_rect, hit_test, paint_grid};
 
 /// Forgets the cached widths grid columns are measured with (first-display
 /// measurement).
