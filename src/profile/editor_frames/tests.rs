@@ -119,3 +119,47 @@ fn latency_summary_uses_nearest_rank_percentiles() {
     assert!(summary.over_budget());
     assert_eq!(FrameLatencySummary::from_samples(&[]).frame_count, 0);
 }
+
+/// The Markdown fixtures measure what they claim: the index is built before
+/// measurement, headings are drawn in the heading colour, and every
+/// interaction keeps the index complete and in step with the text.
+#[test]
+fn markdown_fixtures_colour_headings_and_keep_the_index_current() {
+    let _guard = crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let markdown_on = EditorFrameFixture::MARKDOWN
+        .into_iter()
+        .filter(|f| f.markdown());
+    for fixture in markdown_on {
+        for interaction in EditorFrameInteraction::ALL {
+            let mut harness = small(fixture, interaction);
+            harness.warm_up(TYPING_SCRIPT.len() * 2);
+            let app = harness.app();
+            let tab = app.tab_manager.active_tab().expect("tab");
+            let buffer = tab.active_buffer();
+            assert!(buffer.markdown);
+            let index = app.markdown_fence_index(buffer.id).expect("index");
+            assert_eq!(
+                index.status(),
+                crate::app::domain::markdown::FenceIndexStatus::Complete,
+                "{fixture:?} {interaction:?}"
+            );
+            let tree = buffer.document().piece_tree();
+            assert_eq!(
+                index.frontier(),
+                tree.line_index_at_offset(tree.len_chars()) + 1
+            );
+            let galley = active_view(app).layout_cache.newest().expect("galley");
+            let heading = app.state.app_settings.editor_heading_color();
+            assert!(
+                galley
+                    .job
+                    .sections
+                    .iter()
+                    .any(|s| s.format.color == heading),
+                "{fixture:?} {interaction:?}: headings are coloured"
+            );
+        }
+    }
+}

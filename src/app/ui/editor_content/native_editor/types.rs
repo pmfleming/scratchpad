@@ -1,8 +1,11 @@
 // Preserve the editor API while the shared values are owned by the domain.
+use crate::app::domain::MarkdownStyle;
 pub use crate::app::domain::buffer::{OperationRecord, TextDocumentEditOperation as EditOperation};
+use crate::app::domain::markdown::DocumentFences;
 pub use crate::app::domain::{CharCursor, CursorRange};
 use crate::app::services::settings_store::{IndentationStyle, TabDisplayMode};
 use eframe::egui;
+use std::cell::RefCell;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -49,6 +52,18 @@ pub struct TextEditOptions<'a> {
     pub indentation_style: IndentationStyle,
     pub indentation_width: u8,
     pub tab_display: TabDisplayMode,
+    /// `None` with Markdown off, which skips every Markdown code path.
+    pub markdown: Option<MarkdownLayout<'a>>,
+}
+
+/// Markdown display of one view for one frame.
+#[derive(Clone, Copy)]
+pub struct MarkdownLayout<'a> {
+    pub style: MarkdownStyle,
+    /// The document's fence index, lent by the app for this frame. The editor
+    /// catches it up with the frame's own edits before laying out again, and
+    /// reads only the states of the lines it lays out.
+    pub fences: &'a RefCell<DocumentFences>,
 }
 
 impl<'a> TextEditOptions<'a> {
@@ -71,6 +86,7 @@ impl<'a> TextEditOptions<'a> {
             indentation_style: IndentationStyle::default(),
             indentation_width: 4,
             tab_display: TabDisplayMode::default(),
+            markdown: None,
         }
     }
 

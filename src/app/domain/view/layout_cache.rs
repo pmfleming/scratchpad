@@ -1,4 +1,5 @@
 use super::SearchHighlightState;
+use crate::app::domain::markdown::FenceLayoutKey;
 use eframe::egui;
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -19,6 +20,16 @@ pub struct LayoutCacheKey {
     pub selection_highlight: Option<Range<usize>>,
     pub search_highlights: SearchHighlightState,
     pub replacement_preview_signature: u64,
+    /// `None` with Markdown off (and for slices Markdown does not colour).
+    /// Otherwise the style and what the fence states of the slice depend on,
+    /// so scan progress elsewhere in the document keeps the entry.
+    pub markdown: Option<(MarkdownStyle, FenceLayoutKey)>,
+}
+
+/// How Markdown is drawn in a view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MarkdownStyle {
+    pub heading_color: egui::Color32,
 }
 
 #[derive(Clone)]
@@ -114,6 +125,12 @@ impl LayoutCache {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    /// The galley used or built most recently.
+    #[cfg(test)]
+    pub(crate) fn newest(&self) -> Option<&Arc<egui::Galley>> {
+        self.entries.front().map(|entry| &entry.galley)
     }
 
     fn evict_over_budget(&mut self) {

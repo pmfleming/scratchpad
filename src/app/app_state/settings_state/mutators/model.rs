@@ -4,7 +4,8 @@ use crate::app::fonts::{EditorFontPreset, EditorFontSource};
 use crate::app::services::settings_store::{
     AppSettings, AppThemeMode, DEFAULT_EDITOR_TEXT_HIGHLIGHT_COLOR,
     DEFAULT_EDITOR_TEXT_HIGHLIGHT_TEXT_COLOR, EditorAppearanceSource, FileOpenDisposition,
-    IndentationStyle, NewTabPlacement, StartupSessionBehavior, TabDisplayMode, color_to_hex,
+    IndentationStyle, NewTabPlacement, StartupSessionBehavior, TabDisplayMode, color_from_hex,
+    color_to_hex,
 };
 use eframe::egui;
 
@@ -111,10 +112,12 @@ impl AppSettings {
         let background = color_to_hex(self.editor_background_color());
         let highlight = color_to_hex(self.editor_text_highlight_color());
         let highlight_text = color_to_hex(self.editor_text_highlight_text_color());
+        let heading = color_to_hex(self.editor_heading_color());
         self.editor.editor_text_color = text;
         self.editor.editor_background_color = background;
         self.editor.editor_text_highlight_color = highlight;
         self.editor.editor_text_highlight_text_color = highlight_text;
+        self.editor.editor_heading_color = heading;
         self.editor.theme_mode = AppThemeMode::Custom;
     }
 
@@ -138,7 +141,7 @@ impl AppSettings {
         replace_if_changed(&mut self.editor.tab_display, mode)
     }
 
-    /// A preset resets all three swatches; `Custom` keeps the colors on screen.
+    /// A preset resets all four swatches; `Custom` keeps the colors on screen.
     pub(super) fn set_theme_mode(&mut self, theme_mode: AppThemeMode) -> bool {
         let Some((text, background)) = stock_editor_palette(
             theme_mode,
@@ -163,6 +166,13 @@ impl AppSettings {
                 &mut self.editor.editor_text_highlight_text_color,
                 DEFAULT_EDITOR_TEXT_HIGHLIGHT_TEXT_COLOR.to_owned(),
             )
+            | replace_if_changed(
+                &mut self.editor.editor_heading_color,
+                color_to_hex(super::super::heading_preset_color(color_from_hex(
+                    background,
+                    egui::Color32::BLACK,
+                ))),
+            )
     }
 
     pub(super) fn set_editor_text_color(&mut self, color: egui::Color32) -> bool {
@@ -185,6 +195,10 @@ impl AppSettings {
         self.editor.editor_text_highlight_color = next;
         self.editor.editor_text_highlight_text_color = next_text;
         true
+    }
+
+    pub(super) fn set_editor_heading_color(&mut self, color: egui::Color32) -> bool {
+        replace_if_changed(&mut self.editor.editor_heading_color, color_to_hex(color))
     }
 
     fn set_editor_palette_color(&mut self, next: String, is_text_color: bool) -> bool {

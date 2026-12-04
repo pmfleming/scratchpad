@@ -21,8 +21,13 @@ use self::scroll_input::{
 };
 use self::style::{editor_content_style, editor_font_id};
 use crate::app::app_state::{ScratchpadApp, workspace::accessors as workspace_accessors};
-use crate::app::domain::{EditorViewState, SplitPath, ViewId, WorkspaceTab};
-use crate::app::ui::editor_content::{self, EditorContentOutcome, EditorContentStyle};
+use crate::app::domain::markdown::DocumentFences;
+use crate::app::domain::{
+    BufferId, EditorViewState, MarkdownStyle, SplitPath, ViewId, WorkspaceTab,
+};
+use crate::app::ui::editor_content::{
+    self, EditorContentOutcome, EditorContentStyle, MarkdownLayout,
+};
 use crate::app::ui::scrolling;
 use crate::app::ui::scrolling::DisplaySnapshot;
 use crate::app::ui::tab_drag;
@@ -31,6 +36,7 @@ use crate::app::ui::tile_header::{
 };
 use crate::app::ui::widget_ids;
 use eframe::egui;
+use std::cell::RefCell;
 
 const EDITOR_SCROLLBAR_THICKNESS: f32 = 7.0;
 
@@ -191,11 +197,18 @@ fn render_tile_body_contents(
             )
         });
     content_style.text_edit.right_to_left_reading_order = right_to_left;
-    if let Some(buffer_id) = markdown_buffer {
-        app.ensure_markdown_fence_index(buffer_id);
+    let lent = markdown_buffer.and_then(|buffer_id| lend_markdown_fences(app, buffer_id));
+    if let Some((_, fences)) = &lent {
+        content_style.text_edit.markdown = Some(MarkdownLayout {
+            style: MarkdownStyle {
+                heading_color: app.state.app_settings.editor_heading_color(),
+            },
+            fences,
+        });
     }
     let tab = &mut app.tab_manager.tabs.as_mut_slice()[request.tab_index];
     let Some(_) = tab.buffer_for_view(request.view_id) else {
+        return_markdown_fences(app, lent);
         return TileBodyOutcome {
             changed: false,
             focused: false,
@@ -218,6 +231,7 @@ fn render_tile_body_contents(
         },
     );
     restore_previous_snapshot_if_needed(tab, request.view_id, previous_snapshot);
+    return_markdown_fences(app, lent);
     if request_focus {
         workspace_accessors::consume_focus_request(app, request.view_id);
     }
@@ -226,6 +240,34 @@ fn render_tile_body_contents(
         changed: outcome.changed,
         focused: outcome.focused,
         interaction_response: outcome.interaction_response,
+    }
+}
+
+/// A document's fences, lent to one editor frame (see `MarkdownLayout`).
+type LentFences = (BufferId, RefCell<DocumentFences>);
+
+/// Starts the document's fence index if it has none, and lends it to this
+/// frame's editor. Called only for a document with Markdown on.
+fn lend_markdown_fences(app: &mut ScratchpadApp, buffer_id: BufferId) -> Option<LentFences> {
+    app.ensure_markdown_fence_index(buffer_id);
+    let fences = app.state.background_io.markdown_fences.take(buffer_id)?;
+    Some((buffer_id, RefCell::new(fences)))
+}
+
+/// Gives lent fences back, resuming the scan if the frame's edits moved the
+/// frontier back.
+fn return_markdown_fences(app: &mut ScratchpadApp, lent: Option<LentFences>) {
+    let Some((buffer_id, fences)) = lent else {
+        return;
+    };
+    let fences = fences.into_inner();
+    let needs_scan = fences.index().needs_scan();
+    app.state
+        .background_io
+        .markdown_fences
+        .put_back(buffer_id, fences);
+    if needs_scan {
+        app.resume_markdown_fence_scan(buffer_id);
     }
 }
 

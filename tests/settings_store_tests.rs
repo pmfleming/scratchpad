@@ -67,6 +67,7 @@ fn documented_settings_example_stays_loadable() {
 
     assert_eq!(settings.platform.profile, PlatformProfile::Auto);
     assert_eq!(settings.editor.editor_font, EditorFontPreset::Standard);
+    assert_eq!(settings.editor.editor_heading_color, "#689ae8");
     assert_eq!(settings.shortcuts.binding("open_user_manual"), Some("f1"));
 }
 
@@ -79,6 +80,7 @@ fn save_and_load_round_trip_toml_settings() {
     settings.editor.editor_font = EditorFontPreset::Mono;
     settings.editor.indentation_style = IndentationStyle::Spaces;
     settings.editor.tab_display = TabDisplayMode::Tablines;
+    settings.editor.editor_heading_color = "#123456".to_owned();
     settings.workspace.tab_list_position = TabListPosition::Left;
     settings.workspace.file_open_disposition = FileOpenDisposition::CurrentTab;
     settings.workspace.startup_session_behavior = StartupSessionBehavior::StartFreshSession;
@@ -95,6 +97,7 @@ fn save_and_load_round_trip_toml_settings() {
     assert_eq!(loaded.editor.editor_font, EditorFontPreset::Mono);
     assert_eq!(loaded.editor.indentation_style, IndentationStyle::Spaces);
     assert_eq!(loaded.editor.tab_display, TabDisplayMode::Tablines);
+    assert_eq!(loaded.editor.editor_heading_color, "#123456");
     assert_eq!(loaded.workspace.tab_list_position, TabListPosition::Left);
     assert_eq!(
         loaded.workspace.file_open_disposition,

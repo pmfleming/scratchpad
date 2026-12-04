@@ -15,7 +15,8 @@ mod word_boundary;
 
 pub use highlighting::build_layouter;
 pub use types::{
-    CharCursor, CursorRange, EditOperation, EditorHighlightStyle, OperationRecord, TextEditOptions,
+    CharCursor, CursorRange, EditOperation, EditorHighlightStyle, MarkdownLayout, OperationRecord,
+    TextEditOptions,
 };
 
 use crate::app::domain::{BufferState, CursorRevealMode, EditorViewState};
@@ -79,7 +80,7 @@ fn render_editor_frame(
 ) -> std::io::Result<EditorWidgetOutcome> {
     view.resolve_anchored_ranges(buffer);
     let total_chars = buffer.current_file_length().chars;
-    let mut galley_context = build_editor_galley(ui, buffer, view, options, viewport)?;
+    let mut galley_context = layout_slice(ui, buffer, view, options, viewport)?;
     if let Some(fault) = buffer.document().piece_tree().read_fault() {
         return Err(std::io::Error::other(fault));
     }
@@ -152,7 +153,7 @@ fn render_editor_frame(
         galley_context.char_offset_base,
         galley_context.slice_chars,
     ) {
-        galley_context = build_editor_galley(ui, buffer, view, options, viewport)?;
+        galley_context = layout_slice(ui, buffer, view, options, viewport)?;
         request_repaint_if_wrapped_content_height_changed(WrappedContentHeightRepaint {
             ui,
             changed: input.changed,
@@ -185,6 +186,25 @@ fn render_editor_frame(
         focused: input.focused,
         response,
     })
+}
+
+/// Lays out the visible slice. With Markdown on, the view's fence index is
+/// first brought up to date with the document's edits, including those this
+/// frame's input just made, so the slice is classified against the fence
+/// states of the text it shows (O(1) when nothing changed).
+fn layout_slice(
+    ui: &mut egui::Ui,
+    buffer: &mut BufferState,
+    view: &mut EditorViewState,
+    options: TextEditOptions<'_>,
+    viewport: Option<egui::Rect>,
+) -> std::io::Result<layout::EditorGalleyContext> {
+    if let Some(markdown) = options.markdown
+        && let Ok(mut fences) = markdown.fences.try_borrow_mut()
+    {
+        fences.catch_up(buffer.document_mut());
+    }
+    build_editor_galley(ui, buffer, view, options, viewport)
 }
 
 struct PaintFrameRequest<'a> {

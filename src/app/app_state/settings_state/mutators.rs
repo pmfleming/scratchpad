@@ -162,6 +162,12 @@ pub(crate) fn set_editor_text_highlight_color(app: &mut ScratchpadApp, color: eg
     });
 }
 
+pub(crate) fn set_editor_heading_color(app: &mut ScratchpadApp, color: egui::Color32) {
+    edit_appearance(app, SettingEffects::PERSIST_ONLY, |settings| {
+        settings.freeze_palette() | settings.set_editor_heading_color(color)
+    });
+}
+
 pub(crate) fn set_tab_list_position(app: &mut ScratchpadApp, position: TabListPosition) {
     if app.state.app_settings.workspace.tab_list_position == position {
         return;

@@ -128,6 +128,7 @@ fn seed_layout_caches(tab: &mut WorkspaceTab) {
                     selection_highlight: None,
                     search_highlights: SearchHighlightState::default(),
                     replacement_preview_signature: 0,
+                    markdown: None,
                 },
                 galley.clone(),
                 6,

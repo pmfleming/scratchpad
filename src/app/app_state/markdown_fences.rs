@@ -61,6 +61,18 @@ impl MarkdownFenceIndexes {
         self.documents.contains_key(&buffer_id)
     }
 
+    /// Lends the buffer's fences to one editor frame, which catches them up
+    /// with the frame's own edits; give them back with [`Self::put_back`].
+    /// Batches for the buffer cannot arrive meanwhile: both run on the UI
+    /// thread.
+    pub(crate) fn take(&mut self, buffer_id: BufferId) -> Option<DocumentFences> {
+        self.documents.remove(&buffer_id)
+    }
+
+    pub(crate) fn put_back(&mut self, buffer_id: BufferId, fences: DocumentFences) {
+        self.documents.insert(buffer_id, fences);
+    }
+
     /// Creates the buffer's index if it has none, clears a stopped scan's
     /// failure, and resumes scanning.
     pub(crate) fn start(

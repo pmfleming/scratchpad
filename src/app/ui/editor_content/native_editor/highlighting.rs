@@ -11,13 +11,16 @@ enum HighlightKind {
     Selection,
     SearchActive,
     SearchPassive,
+    /// A Markdown heading: text colour only, below every other highlight.
+    Heading,
 }
 
 /// Indexed by `HighlightKind as usize`.
-const HIGHLIGHT_PRIORITY: [HighlightKind; 3] = [
+const HIGHLIGHT_PRIORITY: [HighlightKind; 4] = [
     HighlightKind::Selection,
     HighlightKind::SearchActive,
     HighlightKind::SearchPassive,
+    HighlightKind::Heading,
 ];
 
 #[derive(Clone)]
@@ -32,29 +35,39 @@ struct HighlightLayoutStyle<'a> {
     right_to_left_reading_order: bool,
     font_id: &'a egui::FontId,
     text_color: egui::Color32,
+    heading_color: egui::Color32,
     highlight: EditorHighlightStyle,
     dark_mode: bool,
+}
+
+/// The highlights of one galley, in display chars.
+pub(super) struct GalleyHighlights<'a> {
+    pub(super) search: &'a SearchHighlightState,
+    pub(super) selection: Option<Range<usize>>,
+    /// Markdown heading lines; empty with Markdown off.
+    pub(super) headings: &'a [Range<usize>],
 }
 
 pub(super) fn build_galley(
     ui: &egui::Ui,
     text: &str,
     options: TextEditOptions<'_>,
-    search_highlights: &SearchHighlightState,
-    selection_range: Option<Range<usize>>,
+    highlights: GalleyHighlights<'_>,
     wrap_width: f32,
 ) -> Arc<egui::Galley> {
     let started_at = Instant::now();
     let job = layout_job_with_highlights(
         text,
-        search_highlights,
-        selection_range,
+        highlights,
         HighlightLayoutStyle {
             wrap_width,
             word_wrap: options.word_wrap,
             right_to_left_reading_order: options.right_to_left_reading_order,
             font_id: options.editor_font_id,
             text_color: options.text_color,
+            heading_color: options
+                .markdown
+                .map_or(options.text_color, |markdown| markdown.style.heading_color),
             highlight: options.highlight_style,
             dark_mode: ui.visuals().dark_mode,
         },
@@ -76,14 +89,18 @@ pub fn build_layouter(
         let started_at = Instant::now();
         let job = layout_job_with_highlights(
             text,
-            &search_highlights,
-            selection_range.clone(),
+            GalleyHighlights {
+                search: &search_highlights,
+                selection: selection_range.clone(),
+                headings: &[],
+            },
             HighlightLayoutStyle {
                 wrap_width,
                 word_wrap,
                 right_to_left_reading_order: false,
                 font_id: &font_id,
                 text_color,
+                heading_color: text_color,
                 highlight: highlight_style,
                 dark_mode: ui.visuals().dark_mode,
             },
@@ -96,8 +113,7 @@ pub fn build_layouter(
 
 fn layout_job_with_highlights(
     text: &str,
-    search_highlights: &SearchHighlightState,
-    selection_range: Option<Range<usize>>,
+    highlights: GalleyHighlights<'_>,
     style: HighlightLayoutStyle<'_>,
 ) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
@@ -112,7 +128,7 @@ fn layout_job_with_highlights(
 
     let char_to_byte = CharByteMap::build(text);
     let text_char_len = char_to_byte.char_len();
-    let highlights = merged_highlight_ranges(search_highlights, selection_range, text_char_len);
+    let highlights = merged_highlight_ranges(highlights, text_char_len);
 
     if highlights.is_empty() {
         append_plain_text_segment(&mut job, text, &style);
@@ -197,18 +213,28 @@ fn segment_colors(
             style.highlight.text_color(),
             style.highlight.passive_background(),
         ),
+        Some(HighlightKind::Heading) => (style.heading_color, egui::Color32::TRANSPARENT),
         None => (style.text_color, egui::Color32::TRANSPARENT),
     }
 }
 
 fn merged_highlight_ranges(
-    search_highlights: &SearchHighlightState,
-    selection_range: Option<Range<usize>>,
+    sources: GalleyHighlights<'_>,
     text_char_len: usize,
 ) -> Vec<TextHighlightRange> {
     let mut highlights = Vec::new();
-    push_selection_highlight(&mut highlights, selection_range, text_char_len);
-    push_search_highlights(&mut highlights, search_highlights, text_char_len);
+    push_selection_highlight(&mut highlights, sources.selection, text_char_len);
+    push_search_highlights(&mut highlights, sources.search, text_char_len);
+    highlights.extend(
+        sources
+            .headings
+            .iter()
+            .filter(|range| valid_highlight_range(range, text_char_len))
+            .map(|range| TextHighlightRange {
+                range: range.clone(),
+                kind: HighlightKind::Heading,
+            }),
+    );
     highlights
 }
 
@@ -286,10 +312,15 @@ fn promote_highlight_kind(
         HighlightKind::SearchActive => {
             HighlightPromotion::Continue(Some(HighlightKind::SearchActive))
         }
-        HighlightKind::SearchPassive if current.is_none() => {
+        HighlightKind::SearchPassive if matches!(current, None | Some(HighlightKind::Heading)) => {
             HighlightPromotion::Continue(Some(HighlightKind::SearchPassive))
         }
-        HighlightKind::SearchPassive => HighlightPromotion::Continue(current),
+        HighlightKind::Heading if current.is_none() => {
+            HighlightPromotion::Continue(Some(HighlightKind::Heading))
+        }
+        HighlightKind::SearchPassive | HighlightKind::Heading => {
+            HighlightPromotion::Continue(current)
+        }
     }
 }
 
@@ -367,7 +398,8 @@ mod sweep_tests {
                         HighlightKind::Selection,
                         HighlightKind::SearchActive,
                         HighlightKind::SearchPassive,
-                    ][(i + seed) % 3],
+                        HighlightKind::Heading,
+                    ][(i + seed) % 4],
                 });
             }
             let mut covered = 0;

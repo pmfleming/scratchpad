@@ -1,14 +1,17 @@
 #![forbid(unsafe_code)]
 //! Real editor-path frames: scrolling, typing, selection drag and pane resize
 //! over prose, a 64 MiB store-backed file, five views of one buffer and
-//! 10,000 tabs. One Criterion iteration is one frame, timed from input
-//! construction to tessellation (`scratchpad::profile::EditorFrameHarness`).
+//! 10,000 tabs, all with Markdown off, then a Markdown document and a 64 MiB
+//! store-backed Markdown file with Markdown on and, for the overhead, the
+//! same two texts with Markdown off. One Criterion iteration is
+//! one frame, timed from input construction to tessellation
+//! (`scratchpad::profile::EditorFrameHarness`).
 //!
 //! Besides Criterion's estimates, every frame's time is kept and summarized
 //! as p50/p95/p99 against the 8.33 ms budget. The summary is printed and
 //! written as JSON to `$SCRATCHPAD_EDITOR_FRAMES_REPORT`, or by default to
 //! `<target>/editor-frames/report.json`. Every Markdown work counter must
-//! stay zero across each run; the bench panics otherwise.
+//! stay zero across each Markdown-off run; the bench panics otherwise.
 //!
 //! nix develop -c cargo bench --bench editor_frames
 //! nix develop -c cargo bench --bench editor_frames -- editor_frame_typing
@@ -49,7 +52,10 @@ fn bench_interaction(c: &mut Criterion, interaction: EditorFrameInteraction) {
     group.sample_size(10);
     group.warm_up_time(Duration::from_secs(1));
     group.measurement_time(Duration::from_secs(4));
-    for fixture in EditorFrameFixture::ALL {
+    let fixtures = EditorFrameFixture::ALL
+        .into_iter()
+        .chain(EditorFrameFixture::MARKDOWN);
+    for fixture in fixtures {
         let workload = EditorFrameWorkload::standard(fixture, interaction);
         // Built on first use so a Criterion filter skips unselected fixtures.
         let mut run: Option<(EditorFrameHarness, CapacityMetricsSnapshot)> = None;
@@ -86,7 +92,9 @@ fn record_scenario(
     after: &CapacityMetricsSnapshot,
 ) {
     let scenario_id = workload.scenario_id();
-    assert_no_markdown_work(before, after, &scenario_id);
+    if !workload.fixture.markdown() {
+        assert_no_markdown_work(before, after, &scenario_id);
+    }
     let latency = FrameLatencySummary::from_samples(samples);
     println!(
         "{scenario_id:<44} frames={:>6} p50={:>7.3} ms p95={:>7.3} ms p99={:>7.3} ms max={:>8.3} ms budget={EDITOR_FRAME_BUDGET_MS} ms{}",

@@ -4,12 +4,13 @@ use crate::app::paths_match;
 use crate::app::platform::PlatformProfile;
 use crate::app::services::file_controller::FileController;
 use crate::app::services::settings_store::{
-    AppSettings, AppThemeMode, DEFAULT_EDITOR_BACKGROUND_COLOR, DEFAULT_EDITOR_TEXT_COLOR,
-    DEFAULT_EDITOR_TEXT_HIGHLIGHT_COLOR, DEFAULT_EDITOR_TEXT_HIGHLIGHT_TEXT_COLOR,
-    DEFAULT_TAB_LIST_AUTO_HIDE_DELAY_SECONDS, EditorAppearanceSource, FileOpenDisposition,
-    IndentationStyle, LEGACY_EDITOR_TEXT_HIGHLIGHT_TEXT_COLOR, LIGHT_EDITOR_BACKGROUND_COLOR,
-    LIGHT_EDITOR_TEXT_COLOR, NewTabPlacement, StartupSessionBehavior, TabDisplayMode,
-    TabListPosition, TabOrderDirection, TabOrderMode, WindowState, color_from_hex,
+    AppSettings, AppThemeMode, DEFAULT_EDITOR_BACKGROUND_COLOR, DEFAULT_EDITOR_HEADING_COLOR,
+    DEFAULT_EDITOR_TEXT_COLOR, DEFAULT_EDITOR_TEXT_HIGHLIGHT_COLOR,
+    DEFAULT_EDITOR_TEXT_HIGHLIGHT_TEXT_COLOR, DEFAULT_TAB_LIST_AUTO_HIDE_DELAY_SECONDS,
+    EditorAppearanceSource, FileOpenDisposition, IndentationStyle,
+    LEGACY_EDITOR_TEXT_HIGHLIGHT_TEXT_COLOR, LIGHT_EDITOR_BACKGROUND_COLOR,
+    LIGHT_EDITOR_HEADING_COLOR, LIGHT_EDITOR_TEXT_COLOR, NewTabPlacement, StartupSessionBehavior,
+    TabDisplayMode, TabListPosition, TabOrderDirection, TabOrderMode, WindowState, color_from_hex,
 };
 use crate::app::system_appearance::SystemColorScheme;
 use eframe::egui;
@@ -203,6 +204,18 @@ impl AppSettings {
         }
 
         color_from_hex(&self.editor.editor_text_highlight_text_color, generated)
+    }
+
+    /// Markdown heading colour. The presets and the System appearance use the
+    /// Light or Dark preset colour, by how light their background is; Custom
+    /// uses the stored colour.
+    #[must_use]
+    pub fn editor_heading_color(&self) -> egui::Color32 {
+        let preset = heading_preset_color(self.editor_background_color());
+        if self.uses_system_editor_appearance() || self.editor.theme_mode != AppThemeMode::Custom {
+            return preset;
+        }
+        color_from_hex(&self.editor.editor_heading_color, preset)
     }
 
     #[must_use]
@@ -447,6 +460,22 @@ pub(super) fn normalize_theme_mode(settings: &mut AppSettings) {
     if !(stock_pair && stock_highlight) {
         settings.editor.theme_mode = AppThemeMode::Custom;
     }
+}
+
+/// The heading colour of the Light or Dark preset, whichever suits `background`.
+pub(super) fn heading_preset_color(background: egui::Color32) -> egui::Color32 {
+    let (hex, fallback) = if background.intensity() < 0.5 {
+        (
+            DEFAULT_EDITOR_HEADING_COLOR,
+            egui::Color32::from_rgb(0x68, 0x9a, 0xe8),
+        )
+    } else {
+        (
+            LIGHT_EDITOR_HEADING_COLOR,
+            egui::Color32::from_rgb(0x43, 0x76, 0xcd),
+        )
+    };
+    color_from_hex(hex, fallback)
 }
 
 fn same_color(stored: &str, stock: &str) -> bool {

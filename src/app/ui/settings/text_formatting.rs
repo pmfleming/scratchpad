@@ -68,6 +68,13 @@ pub(super) fn render_appearance(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
         settings::set_editor_text_highlight_color,
         app,
     );
+    color_row(
+        ui,
+        "Headings",
+        app.state.app_settings.editor_heading_color(),
+        settings::set_editor_heading_color,
+        app,
+    );
     render_preview_panel(ui, app, false);
 }
 

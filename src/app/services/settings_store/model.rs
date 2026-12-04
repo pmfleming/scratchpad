@@ -18,6 +18,10 @@ pub const DEFAULT_EDITOR_TEXT_HIGHLIGHT_TEXT_COLOR: &str = "#0b0f3d";
 pub const LEGACY_EDITOR_TEXT_HIGHLIGHT_TEXT_COLOR: &str = "#000000";
 pub const LIGHT_EDITOR_TEXT_COLOR: &str = "#000000";
 pub const LIGHT_EDITOR_BACKGROUND_COLOR: &str = "#ffffff";
+/// Markdown heading colour of the Dark preset (and the default).
+pub const DEFAULT_EDITOR_HEADING_COLOR: &str = "#689ae8";
+/// Markdown heading colour of the Light preset.
+pub const LIGHT_EDITOR_HEADING_COLOR: &str = "#4376cd";
 pub const DEFAULT_TAB_LIST_WIDTH: f32 = 184.0;
 pub const DEFAULT_AUTO_HIDE_TAB_LIST: bool = false;
 pub const DEFAULT_TAB_LIST_AUTO_HIDE_DELAY_SECONDS: f32 = 3.0;
@@ -258,6 +262,10 @@ pub struct EditorSettings {
     pub editor_text_highlight_color: String,
     #[serde(default = "default_editor_text_highlight_text_color")]
     pub editor_text_highlight_text_color: String,
+    /// Markdown headings. Settings files written before it existed get the
+    /// Dark preset colour; presets resolve their own.
+    #[serde(default = "default_editor_heading_color")]
+    pub editor_heading_color: String,
 }
 
 impl Default for EditorSettings {
@@ -279,6 +287,7 @@ impl Default for EditorSettings {
             editor_background_color: default_editor_background_color(),
             editor_text_highlight_color: default_editor_text_highlight_color(),
             editor_text_highlight_text_color: default_editor_text_highlight_text_color(),
+            editor_heading_color: default_editor_heading_color(),
         }
     }
 }
@@ -429,6 +438,10 @@ pub(crate) fn default_editor_background_color() -> String {
 
 pub(crate) fn default_editor_text_highlight_color() -> String {
     DEFAULT_EDITOR_TEXT_HIGHLIGHT_COLOR.to_owned()
+}
+
+pub(crate) fn default_editor_heading_color() -> String {
+    DEFAULT_EDITOR_HEADING_COLOR.to_owned()
 }
 
 pub(crate) fn default_editor_text_highlight_text_color() -> String {

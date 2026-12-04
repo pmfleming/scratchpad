@@ -10,7 +10,7 @@
 //! focusing the editor are outside timing.
 use super::render::{
     PROFILE_SCREEN_SIZE, RenderPreparationSample, UiRenderFrameHarness, profile_app,
-    store_backed_profile_buffer,
+    store_backed_buffer_from_path, store_backed_profile_buffer,
 };
 use super::support::{
     duplicate_primary_view, install_navigation_workspace, install_profile_tab,
@@ -65,6 +65,16 @@ across rows at any ordinary window width, and a blank line separates it from the
 carry dates such as 2026-12-04, quoted phrases, paths like docs/notes.txt and the odd word in \
 another script, such as café or 東京, the way real notes do.\nA short line follows.\n\n";
 
+/// About 1 KiB of Markdown: headings of several levels, wrapped prose, and a
+/// fenced block holding a line that looks like a heading.
+const MARKDOWN_BLOCK: &str = "# Notes for the week\n\nPlain-text notes are the oldest kind of document most people keep. \
+A paragraph like this one runs on for several sentences, long enough that the editor wraps it \
+across rows at any ordinary window width.\n\n## Decisions\n\nA short line follows, then code.\n\n\
+```rust\nfn example() -> usize {\n    // # not a heading: inside the fence\n    42\n}\n```\n\n\
+### Open points\n\n- an item with café and 東京\n- another item\n\n#### Small heading\n\n\
+~~~\n# also inside a fence\n~~~\n\nClosing prose for this block of notes, again long enough to wrap \
+once or twice in a normal pane.\n\n";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditorFrameFixture {
     /// An in-memory prose file of wrapped paragraphs.
@@ -75,15 +85,41 @@ pub enum EditorFrameFixture {
     SharedViews,
     /// 10,000 tabs of 16 KiB each; the active tab is one of them.
     ManyTabs,
+    /// An in-memory Markdown file (headings, prose, fenced code) with
+    /// Markdown on and its fence index built before measurement.
+    MarkdownProse,
+    /// A 64 MiB Markdown file opened through the chunk store, with Markdown
+    /// on and its fence index built before measurement.
+    MarkdownStore,
+    /// [`Self::MarkdownProse`]'s text with Markdown off, for the overhead.
+    MarkdownProseOff,
+    /// [`Self::MarkdownStore`]'s text with Markdown off, for the overhead.
+    MarkdownStoreOff,
 }
 
 impl EditorFrameFixture {
+    /// The Markdown-off fixtures of the Phase 0 baseline.
     pub const ALL: [Self; 4] = [
         Self::Prose,
         Self::StoreLarge,
         Self::SharedViews,
         Self::ManyTabs,
     ];
+
+    /// The fixtures over Markdown text: Markdown on, then the same texts with
+    /// Markdown off.
+    pub const MARKDOWN: [Self; 4] = [
+        Self::MarkdownProse,
+        Self::MarkdownStore,
+        Self::MarkdownProseOff,
+        Self::MarkdownStoreOff,
+    ];
+
+    /// Whether the fixture switches Markdown on.
+    #[must_use]
+    pub fn markdown(self) -> bool {
+        matches!(self, Self::MarkdownProse | Self::MarkdownStore)
+    }
 
     /// The Criterion parameter and report name for this fixture.
     #[must_use]
@@ -93,14 +129,22 @@ impl EditorFrameFixture {
             Self::StoreLarge => "store_64mib",
             Self::SharedViews => "shared_views_5",
             Self::ManyTabs => "tabs_10000",
+            Self::MarkdownProse => "markdown_prose",
+            Self::MarkdownStore => "markdown_store_64mib",
+            Self::MarkdownProseOff => "markdown_prose_off",
+            Self::MarkdownStoreOff => "markdown_store_64mib_off",
         }
     }
 
     #[must_use]
     pub fn text_backing(self) -> &'static str {
         match self {
-            Self::StoreLarge => "store",
-            Self::Prose | Self::SharedViews | Self::ManyTabs => "owned",
+            Self::StoreLarge | Self::MarkdownStore | Self::MarkdownStoreOff => "store",
+            Self::Prose
+            | Self::SharedViews
+            | Self::ManyTabs
+            | Self::MarkdownProse
+            | Self::MarkdownProseOff => "owned",
         }
     }
 }
@@ -154,8 +198,13 @@ impl EditorFrameWorkload {
     #[must_use]
     pub fn standard(fixture: EditorFrameFixture, interaction: EditorFrameInteraction) -> Self {
         let (document_bytes, tab_count) = match fixture {
-            EditorFrameFixture::Prose | EditorFrameFixture::SharedViews => (PROSE_BYTES, 1),
-            EditorFrameFixture::StoreLarge => (STORE_BYTES, 1),
+            EditorFrameFixture::Prose
+            | EditorFrameFixture::SharedViews
+            | EditorFrameFixture::MarkdownProse
+            | EditorFrameFixture::MarkdownProseOff => (PROSE_BYTES, 1),
+            EditorFrameFixture::StoreLarge
+            | EditorFrameFixture::MarkdownStore
+            | EditorFrameFixture::MarkdownStoreOff => (STORE_BYTES, 1),
             EditorFrameFixture::ManyTabs => (MANY_TABS_BYTES_PER_TAB, MANY_TABS),
         };
         Self {
@@ -189,6 +238,7 @@ impl EditorFrameWorkload {
         contract["document_bytes"] = serde_json::json!(self.document_bytes);
         contract["tab_count"] = serde_json::json!(self.tab_count);
         contract["view_count"] = serde_json::json!(self.view_count());
+        contract["markdown"] = serde_json::json!(self.fixture.markdown());
         contract
     }
 }
@@ -216,7 +266,38 @@ impl EditorFrameHarness {
         let session_root = unique_profile_session_root("editor-frames");
         let mut app = profile_app(&session_root);
         install_fixture(&mut app, &session_root, &workload);
-        Self::from_app(app, session_root, workload.interaction)
+        let mut harness = Self::from_app(app, session_root, workload.interaction);
+        if workload.fixture.markdown() {
+            harness.wait_for_fence_index();
+        }
+        harness
+    }
+
+    /// Runs untimed frames until the active document's fence index is
+    /// complete: the first frame that draws a Markdown document starts it.
+    fn wait_for_fence_index(&mut self) {
+        let started = std::time::Instant::now();
+        loop {
+            let app = self.frames.app();
+            let complete = app
+                .tab_manager
+                .active_tab()
+                .map(|tab| tab.active_buffer().id)
+                .and_then(|id| app.markdown_fence_index(id))
+                .is_some_and(|index| {
+                    index.status() == crate::app::domain::markdown::FenceIndexStatus::Complete
+                });
+            if complete {
+                return;
+            }
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(120),
+                "the fence index did not complete"
+            );
+            let input = self.frames.timed_input(PROFILE_SCREEN_SIZE);
+            self.frames.run_untimed_frame(input);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
 
     /// The same setup over an app whose workspace is already installed. The
@@ -304,6 +385,23 @@ fn install_fixture(app: &mut ScratchpadApp, session_root: &Path, workload: &Edit
         }
         EditorFrameFixture::ManyTabs => {
             install_navigation_workspace(app, workload.tab_count, 1, bytes);
+        }
+        EditorFrameFixture::MarkdownProse | EditorFrameFixture::MarkdownProseOff => {
+            let mut buffer = BufferState::new(
+                "editor_frames_markdown.md".to_owned(),
+                repeat_line_to_target_size(MARKDOWN_BLOCK, bytes),
+                None,
+            );
+            buffer.markdown = workload.fixture.markdown();
+            install_profile_tab(app, WorkspaceTab::new(buffer), |_| ());
+        }
+        EditorFrameFixture::MarkdownStore | EditorFrameFixture::MarkdownStoreOff => {
+            let path = session_root.join("frame-fixture.md");
+            std::fs::create_dir_all(session_root).unwrap();
+            std::fs::write(&path, repeat_line_to_target_size(MARKDOWN_BLOCK, bytes)).unwrap();
+            let mut buffer = store_backed_buffer_from_path(app, &path);
+            buffer.markdown = workload.fixture.markdown();
+            install_profile_tab(app, WorkspaceTab::new(buffer), |_| ());
         }
     }
 }

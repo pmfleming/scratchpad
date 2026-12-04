@@ -369,3 +369,95 @@ fn reopening_an_open_settings_tab_keeps_its_place() {
 
     assert!(display_tabs::tab_slot_is_settings(&app, 2));
 }
+
+mod heading_colour {
+    use super::{settings_controller, test_app};
+    use crate::app::services::settings_store::{
+        AppSettings, AppThemeMode, DEFAULT_EDITOR_HEADING_COLOR, EditorAppearanceSource,
+        LIGHT_EDITOR_HEADING_COLOR, parse_toml_settings,
+    };
+    use eframe::egui;
+
+    const LIGHT: egui::Color32 = egui::Color32::from_rgb(0x43, 0x76, 0xcd);
+    const DARK: egui::Color32 = egui::Color32::from_rgb(0x68, 0x9a, 0xe8);
+
+    fn app_appearance() -> crate::app::app_state::ScratchpadApp {
+        let mut app = test_app(["one.txt"]);
+        app.state.app_settings.editor.appearance_source = EditorAppearanceSource::App;
+        app
+    }
+
+    #[test]
+    fn presets_set_the_heading_colour() {
+        let mut app = app_appearance();
+        settings_controller::set_theme_mode(&mut app, AppThemeMode::Light);
+        assert_eq!(app.state.app_settings.editor_heading_color(), LIGHT);
+        assert_eq!(
+            app.state.app_settings.editor.editor_heading_color,
+            LIGHT_EDITOR_HEADING_COLOR
+        );
+        settings_controller::set_theme_mode(&mut app, AppThemeMode::Dark);
+        assert_eq!(app.state.app_settings.editor_heading_color(), DARK);
+        assert_eq!(
+            app.state.app_settings.editor.editor_heading_color,
+            DEFAULT_EDITOR_HEADING_COLOR
+        );
+    }
+
+    #[test]
+    fn moving_to_custom_freezes_all_four_swatches() {
+        let mut app = app_appearance();
+        settings_controller::set_theme_mode(&mut app, AppThemeMode::Light);
+        settings_controller::set_editor_text_color(&mut app, egui::Color32::RED);
+        let settings = &app.state.app_settings;
+        assert_eq!(settings.theme_mode(), AppThemeMode::Custom);
+        assert_eq!(
+            settings.editor.editor_heading_color,
+            LIGHT_EDITOR_HEADING_COLOR
+        );
+        assert_eq!(settings.editor_heading_color(), LIGHT);
+
+        // Leaving the System appearance freezes what the desktop showed.
+        let mut app = app_appearance();
+        app.state.app_settings.editor.appearance_source = EditorAppearanceSource::System;
+        let shown = app.state.app_settings.editor_heading_color();
+        assert!(shown == LIGHT || shown == DARK);
+        settings_controller::set_editor_heading_color(&mut app, egui::Color32::GREEN);
+        assert_eq!(app.state.app_settings.theme_mode(), AppThemeMode::Custom);
+        assert_eq!(
+            app.state.app_settings.editor_heading_color(),
+            egui::Color32::GREEN
+        );
+    }
+
+    #[test]
+    fn the_heading_swatch_switches_a_preset_to_custom_and_round_trips() {
+        let mut app = app_appearance();
+        settings_controller::set_theme_mode(&mut app, AppThemeMode::Dark);
+        settings_controller::set_editor_heading_color(&mut app, egui::Color32::from_rgb(1, 2, 3));
+        let settings = &app.state.app_settings;
+        assert_eq!(settings.theme_mode(), AppThemeMode::Custom);
+        let text = toml::to_string(settings).unwrap();
+        assert!(
+            text.contains("editor_heading_color = \"#010203\""),
+            "{text}"
+        );
+        let restored: AppSettings = toml::from_str(&text).unwrap();
+        assert_eq!(
+            restored.editor_heading_color(),
+            egui::Color32::from_rgb(1, 2, 3)
+        );
+    }
+
+    #[test]
+    fn a_settings_file_without_the_key_gets_the_default() {
+        let settings = parse_toml_settings("[editor]\ntheme_mode = \"custom\"\n").unwrap();
+        assert_eq!(
+            settings.editor.editor_heading_color,
+            DEFAULT_EDITOR_HEADING_COLOR
+        );
+        let settings = parse_toml_settings("[editor]\ntheme_mode = \"light\"\n").unwrap();
+        assert_eq!(settings.theme_mode(), AppThemeMode::Light);
+        assert_eq!(settings.editor_heading_color(), LIGHT);
+    }
+}

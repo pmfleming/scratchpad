@@ -156,25 +156,41 @@
         "prose",
         "store_64mib",
         "shared_views_5",
-        "tabs_10000"
+        "tabs_10000",
+        "markdown_prose",
+        "markdown_store_64mib",
+        "markdown_prose_off",
+        "markdown_store_64mib_off"
       ],
       "editor_frame_typing": [
         "prose",
         "store_64mib",
         "shared_views_5",
-        "tabs_10000"
+        "tabs_10000",
+        "markdown_prose",
+        "markdown_store_64mib",
+        "markdown_prose_off",
+        "markdown_store_64mib_off"
       ],
       "editor_frame_selection_drag": [
         "prose",
         "store_64mib",
         "shared_views_5",
-        "tabs_10000"
+        "tabs_10000",
+        "markdown_prose",
+        "markdown_store_64mib",
+        "markdown_prose_off",
+        "markdown_store_64mib_off"
       ],
       "editor_frame_resize": [
         "prose",
         "store_64mib",
         "shared_views_5",
-        "tabs_10000"
+        "tabs_10000",
+        "markdown_prose",
+        "markdown_store_64mib",
+        "markdown_prose_off",
+        "markdown_store_64mib_off"
       ]
     }
   },

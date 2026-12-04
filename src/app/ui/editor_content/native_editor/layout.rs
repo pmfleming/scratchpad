@@ -12,6 +12,7 @@ use std::io;
 use std::sync::Arc;
 
 mod display_text;
+mod markdown;
 pub(super) use display_text::DisplayTextMap;
 use display_text::{
     compose_display_maps, display_search_highlights, display_selection_highlight,
@@ -35,8 +36,38 @@ struct ViewportTextSlice<'a> {
     text: PieceTreeText<'a>,
     char_range: std::ops::Range<usize>,
     start_line: usize,
+    /// One past the last line of the slice.
+    end_line: usize,
     display_column_base: usize,
     virtual_width: Option<f32>,
+}
+
+impl ViewportTextSlice<'_> {
+    /// The Markdown part of this slice's layout cache key.
+    fn markdown_key(&self, options: TextEditOptions<'_>) -> Option<markdown::SliceKey> {
+        options.markdown?;
+        markdown::slice_key(
+            options.markdown,
+            self.start_line..self.end_line,
+            self.virtual_width.is_some(),
+        )
+    }
+
+    /// Heading ranges of this slice in display chars; empty unless `key` is set.
+    fn headings(
+        &self,
+        options: TextEditOptions<'_>,
+        key: Option<&markdown::SliceKey>,
+        display_map: Option<&DisplayTextMap>,
+    ) -> Vec<std::ops::Range<usize>> {
+        markdown::display_heading_ranges(
+            options.markdown,
+            key,
+            &self.text,
+            self.start_line,
+            display_map,
+        )
+    }
 }
 
 pub(super) fn build_editor_galley(
@@ -87,8 +118,10 @@ pub(super) fn build_editor_galley(
     let display_selection_highlight =
         display_selection_highlight(selection_highlight, display_map.as_ref());
     let wrap_width = editor_wrap_width(ui, options.word_wrap, Some(effective_viewport));
+    let markdown_key = slice.markdown_key(options);
     let cache_key = layout_cache_key(LayoutCacheKeyInput {
         revision: buffer.document_revision(),
+        markdown: markdown_key,
         char_range: slice.char_range.clone(),
         show_control_chars: buffer.show_control_chars,
         options,
@@ -112,12 +145,16 @@ pub(super) fn build_editor_galley(
         ui.fonts_mut(|fonts| fonts.layout_job((*galley.job).clone()))
     } else {
         crate::app::capacity_metrics::record_layout_cache_miss();
+        let headings = slice.headings(options, markdown_key.as_ref(), display_map.as_ref());
         let galley = highlighting::build_galley(
             ui,
             &display_slice.text,
             options,
-            &display_search_highlights,
-            display_selection_highlight,
+            highlighting::GalleyHighlights {
+                search: &display_search_highlights,
+                selection: display_selection_highlight,
+                headings: &headings,
+            },
             wrap_width,
         );
         view.layout_cache
@@ -168,6 +205,7 @@ impl ViewportTextSlice<'_> {
 
 struct LayoutCacheKeyInput<'a> {
     revision: u64,
+    markdown: Option<markdown::SliceKey>,
     char_range: std::ops::Range<usize>,
     show_control_chars: bool,
     options: TextEditOptions<'a>,
@@ -193,6 +231,7 @@ fn layout_cache_key(input: LayoutCacheKeyInput<'_>) -> LayoutCacheKey {
         selection_highlight: input.selection_highlight,
         search_highlights: input.search_highlights.clone(),
         replacement_preview_signature: input.replacement_preview_signature,
+        markdown: input.markdown,
     }
 }
 
@@ -261,6 +300,7 @@ fn viewport_text_slice(
         text,
         char_range,
         start_line,
+        end_line: end_line + 1,
         display_column_base,
         virtual_width,
     })
@@ -405,8 +445,10 @@ fn warm_nearby_layout_slices(
             slice.char_range.start,
             slice.char_range.end,
         );
+        let markdown_key = slice.markdown_key(options);
         let cache_key = layout_cache_key(LayoutCacheKeyInput {
             revision: buffer.document_revision(),
+            markdown: markdown_key,
             char_range: slice.char_range.clone(),
             show_control_chars: false,
             options,
@@ -419,12 +461,16 @@ fn warm_nearby_layout_slices(
         if view.layout_cache.get(&cache_key).is_some() {
             continue;
         }
+        let headings = slice.headings(options, markdown_key.as_ref(), None);
         let galley = highlighting::build_galley(
             ui,
             &slice.text,
             options,
-            &search_highlights,
-            None,
+            highlighting::GalleyHighlights {
+                search: &search_highlights,
+                selection: None,
+                headings: &headings,
+            },
             wrap_width,
         );
         view.layout_cache
@@ -594,5 +640,7 @@ fn editor_column_width(row_height: f32) -> f32 {
 
 #[cfg(test)]
 mod cache_tests;
+#[cfg(test)]
+mod markdown_tests;
 #[cfg(test)]
 mod tests;

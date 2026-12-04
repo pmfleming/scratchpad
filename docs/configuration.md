@@ -61,6 +61,7 @@ editor_text_color = "#ffffff"
 editor_background_color = "#15181d"
 editor_text_highlight_color = "#fff36d"
 editor_text_highlight_text_color = "#0b0f3d"
+editor_heading_color = "#689ae8"     # Markdown headings; Light preset #4376cd, Dark #689ae8
 ```
 
 With `appearance_source = "system"`, Scratchpad resolves the editor and Settings-page font,
@@ -73,10 +74,16 @@ previously saved Scratchpad values.
 
 `theme_mode = "auto"` shows the stock light or dark palette and follows the
 desktop's color scheme as it changes; `"light"` and `"dark"` fix one of them.
-`"custom"` uses `editor_text_color`, `editor_background_color` and
-`editor_text_highlight_color`, and picks the window's light or dark theme from
-the background. The color keys apply only with `"custom"`; a file that pairs a
-preset with other colors loads as `"custom"`. The older value `"system"` reads
+`"custom"` uses `editor_text_color`, `editor_background_color`,
+`editor_text_highlight_color` and `editor_heading_color`, and picks the window's
+light or dark theme from the background. `editor_heading_color` is the colour of
+Markdown headings in tabs with Markdown on (tab context menu > Markdown); the
+Light preset uses `#4376cd` and the Dark preset `#689ae8`, `"auto"` and the
+system appearance pick by how light the background is, and a settings file
+without the key gets `#689ae8`. Markdown on or off is a per-tab choice saved
+with the session, not a setting. The color keys apply only with `"custom"`; a
+file that pairs a preset with other text, background or highlight colors loads
+as `"custom"`. The older value `"system"` reads
 as `"auto"`. Colors use six-digit `#RRGGBB` notation.
 The Settings page and its menus use the resolved font, base size, text and background
 colors too. Headings and descriptions scale with the base size; controls wrap or

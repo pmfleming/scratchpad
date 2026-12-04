@@ -219,6 +219,26 @@ Display controls:
 - Editor context menu > Unicode: access reading order, control characters, and
   inserted control marks.
 
+## Markdown Headings
+
+Markdown display is off for every file, `.md` files included. Switch it on for
+one tab with tab context menu > Markdown; the row shows On or Off and acts on the
+tab's active file, like Encoding. It changes how the text is drawn, not the
+file, so it never marks the file as modified. The choice is kept with the
+session, through Save a Copy, reopening a closed tab and reloading from disk.
+
+With Markdown on, ATX headings (one to six `#` at the start of a line, after
+at most three spaces, then a space or the end of the line) are drawn in the
+Headings colour (Settings > Editor Appearance > Colors). Lines inside fenced
+code blocks (` ``` ` or `~~~`) are never coloured. The text, wrapping and caret
+positions are exactly the same as with Markdown off; selection and search
+highlights draw over the heading colour.
+
+Scratchpad finds the fenced blocks with one background pass over the file when
+Markdown is switched on, in small steps, so even a very large file stays
+responsive. Until that pass has reached a line, the line is shown as plain text.
+Switching Markdown off, or closing the tab, stops the pass.
+
 ## Search and Replace
 
 Open search with:
@@ -329,7 +349,7 @@ Tab context menu groups:
   Save All.
 - Tab list actions: hide or pin the tab list, place tabs Top/Bottom/Left/Right,
   and choose tab ordering.
-- Location actions: Encoding, Copy Path, Reveal In Explorer on Windows or Open Containing Folder on Linux.
+- Location actions: Encoding, Markdown, Copy Path, Reveal In Explorer on Windows or Open Containing Folder on Linux.
 - Close actions: Close, Close Others, Close Right or Close Down, Close Saved,
   Close All.
 
@@ -479,7 +499,8 @@ Settings are grouped into expandable cards:
   one while following the system starts a Scratchpad appearance from what is
   on screen, so only that value changes. Colors offers Auto (follows the
   desktop's light or dark scheme), Light, Dark, and Custom; editing a swatch
-  switches to Custom.
+  switches to Custom. The swatches are Text, Background, Search highlight and
+  Headings (the colour of Markdown headings, see Markdown Headings).
 - Editing: indentation style and width, and tab-character display.
 - Opening: file-open behavior, startup/session behavior, and recent files.
 - Tab Position: tab-list placement, new-tab placement, auto-hide behavior, and
@@ -519,6 +540,13 @@ workspace layout, font size, word wrap, and persisted unsaved state.
 
 Startup behavior is controlled in Settings > Opening. Choose whether Scratchpad
 continues the previous session or starts fresh.
+
+A new release can change the session format; the release notes say so. The
+first start after such an upgrade shows the incompatible-session warning, and
+**Start new session** moves the old session to a temporary backup: tabs with
+unsaved text from it do not come back. Save or export unsaved tabs before
+upgrading. Saved files and settings are not affected. The Markdown switch is one
+such change (session format 14).
 
 Clean restored files load changed disk text as one reversible **External changes
 loaded** edit. Dirty restored files keep local text, their path, identity and Now,

@@ -200,15 +200,14 @@ pub fn run_markdown_fence_index_profile(document_bytes: usize) -> MarkdownFenceP
     let app = harness.app_mut();
     let shift_edit_at_top = shift_edit_costs(app, buffer_id);
     let (marker_edit_ui_us, marker_edit_rescan) = marker_edit_cost(app, buffer_id);
-    app.cancel_markdown_fence_index(buffer_id);
+    switch_markdown(app, buffer_id, false);
 
-    // Typing last: every typed frame queues a full-file encoding check on the
-    // analysis lane (existing behaviour), which the scan then shares the lane
-    // with. Typing edits the document under the scan and nothing applies
-    // those edits to the index until Phase 3, so this build is discarded.
+    // Typing last. Typed frames keep at most one encoding check per buffer on
+    // the analysis lane, which the scan shares; each typed edit reaches the
+    // index through the document's edit log while the scan runs.
     let frames_typing_idle = frames(&mut harness, EditorFrameInteraction::Typing, IDLE_FRAMES);
     let typing_queue_drain_ms = drain_after_typing(harness.app_mut(), buffer_id);
-    assert!(harness.app_mut().start_markdown_fence_index(buffer_id));
+    assert!(switch_markdown(harness.app_mut(), buffer_id, true));
     let first_batch = Instant::now();
     while harness
         .app()
@@ -226,7 +225,7 @@ pub fn run_markdown_fence_index_profile(document_bytes: usize) -> MarkdownFenceP
         EditorFrameInteraction::Typing,
         TYPING_BUILD_FRAMES,
     );
-    harness.app_mut().cancel_markdown_fence_index(buffer_id);
+    switch_markdown(harness.app_mut(), buffer_id, false);
 
     let saturated = saturated_index();
     MarkdownFenceProfile {
@@ -264,6 +263,27 @@ fn frames(
     harness.warm_up(36);
     let samples: Vec<u128> = (0..count).map(|_| harness.run_frame().elapsed_ns).collect();
     FrameLatencySummary::from_samples(&samples)
+}
+
+/// Switches Markdown on (starting the index; false if the lane could not take
+/// the scan yet) or off (dropping it), as the tab menu does. The flag keeps
+/// the editor frames from dropping or restarting the index on their own.
+fn switch_markdown(app: &mut ScratchpadApp, buffer_id: BufferId, on: bool) -> bool {
+    if let Some(buffer) = app
+        .tab_manager
+        .tabs
+        .as_mut_slice()
+        .iter_mut()
+        .find_map(|tab| tab.buffer_by_id_mut(buffer_id))
+    {
+        buffer.markdown = on;
+    }
+    if on {
+        app.start_markdown_fence_index(buffer_id)
+    } else {
+        app.cancel_markdown_fence_index(buffer_id);
+        true
+    }
 }
 
 /// One fallible pass over the whole document, as an encoding check makes.
@@ -327,7 +347,7 @@ fn build_with_frames(
     let mut start_wait = None;
     let mut samples = Vec::new();
     while !settled(harness.app(), buffer_id) && samples.len() < max_frames {
-        if start_wait.is_none() && harness.app_mut().start_markdown_fence_index(buffer_id) {
+        if start_wait.is_none() && switch_markdown(harness.app_mut(), buffer_id, true) {
             start_wait = Some(started.elapsed());
         }
         samples.push(harness.run_frame().elapsed_ns);

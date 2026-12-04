@@ -9,7 +9,8 @@ use eframe::egui;
 
 pub use gutter::render_line_number_gutter;
 pub use native_editor::{
-    CursorRange, EditorHighlightStyle, TextEditOptions, build_layouter, render_editor_text_edit,
+    CursorRange, EditorHighlightStyle, MarkdownLayout, TextEditOptions, build_layouter,
+    render_editor_text_edit,
 };
 
 pub(crate) struct EditorContentOutcome {

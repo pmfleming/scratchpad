@@ -20,6 +20,7 @@ editor_text_color = "#ffffff"
 editor_background_color = "#15181d"
 editor_text_highlight_color = "#fff36d"
 editor_text_highlight_text_color = "#0b0f3d"
+editor_heading_color = "#689ae8"     # Markdown headings; Light preset #4376cd, Dark #689ae8
 
 [workspace]
 tab_list_position = "top"       # top, bottom, left, right
