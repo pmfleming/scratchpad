@@ -1,0 +1,397 @@
+//! The table locator: the strict grid rules, fence states, reads beyond the
+//! slice, caching (negative results included) and incremental updates.
+use super::support::{metrics_guard, scan, store_document};
+use crate::app::capacity_metrics::capacity_metrics_snapshot;
+use crate::app::domain::markdown::{
+    DocumentFences, FenceIndexStatus, GridTable, MAX_TABLE_ROWS, SliceLines,
+};
+use crate::app::domain::{CursorRange, TextDocument};
+use std::fmt::Write as _;
+use std::ops::Range;
+use std::sync::Arc;
+
+const TABLE: &str = "| Name | Value |\n|------|------:|\n| alpha | 1 |\n| beta \\| gamma | 22 |\n";
+
+fn started(document: &mut TextDocument) -> DocumentFences {
+    let mut fences = DocumentFences::start(document);
+    scan(fences.index_mut(), document, 1 << 20);
+    assert_eq!(fences.index().status(), FenceIndexStatus::Complete);
+    fences
+}
+
+fn line_count(document: &TextDocument) -> usize {
+    document.piece_tree().metrics().newlines + 1
+}
+
+/// The text of document lines `lines`, as the editor's slice holds it.
+fn slice_text(document: &TextDocument, lines: Range<usize>) -> String {
+    let tree = document.piece_tree();
+    let _pin = tree.pin_lines(lines.start..lines.end).unwrap();
+    let start = tree.line_info(lines.start).start_char;
+    let last = tree.line_info(lines.end - 1);
+    tree.extract_range(start..last.start_char + last.char_len)
+}
+
+fn lookup(
+    fences: &mut DocumentFences,
+    document: &TextDocument,
+    lines: Range<usize>,
+) -> Vec<Arc<GridTable>> {
+    let text = slice_text(document, lines.clone());
+    fences.grid_tables(
+        document.piece_tree(),
+        SliceLines {
+            text: &text,
+            first_line: lines.start,
+        },
+    )
+}
+
+/// First lines of the grid tables of the whole document.
+fn grids(text: &str) -> Vec<usize> {
+    let mut document = TextDocument::new(text.to_owned());
+    let mut fences = started(&mut document);
+    let lines = 0..line_count(&document);
+    lookup(&mut fences, &document, lines)
+        .iter()
+        .map(|table| table.first_line())
+        .collect()
+}
+
+fn table_with(rows: usize, columns: usize, cell: &str) -> String {
+    let row = |text: &str| format!("|{}\n", format!("{text}|").repeat(columns));
+    let mut table = row(cell);
+    table.push_str(&row("---"));
+    for _ in 2..rows {
+        table.push_str(&row(cell));
+    }
+    table
+}
+
+#[test]
+fn a_whole_block_of_strict_rows_is_a_grid() {
+    let _metrics = metrics_guard();
+    let text = format!("intro\n\n{TABLE}\nafter\n");
+    let mut document = TextDocument::new(text);
+    let mut fences = started(&mut document);
+    let tables = lookup(&mut fences, &document, 0..line_count(&document));
+    assert_eq!(tables.len(), 1);
+    let table = &tables[0];
+    assert_eq!(table.lines(), 2..6);
+    assert_eq!(table.columns(), 2);
+    let cells: Vec<_> = (0..2)
+        .map(|column| table.rows()[3].cell_text(column).unwrap())
+        .collect();
+    assert_eq!(
+        cells,
+        [" beta \\| gamma ", " 22 "],
+        "escaped pipes stay in a cell"
+    );
+    assert_eq!(table.rows()[2].cell_at_char(0), None, "the opening pipe");
+    assert_eq!(table.rows()[2].cell_at_char(1), Some(0));
+    assert_eq!(table.rows()[2].cell_at_char(8), Some(0), "the cell's end");
+    assert_eq!(table.rows()[2].cell_at_char(9), Some(1));
+    // At the start and end of the document, with and without a final break.
+    for text in [TABLE.to_owned(), TABLE.trim_end().to_owned()] {
+        assert_eq!(grids(&text), [0], "{text:?}");
+    }
+    // CRLF and non-ASCII.
+    let crlf = format!("x\r\n\r\n{}\r\ny\r\n", TABLE.replace('\n', "\r\n"));
+    assert_eq!(grids(&crlf), [2]);
+    assert_eq!(grids("| é | 東京 |\n|:-:|---|\n| 🙂 | x |\n"), [0]);
+    assert_eq!(grids("| a |\n|---|\n"), [0], "a header and delimiter only");
+}
+
+#[test]
+fn anything_not_proven_stays_plain_source() {
+    let _metrics = metrics_guard();
+    let cases = [
+        (
+            "ragged rows",
+            "| a | b |\n|---|---|\n| 1 | 2 | 3 |\n".to_owned(),
+        ),
+        ("no outer pipes", "a | b\n---|---\n1 | 2\n".to_owned()),
+        (
+            "one row without",
+            "| a | b |\n|---|---|\n| 1 | 2\n".to_owned(),
+        ),
+        ("leading blank", "| a |\n|---|\n  | 1 |\n".to_owned()),
+        ("trailing blank", "| a |\n|---|\n| 1 | \n".to_owned()),
+        ("no delimiter", "| a |\n| b |\n| c |\n".to_owned()),
+        ("paragraph above", format!("intro\n{TABLE}")),
+        ("text below", format!("{TABLE}more text\n")),
+        ("escaped closing pipe", "| a |\n|---|\n| 1 \\|\n".to_owned()),
+        (
+            "rows over the cap",
+            table_with(MAX_TABLE_ROWS + 1, 2, " x "),
+        ),
+        ("columns over the cap", table_with(3, 9, " x ")),
+        ("cells over the cap", table_with(51, 8, "x")),
+        ("bytes over the cap", table_with(40, 8, &"x".repeat(30))),
+    ];
+    for (name, text) in cases {
+        assert!(grids(&text).is_empty(), "{name}: {text:?}");
+    }
+    // Each cap admits a table exactly at it.
+    for text in [
+        table_with(MAX_TABLE_ROWS, 2, " x "),
+        table_with(3, 8, " x "),
+        table_with(50, 8, "x"),
+        table_with(30, 8, &"x".repeat(30)),
+    ] {
+        assert!(text.len() <= 8 * 1024);
+        assert_eq!(grids(&text), [0]);
+    }
+}
+
+#[test]
+fn a_table_inside_a_fence_opened_thousands_of_lines_earlier_is_not_a_grid() {
+    let _metrics = metrics_guard();
+    let mut text = String::from("```\n");
+    for line in 0..5_000 {
+        let _ = writeln!(text, "code {line}");
+    }
+    let _ = write!(text, "\n{TABLE}\n```\n\n{TABLE}");
+    let mut stored = store_document(&text);
+    for document in [&mut TextDocument::new(text.clone()), &mut stored.document] {
+        let mut fences = started(document);
+        let count = line_count(document);
+        let tables = lookup(&mut fences, document, count - 30..count);
+        assert_eq!(tables.len(), 1, "only the table after the fence");
+        assert_eq!(tables[0].first_line(), count - 5);
+    }
+}
+
+#[test]
+fn unknown_fence_states_and_failed_reads_leave_plain_source() {
+    let _metrics = metrics_guard();
+    // An index that has not scanned: every line unknown.
+    let mut document = TextDocument::new(TABLE.to_owned());
+    let mut fences = DocumentFences::start(&mut document);
+    assert!(lookup(&mut fences, &document, 0..line_count(&document)).is_empty());
+    scan(fences.index_mut(), &document, 1 << 20);
+    assert_eq!(
+        lookup(&mut fences, &document, 0..line_count(&document)).len(),
+        1
+    );
+
+    // A store-bound table read beyond the slice, with reads failing.
+    let text = format!("{}\n{TABLE}\nend\n", "line\n".repeat(50));
+    let mut stored = store_document(&text);
+    let mut fences = started(&mut stored.document);
+    let slice = slice_text(&stored.document, 53..56);
+    let mut control = started(&mut stored.document);
+    assert_eq!(
+        lookup(&mut control, &stored.document, 53..56).len(),
+        1,
+        "readable, the slice shows a grid"
+    );
+    stored.document.piece_tree().inject_read_failure_for_test();
+    let tables = fences.grid_tables(
+        stored.document.piece_tree(),
+        SliceLines {
+            text: &slice,
+            first_line: 53,
+        },
+    );
+    assert!(tables.is_empty());
+}
+
+#[test]
+fn blocks_crossing_the_slice_are_read_beyond_it_once() {
+    let _metrics = metrics_guard();
+    let body = numbered_rows(60);
+    let text = format!(
+        "{}\n| h | v |\n|---|---|\n{body}\n{}",
+        "prose\n".repeat(200),
+        "tail\n".repeat(200)
+    );
+    let mut stored = store_document(&text);
+    let document = &mut stored.document;
+    let mut fences = started(document);
+    let first_line = 201;
+    // A slice in the middle of the table.
+    let before = capacity_metrics_snapshot();
+    let tables = lookup(&mut fences, document, first_line + 20..first_line + 40);
+    let after = capacity_metrics_snapshot();
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].lines(), first_line..first_line + 62);
+    let reads = after.markdown_read_beyond_slice_count - before.markdown_read_beyond_slice_count;
+    assert_eq!(reads, 2, "one range read above and one below");
+    // Cached: the same and nearby slices read nothing more.
+    let before = capacity_metrics_snapshot();
+    for start in [first_line + 20, first_line + 10, first_line + 30] {
+        assert_eq!(lookup(&mut fences, document, start..start + 20).len(), 1);
+    }
+    let after = capacity_metrics_snapshot();
+    assert_eq!(
+        after.markdown_read_beyond_slice_count,
+        before.markdown_read_beyond_slice_count
+    );
+    assert_eq!(
+        after.markdown_table_locator_call_count - before.markdown_table_locator_call_count,
+        3
+    );
+}
+
+#[test]
+fn negative_results_are_cached_too() {
+    let _metrics = metrics_guard();
+    // A pipe block far over the row cap: plain source, read once.
+    let body = "| r | x |\n".repeat(400);
+    let text = format!("| h | v |\n|---|---|\n{body}\n");
+    let mut document = TextDocument::new(text);
+    let mut fences = started(&mut document);
+    assert!(lookup(&mut fences, &document, 200..230).is_empty());
+    let before = capacity_metrics_snapshot();
+    assert!(lookup(&mut fences, &document, 200..230).is_empty());
+    assert!(lookup(&mut fences, &document, 210..220).is_empty());
+    let after = capacity_metrics_snapshot();
+    assert_eq!(
+        after.markdown_read_beyond_slice_count,
+        before.markdown_read_beyond_slice_count
+    );
+    assert_eq!(after.markdown_parse_count, before.markdown_parse_count);
+}
+
+#[test]
+fn typing_in_a_cell_updates_that_row_without_reading_the_table() {
+    let _metrics = metrics_guard();
+    let body = numbered_rows(40);
+    let text = format!(
+        "{}\n| h | v |\n|---|---|\n{body}\nend\n",
+        "prose\n".repeat(100)
+    );
+    let mut stored = store_document(&text);
+    let document = &mut stored.document;
+    let mut fences = started(document);
+    let slice = 110..130;
+    assert_eq!(lookup(&mut fences, document, slice.clone()).len(), 1);
+    let at = document.piece_tree().line_lookup(120).0 + 3;
+    for (step, typed) in ["a", "b", "c"].into_iter().enumerate() {
+        document.insert_direct(at + step, typed);
+        fences.catch_up(document);
+        let before = capacity_metrics_snapshot();
+        let tables = lookup(&mut fences, document, slice.clone());
+        let after = capacity_metrics_snapshot();
+        assert_eq!(tables.len(), 1);
+        assert_eq!(
+            after.markdown_read_beyond_slice_count, before.markdown_read_beyond_slice_count,
+            "the edited row is in the slice: nothing is read beyond it"
+        );
+        assert_eq!(after.markdown_parse_count - before.markdown_parse_count, 1);
+        assert!(tables[0].rows()[19].text().starts_with("| ra"));
+    }
+    assert_eq!(
+        tables_of(&mut document.clone()),
+        lookup(&mut fences, document, 0..line_count(document))
+    );
+    // An edit that breaks the row: the table is plain source.
+    document.insert_direct(at, "|");
+    fences.catch_up(document);
+    assert!(lookup(&mut fences, document, slice).is_empty());
+}
+
+/// A fresh locator's grid tables of the whole document.
+fn tables_of(document: &mut TextDocument) -> Vec<Arc<GridTable>> {
+    let mut fences = started(document);
+    let lines = 0..line_count(document);
+    lookup(&mut fences, document, lines)
+}
+
+/// A small generator, so the edit sequence is the same on every run.
+struct Lcg(u64);
+
+impl Lcg {
+    fn below(&mut self, bound: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((self.0 >> 33) as usize) % bound.max(1)
+    }
+}
+
+const PIECES: &[&str] = &[
+    "x",
+    "|",
+    "\n",
+    "| a |",
+    "|---|",
+    "\n\n",
+    " ",
+    "\\",
+    "```\n",
+    "| 1 | 2 |\n",
+    "\n\n| h | i |\n|---|---|\n| 1 | 2 |\n\n",
+];
+
+/// After every edit of a scripted random sequence, lookups through the
+/// incrementally updated locator give what a fresh locator gives.
+#[test]
+fn incremental_updates_equal_locating_from_scratch() {
+    let _metrics = metrics_guard();
+    let block = format!("prose line\n\n{TABLE}\n| a | b |\n|---|---|\n| 1 | 2 |\n\n");
+    let text = block.repeat(12);
+    let mut random = Lcg(7);
+    let mut stored = store_document(&text);
+    for document in [&mut TextDocument::new(text.clone()), &mut stored.document] {
+        let mut fences = started(document);
+        let mut steps_with_tables = 0;
+        for step in 0..300 {
+            random_edit(document, &mut random);
+            fences.catch_up(document);
+            if fences.index().needs_scan() {
+                scan(fences.index_mut(), document, 4096);
+            }
+            let count = line_count(document);
+            let start = random.below(count);
+            let end = (start + 1 + random.below(30)).min(count);
+            let expected = tables_of(&mut document.clone());
+            let in_slice: Vec<_> = expected
+                .iter()
+                .filter(|table| table.first_line() < end && start < table.lines().end)
+                .cloned()
+                .collect();
+            let actual = lookup(&mut fences, document, start..end);
+            assert_eq!(actual, in_slice, "step {step}, lines {start}..{end}");
+            if step % 4 == 0 {
+                let actual = lookup(&mut fences, document, 0..count);
+                assert_eq!(actual, expected, "step {step}, whole document");
+            }
+            steps_with_tables += usize::from(!expected.is_empty());
+        }
+        assert!(steps_with_tables > 200, "{steps_with_tables}");
+    }
+}
+
+fn random_edit(document: &mut TextDocument, random: &mut Lcg) {
+    let len = document.piece_tree().len_chars();
+    let at = random.below(len + 1);
+    match random.below(4) {
+        0 if len > 0 => {
+            let end = (at + 1 + random.below(12)).min(len);
+            document.delete_char_range_direct(at.min(end)..end);
+        }
+        1 => {
+            let end = (at + random.below(6)).min(len);
+            let piece = PIECES[random.below(PIECES.len())].to_owned();
+            document
+                .replace_char_ranges_with_undo(
+                    &[(at..end, piece)],
+                    CursorRange::default(),
+                    CursorRange::default(),
+                )
+                .unwrap();
+        }
+        _ => document.insert_direct(at, PIECES[random.below(PIECES.len())]),
+    }
+}
+
+/// `count` body rows `| r0 | x |`, `| r1 | x |`, ...
+fn numbered_rows(count: usize) -> String {
+    (0..count).fold(String::new(), |mut rows, row| {
+        let _ = writeln!(rows, "| r{row} | x |");
+        rows
+    })
+}

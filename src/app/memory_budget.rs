@@ -22,6 +22,9 @@ pub enum BudgetCategory {
     /// An index that would exceed the cap stops growing; lines past that
     /// point stay unknown, so Markdown shows them as plain text.
     MarkdownFenceIndex,
+    /// Markdown table locators (the grid tables found in documents with
+    /// Markdown on). Under pressure a locator keeps only the tables in view.
+    MarkdownTables,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
@@ -30,6 +33,8 @@ pub struct MemoryBudgetSnapshot {
     pub layout_peak_bytes: u64,
     pub markdown_fence_index_bytes: u64,
     pub markdown_fence_index_peak_bytes: u64,
+    pub markdown_tables_bytes: u64,
+    pub markdown_tables_peak_bytes: u64,
 }
 
 /// Soft cap per category; readings above the cap should trigger eviction at
@@ -41,10 +46,16 @@ pub const LAYOUT_BUDGET_BYTES: u64 = 32 * 1024 * 1024;
 /// few hundred fence lines; 16 MiB holds about 700,000.
 pub const MARKDOWN_FENCE_INDEX_BUDGET_BYTES: u64 = 16 * 1024 * 1024;
 
+/// Cap for all Markdown table locators together: each grid table is at most
+/// 8 KiB of text, so this holds several hundred.
+pub const MARKDOWN_TABLES_BUDGET_BYTES: u64 = 8 * 1024 * 1024;
+
 static LAYOUT_BYTES: AtomicU64 = AtomicU64::new(0);
 static LAYOUT_PEAK: AtomicU64 = AtomicU64::new(0);
 static MARKDOWN_FENCE_INDEX_BYTES: AtomicU64 = AtomicU64::new(0);
 static MARKDOWN_FENCE_INDEX_PEAK: AtomicU64 = AtomicU64::new(0);
+static MARKDOWN_TABLES_BYTES: AtomicU64 = AtomicU64::new(0);
+static MARKDOWN_TABLES_PEAK: AtomicU64 = AtomicU64::new(0);
 
 fn counters(category: BudgetCategory) -> (&'static AtomicU64, &'static AtomicU64, u64) {
     match category {
@@ -53,6 +64,11 @@ fn counters(category: BudgetCategory) -> (&'static AtomicU64, &'static AtomicU64
             &MARKDOWN_FENCE_INDEX_BYTES,
             &MARKDOWN_FENCE_INDEX_PEAK,
             MARKDOWN_FENCE_INDEX_BUDGET_BYTES,
+        ),
+        BudgetCategory::MarkdownTables => (
+            &MARKDOWN_TABLES_BYTES,
+            &MARKDOWN_TABLES_PEAK,
+            MARKDOWN_TABLES_BUDGET_BYTES,
         ),
     }
 }
@@ -92,17 +108,23 @@ pub fn snapshot() -> MemoryBudgetSnapshot {
         layout_peak_bytes: LAYOUT_PEAK.load(Ordering::Relaxed),
         markdown_fence_index_bytes: MARKDOWN_FENCE_INDEX_BYTES.load(Ordering::Relaxed),
         markdown_fence_index_peak_bytes: MARKDOWN_FENCE_INDEX_PEAK.load(Ordering::Relaxed),
+        markdown_tables_bytes: MARKDOWN_TABLES_BYTES.load(Ordering::Relaxed),
+        markdown_tables_peak_bytes: MARKDOWN_TABLES_PEAK.load(Ordering::Relaxed),
     }
 }
 
-/// Resets the layout counters. The fence-index counters track live indexes,
-/// which a reset would make negative when they are dropped, so only their
-/// peak restarts from the current reading.
+/// Resets the layout counters. The Markdown counters track live indexes and
+/// locators, which a reset would make negative when they are dropped, so
+/// only their peaks restart from the current reading.
 pub fn reset() {
     LAYOUT_BYTES.store(0, Ordering::Relaxed);
     LAYOUT_PEAK.store(0, Ordering::Relaxed);
     MARKDOWN_FENCE_INDEX_PEAK.store(
         MARKDOWN_FENCE_INDEX_BYTES.load(Ordering::Relaxed),
+        Ordering::Relaxed,
+    );
+    MARKDOWN_TABLES_PEAK.store(
+        MARKDOWN_TABLES_BYTES.load(Ordering::Relaxed),
         Ordering::Relaxed,
     );
 }

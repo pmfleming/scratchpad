@@ -20,6 +20,7 @@ mod fence_line;
 mod fence_scan;
 mod line;
 mod table;
+mod table_locator;
 
 pub use document_fences::{DocumentFences, FenceCatchUp};
 pub use fence_edit::{EDIT_INSERTED_BYTES, EDIT_LINE_PROBE_CHARS, EditedSpan, FenceEdit};
@@ -31,6 +32,10 @@ pub use fence_scan::{
 };
 pub use line::{FenceChar, FenceMarker, fence_marker, heading_level};
 pub use table::{ColumnAlignment, TableCell, TableDelimiter, TableRow, table_delimiter, table_row};
+pub use table_locator::{
+    GridRow, GridTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+    SliceLines, TableLocator,
+};
 
 /// The line's text without its line ending: a trailing `\n`, then a trailing
 /// `\r`, are removed. Text after an earlier `\n` is ignored.

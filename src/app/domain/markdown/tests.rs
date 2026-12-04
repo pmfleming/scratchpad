@@ -4,3 +4,4 @@ mod line;
 mod scan;
 mod support;
 mod table;
+mod table_locator;

@@ -1,12 +1,17 @@
-//! A document's fence index, kept in step with the document's edit log.
+//! A document's Markdown state: its fence index and table locator, kept in
+//! step with the document's edit log.
 use super::FenceIndex;
+use super::table_locator::{GridTable, SliceLines, TableLocator};
 use crate::app::domain::TextDocument;
-use crate::app::domain::buffer::FenceEditsTaken;
+use crate::app::domain::buffer::{FenceEditsTaken, PieceTreeLite};
+use std::sync::Arc;
 
-/// The fence index of one document with Markdown on, and how far into the
-/// document's edit log it has caught up. See `TextDocument::take_fence_edits`.
+/// The fence index and table locator of one document with Markdown on, and
+/// how far into the document's edit log they have caught up. See
+/// `TextDocument::take_fence_edits`.
 pub struct DocumentFences {
     index: FenceIndex,
+    tables: TableLocator,
     log_token: u64,
 }
 
@@ -28,6 +33,7 @@ impl DocumentFences {
     pub fn start(document: &mut TextDocument) -> Self {
         Self {
             index: FenceIndex::new(),
+            tables: TableLocator::new(),
             log_token: document.start_fence_edit_log(),
         }
     }
@@ -41,9 +47,30 @@ impl DocumentFences {
         &mut self.index
     }
 
+    #[must_use]
+    pub fn tables(&self) -> &TableLocator {
+        &self.tables
+    }
+
+    /// The grid tables with a line in `slice`, for the document as of the
+    /// last [`Self::catch_up`]. See [`TableLocator::grid_tables`].
+    pub fn grid_tables(
+        &mut self,
+        tree: &PieceTreeLite,
+        slice: SliceLines<'_>,
+    ) -> Vec<Arc<GridTable>> {
+        self.tables.grid_tables(tree, &self.index, slice)
+    }
+
+    /// The grid table holding document line `line`, for the document as of
+    /// the last [`Self::catch_up`]. See [`TableLocator::table_at_line`].
+    pub fn table_at_line(&mut self, tree: &PieceTreeLite, line: usize) -> Option<Arc<GridTable>> {
+        self.tables.table_at_line(tree, &self.index, line)
+    }
+
     /// Applies the edits `document` logged since the last call, so the index
-    /// describes the document as it is now. O(1) when the document has not
-    /// changed.
+    /// and the table locator describe the document as it is now. O(1) when
+    /// the document has not changed.
     pub fn catch_up(&mut self, document: &mut TextDocument) -> FenceCatchUp {
         let (taken, token) = document.take_fence_edits(self.log_token);
         self.log_token = token;
@@ -54,6 +81,7 @@ impl DocumentFences {
         };
         for edit in &taken.into_edits() {
             self.index.apply_edit(edit);
+            self.tables.apply_edit(edit);
         }
         outcome
     }
