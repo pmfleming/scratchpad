@@ -1,0 +1,106 @@
+== layout, no cursor or highlights
+text: "This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapatawordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+wrap: max_width=360.00 max_rows=18446744073709551615 break_anywhere=false
+job: first_row_min_height=0.00 break_on_newline=true halign=Min justify=false round_output_to_gui=true
+section 0: bytes=ByteIndex(0)..ByteIndex(416) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+rows: 16 rect=["0.00", "0.00", "357.84", "336.00"]
+row 0: chars=0..28 newline=false pos=(0.00, 0.00) size=(302.84, 21.00)
+row 1: chars=28..58 newline=false pos=(0.00, 21.00) size=(324.84, 21.00)
+row 2: chars=58..87 newline=false pos=(0.00, 42.00) size=(314.84, 21.00)
+row 3: chars=87..119 newline=false pos=(0.00, 63.00) size=(346.84, 21.00)
+row 4: chars=119..145 newline=false pos=(0.00, 84.00) size=(281.84, 21.00)
+row 5: chars=145..177 newline=false pos=(0.00, 105.00) size=(346.84, 21.00)
+row 6: chars=177..207 newline=false pos=(0.00, 126.00) size=(324.84, 21.00)
+row 7: chars=207..230 newline=true pos=(0.00, 147.00) size=(248.84, 21.00)
+row 8: chars=231..264 newline=false pos=(0.00, 168.00) size=(356.84, 21.00)
+row 9: chars=264..297 newline=false pos=(0.00, 189.00) size=(357.84, 21.00)
+row 10: chars=297..330 newline=false pos=(0.00, 210.00) size=(357.84, 21.00)
+row 11: chars=330..332 newline=true pos=(0.00, 231.00) size=(21.84, 21.00)
+row 12: chars=333..361 newline=false pos=(0.00, 252.00) size=(335.84, 21.00)
+row 13: chars=361..394 newline=false pos=(0.00, 273.00) size=(356.84, 21.00)
+row 14: chars=394..415 newline=true pos=(0.00, 294.00) size=(227.84, 21.00)
+row 15: chars=416..416 newline=false pos=(0.00, 315.00) size=(0.00, 21.00)
+== layout, selection and search highlights
+text: "This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapatawordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+wrap: max_width=360.00 max_rows=18446744073709551615 break_anywhere=false
+job: first_row_min_height=0.00 break_on_newline=true halign=Min justify=false round_output_to_gui=true
+section 0: bytes=ByteIndex(0)..ByteIndex(1) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 1: bytes=ByteIndex(1)..ByteIndex(3) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#FF_FF_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 2: bytes=ByteIndex(3)..ByteIndex(104) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 3: bytes=ByteIndex(104)..ByteIndex(208) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#D1_D1_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 4: bytes=ByteIndex(208)..ByteIndex(413) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 5: bytes=ByteIndex(413)..ByteIndex(416) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#FF_FF_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+rows: 16 rect=["0.00", "0.00", "357.84", "336.00"]
+row 0: chars=0..28 newline=false pos=(0.00, 0.00) size=(302.84, 21.00)
+row 1: chars=28..58 newline=false pos=(0.00, 21.00) size=(324.84, 21.00)
+row 2: chars=58..87 newline=false pos=(0.00, 42.00) size=(314.84, 21.00)
+row 3: chars=87..119 newline=false pos=(0.00, 63.00) size=(346.84, 21.00)
+row 4: chars=119..145 newline=false pos=(0.00, 84.00) size=(281.84, 21.00)
+row 5: chars=145..177 newline=false pos=(0.00, 105.00) size=(346.84, 21.00)
+row 6: chars=177..207 newline=false pos=(0.00, 126.00) size=(324.84, 21.00)
+row 7: chars=207..230 newline=true pos=(0.00, 147.00) size=(248.84, 21.00)
+row 8: chars=231..264 newline=false pos=(0.00, 168.00) size=(356.84, 21.00)
+row 9: chars=264..297 newline=false pos=(0.00, 189.00) size=(357.84, 21.00)
+row 10: chars=297..330 newline=false pos=(0.00, 210.00) size=(357.84, 21.00)
+row 11: chars=330..332 newline=true pos=(0.00, 231.00) size=(21.84, 21.00)
+row 12: chars=333..361 newline=false pos=(0.00, 252.00) size=(335.84, 21.00)
+row 13: chars=361..394 newline=false pos=(0.00, 273.00) size=(356.84, 21.00)
+row 14: chars=394..415 newline=true pos=(0.00, 294.00) size=(227.84, 21.00)
+row 15: chars=416..416 newline=false pos=(0.00, 315.00) size=(0.00, 21.00)
+== carets
+caret 0: ["-1.50", "-1.50", "1.50", "22.50"]
+caret 23: ["247.50", "-1.50", "250.50", "22.50"]
+caret 46: ["193.50", "19.50", "196.50", "43.50"]
+caret 69: ["117.50", "40.50", "120.50", "64.50"]
+caret 92: ["53.50", "61.50", "56.50", "85.50"]
+caret 115: ["302.50", "61.50", "305.50", "85.50"]
+caret 138: ["204.50", "82.50", "207.50", "106.50"]
+caret 161: ["171.50", "103.50", "174.50", "127.50"]
+caret 184: ["74.50", "124.50", "77.50", "148.50"]
+caret 207: ["323.34", "124.50", "326.34", "148.50"]
+caret 230: ["247.34", "145.50", "250.34", "169.50"]
+caret 231: ["-1.50", "166.50", "1.50", "190.50"]
+caret 253: ["236.50", "166.50", "239.50", "190.50"]
+caret 276: ["128.50", "187.50", "131.50", "211.50"]
+caret 299: ["20.50", "208.50", "23.50", "232.50"]
+caret 322: ["269.50", "208.50", "272.50", "232.50"]
+caret 332: ["20.34", "229.50", "23.34", "253.50"]
+caret 333: ["-1.50", "250.50", "1.50", "274.50"]
+caret 345: ["160.50", "250.50", "163.50", "274.50"]
+caret 368: ["73.50", "271.50", "76.50", "295.50"]
+caret 391: ["323.50", "271.50", "326.50", "295.50"]
+caret 414: ["215.50", "292.50", "218.50", "316.50"]
+caret 415: ["226.34", "292.50", "229.34", "316.50"]
+caret 416: ["-1.50", "313.50", "1.50", "337.50"]
+== edit script from 230
+step 0 type: cursor=232..232 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.ab\nunbrokenrunofcharacterswithnospacesthatcannotwrapatawordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 1 tab: cursor=233..233 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.ab\t\nunbrokenrunofcharacterswithnospacesthatcannotwrapatawordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 2 enter: cursor=234..234 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.ab\t\n\nunbrokenrunofcharacterswithnospacesthatcannotwrapatawordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 3 type: cursor=237..237 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.ab\t\nx|y\nunbrokenrunofcharacterswithnospacesthatcannotwrapatawordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 4 backspace: cursor=236..236 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.ab\t\nx|\nunbrokenrunofcharacterswithnospacesthatcannotwrapatawordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 5 delete: cursor=236..236 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.ab\t\nx|unbrokenrunofcharacterswithnospacesthatcannotwrapatawordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 6 word_backspace: cursor=235..235 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.ab\t\nxunbrokenrunofcharacterswithnospacesthatcannotwrapatawordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 7 word_delete: cursor=235..235 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.ab\t\nxindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 8 paste: cursor=258..258 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.ab\t\nxpasted\n| p | q |\n# hashindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 9 home: cursor=252..252 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.ab\t\nxpasted\n| p | q |\n# hashindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 10 shift_end: cursor=252..339 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.ab\t\nxpasted\n| p | q |\n# hashindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 11 type_over_selection: cursor=253..253 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.ab\t\nxpasted\n| p | q |\nZ\n"
+step 12 shift_tab: cursor=253..253 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.ab\t\nxpasted\n| p | q |\nZ\n"
+step 13 enter: cursor=254..254 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.ab\t\nxpasted\n| p | q |\nZ\n\n"
+step 14 backspace: cursor=253..253 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.ab\t\nxpasted\n| p | q |\nZ\n"
+== edit script from 281
+step 0 type: cursor=283..283 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapaabtawordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 1 tab: cursor=284..284 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapaab\ttawordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 2 enter: cursor=285..285 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapaab\t\ntawordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 3 type: cursor=288..288 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapaab\t\nx|ytawordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 4 backspace: cursor=287..287 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapaab\t\nx|tawordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 5 delete: cursor=287..287 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapaab\t\nx|awordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 6 word_backspace: cursor=286..286 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapaab\t\nxawordboundaryandmustbreakanywhereinsteadofatspaces\n\tindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 7 word_delete: cursor=286..286 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapaab\t\nxindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 8 paste: cursor=309..309 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapaab\t\nxpasted\n| p | q |\n# hashindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 9 home: cursor=303..303 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapaab\t\nxpasted\n| p | q |\n# hashindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 10 shift_end: cursor=303..390 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapaab\t\nxpasted\n| p | q |\n# hashindented by a tab and then long enough to wrap again across the narrow pane width\n"
+step 11 type_over_selection: cursor=304..304 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapaab\t\nxpasted\n| p | q |\nZ\n"
+step 12 shift_tab: cursor=304..304 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapaab\t\nxpasted\n| p | q |\nZ\n"
+step 13 enter: cursor=305..305 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapaab\t\nxpasted\n| p | q |\nZ\n\n"
+step 14 backspace: cursor=304..304 bytes="This single logical line is deliberately long so that the editor has to wrap it across many display rows at the narrow test width, with words of different lengths, punctuation, and a pipe | in the middle to see what happens there.\nunbrokenrunofcharacterswithnospacesthatcannotwrapaab\t\nxpasted\n| p | q |\nZ\n"

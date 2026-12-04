@@ -1,0 +1,100 @@
+== layout, no cursor or highlights
+text: "Intro\n```rust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+wrap: max_width=360.00 max_rows=18446744073709551615 break_anywhere=false
+job: first_row_min_height=0.00 break_on_newline=true halign=Min justify=false round_output_to_gui=true
+section 0: bytes=ByteIndex(0)..ByteIndex(88) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+rows: 12 rect=["0.00", "0.00", "162.56", "252.00"]
+row 0: chars=0..5 newline=true pos=(0.00, 0.00) size=(54.19, 21.00)
+row 1: chars=6..13 newline=true pos=(0.00, 21.00) size=(75.84, 21.00)
+row 2: chars=14..26 newline=true pos=(0.00, 42.00) size=(130.03, 21.00)
+row 3: chars=27..36 newline=true pos=(0.00, 63.00) size=(97.53, 21.00)
+row 4: chars=37..52 newline=true pos=(0.00, 84.00) size=(162.56, 21.00)
+row 5: chars=53..56 newline=true pos=(0.00, 105.00) size=(32.50, 21.00)
+row 6: chars=57..61 newline=true pos=(0.00, 126.00) size=(43.34, 21.00)
+row 7: chars=62..65 newline=true pos=(0.00, 147.00) size=(32.50, 21.00)
+row 8: chars=66..76 newline=true pos=(0.00, 168.00) size=(108.38, 21.00)
+row 9: chars=77..81 newline=true pos=(0.00, 189.00) size=(43.34, 21.00)
+row 10: chars=82..87 newline=true pos=(0.00, 210.00) size=(54.19, 21.00)
+row 11: chars=88..88 newline=false pos=(0.00, 231.00) size=(0.00, 21.00)
+== layout, selection and search highlights
+text: "Intro\n```rust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+wrap: max_width=360.00 max_rows=18446744073709551615 break_anywhere=false
+job: first_row_min_height=0.00 break_on_newline=true halign=Min justify=false round_output_to_gui=true
+section 0: bytes=ByteIndex(0)..ByteIndex(1) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 1: bytes=ByteIndex(1)..ByteIndex(3) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#FF_FF_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 2: bytes=ByteIndex(3)..ByteIndex(22) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 3: bytes=ByteIndex(22)..ByteIndex(44) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#D1_D1_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 4: bytes=ByteIndex(44)..ByteIndex(85) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 5: bytes=ByteIndex(85)..ByteIndex(88) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#FF_FF_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+rows: 12 rect=["0.00", "0.00", "162.56", "252.00"]
+row 0: chars=0..5 newline=true pos=(0.00, 0.00) size=(54.19, 21.00)
+row 1: chars=6..13 newline=true pos=(0.00, 21.00) size=(75.84, 21.00)
+row 2: chars=14..26 newline=true pos=(0.00, 42.00) size=(130.03, 21.00)
+row 3: chars=27..36 newline=true pos=(0.00, 63.00) size=(97.53, 21.00)
+row 4: chars=37..52 newline=true pos=(0.00, 84.00) size=(162.56, 21.00)
+row 5: chars=53..56 newline=true pos=(0.00, 105.00) size=(32.50, 21.00)
+row 6: chars=57..61 newline=true pos=(0.00, 126.00) size=(43.34, 21.00)
+row 7: chars=62..65 newline=true pos=(0.00, 147.00) size=(32.50, 21.00)
+row 8: chars=66..76 newline=true pos=(0.00, 168.00) size=(108.38, 21.00)
+row 9: chars=77..81 newline=true pos=(0.00, 189.00) size=(43.34, 21.00)
+row 10: chars=82..87 newline=true pos=(0.00, 210.00) size=(54.19, 21.00)
+row 11: chars=88..88 newline=false pos=(0.00, 231.00) size=(0.00, 21.00)
+== carets
+caret 0: ["-1.50", "-1.50", "1.50", "22.50"]
+caret 5: ["52.69", "-1.50", "55.69", "22.50"]
+caret 6: ["-1.50", "19.50", "1.50", "43.50"]
+caret 13: ["74.34", "19.50", "77.34", "43.50"]
+caret 14: ["-1.50", "40.50", "1.50", "64.50"]
+caret 23: ["95.50", "40.50", "98.50", "64.50"]
+caret 26: ["128.53", "40.50", "131.53", "64.50"]
+caret 27: ["-1.50", "61.50", "1.50", "85.50"]
+caret 36: ["96.03", "61.50", "99.03", "85.50"]
+caret 37: ["-1.50", "82.50", "1.50", "106.50"]
+caret 46: ["95.50", "82.50", "98.50", "106.50"]
+caret 52: ["161.06", "82.50", "164.06", "106.50"]
+caret 53: ["-1.50", "103.50", "1.50", "127.50"]
+caret 56: ["31.00", "103.50", "34.00", "127.50"]
+caret 57: ["-1.50", "124.50", "1.50", "148.50"]
+caret 61: ["41.84", "124.50", "44.84", "148.50"]
+caret 62: ["-1.50", "145.50", "1.50", "169.50"]
+caret 65: ["31.00", "145.50", "34.00", "169.50"]
+caret 66: ["-1.50", "166.50", "1.50", "190.50"]
+caret 69: ["30.50", "166.50", "33.50", "190.50"]
+caret 76: ["106.88", "166.50", "109.88", "190.50"]
+caret 77: ["-1.50", "187.50", "1.50", "211.50"]
+caret 81: ["41.84", "187.50", "44.84", "211.50"]
+caret 82: ["-1.50", "208.50", "1.50", "232.50"]
+caret 87: ["52.69", "208.50", "55.69", "232.50"]
+caret 88: ["-1.50", "229.50", "1.50", "253.50"]
+== edit script from 5
+step 0 type: cursor=7..7 bytes="Introab\n```rust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 1 tab: cursor=8..8 bytes="Introab\t\n```rust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 2 enter: cursor=9..9 bytes="Introab\t\n\n```rust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 3 type: cursor=12..12 bytes="Introab\t\nx|y\n```rust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 4 backspace: cursor=11..11 bytes="Introab\t\nx|\n```rust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 5 delete: cursor=11..11 bytes="Introab\t\nx|```rust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 6 word_backspace: cursor=10..10 bytes="Introab\t\nx```rust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 7 word_delete: cursor=10..10 bytes="Introab\t\nxrust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 8 paste: cursor=33..33 bytes="Introab\t\nxpasted\n| p | q |\n# hashrust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 9 home: cursor=27..27 bytes="Introab\t\nxpasted\n| p | q |\n# hashrust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 10 shift_end: cursor=27..37 bytes="Introab\t\nxpasted\n| p | q |\n# hashrust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 11 type_over_selection: cursor=28..28 bytes="Introab\t\nxpasted\n| p | q |\nZ\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 12 shift_tab: cursor=28..28 bytes="Introab\t\nxpasted\n| p | q |\nZ\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 13 enter: cursor=29..29 bytes="Introab\t\nxpasted\n| p | q |\nZ\n\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 14 backspace: cursor=28..28 bytes="Introab\t\nxpasted\n| p | q |\nZ\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+== edit script from 9
+step 0 type: cursor=11..11 bytes="Intro\n```abrust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 1 tab: cursor=12..12 bytes="Intro\n```ab\trust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 2 enter: cursor=13..13 bytes="Intro\n```ab\t\nrust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 3 type: cursor=16..16 bytes="Intro\n```ab\t\nx|yrust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 4 backspace: cursor=15..15 bytes="Intro\n```ab\t\nx|rust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 5 delete: cursor=15..15 bytes="Intro\n```ab\t\nx|ust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 6 word_backspace: cursor=14..14 bytes="Intro\n```ab\t\nxust\nfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 7 word_delete: cursor=14..14 bytes="Intro\n```ab\t\nxfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 8 paste: cursor=37..37 bytes="Intro\n```ab\t\nxpasted\n| p | q |\n# hashfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 9 home: cursor=31..31 bytes="Intro\n```ab\t\nxpasted\n| p | q |\n# hashfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 10 shift_end: cursor=31..49 bytes="Intro\n```ab\t\nxpasted\n| p | q |\n# hashfn main() {}\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 11 type_over_selection: cursor=32..32 bytes="Intro\n```ab\t\nxpasted\n| p | q |\nZ\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 12 shift_tab: cursor=32..32 bytes="Intro\n```ab\t\nxpasted\n| p | q |\nZ\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 13 enter: cursor=33..33 bytes="Intro\n```ab\t\nxpasted\n| p | q |\nZ\n\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"
+step 14 backspace: cursor=32..32 bytes="Intro\n```ab\t\nxpasted\n| p | q |\nZ\n| a | b |\n# not a heading\n```\n~~~~\n```\nstill code\n~~~~\nafter\n"

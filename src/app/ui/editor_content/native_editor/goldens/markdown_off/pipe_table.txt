@@ -1,0 +1,80 @@
+== layout, no cursor or highlights
+text: "| Name | Value |\n|------|:-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+wrap: max_width=360.00 max_rows=18446744073709551615 break_anywhere=false
+job: first_row_min_height=0.00 break_on_newline=true halign=Min justify=false round_output_to_gui=true
+section 0: bytes=ByteIndex(0)..ByteIndex(98) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+rows: 7 rect=["0.00", "0.00", "227.56", "147.00"]
+row 0: chars=0..16 newline=true pos=(0.00, 0.00) size=(173.41, 21.00)
+row 1: chars=17..33 newline=true pos=(0.00, 21.00) size=(173.41, 21.00)
+row 2: chars=34..47 newline=true pos=(0.00, 42.00) size=(140.88, 21.00)
+row 3: chars=48..69 newline=true pos=(0.00, 63.00) size=(227.56, 21.00)
+row 4: chars=70..86 newline=true pos=(0.00, 84.00) size=(173.41, 21.00)
+row 5: chars=87..97 newline=true pos=(0.00, 105.00) size=(108.38, 21.00)
+row 6: chars=98..98 newline=false pos=(0.00, 126.00) size=(0.00, 21.00)
+== layout, selection and search highlights
+text: "| Name | Value |\n|------|:-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+wrap: max_width=360.00 max_rows=18446744073709551615 break_anywhere=false
+job: first_row_min_height=0.00 break_on_newline=true halign=Min justify=false round_output_to_gui=true
+section 0: bytes=ByteIndex(0)..ByteIndex(1) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 1: bytes=ByteIndex(1)..ByteIndex(3) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#FF_FF_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 2: bytes=ByteIndex(3)..ByteIndex(24) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 3: bytes=ByteIndex(24)..ByteIndex(49) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#D1_D1_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 4: bytes=ByteIndex(49)..ByteIndex(95) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 5: bytes=ByteIndex(95)..ByteIndex(98) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#FF_FF_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+rows: 7 rect=["0.00", "0.00", "227.56", "147.00"]
+row 0: chars=0..16 newline=true pos=(0.00, 0.00) size=(173.41, 21.00)
+row 1: chars=17..33 newline=true pos=(0.00, 21.00) size=(173.41, 21.00)
+row 2: chars=34..47 newline=true pos=(0.00, 42.00) size=(140.88, 21.00)
+row 3: chars=48..69 newline=true pos=(0.00, 63.00) size=(227.56, 21.00)
+row 4: chars=70..86 newline=true pos=(0.00, 84.00) size=(173.41, 21.00)
+row 5: chars=87..97 newline=true pos=(0.00, 105.00) size=(108.38, 21.00)
+row 6: chars=98..98 newline=false pos=(0.00, 126.00) size=(0.00, 21.00)
+== carets
+caret 0: ["-1.50", "-1.50", "1.50", "22.50"]
+caret 16: ["171.91", "-1.50", "174.91", "22.50"]
+caret 17: ["-1.50", "19.50", "1.50", "43.50"]
+caret 23: ["63.50", "19.50", "66.50", "43.50"]
+caret 33: ["171.91", "19.50", "174.91", "43.50"]
+caret 34: ["-1.50", "40.50", "1.50", "64.50"]
+caret 46: ["128.50", "40.50", "131.50", "64.50"]
+caret 47: ["139.38", "40.50", "142.38", "64.50"]
+caret 48: ["-1.50", "61.50", "1.50", "85.50"]
+caret 69: ["226.06", "61.50", "229.06", "85.50"]
+caret 70: ["-1.50", "82.50", "1.50", "106.50"]
+caret 86: ["171.91", "82.50", "174.91", "106.50"]
+caret 87: ["-1.50", "103.50", "1.50", "127.50"]
+caret 92: ["52.50", "103.50", "55.50", "127.50"]
+caret 97: ["106.88", "103.50", "109.88", "127.50"]
+caret 98: ["-1.50", "124.50", "1.50", "148.50"]
+== edit script from 16
+step 0 type: cursor=18..18 bytes="| Name | Value |ab\n|------|:-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 1 tab: cursor=19..19 bytes="| Name | Value |ab\t\n|------|:-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 2 enter: cursor=20..20 bytes="| Name | Value |ab\t\n\n|------|:-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 3 type: cursor=23..23 bytes="| Name | Value |ab\t\nx|y\n|------|:-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 4 backspace: cursor=22..22 bytes="| Name | Value |ab\t\nx|\n|------|:-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 5 delete: cursor=22..22 bytes="| Name | Value |ab\t\nx||------|:-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 6 word_backspace: cursor=21..21 bytes="| Name | Value |ab\t\nx|------|:-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 7 word_delete: cursor=21..21 bytes="| Name | Value |ab\t\nx| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 8 paste: cursor=44..44 bytes="| Name | Value |ab\t\nxpasted\n| p | q |\n# hash| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 9 home: cursor=38..38 bytes="| Name | Value |ab\t\nxpasted\n| p | q |\n# hash| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 10 shift_end: cursor=38..57 bytes="| Name | Value |ab\t\nxpasted\n| p | q |\n# hash| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 11 type_over_selection: cursor=39..39 bytes="| Name | Value |ab\t\nxpasted\n| p | q |\nZ\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 12 shift_tab: cursor=39..39 bytes="| Name | Value |ab\t\nxpasted\n| p | q |\nZ\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 13 enter: cursor=40..40 bytes="| Name | Value |ab\t\nxpasted\n| p | q |\nZ\n\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 14 backspace: cursor=39..39 bytes="| Name | Value |ab\t\nxpasted\n| p | q |\nZ\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+== edit script from 25
+step 0 type: cursor=27..27 bytes="| Name | Value |\n|------|ab:-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 1 tab: cursor=28..28 bytes="| Name | Value |\n|------|ab\t:-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 2 enter: cursor=29..29 bytes="| Name | Value |\n|------|ab\t\n:-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 3 type: cursor=32..32 bytes="| Name | Value |\n|------|ab\t\nx|y:-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 4 backspace: cursor=31..31 bytes="| Name | Value |\n|------|ab\t\nx|:-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 5 delete: cursor=31..31 bytes="| Name | Value |\n|------|ab\t\nx|-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 6 word_backspace: cursor=30..30 bytes="| Name | Value |\n|------|ab\t\nx-----:|\n| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 7 word_delete: cursor=30..30 bytes="| Name | Value |\n|------|ab\t\nx| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 8 paste: cursor=53..53 bytes="| Name | Value |\n|------|ab\t\nxpasted\n| p | q |\n# hash| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 9 home: cursor=47..47 bytes="| Name | Value |\n|------|ab\t\nxpasted\n| p | q |\n# hash| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 10 shift_end: cursor=47..66 bytes="| Name | Value |\n|------|ab\t\nxpasted\n| p | q |\n# hash| alpha | 1 |\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 11 type_over_selection: cursor=48..48 bytes="| Name | Value |\n|------|ab\t\nxpasted\n| p | q |\nZ\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 12 shift_tab: cursor=48..48 bytes="| Name | Value |\n|------|ab\t\nxpasted\n| p | q |\nZ\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 13 enter: cursor=49..49 bytes="| Name | Value |\n|------|ab\t\nxpasted\n| p | q |\nZ\n\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"
+step 14 backspace: cursor=48..48 bytes="| Name | Value |\n|------|ab\t\nxpasted\n| p | q |\nZ\n| beta \\| gamma | 2 |\nno | outer pipes\n| ragged |\n"

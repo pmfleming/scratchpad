@@ -1,0 +1,97 @@
+== layout, no cursor or highlights
+text: "# Title\n\nBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+wrap: max_width=360.00 max_rows=18446744073709551615 break_anywhere=false
+job: first_row_min_height=0.00 break_on_newline=true halign=Min justify=false round_output_to_gui=true
+section 0: bytes=ByteIndex(0)..ByteIndex(137) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+rows: 11 rect=["0.00", "0.00", "281.75", "231.00"]
+row 0: chars=0..7 newline=true pos=(0.00, 0.00) size=(75.84, 21.00)
+row 1: chars=8..8 newline=true pos=(0.00, 21.00) size=(0.00, 21.00)
+row 2: chars=9..35 newline=true pos=(0.00, 42.00) size=(281.75, 21.00)
+row 3: chars=36..50 newline=true pos=(0.00, 63.00) size=(151.72, 21.00)
+row 4: chars=51..72 newline=true pos=(0.00, 84.00) size=(227.56, 21.00)
+row 5: chars=73..81 newline=true pos=(0.00, 105.00) size=(86.69, 21.00)
+row 6: chars=82..102 newline=true pos=(0.00, 126.00) size=(216.75, 21.00)
+row 7: chars=103..113 newline=true pos=(0.00, 147.00) size=(108.38, 21.00)
+row 8: chars=114..134 newline=true pos=(0.00, 168.00) size=(216.75, 21.00)
+row 9: chars=135..136 newline=true pos=(0.00, 189.00) size=(10.84, 21.00)
+row 10: chars=137..137 newline=false pos=(0.00, 210.00) size=(0.00, 21.00)
+== layout, selection and search highlights
+text: "# Title\n\nBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+wrap: max_width=360.00 max_rows=18446744073709551615 break_anywhere=false
+job: first_row_min_height=0.00 break_on_newline=true halign=Min justify=false round_output_to_gui=true
+section 0: bytes=ByteIndex(0)..ByteIndex(1) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 1: bytes=ByteIndex(1)..ByteIndex(3) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#FF_FF_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 2: bytes=ByteIndex(3)..ByteIndex(34) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 3: bytes=ByteIndex(34)..ByteIndex(68) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#D1_D1_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 4: bytes=ByteIndex(68)..ByteIndex(134) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 5: bytes=ByteIndex(134)..ByteIndex(137) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#FF_FF_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+rows: 11 rect=["0.00", "0.00", "281.75", "231.00"]
+row 0: chars=0..7 newline=true pos=(0.00, 0.00) size=(75.84, 21.00)
+row 1: chars=8..8 newline=true pos=(0.00, 21.00) size=(0.00, 21.00)
+row 2: chars=9..35 newline=true pos=(0.00, 42.00) size=(281.75, 21.00)
+row 3: chars=36..50 newline=true pos=(0.00, 63.00) size=(151.72, 21.00)
+row 4: chars=51..72 newline=true pos=(0.00, 84.00) size=(227.56, 21.00)
+row 5: chars=73..81 newline=true pos=(0.00, 105.00) size=(86.69, 21.00)
+row 6: chars=82..102 newline=true pos=(0.00, 126.00) size=(216.75, 21.00)
+row 7: chars=103..113 newline=true pos=(0.00, 147.00) size=(108.38, 21.00)
+row 8: chars=114..134 newline=true pos=(0.00, 168.00) size=(216.75, 21.00)
+row 9: chars=135..136 newline=true pos=(0.00, 189.00) size=(10.84, 21.00)
+row 10: chars=137..137 newline=false pos=(0.00, 210.00) size=(0.00, 21.00)
+== carets
+caret 0: ["-1.50", "-1.50", "1.50", "22.50"]
+caret 7: ["74.34", "-1.50", "77.34", "22.50"]
+caret 8: ["-1.50", "19.50", "1.50", "43.50"]
+caret 9: ["-1.50", "40.50", "1.50", "64.50"]
+caret 23: ["149.50", "40.50", "152.50", "64.50"]
+caret 35: ["280.25", "40.50", "283.25", "64.50"]
+caret 36: ["-1.50", "61.50", "1.50", "85.50"]
+caret 46: ["106.50", "61.50", "109.50", "85.50"]
+caret 50: ["150.22", "61.50", "153.22", "85.50"]
+caret 51: ["-1.50", "82.50", "1.50", "106.50"]
+caret 69: ["193.50", "82.50", "196.50", "106.50"]
+caret 72: ["226.06", "82.50", "229.06", "106.50"]
+caret 73: ["-1.50", "103.50", "1.50", "127.50"]
+caret 81: ["85.19", "103.50", "88.19", "127.50"]
+caret 82: ["-1.50", "124.50", "1.50", "148.50"]
+caret 92: ["106.50", "124.50", "109.50", "148.50"]
+caret 102: ["215.25", "124.50", "218.25", "148.50"]
+caret 103: ["-1.50", "145.50", "1.50", "169.50"]
+caret 113: ["106.88", "145.50", "109.88", "169.50"]
+caret 114: ["-1.50", "166.50", "1.50", "190.50"]
+caret 115: ["8.50", "166.50", "11.50", "190.50"]
+caret 134: ["215.25", "166.50", "218.25", "190.50"]
+caret 135: ["-1.50", "187.50", "1.50", "211.50"]
+caret 136: ["9.34", "187.50", "12.34", "211.50"]
+caret 137: ["-1.50", "208.50", "1.50", "232.50"]
+== edit script from 7
+step 0 type: cursor=9..9 bytes="# Titleab\n\nBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 1 tab: cursor=10..10 bytes="# Titleab\t\n\nBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 2 enter: cursor=11..11 bytes="# Titleab\t\n\n\nBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 3 type: cursor=14..14 bytes="# Titleab\t\nx|y\n\nBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 4 backspace: cursor=13..13 bytes="# Titleab\t\nx|\n\nBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 5 delete: cursor=13..13 bytes="# Titleab\t\nx|\nBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 6 word_backspace: cursor=12..12 bytes="# Titleab\t\nx\nBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 7 word_delete: cursor=12..12 bytes="# Titleab\t\nxBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 8 paste: cursor=35..35 bytes="# Titleab\t\nxpasted\n| p | q |\n# hashBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 9 home: cursor=29..29 bytes="# Titleab\t\nxpasted\n| p | q |\n# hashBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 10 shift_end: cursor=29..61 bytes="# Titleab\t\nxpasted\n| p | q |\n# hashBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 11 type_over_selection: cursor=30..30 bytes="# Titleab\t\nxpasted\n| p | q |\nZ\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 12 shift_tab: cursor=30..30 bytes="# Titleab\t\nxpasted\n| p | q |\nZ\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 13 enter: cursor=31..31 bytes="# Titleab\t\nxpasted\n| p | q |\nZ\n\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 14 backspace: cursor=30..30 bytes="# Titleab\t\nxpasted\n| p | q |\nZ\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+== edit script from 8
+step 0 type: cursor=10..10 bytes="# Title\nab\nBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 1 tab: cursor=11..11 bytes="# Title\nab\t\nBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 2 enter: cursor=12..12 bytes="# Title\nab\t\n\nBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 3 type: cursor=15..15 bytes="# Title\nab\t\nx|y\nBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 4 backspace: cursor=14..14 bytes="# Title\nab\t\nx|\nBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 5 delete: cursor=14..14 bytes="# Title\nab\t\nx|Body text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 6 word_backspace: cursor=13..13 bytes="# Title\nab\t\nxBody text under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 7 word_delete: cursor=13..13 bytes="# Title\nab\t\nxtext under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 8 paste: cursor=36..36 bytes="# Title\nab\t\nxpasted\n| p | q |\n# hashtext under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 9 home: cursor=30..30 bytes="# Title\nab\t\nxpasted\n| p | q |\n# hashtext under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 10 shift_end: cursor=30..57 bytes="# Title\nab\t\nxpasted\n| p | q |\n# hashtext under the title.\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 11 type_over_selection: cursor=31..31 bytes="# Title\nab\t\nxpasted\n| p | q |\nZ\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 12 shift_tab: cursor=31..31 bytes="# Title\nab\t\nxpasted\n| p | q |\nZ\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 13 enter: cursor=32..32 bytes="# Title\nab\t\nxpasted\n| p | q |\nZ\n\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"
+step 14 backspace: cursor=31..31 bytes="# Title\nab\t\nxpasted\n| p | q |\nZ\n## Section two\n   ### Indented three\n#NoSpace\n####### seven hashes\n\\# escaped\ntext # not a heading\n#\n"

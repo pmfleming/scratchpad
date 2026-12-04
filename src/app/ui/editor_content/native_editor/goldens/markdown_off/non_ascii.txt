@@ -1,0 +1,80 @@
+== layout, no cursor or highlights
+text: "café naïve façade\nΑλφα βήτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+wrap: max_width=360.00 max_rows=18446744073709551615 break_anywhere=false
+job: first_row_min_height=0.00 break_on_newline=true halign=Min justify=false round_output_to_gui=true
+section 0: bytes=ByteIndex(0)..ByteIndex(110) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+rows: 7 rect=["0.00", "0.00", "184.22", "147.00"]
+row 0: chars=0..17 newline=true pos=(0.00, 0.00) size=(184.22, 21.00)
+row 1: chars=18..33 newline=true pos=(0.00, 21.00) size=(162.56, 21.00)
+row 2: chars=34..40 newline=true pos=(0.00, 42.00) size=(65.03, 21.00)
+row 3: chars=41..50 newline=true pos=(0.00, 63.00) size=(97.53, 21.00)
+row 4: chars=51..64 newline=true pos=(0.00, 84.00) size=(140.88, 21.00)
+row 5: chars=65..76 newline=true pos=(0.00, 105.00) size=(119.22, 21.00)
+row 6: chars=77..77 newline=false pos=(0.00, 126.00) size=(0.00, 21.00)
+== layout, selection and search highlights
+text: "café naïve façade\nΑλφα βήτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+wrap: max_width=360.00 max_rows=18446744073709551615 break_anywhere=false
+job: first_row_min_height=0.00 break_on_newline=true halign=Min justify=false round_output_to_gui=true
+section 0: bytes=ByteIndex(0)..ByteIndex(1) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 1: bytes=ByteIndex(1)..ByteIndex(3) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#FF_FF_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 2: bytes=ByteIndex(3)..ByteIndex(23) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 3: bytes=ByteIndex(23)..ByteIndex(60) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#D1_D1_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 4: bytes=ByteIndex(60)..ByteIndex(107) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 5: bytes=ByteIndex(107)..ByteIndex(110) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#FF_FF_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+rows: 7 rect=["0.00", "0.00", "184.22", "147.00"]
+row 0: chars=0..17 newline=true pos=(0.00, 0.00) size=(184.22, 21.00)
+row 1: chars=18..33 newline=true pos=(0.00, 21.00) size=(162.56, 21.00)
+row 2: chars=34..40 newline=true pos=(0.00, 42.00) size=(65.03, 21.00)
+row 3: chars=41..50 newline=true pos=(0.00, 63.00) size=(97.53, 21.00)
+row 4: chars=51..64 newline=true pos=(0.00, 84.00) size=(140.88, 21.00)
+row 5: chars=65..76 newline=true pos=(0.00, 105.00) size=(119.22, 21.00)
+row 6: chars=77..77 newline=false pos=(0.00, 126.00) size=(0.00, 21.00)
+== carets
+caret 0: ["-1.50", "-1.50", "1.50", "22.50"]
+caret 17: ["182.72", "-1.50", "185.72", "22.50"]
+caret 18: ["-1.50", "19.50", "1.50", "43.50"]
+caret 23: ["52.50", "19.50", "55.50", "43.50"]
+caret 33: ["161.06", "19.50", "164.06", "43.50"]
+caret 34: ["-1.50", "40.50", "1.50", "64.50"]
+caret 40: ["63.53", "40.50", "66.53", "64.50"]
+caret 41: ["-1.50", "61.50", "1.50", "85.50"]
+caret 46: ["52.50", "61.50", "55.50", "85.50"]
+caret 50: ["96.03", "61.50", "99.03", "85.50"]
+caret 51: ["-1.50", "82.50", "1.50", "106.50"]
+caret 64: ["139.38", "82.50", "142.38", "106.50"]
+caret 65: ["-1.50", "103.50", "1.50", "127.50"]
+caret 69: ["41.50", "103.50", "44.50", "127.50"]
+caret 76: ["117.72", "103.50", "120.72", "127.50"]
+caret 77: ["-1.50", "124.50", "1.50", "148.50"]
+== edit script from 17
+step 0 type: cursor=19..19 bytes="café naïve façadeab\nΑλφα βήτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 1 tab: cursor=20..20 bytes="café naïve façadeab\t\nΑλφα βήτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 2 enter: cursor=21..21 bytes="café naïve façadeab\t\n\nΑλφα βήτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 3 type: cursor=24..24 bytes="café naïve façadeab\t\nx|y\nΑλφα βήτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 4 backspace: cursor=23..23 bytes="café naïve façadeab\t\nx|\nΑλφα βήτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 5 delete: cursor=23..23 bytes="café naïve façadeab\t\nx|Αλφα βήτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 6 word_backspace: cursor=22..22 bytes="café naïve façadeab\t\nxΑλφα βήτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 7 word_delete: cursor=22..22 bytes="café naïve façadeab\t\nxβήτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 8 paste: cursor=45..45 bytes="café naïve façadeab\t\nxpasted\n| p | q |\n# hashβήτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 9 home: cursor=39..39 bytes="café naïve façadeab\t\nxpasted\n| p | q |\n# hashβήτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 10 shift_end: cursor=39..55 bytes="café naïve façadeab\t\nxpasted\n| p | q |\n# hashβήτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 11 type_over_selection: cursor=40..40 bytes="café naïve façadeab\t\nxpasted\n| p | q |\nZ\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 12 shift_tab: cursor=40..40 bytes="café naïve façadeab\t\nxpasted\n| p | q |\nZ\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 13 enter: cursor=41..41 bytes="café naïve façadeab\t\nxpasted\n| p | q |\nZ\n\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 14 backspace: cursor=40..40 bytes="café naïve façadeab\t\nxpasted\n| p | q |\nZ\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+== edit script from 25
+step 0 type: cursor=27..27 bytes="café naïve façade\nΑλφα βήabτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 1 tab: cursor=28..28 bytes="café naïve façade\nΑλφα βήab\tτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 2 enter: cursor=29..29 bytes="café naïve façade\nΑλφα βήab\t\nτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 3 type: cursor=32..32 bytes="café naïve façade\nΑλφα βήab\t\nx|yτα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 4 backspace: cursor=31..31 bytes="café naïve façade\nΑλφα βήab\t\nx|τα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 5 delete: cursor=31..31 bytes="café naïve façade\nΑλφα βήab\t\nx|α γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 6 word_backspace: cursor=30..30 bytes="café naïve façade\nΑλφα βήab\t\nxα γάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 7 word_delete: cursor=30..30 bytes="café naïve façade\nΑλφα βήab\t\nxγάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 8 paste: cursor=53..53 bytes="café naïve façade\nΑλφα βήab\t\nxpasted\n| p | q |\n# hashγάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 9 home: cursor=47..47 bytes="café naïve façade\nΑλφα βήab\t\nxpasted\n| p | q |\n# hashγάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 10 shift_end: cursor=47..58 bytes="café naïve façade\nΑλφα βήab\t\nxpasted\n| p | q |\n# hashγάμμα\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 11 type_over_selection: cursor=48..48 bytes="café naïve façade\nΑλφα βήab\t\nxpasted\n| p | q |\nZ\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 12 shift_tab: cursor=48..48 bytes="café naïve façade\nΑλφα βήab\t\nxpasted\n| p | q |\nZ\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 13 enter: cursor=49..49 bytes="café naïve façade\nΑλφα βήab\t\nxpasted\n| p | q |\nZ\n\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"
+step 14 backspace: cursor=48..48 bytes="café naïve façade\nΑλφα βήab\t\nxpasted\n| p | q |\nZ\n東京 タワー\n| ü | 東 |\n# Überschrift\nemoji 🙂 end\n"

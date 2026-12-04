@@ -1,0 +1,78 @@
+== layout, no cursor or highlights
+text: "Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+wrap: max_width=360.00 max_rows=18446744073709551615 break_anywhere=false
+job: first_row_min_height=0.00 break_on_newline=true halign=Min justify=false round_output_to_gui=true
+section 0: bytes=ByteIndex(0)..ByteIndex(166) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+rows: 7 rect=["0.00", "0.00", "335.84", "147.00"]
+row 0: chars=0..25 newline=false pos=(0.00, 0.00) size=(270.84, 21.00)
+row 1: chars=25..56 newline=false pos=(0.00, 21.00) size=(335.84, 21.00)
+row 2: chars=56..81 newline=true pos=(0.00, 42.00) size=(271.84, 21.00)
+row 3: chars=82..110 newline=true pos=(0.00, 63.00) size=(303.44, 21.00)
+row 4: chars=111..111 newline=true pos=(0.00, 84.00) size=(0.00, 21.00)
+row 5: chars=112..140 newline=false pos=(0.00, 105.00) size=(302.84, 21.00)
+row 6: chars=140..166 newline=false pos=(0.00, 126.00) size=(281.84, 21.00)
+== layout, selection and search highlights
+text: "Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+wrap: max_width=360.00 max_rows=18446744073709551615 break_anywhere=false
+job: first_row_min_height=0.00 break_on_newline=true halign=Min justify=false round_output_to_gui=true
+section 0: bytes=ByteIndex(0)..ByteIndex(1) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 1: bytes=ByteIndex(1)..ByteIndex(3) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#FF_FF_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 2: bytes=ByteIndex(3)..ByteIndex(41) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 3: bytes=ByteIndex(41)..ByteIndex(83) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#D1_D1_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 4: bytes=ByteIndex(83)..ByteIndex(163) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 5: bytes=ByteIndex(163)..ByteIndex(166) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#FF_FF_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+rows: 7 rect=["0.00", "0.00", "335.84", "147.00"]
+row 0: chars=0..25 newline=false pos=(0.00, 0.00) size=(270.84, 21.00)
+row 1: chars=25..56 newline=false pos=(0.00, 21.00) size=(335.84, 21.00)
+row 2: chars=56..81 newline=true pos=(0.00, 42.00) size=(271.84, 21.00)
+row 3: chars=82..110 newline=true pos=(0.00, 63.00) size=(303.44, 21.00)
+row 4: chars=111..111 newline=true pos=(0.00, 84.00) size=(0.00, 21.00)
+row 5: chars=112..140 newline=false pos=(0.00, 105.00) size=(302.84, 21.00)
+row 6: chars=140..166 newline=false pos=(0.00, 126.00) size=(281.84, 21.00)
+== carets
+caret 0: ["-1.50", "-1.50", "1.50", "22.50"]
+caret 23: ["247.50", "-1.50", "250.50", "22.50"]
+caret 46: ["225.50", "19.50", "228.50", "43.50"]
+caret 69: ["139.50", "40.50", "142.50", "64.50"]
+caret 81: ["270.34", "40.50", "273.34", "64.50"]
+caret 82: ["-1.50", "61.50", "1.50", "85.50"]
+caret 92: ["106.50", "61.50", "109.50", "85.50"]
+caret 110: ["301.94", "61.50", "304.94", "85.50"]
+caret 111: ["-1.50", "82.50", "1.50", "106.50"]
+caret 112: ["-1.50", "103.50", "1.50", "127.50"]
+caret 115: ["30.50", "103.50", "33.50", "127.50"]
+caret 138: ["279.50", "103.50", "282.50", "127.50"]
+caret 161: ["226.50", "124.50", "229.50", "148.50"]
+caret 166: ["280.34", "124.50", "283.34", "148.50"]
+== edit script from 81
+step 0 type: cursor=83..83 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.ab\nA second paragraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 1 tab: cursor=84..84 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.ab\t\nA second paragraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 2 enter: cursor=85..85 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.ab\t\n\nA second paragraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 3 type: cursor=88..88 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.ab\t\nx|y\nA second paragraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 4 backspace: cursor=87..87 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.ab\t\nx|\nA second paragraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 5 delete: cursor=87..87 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.ab\t\nx|A second paragraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 6 word_backspace: cursor=86..86 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.ab\t\nxA second paragraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 7 word_delete: cursor=86..86 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.ab\t\nxsecond paragraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 8 paste: cursor=109..109 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.ab\t\nxpasted\n| p | q |\n# hashsecond paragraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 9 home: cursor=103..103 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.ab\t\nxpasted\n| p | q |\n# hashsecond paragraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 10 shift_end: cursor=103..135 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.ab\t\nxpasted\n| p | q |\n# hashsecond paragraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 11 type_over_selection: cursor=104..104 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.ab\t\nxpasted\n| p | q |\nZ\n\nAfter a blank line, a final sentence without a newline"
+step 12 shift_tab: cursor=104..104 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.ab\t\nxpasted\n| p | q |\nZ\n\nAfter a blank line, a final sentence without a newline"
+step 13 enter: cursor=105..105 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.ab\t\nxpasted\n| p | q |\nZ\n\n\nAfter a blank line, a final sentence without a newline"
+step 14 backspace: cursor=104..104 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.ab\t\nxpasted\n| p | q |\nZ\n\nAfter a blank line, a final sentence without a newline"
+== edit script from 96
+step 0 type: cursor=98..98 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragabraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 1 tab: cursor=99..99 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragab\traph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 2 enter: cursor=100..100 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragab\t\nraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 3 type: cursor=103..103 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragab\t\nx|yraph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 4 backspace: cursor=102..102 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragab\t\nx|raph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 5 delete: cursor=102..102 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragab\t\nx|aph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 6 word_backspace: cursor=101..101 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragab\t\nxaph, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 7 word_delete: cursor=101..101 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragab\t\nx, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 8 paste: cursor=124..124 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragab\t\nxpasted\n| p | q |\n# hash, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 9 home: cursor=118..118 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragab\t\nxpasted\n| p | q |\n# hash, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 10 shift_end: cursor=118..134 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragab\t\nxpasted\n| p | q |\n# hash, shorter.\n\nAfter a blank line, a final sentence without a newline"
+step 11 type_over_selection: cursor=119..119 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragab\t\nxpasted\n| p | q |\nZ\n\nAfter a blank line, a final sentence without a newline"
+step 12 shift_tab: cursor=119..119 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragab\t\nxpasted\n| p | q |\nZ\n\nAfter a blank line, a final sentence without a newline"
+step 13 enter: cursor=120..120 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragab\t\nxpasted\n| p | q |\nZ\n\n\nAfter a blank line, a final sentence without a newline"
+step 14 backspace: cursor=119..119 bytes="Plain text with ordinary sentences that run long enough to wrap in a narrow pane.\nA second paragab\t\nxpasted\n| p | q |\nZ\n\nAfter a blank line, a final sentence without a newline"

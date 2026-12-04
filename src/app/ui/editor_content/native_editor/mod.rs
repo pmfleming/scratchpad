@@ -4,6 +4,8 @@ mod highlighting;
 pub(crate) mod history_feedback;
 mod interactions;
 mod layout;
+#[cfg(test)]
+mod markdown_off_goldens;
 mod painting;
 mod primary_selection;
 #[cfg(test)]

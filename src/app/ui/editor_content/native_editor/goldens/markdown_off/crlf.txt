@@ -1,0 +1,75 @@
+== layout, no cursor or highlights
+text: "first line\r\n# heading\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+wrap: max_width=360.00 max_rows=18446744073709551615 break_anywhere=false
+job: first_row_min_height=0.00 break_on_newline=true halign=Min justify=false round_output_to_gui=true
+section 0: bytes=ByteIndex(0)..ByteIndex(71) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+rows: 6 rect=["0.00", "0.00", "260.09", "126.00"]
+row 0: chars=0..11 newline=true pos=(0.00, 0.00) size=(119.22, 21.00)
+row 1: chars=12..22 newline=true pos=(0.00, 21.00) size=(108.38, 21.00)
+row 2: chars=23..33 newline=true pos=(0.00, 42.00) size=(108.38, 21.00)
+row 3: chars=34..44 newline=true pos=(0.00, 63.00) size=(108.38, 21.00)
+row 4: chars=45..46 newline=true pos=(0.00, 84.00) size=(10.84, 21.00)
+row 5: chars=47..71 newline=false pos=(0.00, 105.00) size=(260.09, 21.00)
+== layout, selection and search highlights
+text: "first line\r\n# heading\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+wrap: max_width=360.00 max_rows=18446744073709551615 break_anywhere=false
+job: first_row_min_height=0.00 break_on_newline=true halign=Min justify=false round_output_to_gui=true
+section 0: bytes=ByteIndex(0)..ByteIndex(1) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 1: bytes=ByteIndex(1)..ByteIndex(3) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#FF_FF_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 2: bytes=ByteIndex(3)..ByteIndex(17) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 3: bytes=ByteIndex(17)..ByteIndex(35) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#D1_D1_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 4: bytes=ByteIndex(35)..ByteIndex(68) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#FF_FF_FF_FF background=#00_00_00_00 italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+section 5: bytes=ByteIndex(68)..ByteIndex(71) leading_space=0.00 font=FontId { size: 18.0, family: Monospace } color=#00_00_00_FF background=#FF_FF_00_FF italics=false underline=Stroke { width: 0.0, color: #00_00_00_00 } strikethrough=Stroke { width: 0.0, color: #00_00_00_00 } valign=Max line_height=None extra_letter_spacing=0.00 expand_bg=1.00
+rows: 6 rect=["0.00", "0.00", "260.09", "126.00"]
+row 0: chars=0..11 newline=true pos=(0.00, 0.00) size=(119.22, 21.00)
+row 1: chars=12..22 newline=true pos=(0.00, 21.00) size=(108.38, 21.00)
+row 2: chars=23..33 newline=true pos=(0.00, 42.00) size=(108.38, 21.00)
+row 3: chars=34..44 newline=true pos=(0.00, 63.00) size=(108.38, 21.00)
+row 4: chars=45..46 newline=true pos=(0.00, 84.00) size=(10.84, 21.00)
+row 5: chars=47..71 newline=false pos=(0.00, 105.00) size=(260.09, 21.00)
+== carets
+caret 0: ["-1.50", "-1.50", "1.50", "22.50"]
+caret 10: ["106.50", "-1.50", "109.50", "22.50"]
+caret 12: ["-1.50", "19.50", "1.50", "43.50"]
+caret 21: ["95.50", "19.50", "98.50", "43.50"]
+caret 23: ["-1.50", "40.50", "1.50", "64.50"]
+caret 32: ["95.50", "40.50", "98.50", "64.50"]
+caret 34: ["-1.50", "61.50", "1.50", "85.50"]
+caret 43: ["95.50", "61.50", "98.50", "85.50"]
+caret 45: ["-1.50", "82.50", "1.50", "106.50"]
+caret 46: ["9.34", "82.50", "12.34", "106.50"]
+caret 47: ["-1.50", "103.50", "1.50", "127.50"]
+caret 69: ["236.50", "103.50", "239.50", "127.50"]
+caret 71: ["258.59", "103.50", "261.59", "127.50"]
+== edit script from 10
+step 0 type: cursor=12..12 bytes="first lineab\r\n# heading\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 1 tab: cursor=13..13 bytes="first lineab\t\r\n# heading\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 2 enter: cursor=15..15 bytes="first lineab\t\r\n\r\n# heading\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 3 type: cursor=18..18 bytes="first lineab\t\r\nx|y\r\n# heading\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 4 backspace: cursor=17..17 bytes="first lineab\t\r\nx|\r\n# heading\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 5 delete: cursor=17..17 bytes="first lineab\t\r\nx|\n# heading\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 6 word_backspace: cursor=16..16 bytes="first lineab\t\r\nx\n# heading\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 7 word_delete: cursor=16..16 bytes="first lineab\t\r\nx# heading\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 8 paste: cursor=41..41 bytes="first lineab\t\r\nxpasted\r\n| p | q |\r\n# hash# heading\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 9 home: cursor=35..35 bytes="first lineab\t\r\nxpasted\r\n| p | q |\r\n# hash# heading\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 10 shift_end: cursor=35..50 bytes="first lineab\t\r\nxpasted\r\n| p | q |\r\n# hash# heading\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 11 type_over_selection: cursor=36..36 bytes="first lineab\t\r\nxpasted\r\n| p | q |\r\nZ\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 12 shift_tab: cursor=36..36 bytes="first lineab\t\r\nxpasted\r\n| p | q |\r\nZ\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 13 enter: cursor=38..38 bytes="first lineab\t\r\nxpasted\r\n| p | q |\r\nZ\r\n\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 14 backspace: cursor=37..37 bytes="first lineab\t\r\nxpasted\r\n| p | q |\r\nZ\r\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+== edit script from 17
+step 0 type: cursor=19..19 bytes="first line\r\n# heaabding\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 1 tab: cursor=20..20 bytes="first line\r\n# heaab\tding\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 2 enter: cursor=22..22 bytes="first line\r\n# heaab\t\r\nding\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 3 type: cursor=25..25 bytes="first line\r\n# heaab\t\r\nx|yding\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 4 backspace: cursor=24..24 bytes="first line\r\n# heaab\t\r\nx|ding\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 5 delete: cursor=24..24 bytes="first line\r\n# heaab\t\r\nx|ing\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 6 word_backspace: cursor=23..23 bytes="first line\r\n# heaab\t\r\nxing\r\n| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 7 word_delete: cursor=23..23 bytes="first line\r\n# heaab\t\r\nx| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 8 paste: cursor=48..48 bytes="first line\r\n# heaab\t\r\nxpasted\r\n| p | q |\r\n# hash| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 9 home: cursor=42..42 bytes="first line\r\n# heaab\t\r\nxpasted\r\n| p | q |\r\n# hash| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 10 shift_end: cursor=42..57 bytes="first line\r\n# heaab\t\r\nxpasted\r\n| p | q |\r\n# hash| a | b |\r\n|---|---|\r\n\r\nlast line without ending"
+step 11 type_over_selection: cursor=43..43 bytes="first line\r\n# heaab\t\r\nxpasted\r\n| p | q |\r\nZ\r\n|---|---|\r\n\r\nlast line without ending"
+step 12 shift_tab: cursor=43..43 bytes="first line\r\n# heaab\t\r\nxpasted\r\n| p | q |\r\nZ\r\n|---|---|\r\n\r\nlast line without ending"
+step 13 enter: cursor=45..45 bytes="first line\r\n# heaab\t\r\nxpasted\r\n| p | q |\r\nZ\r\n\r\n|---|---|\r\n\r\nlast line without ending"
+step 14 backspace: cursor=44..44 bytes="first line\r\n# heaab\t\r\nxpasted\r\n| p | q |\r\nZ\r\r\n|---|---|\r\n\r\nlast line without ending"
