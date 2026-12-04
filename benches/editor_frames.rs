@@ -3,7 +3,9 @@
 //! over prose, a 64 MiB store-backed file, five views of one buffer and
 //! 10,000 tabs, all with Markdown off, then a Markdown document and a 64 MiB
 //! store-backed Markdown file with Markdown on and, for the overhead, the
-//! same two texts with Markdown off. One Criterion iteration is
+//! same two texts with Markdown off, and a document opening with a grid table
+//! at the caps (100×4, 50×8, 30×6) with Markdown on and off, also idle (cache
+//! hits) and cold (first display). One Criterion iteration is
 //! one frame, timed from input construction to tessellation
 //! (`scratchpad::profile::EditorFrameHarness`).
 //!
@@ -48,13 +50,22 @@ struct ScenarioReport {
 }
 
 fn bench_interaction(c: &mut Criterion, interaction: EditorFrameInteraction) {
+    let fixtures = EditorFrameFixture::ALL
+        .into_iter()
+        .chain(EditorFrameFixture::MARKDOWN)
+        .chain(EditorFrameFixture::TABLES);
+    bench_fixtures(c, interaction, fixtures);
+}
+
+fn bench_fixtures(
+    c: &mut Criterion,
+    interaction: EditorFrameInteraction,
+    fixtures: impl Iterator<Item = EditorFrameFixture>,
+) {
     let mut group = c.benchmark_group(interaction.group());
     group.sample_size(10);
     group.warm_up_time(Duration::from_secs(1));
     group.measurement_time(Duration::from_secs(4));
-    let fixtures = EditorFrameFixture::ALL
-        .into_iter()
-        .chain(EditorFrameFixture::MARKDOWN);
     for fixture in fixtures {
         let workload = EditorFrameWorkload::standard(fixture, interaction);
         // Built on first use so a Criterion filter skips unselected fixtures.
@@ -190,12 +201,32 @@ fn bench_resize(c: &mut Criterion) {
     bench_interaction(c, EditorFrameInteraction::Resize);
 }
 
+/// Cache-hit frames over the grid-table fixtures.
+fn bench_idle(c: &mut Criterion) {
+    bench_fixtures(
+        c,
+        EditorFrameInteraction::Idle,
+        EditorFrameFixture::TABLES.into_iter(),
+    );
+}
+
+/// First display of the grid-table fixtures.
+fn bench_cold(c: &mut Criterion) {
+    bench_fixtures(
+        c,
+        EditorFrameInteraction::Cold,
+        EditorFrameFixture::TABLES.into_iter(),
+    );
+}
+
 criterion_group!(
     benches,
     bench_scroll,
     bench_typing,
     bench_selection_drag,
     bench_resize,
+    bench_idle,
+    bench_cold,
     write_report
 );
 criterion_main!(benches);

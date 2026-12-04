@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum HighlightKind {
+pub(super) enum HighlightKind {
     Selection,
     SearchActive,
     SearchPassive,
@@ -29,18 +29,56 @@ struct TextHighlightRange {
     kind: HighlightKind,
 }
 
-struct HighlightLayoutStyle<'a> {
+pub(super) struct HighlightLayoutStyle<'a> {
     wrap_width: f32,
     word_wrap: bool,
     right_to_left_reading_order: bool,
-    font_id: &'a egui::FontId,
-    text_color: egui::Color32,
-    heading_color: egui::Color32,
+    pub(super) font_id: &'a egui::FontId,
+    pub(super) text_color: egui::Color32,
+    pub(super) heading_color: egui::Color32,
     highlight: EditorHighlightStyle,
     dark_mode: bool,
 }
 
+impl<'a> HighlightLayoutStyle<'a> {
+    /// The editor's style for a galley wrapped at `wrap_width`.
+    pub(super) fn new(ui: &egui::Ui, options: TextEditOptions<'a>, wrap_width: f32) -> Self {
+        Self {
+            wrap_width,
+            word_wrap: options.word_wrap,
+            right_to_left_reading_order: options.right_to_left_reading_order,
+            font_id: options.editor_font_id,
+            text_color: options.text_color,
+            heading_color: options
+                .markdown
+                .map_or(options.text_color, |markdown| markdown.style.heading_color),
+            highlight: options.highlight_style,
+            dark_mode: ui.visuals().dark_mode,
+        }
+    }
+
+    /// Text and background colour of a piece highlighted as `kind`.
+    pub(super) fn colors(&self, kind: Option<HighlightKind>) -> (egui::Color32, egui::Color32) {
+        segment_colors(kind, self)
+    }
+
+    /// The format every piece of editor text uses, coloured.
+    pub(super) fn format(
+        &self,
+        color: egui::Color32,
+        background: egui::Color32,
+    ) -> egui::TextFormat {
+        egui::TextFormat {
+            font_id: self.font_id.clone(),
+            color,
+            background,
+            ..Default::default()
+        }
+    }
+}
+
 /// The highlights of one galley, in display chars.
+#[derive(Clone)]
 pub(super) struct GalleyHighlights<'a> {
     pub(super) search: &'a SearchHighlightState,
     pub(super) selection: Option<Range<usize>>,
@@ -59,18 +97,7 @@ pub(super) fn build_galley(
     let job = layout_job_with_highlights(
         text,
         highlights,
-        HighlightLayoutStyle {
-            wrap_width,
-            word_wrap: options.word_wrap,
-            right_to_left_reading_order: options.right_to_left_reading_order,
-            font_id: options.editor_font_id,
-            text_color: options.text_color,
-            heading_color: options
-                .markdown
-                .map_or(options.text_color, |markdown| markdown.style.heading_color),
-            highlight: options.highlight_style,
-            dark_mode: ui.visuals().dark_mode,
-        },
+        HighlightLayoutStyle::new(ui, options, wrap_width),
     );
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     capacity_metrics::record_layout_job(text.len(), started_at.elapsed());
@@ -111,11 +138,7 @@ pub fn build_layouter(
     })
 }
 
-fn layout_job_with_highlights(
-    text: &str,
-    highlights: GalleyHighlights<'_>,
-    style: HighlightLayoutStyle<'_>,
-) -> egui::text::LayoutJob {
+fn empty_job(style: &HighlightLayoutStyle<'_>) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = if style.word_wrap {
         style.wrap_width
@@ -125,6 +148,86 @@ fn layout_job_with_highlights(
     if style.right_to_left_reading_order {
         job.halign = egui::Align::RIGHT;
     }
+    job
+}
+
+/// The highlight sweep of a whole slice, cut into pieces per part: what
+/// [`layout_job_with_highlights`] emits, for any char range of the text.
+pub(super) struct StyledSegments {
+    map: CharByteMap,
+    segments: Vec<(Range<usize>, Option<HighlightKind>)>,
+}
+
+impl StyledSegments {
+    pub(super) fn new(text: &str, highlights: GalleyHighlights<'_>) -> Self {
+        let map = CharByteMap::build(text);
+        let len = map.char_len();
+        let merged = merged_highlight_ranges(highlights, len);
+        let mut segments = Vec::with_capacity(merged.len() * 2 + 1);
+        if merged.is_empty() {
+            segments.push((0..len, None));
+        } else {
+            visit_highlight_segments(&merged, len, |range, kind| segments.push((range, kind)));
+        }
+        Self { map, segments }
+    }
+
+    /// The highlight pieces of `chars`, in order.
+    pub(super) fn pieces(
+        &self,
+        chars: Range<usize>,
+    ) -> impl Iterator<Item = (Range<usize>, Option<HighlightKind>)> + '_ {
+        let first = self
+            .segments
+            .partition_point(|(segment, _)| segment.end <= chars.start);
+        self.segments[first..]
+            .iter()
+            .take_while(move |(segment, _)| segment.start < chars.end)
+            .map(move |(segment, kind)| {
+                (
+                    segment.start.max(chars.start)..segment.end.min(chars.end),
+                    *kind,
+                )
+            })
+            .filter(|(piece, _)| !piece.is_empty())
+    }
+
+    pub(super) fn bytes(&self, chars: &Range<usize>) -> Range<usize> {
+        self.map.byte_offset(chars.start)..self.map.byte_offset(chars.end)
+    }
+}
+
+/// The job of an ordinary text part: the chars `chars` of `text`, exactly as
+/// [`layout_job_with_highlights`] would emit them, with an explicit empty
+/// section when the part is empty (an empty job lays out with no height).
+pub(super) fn text_part_job(
+    text: &str,
+    segments: &StyledSegments,
+    chars: Range<usize>,
+    style: &HighlightLayoutStyle<'_>,
+) -> egui::text::LayoutJob {
+    let mut job = empty_job(style);
+    for (piece, kind) in segments.pieces(chars) {
+        let (color, background) = segment_colors(kind, style);
+        let bytes = segments.bytes(&piece);
+        append_job_segment(&mut job, &text[bytes], style.font_id, color, background);
+    }
+    if job.sections.is_empty() {
+        job.sections.push(egui::text::LayoutSection {
+            leading_space: 0.0,
+            byte_range: egui::text::ByteIndex(0)..egui::text::ByteIndex(0),
+            format: style.format(style.text_color, egui::Color32::TRANSPARENT),
+        });
+    }
+    job
+}
+
+fn layout_job_with_highlights(
+    text: &str,
+    highlights: GalleyHighlights<'_>,
+    style: HighlightLayoutStyle<'_>,
+) -> egui::text::LayoutJob {
+    let mut job = empty_job(&style);
 
     let char_to_byte = CharByteMap::build(text);
     let text_char_len = char_to_byte.char_len();

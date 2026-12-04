@@ -20,6 +20,7 @@ pub(crate) use tab_manager::DisplayTabSlot;
 pub use tab_manager::{PendingAction, TabManager};
 pub(crate) use view::CaretAnimationState;
 pub use view::{
-    CursorRevealMode, EditorViewState, ImePreeditState, LayoutCacheKey, MarkdownStyle,
-    SearchHighlightState, SearchReplacementPreview, SearchReplacementPreviewEntry, ViewId,
+    CursorRevealMode, EditorViewState, ImePreeditState, LayoutCacheKey, MarkdownLayoutKey,
+    MarkdownStyle, PartedLayout, SearchHighlightState, SearchReplacementPreview,
+    SearchReplacementPreviewEntry, TableGeometry, ViewId,
 };

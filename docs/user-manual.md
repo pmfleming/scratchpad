@@ -239,6 +239,26 @@ Markdown is switched on, in small steps, so even a very large file stays
 responsive. Until that pass has reached a line, the line is shown as plain text.
 Switching Markdown off, or closing the tab, stops the pass.
 
+### Tables
+
+With Markdown on, a pipe table is drawn as a grid: its columns line up, the
+pipes and the delimiter row are replaced by grid lines, and the header row takes
+the Headings colour. The file is not changed; the text is shown as written,
+including any padding spaces. A selection or search match over a hidden pipe
+shows the pipe.
+
+Only a strict table becomes a grid:
+
+- a blank line (or the start or end of the file) above and below it;
+- a header row, then a delimiter row (`---`, `:--`, `:-:` or `--:` in each cell);
+- every row starts and ends with a pipe, with nothing before or after, and has
+  the same number of cells;
+- outside fenced code, once the background pass has reached it;
+- at most 100 rows, 8 columns, 400 cells and 8 KiB of text;
+- no wider than the pane (with word wrap off, any width).
+
+Anything else is shown as plain text.
+
 ## Search and Replace
 
 Open search with:

@@ -9,6 +9,8 @@ mod markdown_off_goldens;
 mod painting;
 mod primary_selection;
 #[cfg(test)]
+mod table_tests;
+#[cfg(test)]
 mod tests;
 mod types;
 mod word_boundary;
@@ -52,6 +54,12 @@ pub struct EditorWidgetOutcome {
 // ---------------------------------------------------------------------------
 // Public rendering entry points
 // ---------------------------------------------------------------------------
+
+/// Forgets the cached text widths grid table columns are aligned with, so
+/// the next layout measures again (first-display measurement).
+pub(crate) fn forget_table_widths() {
+    layout::forget_table_widths();
+}
 
 pub fn render_editor_text_edit(
     ui: &mut egui::Ui,
@@ -251,6 +259,7 @@ fn paint_editor_frame(
                 caret_animation: &mut view.caret_animation,
                 ime_preedit: view.ime_preedit.as_ref(),
                 replacement_preview: view.search_replacement_preview.as_ref(),
+                tables: galley_context.tables.as_deref(),
             },
         )
     } else {

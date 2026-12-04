@@ -1,0 +1,294 @@
+//! Grid tables in a laid-out slice (Markdown on).
+//!
+//! A slice that holds grid tables (see `domain::markdown::TableLocator`) is
+//! laid out in parts: runs of ordinary text at the pane's wrap width, built
+//! exactly as the plain layout would build them, and one part per table
+//! with no wrapping, so each table line is one display row by construction.
+//! The parts are joined with `Galley::concat` into the editor's one galley.
+//! The table's text stays as written and unprojected; only its colours and
+//! the gaps before its pipes differ from plain text.
+//!
+//! A slice with no grid table, or whose tables do not fit, takes the plain
+//! layout path unchanged. So does every slice with Markdown off, a display
+//! projection (visible control characters, a replace preview), a long-line
+//! window or right-to-left reading order.
+mod geometry;
+mod measure;
+mod rows;
+
+pub(in crate::app::ui::editor_content::native_editor) use geometry::{
+    caret_x, cell_rect, paint_grid,
+};
+pub(super) use measure::forget_widths;
+
+use super::super::highlighting::{
+    GalleyHighlights, HighlightLayoutStyle, StyledSegments, text_part_job,
+};
+use super::super::types::TextEditOptions;
+use crate::app::capacity_metrics;
+use crate::app::domain::PartedLayout;
+use crate::app::domain::buffer::PieceTreeLite;
+use crate::app::domain::markdown::{GridTable, SliceLines};
+use eframe::egui;
+use measure::ColumnLayout;
+use rows::{PartContext, TablePart, table_job};
+use std::ops::Range;
+use std::sync::Arc;
+use std::time::Instant;
+
+/// The grid tables of a slice of whole lines starting at document line
+/// `first_line`, or none when `eligible` is false or Markdown is off.
+pub(super) fn grid_tables(
+    options: TextEditOptions<'_>,
+    tree: &PieceTreeLite,
+    text: &str,
+    first_line: usize,
+    eligible: bool,
+) -> Vec<Arc<GridTable>> {
+    let Some(markdown) = options.markdown.filter(|_| eligible) else {
+        return Vec::new();
+    };
+    let Ok(mut fences) = markdown.fences.try_borrow_mut() else {
+        return Vec::new();
+    };
+    fences.grid_tables(tree, SliceLines { text, first_line })
+}
+
+/// Phase 4a shows a table as a grid only when it fits the pane: a wider one
+/// stays plain source (Phase 5 widens the canvas instead). With word wrap
+/// off the wrap width is infinite and every table fits.
+pub(super) fn table_fits_pane(table_width: f32, wrap_width: f32) -> bool {
+    table_width <= wrap_width
+}
+
+/// A slice to lay out in parts.
+pub(super) struct PartedRequest<'a> {
+    /// The slice's text: whole lines, the last without its line break.
+    pub(super) text: &'a str,
+    /// Document line of the slice's first line.
+    pub(super) first_line: usize,
+    pub(super) highlights: GalleyHighlights<'a>,
+    pub(super) wrap_width: f32,
+    pub(super) tables: &'a [Arc<GridTable>],
+}
+
+enum Built {
+    Parted(Arc<egui::Galley>, PartedLayout),
+    /// No grid table fits: lay the slice out as plain text.
+    NoTable,
+    /// The galley's pipes are not where the measured widths put them.
+    Misaligned,
+}
+
+/// Lays the slice out in parts. `None` when no table fits, or when the
+/// columns do not line up even with freshly measured widths; the caller
+/// then lays the slice out as plain text.
+pub(super) fn build(
+    ui: &egui::Ui,
+    options: TextEditOptions<'_>,
+    request: &PartedRequest<'_>,
+) -> Option<(Arc<egui::Galley>, PartedLayout)> {
+    if request.tables.is_empty() {
+        return None;
+    }
+    let started_at = Instant::now();
+    let built = match build_once(ui, options, request) {
+        Built::Misaligned => {
+            measure::forget_widths();
+            build_once(ui, options, request)
+        }
+        built => built,
+    };
+    capacity_metrics::record_layout_job(request.text.len(), started_at.elapsed());
+    match built {
+        Built::Parted(galley, parts) => Some((galley, parts)),
+        Built::NoTable | Built::Misaligned => None,
+    }
+}
+
+/// The cache-hit path: re-validates every part through egui's memoized
+/// layout (a font-atlas change rebuilds it) and joins them again. `None`
+/// if the columns no longer line up (the fonts changed): lay out again.
+pub(super) fn revalidate(ui: &egui::Ui, parts: &PartedLayout) -> Option<Arc<egui::Galley>> {
+    let pixels_per_point = ui.ctx().pixels_per_point();
+    let galleys: Vec<Arc<egui::Galley>> = ui.fonts_mut(|fonts| {
+        parts
+            .part_jobs
+            .iter()
+            .map(|job| fonts.layout_job((**job).clone()))
+            .collect()
+    });
+    let galley = egui::Galley::concat(Arc::clone(&parts.joined_job), &galleys, pixels_per_point);
+    if geometry::aligned(parts, &galley, pixels_per_point) {
+        Some(Arc::new(galley))
+    } else {
+        measure::forget_widths();
+        None
+    }
+}
+
+fn build_once(ui: &egui::Ui, options: TextEditOptions<'_>, request: &PartedRequest<'_>) -> Built {
+    let style = HighlightLayoutStyle::new(ui, options, request.wrap_width);
+    let fitting: Vec<(&GridTable, ColumnLayout)> = request
+        .tables
+        .iter()
+        .map(|table| (table.as_ref(), ColumnLayout::of(ui, table, style.font_id)))
+        .filter(|(_, columns)| table_fits_pane(columns.width(), request.wrap_width))
+        .collect();
+    if fitting.is_empty() {
+        return Built::NoTable;
+    }
+    let pixels_per_point = ui.ctx().pixels_per_point();
+    let segments = StyledSegments::new(request.text, request.highlights.clone());
+    let context = PartContext {
+        ui,
+        text: request.text,
+        segments: &segments,
+        style: &style,
+        pixels_per_point,
+    };
+    let lines = LineStarts::new(request.text);
+    let (part_jobs, tables) = part_jobs(&context, &lines, request.first_line, &fitting);
+    let galleys: Vec<Arc<egui::Galley>> = ui.fonts_mut(|fonts| {
+        part_jobs
+            .iter()
+            .map(|job| fonts.layout_job((**job).clone()))
+            .collect()
+    });
+    let mut joined = egui::text::LayoutJob::single_section(
+        request.text.to_owned(),
+        style.format(style.text_color, egui::Color32::TRANSPARENT),
+    );
+    joined.wrap.max_width = request.wrap_width;
+    let joined_job = Arc::new(joined);
+    let galley = egui::Galley::concat(Arc::clone(&joined_job), &galleys, pixels_per_point);
+    let parts = PartedLayout {
+        part_jobs,
+        joined_job,
+        tables: place_tables(tables, &galleys),
+    };
+    if geometry::aligned(&parts, &galley, pixels_per_point) {
+        Built::Parted(Arc::new(galley), parts)
+    } else {
+        Built::Misaligned
+    }
+}
+
+/// A table's geometry and the index of its part.
+type PartTable = (usize, crate::app::domain::TableGeometry);
+
+/// The jobs of the parts, in order, and each table's geometry. The line
+/// break between two parts belongs to neither.
+fn part_jobs(
+    context: &PartContext<'_>,
+    lines: &LineStarts,
+    first_line: usize,
+    tables: &[(&GridTable, ColumnLayout)],
+) -> (Vec<Arc<egui::text::LayoutJob>>, Vec<PartTable>) {
+    let mut jobs = Vec::with_capacity(tables.len() * 2 + 1);
+    let mut geometry = Vec::with_capacity(tables.len());
+    let mut next_line = 0;
+    for (table, columns) in tables {
+        let rows = slice_rows(table, first_line, lines.count());
+        if rows.is_empty() {
+            continue;
+        }
+        if rows.start > next_line {
+            jobs.push(Arc::new(text_job(context, lines, next_line..rows.start)));
+        }
+        let first_row = rows.start + first_line - table.first_line();
+        let part = TablePart {
+            table,
+            columns,
+            first_row,
+            row_chars: rows.clone().map(|line| lines.char_start(line)).collect(),
+        };
+        let (job, table_geometry) = table_job(context, &part);
+        geometry.push((jobs.len(), table_geometry));
+        jobs.push(Arc::new(job));
+        next_line = rows.end;
+    }
+    if next_line < lines.count() {
+        jobs.push(Arc::new(text_job(context, lines, next_line..lines.count())));
+    }
+    (jobs, geometry)
+}
+
+/// The slice lines (indices from 0) holding rows of `table`.
+fn slice_rows(table: &GridTable, first_line: usize, line_count: usize) -> Range<usize> {
+    let lines = table.lines();
+    let start = lines.start.saturating_sub(first_line).min(line_count);
+    let end = lines.end.saturating_sub(first_line).min(line_count);
+    start..end
+}
+
+fn text_job(
+    context: &PartContext<'_>,
+    lines: &LineStarts,
+    slice_lines: Range<usize>,
+) -> egui::text::LayoutJob {
+    let chars = lines.char_start(slice_lines.start)..lines.char_end(slice_lines.end - 1);
+    text_part_job(context.text, context.segments, chars, context.style)
+}
+
+/// Sets each table's first galley row from the rows of the parts before it.
+fn place_tables(
+    tables: Vec<PartTable>,
+    galleys: &[Arc<egui::Galley>],
+) -> Vec<crate::app::domain::TableGeometry> {
+    let mut first_rows = Vec::with_capacity(galleys.len());
+    let mut rows = 0;
+    for galley in galleys {
+        first_rows.push(rows);
+        rows += galley.rows.len();
+    }
+    tables
+        .into_iter()
+        .map(|(part, mut table)| {
+            table.galley_row = first_rows.get(part).copied().unwrap_or_default();
+            table
+        })
+        .collect()
+}
+
+/// The char offset where each line of the slice starts.
+struct LineStarts {
+    starts: Vec<usize>,
+    chars: usize,
+}
+
+impl LineStarts {
+    fn new(text: &str) -> Self {
+        let mut starts = vec![0];
+        let mut chars = 0;
+        for line in text.split('\n') {
+            chars += if line.is_ascii() {
+                line.len()
+            } else {
+                line.chars().count()
+            };
+            chars += 1;
+            starts.push(chars);
+        }
+        starts.pop();
+        Self {
+            starts,
+            chars: chars.saturating_sub(1),
+        }
+    }
+
+    fn count(&self) -> usize {
+        self.starts.len()
+    }
+
+    fn char_start(&self, line: usize) -> usize {
+        self.starts.get(line).copied().unwrap_or(self.chars)
+    }
+
+    /// Where line `line` ends, before its line break.
+    fn char_end(&self, line: usize) -> usize {
+        self.starts
+            .get(line + 1)
+            .map_or(self.chars, |next| next.saturating_sub(1))
+    }
+}

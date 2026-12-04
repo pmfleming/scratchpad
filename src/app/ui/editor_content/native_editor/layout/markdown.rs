@@ -7,25 +7,36 @@
 use super::super::types::MarkdownLayout;
 use super::DisplayTextMap;
 use crate::app::capacity_metrics;
-use crate::app::domain::MarkdownStyle;
-use crate::app::domain::markdown::{FenceIndex, FenceLayoutKey, FenceState, heading_level};
+use crate::app::domain::MarkdownLayoutKey;
+use crate::app::domain::markdown::{FenceIndex, FenceState, MAX_TABLE_ROWS, heading_level};
 use std::ops::Range;
 
 /// The Markdown part of a layout cache key: the style, and what the fence
 /// states of the slice's lines depend on.
-pub(super) type SliceKey = (MarkdownStyle, FenceLayoutKey);
+pub(super) type SliceKey = MarkdownLayoutKey;
 
 /// The Markdown part of a slice's layout cache key: `None` with Markdown off
 /// and for a long-line window, which starts mid-line and so cannot tell a
-/// heading from text that only looks like one.
+/// heading from text that only looks like one. A grid table in the slice
+/// may reach [`MAX_TABLE_ROWS`] lines beyond it, and its columns are aligned
+/// for one scale, so the key covers those too.
 pub(super) fn slice_key(
     markdown: Option<MarkdownLayout<'_>>,
     lines: Range<usize>,
     long_line_window: bool,
+    pixels_per_point: f32,
 ) -> Option<SliceKey> {
     let markdown = markdown.filter(|_| !long_line_window)?;
     let fences = markdown.fences.try_borrow().ok()?;
-    Some((markdown.style, fences.index().layout_key(lines)))
+    let index = fences.index();
+    let reach =
+        lines.start.saturating_sub(MAX_TABLE_ROWS)..lines.end.saturating_add(MAX_TABLE_ROWS);
+    Some(MarkdownLayoutKey {
+        style: markdown.style,
+        fences: index.layout_key(lines),
+        table_fences: index.layout_key(reach),
+        pixels_per_point_bits: pixels_per_point.to_bits(),
+    })
 }
 
 /// Heading ranges of `text` (the raw slice, starting at line `first_line`),

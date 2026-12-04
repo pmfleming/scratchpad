@@ -8,6 +8,7 @@ use crate::app::ui::widget_ids;
 use eframe::egui;
 
 pub use gutter::render_line_number_gutter;
+pub(crate) use native_editor::forget_table_widths;
 pub use native_editor::{
     CursorRange, EditorHighlightStyle, MarkdownLayout, TextEditOptions, build_layouter,
     render_editor_text_edit,

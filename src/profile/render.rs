@@ -139,6 +139,15 @@ impl UiRenderFrameHarness {
         }
     }
 
+    /// An untimed pass that draws nothing, so egui drops every galley it had
+    /// cached for earlier frames (its font atlas stays).
+    pub(super) fn run_empty_pass(&mut self) {
+        let input = self.timed_input(PROFILE_SCREEN_SIZE);
+        let mut output = self.ctx.run_ui(input, |_| {});
+        output.textures_delta.clear();
+        self.frame_index += 1;
+    }
+
     /// Run one frame outside any measurement, for setup such as focusing.
     pub(super) fn run_untimed_frame(&mut self, input: egui::RawInput) {
         let _ = self.run_with_input(input);

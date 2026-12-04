@@ -52,6 +52,11 @@ impl DocumentFences {
         &self.tables
     }
 
+    /// Forgets every table the locator found (first-display measurement).
+    pub(crate) fn forget_tables(&mut self) {
+        self.tables.clear();
+    }
+
     /// The grid tables with a line in `slice`, for the document as of the
     /// last [`Self::catch_up`]. See [`TableLocator::grid_tables`].
     pub fn grid_tables(

@@ -1,0 +1,333 @@
+//! One editor with Markdown on or off on a fresh egui context, driven with
+//! real egui events through `render_editor_text_edit`, as the goldens do.
+use super::super::{CursorRange, EditorHighlightStyle, MarkdownLayout, TextEditOptions};
+use crate::app::domain::markdown::{DocumentFences, FenceIndexStatus};
+use crate::app::domain::{BufferState, EditorViewState, MarkdownStyle, PartedLayout, TextDocument};
+use crate::app::services::chunk_store::ImportContext;
+use crate::app::services::session_store::SessionStore;
+use crate::app::ui::scrolling::DisplaySnapshot;
+use eframe::egui;
+use std::cell::RefCell;
+use std::sync::Arc;
+
+pub(super) const SCALES: [f32; 4] = [1.0, 1.25, 1.5, 2.0];
+pub(super) const HEADING: egui::Color32 = egui::Color32::from_rgb(0x68, 0x9a, 0xe8);
+pub(super) fn selection_style() -> EditorHighlightStyle {
+    EditorHighlightStyle::new(egui::Color32::YELLOW, egui::Color32::BLACK)
+}
+const SCREEN: egui::Vec2 = egui::vec2(1200.0, 900.0);
+
+/// Tests that switch Markdown on record into the global Markdown counters:
+/// hold this so the Markdown-off zero-work assertions never see the work.
+pub(super) fn metrics_guard() -> std::sync::MutexGuard<'static, ()> {
+    crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+pub(super) struct Ed {
+    pub(super) ctx: egui::Context,
+    pub(super) buffer: BufferState,
+    pub(super) view: EditorViewState,
+    /// `None` with Markdown off.
+    pub(super) fences: Option<RefCell<DocumentFences>>,
+    pub(super) font: egui::FontId,
+    pub(super) viewport: egui::Vec2,
+    pub(super) word_wrap: bool,
+    pub(super) right_to_left: bool,
+    /// The first line of the viewport.
+    pub(super) top_line: usize,
+    _store: Option<(SessionStore, tempfile::TempDir)>,
+}
+
+pub(super) struct Frame {
+    pub(super) output: egui::FullOutput,
+    pub(super) galley: Arc<egui::Galley>,
+    /// Screen position of galley-local (0, 0).
+    pub(super) origin: egui::Pos2,
+}
+
+impl Ed {
+    pub(super) fn new(text: &str, markdown: bool) -> Self {
+        let buffer = BufferState::new("table.md".to_owned(), text.to_owned(), None);
+        Self::with_buffer(buffer, markdown, None)
+    }
+
+    /// A buffer bound to a chunk store whose cache is disabled, as a file
+    /// opened from disk is.
+    pub(super) fn stored(text: &str, markdown: bool) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("table.md");
+        std::fs::write(&path, text).unwrap();
+        let session = SessionStore::new(root.path().join("session"));
+        let store = session.chunk_store_handle().unwrap();
+        let context = ImportContext {
+            store: Some(store.clone()),
+            ..Default::default()
+        };
+        let (document, _) = TextDocument::import_utf8_file(&path, 0, &context).unwrap();
+        session.flush_text_chunks().unwrap();
+        store.set_limits(0, 0);
+        let mut buffer = BufferState::new("table.md".into(), String::new(), Some(path));
+        *buffer.document_mut() = document;
+        buffer.line_count = buffer.document().piece_tree().metrics().newlines + 1;
+        assert!(buffer.document().piece_tree().store().is_some());
+        Self::with_buffer(buffer, markdown, Some((session, root)))
+    }
+
+    fn with_buffer(
+        buffer: BufferState,
+        markdown: bool,
+        store: Option<(SessionStore, tempfile::TempDir)>,
+    ) -> Self {
+        let view = EditorViewState::new(buffer.id);
+        let mut ed = Self {
+            ctx: egui::Context::default(),
+            buffer,
+            view,
+            fences: None,
+            font: egui::FontId::monospace(16.0),
+            viewport: egui::vec2(700.0, 800.0),
+            word_wrap: true,
+            right_to_left: false,
+            top_line: 0,
+            _store: store,
+        };
+        ed.set_markdown(markdown);
+        ed
+    }
+
+    /// Switches Markdown on (a fence index scanned to the end) or off.
+    pub(super) fn set_markdown(&mut self, on: bool) {
+        self.fences = on.then(|| RefCell::new(scanned(&mut self.buffer)));
+    }
+
+    /// Noto Sans Display (the default "Standard" editor font, which kerns),
+    /// Noto Sans CJK and the system colour emoji font as fallbacks.
+    pub(super) fn with_proportional_font(mut self, size: f32) -> Self {
+        let mut fonts = egui::FontDefinitions::default();
+        let mut family = Vec::new();
+        for (name, bytes) in [
+            (
+                "display",
+                &include_bytes!("../../../../../../fonts/NotoSansDisplay-Regular.ttf")[..],
+            ),
+            (
+                "cjk",
+                &include_bytes!("../../../../../../fonts/NotoSansCJKjp-Regular.otf")[..],
+            ),
+        ] {
+            fonts.font_data.insert(
+                name.to_owned(),
+                Arc::new(egui::FontData::from_static(bytes)),
+            );
+            family.push(name.to_owned());
+        }
+        if let Some(bytes) = system_emoji_font() {
+            fonts.font_data.insert(
+                "emoji".to_owned(),
+                Arc::new(egui::FontData::from_owned(bytes)),
+            );
+            family.push("emoji".to_owned());
+        }
+        fonts
+            .families
+            .insert(egui::FontFamily::Name("tables".into()), family);
+        self.ctx.set_fonts(fonts);
+        self.font = egui::FontId::new(size, egui::FontFamily::Name("tables".into()));
+        self
+    }
+
+    pub(super) fn frame(&mut self, events: Vec<egui::Event>) -> Frame {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            events,
+            ..Default::default()
+        };
+        let Self {
+            ctx,
+            buffer,
+            view,
+            fences,
+            font,
+            word_wrap,
+            right_to_left,
+            viewport,
+            top_line,
+            ..
+        } = self;
+        let mut output = ctx.run_ui(input, |ui| {
+            let row_height = ui.fonts_mut(|fonts| fonts.row_height(font));
+            let top = egui::pos2(0.0, *top_line as f32 * row_height);
+            let viewport = egui::Rect::from_min_size(top, *viewport);
+            ui.set_min_size(viewport.size());
+            ui.set_width(viewport.width());
+            let options = editor_options(font, fences.as_ref(), *word_wrap, *right_to_left);
+            super::super::render_editor_text_edit(ui, buffer, view, options, Some(viewport));
+        });
+        output.textures_delta.clear();
+        let (galley, origin) = painted_galley(&output);
+        Frame {
+            output,
+            galley,
+            origin,
+        }
+    }
+
+    /// Two frames: the second shows the settled layout.
+    pub(super) fn settle(&mut self) -> Frame {
+        let _ = self.frame(Vec::new());
+        self.frame(Vec::new())
+    }
+
+    pub(super) fn set_cursor(&mut self, cursor: CursorRange) {
+        self.view
+            .set_cursor_range_anchored(&mut self.buffer, cursor);
+    }
+
+    pub(super) fn snapshot(&self) -> &DisplaySnapshot {
+        self.view.latest_display_snapshot.as_ref().unwrap()
+    }
+
+    /// The parts of the layout drawn last; `None` for a plain layout.
+    pub(super) fn parts(&self) -> Option<Arc<PartedLayout>> {
+        self.view.layout_cache.newest_parts().cloned()
+    }
+}
+
+fn editor_options<'a>(
+    font: &'a egui::FontId,
+    fences: Option<&'a RefCell<DocumentFences>>,
+    word_wrap: bool,
+    right_to_left: bool,
+) -> TextEditOptions<'a> {
+    let mut options = TextEditOptions::new(
+        true,
+        word_wrap,
+        font,
+        egui::Color32::WHITE,
+        selection_style(),
+    );
+    options.right_to_left_reading_order = right_to_left;
+    options.markdown = fences.map(|fences| MarkdownLayout {
+        style: MarkdownStyle {
+            heading_color: HEADING,
+        },
+        fences,
+    });
+    options
+}
+
+fn scanned(buffer: &mut BufferState) -> DocumentFences {
+    let mut fences = DocumentFences::start(buffer.document_mut());
+    let mut job = fences
+        .index_mut()
+        .begin_scan(1, buffer.document().snapshot());
+    loop {
+        let step = job.step(1 << 20);
+        if let Some(batch) = step.batch {
+            fences.index_mut().apply_batch(batch);
+        }
+        if step.finished {
+            break;
+        }
+    }
+    assert_eq!(fences.index().status(), FenceIndexStatus::Complete);
+    fences
+}
+
+fn system_emoji_font() -> Option<Vec<u8>> {
+    let output = std::process::Command::new("fc-match")
+        .args(["-f", "%{file}", "emoji"])
+        .output()
+        .ok()?;
+    std::fs::read(String::from_utf8(output.stdout).ok()?.trim()).ok()
+}
+
+/// Text shapes of a frame, with their clip rectangles.
+pub(super) fn text_shapes(
+    output: &egui::FullOutput,
+) -> Vec<(egui::Rect, Arc<egui::epaint::TextShape>)> {
+    fn visit(
+        shape: &egui::Shape,
+        clip: egui::Rect,
+        out: &mut Vec<(egui::Rect, Arc<egui::epaint::TextShape>)>,
+    ) {
+        match shape {
+            egui::Shape::Text(text) => out.push((clip, Arc::new(text.clone()))),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| visit(shape, clip, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &output.shapes {
+        visit(&clipped.shape, clipped.clip_rect, &mut out);
+    }
+    out
+}
+
+fn painted_galley(output: &egui::FullOutput) -> (Arc<egui::Galley>, egui::Pos2) {
+    let shapes = text_shapes(output);
+    let (_, text) = shapes.first().unwrap();
+    (Arc::clone(&text.galley), text.pos)
+}
+
+/// Galley-local left edge and row middle of char `index`, and its row.
+pub(super) fn glyph_left(galley: &egui::Galley, index: usize) -> (usize, f32, f32) {
+    let layout = galley.layout_from_cursor(egui::text::CCursor::new(index));
+    let row = &galley.rows[layout.row];
+    (
+        layout.row,
+        row.pos.x + row.x_offset(layout.column),
+        f32::midpoint(row.min_y(), row.max_y()),
+    )
+}
+
+/// Galley-local right edge of the glyph of char `index`.
+pub(super) fn glyph_right(galley: &egui::Galley, index: usize) -> f32 {
+    let layout = galley.layout_from_cursor(egui::text::CCursor::new(index));
+    let row = &galley.rows[layout.row];
+    let glyph = &row.glyphs[layout.column.0];
+    row.pos.x + glyph.pos.x + glyph.advance_width
+}
+
+/// The galley char index where each row starts.
+pub(super) fn row_starts(galley: &egui::Galley) -> Vec<usize> {
+    let mut starts = Vec::with_capacity(galley.rows.len());
+    let mut start = 0;
+    for row in &galley.rows {
+        starts.push(start);
+        start += usize::from(row.char_count_including_newline());
+    }
+    starts
+}
+
+/// Galley x of every unescaped pipe glyph of each row that starts with one.
+pub(super) fn pipe_columns(galley: &egui::Galley) -> Vec<Vec<f32>> {
+    galley
+        .rows
+        .iter()
+        .filter(|row| row.glyphs.first().is_some_and(|glyph| glyph.chr == '|'))
+        .map(|row| {
+            let mut escaped = false;
+            let mut xs = Vec::new();
+            for glyph in &row.glyphs {
+                if glyph.chr == '|' && !escaped {
+                    xs.push(row.pos.x + glyph.pos.x);
+                }
+                escaped = glyph.chr == '\\' && !escaped;
+            }
+            xs
+        })
+        .collect()
+}
+
+/// The char index of the first `needle` in `text`.
+pub(super) fn char_index(text: &str, needle: &str) -> usize {
+    text[..text.find(needle).unwrap()].chars().count()
+}
+
+/// The line holding char `index` of `text`.
+pub(super) fn line_of(text: &str, index: usize) -> usize {
+    text.chars().take(index).filter(|ch| *ch == '\n').count()
+}

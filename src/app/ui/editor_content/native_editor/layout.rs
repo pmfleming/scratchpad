@@ -1,8 +1,8 @@
 use super::{TextEditOptions, highlighting};
 use crate::app::domain::buffer::{PieceTreeText, TextPin};
 use crate::app::domain::{
-    BufferState, EditorViewState, LayoutCacheKey, SearchHighlightState, SearchReplacementPreview,
-    ViewId,
+    BufferState, EditorViewState, LayoutCacheKey, PartedLayout, SearchHighlightState,
+    SearchReplacementPreview, ViewId,
 };
 use crate::app::services::settings_store::TabDisplayMode;
 use crate::app::ui::editor_content::extent;
@@ -11,13 +11,25 @@ use eframe::egui;
 use std::io;
 use std::sync::Arc;
 
+mod build;
 mod display_text;
 mod markdown;
+mod table;
+use build::{
+    SliceLayout, build_slice_layout, cached_layout, insert_layout, should_warm_nearby_slices,
+};
 pub(super) use display_text::DisplayTextMap;
 use display_text::{
     compose_display_maps, display_search_highlights, display_selection_highlight,
     display_text_slice, preview_text_slice,
 };
+pub(super) use table::{caret_x, cell_rect, paint_grid};
+
+/// Forgets the cached widths grid columns are measured with (first-display
+/// measurement).
+pub(super) fn forget_table_widths() {
+    table::forget_widths();
+}
 
 pub(super) struct EditorGalleyContext {
     _pin: TextPin,
@@ -29,6 +41,9 @@ pub(super) struct EditorGalleyContext {
     pub(super) slice_chars: usize,
     pub(super) display_map: Option<DisplayTextMap>,
     pub(super) tab_offsets: Vec<usize>,
+    /// The parts and table geometry of a galley joined from parts; `None`
+    /// for a plain layout (always, with Markdown off).
+    pub(super) tables: Option<Arc<PartedLayout>>,
 }
 
 struct ViewportTextSlice<'a> {
@@ -44,12 +59,17 @@ struct ViewportTextSlice<'a> {
 
 impl ViewportTextSlice<'_> {
     /// The Markdown part of this slice's layout cache key.
-    fn markdown_key(&self, options: TextEditOptions<'_>) -> Option<markdown::SliceKey> {
+    fn markdown_key(
+        &self,
+        options: TextEditOptions<'_>,
+        pixels_per_point: f32,
+    ) -> Option<markdown::SliceKey> {
         options.markdown?;
         markdown::slice_key(
             options.markdown,
             self.start_line..self.end_line,
             self.virtual_width.is_some(),
+            pixels_per_point,
         )
     }
 
@@ -118,7 +138,7 @@ pub(super) fn build_editor_galley(
     let display_selection_highlight =
         display_selection_highlight(selection_highlight, display_map.as_ref());
     let wrap_width = editor_wrap_width(ui, options.word_wrap, Some(effective_viewport));
-    let markdown_key = slice.markdown_key(options);
+    let markdown_key = slice.markdown_key(options, ui.ctx().pixels_per_point());
     let cache_key = layout_cache_key(LayoutCacheKeyInput {
         revision: buffer.document_revision(),
         markdown: markdown_key,
@@ -136,36 +156,29 @@ pub(super) fn build_editor_galley(
     view.layout_cache
         .retain_revision(buffer.document_revision());
     let cache_was_warm = !view.layout_cache.is_empty();
-    let galley = if let Some(galley) = view.layout_cache.get(&cache_key) {
-        crate::app::capacity_metrics::record_layout_cache_hit();
-        // Our cache outlives egui's font atlas. Reuse the layout job, never its
-        // mesh directly: atlas rollover and display-scale changes invalidate
-        // glyph UVs/metrics even when this pane's text and options are unchanged.
-        // egui memoizes this call and rebuilds only when its own cache requires it.
-        ui.fonts_mut(|fonts| fonts.layout_job((*galley.job).clone()))
+    let (galley, tables) = if let Some(cached) = cached_layout(ui, view, &cache_key) {
+        cached
     } else {
         crate::app::capacity_metrics::record_layout_cache_miss();
         let headings = slice.headings(options, markdown_key.as_ref(), display_map.as_ref());
-        let galley = highlighting::build_galley(
+        let built = build_slice_layout(
             ui,
-            &display_slice.text,
+            buffer,
             options,
-            highlighting::GalleyHighlights {
-                search: &display_search_highlights,
-                selection: display_selection_highlight,
-                headings: &headings,
+            SliceLayout {
+                slice: &slice,
+                text: &display_slice.text,
+                highlights: highlighting::GalleyHighlights {
+                    search: &display_search_highlights,
+                    selection: display_selection_highlight,
+                    headings: &headings,
+                },
+                wrap_width,
+                tables_eligible: !buffer.show_control_chars && display_map.is_none(),
             },
-            wrap_width,
         );
-        view.layout_cache
-            .insert(cache_key, galley.clone(), display_slice.text.len());
-        if options.warm_layout_cache
-            && cache_was_warm
-            && !buffer.show_control_chars
-            && !crate::app::memory_budget::over_budget(
-                crate::app::memory_budget::BudgetCategory::Layout,
-            )
-        {
+        insert_layout(view, cache_key, &built, display_slice.text.len());
+        if should_warm_nearby_slices(options, cache_was_warm, buffer) {
             warm_nearby_layout_slices(
                 ui,
                 buffer,
@@ -176,15 +189,16 @@ pub(super) fn build_editor_galley(
                 slice.char_range.clone(),
             );
         }
-        galley
+        built
     };
-    Ok(slice.into_context(galley, display_map, tab_offsets))
+    Ok(slice.into_context(galley, tables, display_map, tab_offsets))
 }
 
 impl ViewportTextSlice<'_> {
     fn into_context(
         self,
         galley: Arc<egui::Galley>,
+        tables: Option<Arc<PartedLayout>>,
         display_map: Option<DisplayTextMap>,
         tab_offsets: Vec<usize>,
     ) -> EditorGalleyContext {
@@ -199,6 +213,7 @@ impl ViewportTextSlice<'_> {
             slice_chars,
             display_map,
             tab_offsets,
+            tables,
         }
     }
 }
@@ -445,7 +460,7 @@ fn warm_nearby_layout_slices(
             slice.char_range.start,
             slice.char_range.end,
         );
-        let markdown_key = slice.markdown_key(options);
+        let markdown_key = slice.markdown_key(options, ui.ctx().pixels_per_point());
         let cache_key = layout_cache_key(LayoutCacheKeyInput {
             revision: buffer.document_revision(),
             markdown: markdown_key,
@@ -462,19 +477,24 @@ fn warm_nearby_layout_slices(
             continue;
         }
         let headings = slice.headings(options, markdown_key.as_ref(), None);
-        let galley = highlighting::build_galley(
+        // The same layout the main path builds for this slice, parts and all.
+        let built = build_slice_layout(
             ui,
-            &slice.text,
+            buffer,
             options,
-            highlighting::GalleyHighlights {
-                search: &search_highlights,
-                selection: None,
-                headings: &headings,
+            SliceLayout {
+                slice: &slice,
+                text: &slice.text,
+                highlights: highlighting::GalleyHighlights {
+                    search: &search_highlights,
+                    selection: None,
+                    headings: &headings,
+                },
+                wrap_width,
+                tables_eligible: true,
             },
-            wrap_width,
         );
-        view.layout_cache
-            .insert(cache_key, galley, slice.text.len());
+        insert_layout(view, cache_key, &built, slice.text.len());
     }
 }
 

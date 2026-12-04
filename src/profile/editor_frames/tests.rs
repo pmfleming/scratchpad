@@ -163,3 +163,74 @@ fn markdown_fixtures_colour_headings_and_keep_the_index_current() {
         }
     }
 }
+
+/// The grid-table fixtures measure what they claim: the table is within the
+/// caps and drawn as a grid in every interaction (with Markdown off, never),
+/// typing edits the line below the table, and cold frames miss every cache.
+#[test]
+fn table_fixtures_draw_a_grid_at_the_caps() {
+    use crate::app::capacity_metrics::capacity_metrics_snapshot;
+    let _guard = crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for fixture in EditorFrameFixture::TABLES {
+        let (EditorFrameFixture::MarkdownTable(shape)
+        | EditorFrameFixture::MarkdownTableOff(shape)) = fixture
+        else {
+            continue;
+        };
+        let (rows, columns, _) = shape.dimensions();
+        assert!(shape.table().len() <= 8 * 1024 && rows * columns <= 400);
+        for interaction in [
+            EditorFrameInteraction::Idle,
+            EditorFrameInteraction::Scroll,
+            EditorFrameInteraction::Typing,
+            EditorFrameInteraction::Resize,
+            EditorFrameInteraction::Cold,
+        ] {
+            let mut harness = small(fixture, interaction);
+            let before = capacity_metrics_snapshot();
+            harness.warm_up(TYPING_SCRIPT.len());
+            let after = capacity_metrics_snapshot();
+            let view = active_view(harness.app());
+            let parts = view.layout_cache.newest_parts();
+            if !fixture.markdown() {
+                assert!(parts.is_none(), "{fixture:?} {interaction:?}");
+                continue;
+            }
+            if interaction == EditorFrameInteraction::Scroll {
+                continue; // the wheel may have scrolled the table out of the slice
+            }
+            let parts = parts.unwrap_or_else(|| panic!("{fixture:?} {interaction:?}: a grid"));
+            assert_eq!(
+                parts.tables[0].table_rows, rows,
+                "{fixture:?} {interaction:?}"
+            );
+            if interaction == EditorFrameInteraction::Cold {
+                let misses = after.layout_cache_miss_count - before.layout_cache_miss_count;
+                assert!(
+                    misses >= TYPING_SCRIPT.len() as u64,
+                    "{fixture:?}: every frame misses"
+                );
+                assert!(
+                    after.markdown_cell_width_measurement_count
+                        > before.markdown_cell_width_measurement_count
+                );
+            }
+            if interaction == EditorFrameInteraction::Typing {
+                let cursor = view.cursor_range.expect("caret").primary.index;
+                let tab = harness.app().tab_manager.active_tab().expect("tab");
+                let line = tab
+                    .active_buffer()
+                    .document()
+                    .piece_tree()
+                    .line_index_at_offset(cursor);
+                assert_eq!(
+                    line,
+                    shape.line_below(),
+                    "{fixture:?}: typing next to the table"
+                );
+            }
+        }
+    }
+}

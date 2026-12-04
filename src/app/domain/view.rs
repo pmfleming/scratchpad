@@ -1,6 +1,7 @@
 mod anchors;
 mod caret_animation;
 mod layout_cache;
+mod parted_layout;
 mod search;
 mod zoom;
 pub use zoom::{MAX_ZOOM_FACTOR, MIN_ZOOM_FACTOR, default_zoom_factor};
@@ -10,7 +11,8 @@ use self::anchors::{
     sync_optional_cursor_anchor_range, take_cursor_anchors, take_search_anchors,
 };
 pub(crate) use caret_animation::CaretAnimationState;
-pub use layout_cache::{LayoutCache, LayoutCacheKey, MarkdownStyle};
+pub use layout_cache::{LayoutCache, LayoutCacheKey, MarkdownLayoutKey, MarkdownStyle};
+pub use parted_layout::{PartedLayout, TableGeometry};
 
 use crate::app::domain::BufferId;
 use crate::app::domain::CursorRange;

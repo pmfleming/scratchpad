@@ -1,4 +1,5 @@
 use super::SearchHighlightState;
+use super::parted_layout::PartedLayout;
 use crate::app::domain::markdown::FenceLayoutKey;
 use eframe::egui;
 use std::collections::VecDeque;
@@ -21,9 +22,20 @@ pub struct LayoutCacheKey {
     pub search_highlights: SearchHighlightState,
     pub replacement_preview_signature: u64,
     /// `None` with Markdown off (and for slices Markdown does not colour).
-    /// Otherwise the style and what the fence states of the slice depend on,
-    /// so scan progress elsewhere in the document keeps the entry.
-    pub markdown: Option<(MarkdownStyle, FenceLayoutKey)>,
+    pub markdown: Option<MarkdownLayoutKey>,
+}
+
+/// What a Markdown layout of a slice depends on besides its text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MarkdownLayoutKey {
+    pub style: MarkdownStyle,
+    /// What the fence states of the slice's lines depend on, so scan progress
+    /// elsewhere in the document keeps the entry.
+    pub fences: FenceLayoutKey,
+    /// The same for every line a grid table in the slice could reach.
+    pub table_fences: FenceLayoutKey,
+    /// Grid columns are aligned for one scale.
+    pub pixels_per_point_bits: u32,
 }
 
 /// How Markdown is drawn in a view.
@@ -37,6 +49,8 @@ pub struct LayoutCacheEntry {
     pub key: LayoutCacheKey,
     pub galley: Arc<egui::Galley>,
     pub input_bytes: usize,
+    /// The parts of a galley joined from parts (a slice with grid tables).
+    pub parts: Option<Arc<PartedLayout>>,
 }
 
 #[derive(Clone, Default)]
@@ -56,14 +70,32 @@ impl LayoutCache {
     }
 
     pub fn get(&mut self, key: &LayoutCacheKey) -> Option<Arc<egui::Galley>> {
+        self.get_with_parts(key).map(|(galley, _)| galley)
+    }
+
+    /// The cached galley and, for a galley joined from parts, its parts.
+    pub fn get_with_parts(
+        &mut self,
+        key: &LayoutCacheKey,
+    ) -> Option<(Arc<egui::Galley>, Option<Arc<PartedLayout>>)> {
         let index = self.entries.iter().position(|entry| &entry.key == key)?;
         let entry = self.entries.remove(index)?;
-        let galley = entry.galley.clone();
+        let found = (entry.galley.clone(), entry.parts.clone());
         self.entries.push_front(entry);
-        Some(galley)
+        Some(found)
     }
 
     pub fn insert(&mut self, key: LayoutCacheKey, galley: Arc<egui::Galley>, input_bytes: usize) {
+        self.insert_with_parts(key, galley, input_bytes, None);
+    }
+
+    pub fn insert_with_parts(
+        &mut self,
+        key: LayoutCacheKey,
+        galley: Arc<egui::Galley>,
+        input_bytes: usize,
+        parts: Option<Arc<PartedLayout>>,
+    ) {
         if let Some(index) = self.entries.iter().position(|entry| entry.key == key)
             && let Some(existing) = self.entries.remove(index)
         {
@@ -82,6 +114,7 @@ impl LayoutCache {
             key,
             galley,
             input_bytes,
+            parts,
         });
         self.evict_over_budget();
     }
@@ -131,6 +164,12 @@ impl LayoutCache {
     #[cfg(test)]
     pub(crate) fn newest(&self) -> Option<&Arc<egui::Galley>> {
         self.entries.front().map(|entry| &entry.galley)
+    }
+
+    /// The parts of the galley used or built most recently.
+    #[cfg(test)]
+    pub(crate) fn newest_parts(&self) -> Option<&Arc<PartedLayout>> {
+        self.entries.front().and_then(|entry| entry.parts.as_ref())
     }
 
     fn evict_over_budget(&mut self) {

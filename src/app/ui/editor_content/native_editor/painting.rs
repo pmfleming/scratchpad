@@ -1,7 +1,7 @@
-use super::layout::DisplayTextMap;
+use super::layout::{DisplayTextMap, caret_x, cell_rect, paint_grid};
 use super::types::CharCursor;
 use crate::app::domain::{
-    CaretAnimationState, CursorRevealMode, EditorViewState, ImePreeditState,
+    CaretAnimationState, CursorRevealMode, EditorViewState, ImePreeditState, PartedLayout,
     SearchReplacementPreview,
 };
 use crate::app::services::settings_store::TabDisplayMode;
@@ -34,6 +34,8 @@ pub(super) struct EditorFrame<'a> {
     pub(super) caret_animation: &'a mut CaretAnimationState,
     pub(super) ime_preedit: Option<&'a ImePreeditState>,
     pub(super) replacement_preview: Option<&'a SearchReplacementPreview>,
+    /// The table geometry of a galley joined from parts.
+    pub(super) tables: Option<&'a PartedLayout>,
 }
 
 /// The laid-out text slice shared by every overlay painted on top of it.
@@ -47,6 +49,7 @@ struct SlicePaintContext<'a> {
     char_offset_base: usize,
     slice_chars: usize,
     display_map: Option<&'a DisplayTextMap>,
+    tables: Option<&'a PartedLayout>,
 }
 
 impl SlicePaintContext<'_> {
@@ -82,6 +85,12 @@ impl SlicePaintContext<'_> {
             .highlight_style
             .active_background(self.ui.visuals().dark_mode)
     }
+
+    /// Galley x of a caret at `index` when `index` is a table cell's end.
+    fn cell_end_x(&self, index: usize) -> Option<f32> {
+        let (_, x) = caret_x(self.tables?, self.galley, index)?;
+        Some(x)
+    }
 }
 
 struct CursorPaintContext<'a> {
@@ -116,6 +125,7 @@ pub(super) fn paint_editor(ui: &mut egui::Ui, request: EditorFrame<'_>) -> Curso
         char_offset_base: request.char_offset_base,
         slice_chars: request.slice_chars,
         display_map: request.display_map,
+        tables: request.tables,
     };
     paint_contiguous_selection_background(slice, request.active_selection);
     paint_galley(
@@ -124,6 +134,9 @@ pub(super) fn paint_editor(ui: &mut egui::Ui, request: EditorFrame<'_>) -> Curso
         request.galley_pos,
         request.options.text_color,
     );
+    if let Some(tables) = request.tables {
+        paint_table_grid(slice, tables);
+    }
     paint_tab_markers(slice, request.tab_offsets);
     paint_replacement_previews(slice, request.replacement_preview);
     if request.focused {
@@ -143,6 +156,7 @@ pub(super) fn paint_editor(ui: &mut egui::Ui, request: EditorFrame<'_>) -> Curso
             ui,
             request.galley,
             request.options,
+            request.tables,
             local_cursor_for_slice(
                 cursor_range.primary,
                 request.char_offset_base,
@@ -266,6 +280,7 @@ fn paint_ime_preedit(
         context.ui,
         context.galley,
         context.options,
+        context.tables,
         local_cursor(
             cursor_range.primary,
             context.char_offset_base,
@@ -282,16 +297,15 @@ fn paint_ime_preedit(
     let galley = context
         .ui
         .fonts_mut(|fonts| fonts.layout_no_wrap(preedit.text.clone(), font_id.clone(), text_color));
+    let (clip, painter) = ime_clip(context, cursor_range.primary);
     let origin = egui::pos2(cursor_rect.center().x, cursor_rect.min.y);
-    let preedit_rect =
-        egui::Rect::from_min_size(origin, galley.rect.size()).intersect(context.rect);
+    let preedit_rect = egui::Rect::from_min_size(origin, galley.rect.size()).intersect(clip);
     if preedit_rect.width() <= 0.0 || preedit_rect.height() <= 0.0 {
         return;
     }
 
-    let painter = context.overlay_painter();
     painter.galley(origin, galley, text_color);
-    let underline_y = (origin.y + preedit_rect.height()).min(context.rect.bottom());
+    let underline_y = (origin.y + preedit_rect.height()).min(clip.bottom());
     painter.line_segment(
         [
             egui::pos2(origin.x, underline_y),
@@ -322,7 +336,7 @@ fn paint_ime_preedit(
             egui::pos2(active_left, preedit_rect.top()),
             egui::pos2(active_right, preedit_rect.bottom()),
         )
-        .intersect(context.rect);
+        .intersect(clip);
         if active_rect.width() > 0.0 {
             painter.line_segment(
                 [
@@ -337,6 +351,36 @@ fn paint_ime_preedit(
             );
         }
     }
+}
+
+/// Where an IME preedit may be painted: inside the table cell holding the
+/// caret, or anywhere in the editor.
+fn ime_clip(context: SlicePaintContext<'_>, cursor: CharCursor) -> (egui::Rect, egui::Painter) {
+    let index = local_cursor(cursor, context.char_offset_base, context.display_map).index;
+    let cell = context
+        .tables
+        .and_then(|tables| cell_rect(tables, context.galley, index))
+        .map(|cell| {
+            cell.translate(galley_screen_offset(context.galley, context.galley_pos).to_vec2())
+                .intersect(context.rect)
+        });
+    match cell {
+        Some(cell) => (cell, context.ui.painter_at(cell)),
+        None => (context.rect, context.overlay_painter()),
+    }
+}
+
+/// Grid lines over the tables of a galley joined from parts.
+fn paint_table_grid(context: SlicePaintContext<'_>, tables: &PartedLayout) {
+    let base = context.options.text_color;
+    let color = egui::Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), 72);
+    paint_grid(
+        tables,
+        context.galley,
+        &context.overlay_painter(),
+        galley_screen_offset(context.galley, context.galley_pos).to_vec2(),
+        color,
+    );
 }
 
 fn active_ime_range(
@@ -373,8 +417,20 @@ fn cursor_rect_for_galley(
     ui: &egui::Ui,
     galley: &egui::Galley,
     options: TextEditOptions<'_>,
+    tables: Option<&PartedLayout>,
     cursor: CharCursor,
 ) -> egui::Rect {
+    // At a table cell's end the caret sits against the last content glyph,
+    // not at the closing pipe across the gap.
+    if let Some((row, x)) = tables.and_then(|tables| caret_x(tables, galley, cursor.index))
+        && let Some(placed) = galley.rows.get(row)
+    {
+        return egui::Rect::from_min_max(
+            egui::pos2(x, placed.min_y()),
+            egui::pos2(x, placed.max_y()),
+        )
+        .expand(1.5);
+    }
     let row_height = ui
         .fonts_mut(|fonts| fonts.row_height(options.editor_font_id))
         .max(options.editor_font_id.size)
@@ -447,6 +503,9 @@ fn selection_row_rect(
     let left = column_x(selection.start);
     let right = if reaches_line_end || covers_whole_row {
         context.rect.right()
+    } else if let Some(x) = context.cell_end_x(selection.end) {
+        // An in-cell selection ends at the last content glyph.
+        row_screen_x(context.galley, context.galley_pos, 0.0, x)
     } else {
         column_x(selection.end)
     };

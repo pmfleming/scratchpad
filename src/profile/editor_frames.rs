@@ -95,6 +95,10 @@ pub enum EditorFrameFixture {
     MarkdownProseOff,
     /// [`Self::MarkdownStore`]'s text with Markdown off, for the overhead.
     MarkdownStoreOff,
+    /// A Markdown document opening with a grid table at the caps, Markdown on.
+    MarkdownTable(TableShape),
+    /// [`Self::MarkdownTable`]'s text with Markdown off.
+    MarkdownTableOff(TableShape),
 }
 
 impl EditorFrameFixture {
@@ -115,10 +119,24 @@ impl EditorFrameFixture {
         Self::MarkdownStoreOff,
     ];
 
+    /// The grid-table fixtures: Markdown on, then the same texts with
+    /// Markdown off.
+    pub const TABLES: [Self; 6] = [
+        Self::MarkdownTable(TableShape::Rows100Cols4),
+        Self::MarkdownTable(TableShape::Rows50Cols8),
+        Self::MarkdownTable(TableShape::Rows30Cols6),
+        Self::MarkdownTableOff(TableShape::Rows100Cols4),
+        Self::MarkdownTableOff(TableShape::Rows50Cols8),
+        Self::MarkdownTableOff(TableShape::Rows30Cols6),
+    ];
+
     /// Whether the fixture switches Markdown on.
     #[must_use]
     pub fn markdown(self) -> bool {
-        matches!(self, Self::MarkdownProse | Self::MarkdownStore)
+        matches!(
+            self,
+            Self::MarkdownProse | Self::MarkdownStore | Self::MarkdownTable(_)
+        )
     }
 
     /// The Criterion parameter and report name for this fixture.
@@ -133,6 +151,8 @@ impl EditorFrameFixture {
             Self::MarkdownStore => "markdown_store_64mib",
             Self::MarkdownProseOff => "markdown_prose_off",
             Self::MarkdownStoreOff => "markdown_store_64mib_off",
+            Self::MarkdownTable(shape) => shape.id(true),
+            Self::MarkdownTableOff(shape) => shape.id(false),
         }
     }
 
@@ -144,7 +164,9 @@ impl EditorFrameFixture {
             | Self::SharedViews
             | Self::ManyTabs
             | Self::MarkdownProse
-            | Self::MarkdownProseOff => "owned",
+            | Self::MarkdownProseOff
+            | Self::MarkdownTable(_)
+            | Self::MarkdownTableOff(_) => "owned",
         }
     }
 }
@@ -160,6 +182,11 @@ pub enum EditorFrameInteraction {
     SelectionDrag,
     /// The window narrows step by step, changing the wrap width every frame.
     Resize,
+    /// No input: every frame is a layout-cache hit.
+    Idle,
+    /// First display: before each frame (untimed) every layout, width and
+    /// locator cache is emptied and egui drops its cached galleys.
+    Cold,
 }
 
 impl EditorFrameInteraction {
@@ -178,6 +205,8 @@ impl EditorFrameInteraction {
             Self::Typing => "editor_frame_typing",
             Self::SelectionDrag => "editor_frame_selection_drag",
             Self::Resize => "editor_frame_resize",
+            Self::Idle => "editor_frame_idle",
+            Self::Cold => "editor_frame_cold",
         }
     }
 }
@@ -201,7 +230,9 @@ impl EditorFrameWorkload {
             EditorFrameFixture::Prose
             | EditorFrameFixture::SharedViews
             | EditorFrameFixture::MarkdownProse
-            | EditorFrameFixture::MarkdownProseOff => (PROSE_BYTES, 1),
+            | EditorFrameFixture::MarkdownProseOff
+            | EditorFrameFixture::MarkdownTable(_)
+            | EditorFrameFixture::MarkdownTableOff(_) => (PROSE_BYTES, 1),
             EditorFrameFixture::StoreLarge
             | EditorFrameFixture::MarkdownStore
             | EditorFrameFixture::MarkdownStoreOff => (STORE_BYTES, 1),
@@ -269,6 +300,12 @@ impl EditorFrameHarness {
         let mut harness = Self::from_app(app, session_root, workload.interaction);
         if workload.fixture.markdown() {
             harness.wait_for_fence_index();
+        }
+        if let EditorFrameFixture::MarkdownTable(shape)
+        | EditorFrameFixture::MarkdownTableOff(shape) = workload.fixture
+        {
+            tables::place_caret_below(harness.app_mut(), shape);
+            harness.warm_up(SETTLE_FRAMES);
         }
         harness
     }
@@ -353,6 +390,15 @@ impl EditorFrameHarness {
             EditorFrameInteraction::Resize => self
                 .frames
                 .run_event_to_tessellation_frame(|frames| resize_input(frames, step)),
+            EditorFrameInteraction::Idle => self
+                .frames
+                .run_event_to_tessellation_frame(|frames| frames.timed_input(PROFILE_SCREEN_SIZE)),
+            EditorFrameInteraction::Cold => {
+                tables::make_cold(&mut self.frames);
+                self.frames.run_event_to_tessellation_frame(|frames| {
+                    frames.timed_input(PROFILE_SCREEN_SIZE)
+                })
+            }
         }
     }
 
@@ -402,6 +448,9 @@ fn install_fixture(app: &mut ScratchpadApp, session_root: &Path, workload: &Edit
             let mut buffer = store_backed_buffer_from_path(app, &path);
             buffer.markdown = workload.fixture.markdown();
             install_profile_tab(app, WorkspaceTab::new(buffer), |_| ());
+        }
+        EditorFrameFixture::MarkdownTable(shape) | EditorFrameFixture::MarkdownTableOff(shape) => {
+            tables::install(app, shape, workload.fixture.markdown(), bytes);
         }
     }
 }
@@ -551,6 +600,9 @@ pub fn assert_no_markdown_work(
         "{context}: Markdown work was recorded with Markdown off: {work:?}"
     );
 }
+
+mod tables;
+pub use tables::{TableShape, table_document};
 
 #[cfg(test)]
 mod tests;

@@ -1,0 +1,156 @@
+//! Grid-table fixtures for the editor frame benches: a Markdown document
+//! that opens with a table at the Phase 1 caps, visible at the top of the
+//! pane, then prose; and the preparation of cold (first-display) frames.
+use super::super::render::UiRenderFrameHarness;
+use super::super::support::{install_profile_tab, repeat_line_to_target_size};
+use crate::ScratchpadApp;
+use crate::app::domain::{BufferState, CursorRange, CursorRevealMode, WorkspaceTab};
+use std::fmt::Write as _;
+
+/// A table at the caps (at most 100 rows, 8 columns, 400 cells, 8 KiB), each
+/// as wide as the bench pane allows, so it is a grid and not plain source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableShape {
+    /// 100 rows of 4 columns, about 8 KiB.
+    Rows100Cols4,
+    /// 50 rows of 8 columns (400 cells), about 6 KiB.
+    Rows50Cols8,
+    /// 30 rows of 6 columns, about 4 KiB.
+    Rows30Cols6,
+}
+
+impl TableShape {
+    pub const ALL: [Self; 3] = [Self::Rows100Cols4, Self::Rows50Cols8, Self::Rows30Cols6];
+
+    /// Rows (header and delimiter included), columns, and chars per cell.
+    #[must_use]
+    pub fn dimensions(self) -> (usize, usize, usize) {
+        match self {
+            Self::Rows100Cols4 => (100, 4, 18),
+            Self::Rows50Cols8 => (50, 8, 14),
+            Self::Rows30Cols6 => (30, 6, 20),
+        }
+    }
+
+    #[must_use]
+    pub fn id(self, markdown: bool) -> &'static str {
+        match (self, markdown) {
+            (Self::Rows100Cols4, true) => "markdown_table_100x4",
+            (Self::Rows50Cols8, true) => "markdown_table_50x8",
+            (Self::Rows30Cols6, true) => "markdown_table_30x6",
+            (Self::Rows100Cols4, false) => "markdown_table_100x4_off",
+            (Self::Rows50Cols8, false) => "markdown_table_50x8_off",
+            (Self::Rows30Cols6, false) => "markdown_table_30x6_off",
+        }
+    }
+
+    /// The table: a header, a delimiter and body rows of unique cells.
+    #[must_use]
+    pub fn table(self) -> String {
+        let (rows, columns, cell_chars) = self.dimensions();
+        let mut table = String::new();
+        for row in 0..rows {
+            table.push('|');
+            for column in 0..columns {
+                let cell = if row == 1 {
+                    "-".repeat(cell_chars)
+                } else {
+                    cell_text(row, column, cell_chars)
+                };
+                let _ = write!(table, "{cell}|");
+            }
+            table.push('\n');
+        }
+        table
+    }
+
+    /// Document line of the prose line just below the table's blank line.
+    #[must_use]
+    pub fn line_below(self) -> usize {
+        LEAD_LINES + self.dimensions().0 + 1
+    }
+}
+
+const LEAD: &str = "Notes before the table, on one line.\n\n";
+const LEAD_LINES: usize = 2;
+const TRAILING_PROSE: &str = "Prose after the table, long enough to wrap across rows at an ordinary \
+pane width so the document reads like real notes with a table near the top. A short line follows.\n\n";
+
+/// ` r{row}c{column} ` padded with letters to `chars` chars.
+fn cell_text(row: usize, column: usize, chars: usize) -> String {
+    let mut cell = format!(" r{row}c{column} ");
+    let filler = "abcdefghijklmnopqrstuvwxyz";
+    let missing = chars.saturating_sub(cell.len() + 1);
+    cell.push_str(&filler[..missing.min(filler.len())]);
+    cell.push(' ');
+    cell
+}
+
+/// The document: a line, a blank line, the table, a blank line, then prose
+/// up to `bytes`.
+#[must_use]
+pub fn table_document(shape: TableShape, bytes: usize) -> String {
+    let mut text = String::from(LEAD);
+    text.push_str(&shape.table());
+    text.push('\n');
+    let rest = bytes.saturating_sub(text.len());
+    text.push_str(&repeat_line_to_target_size(TRAILING_PROSE, rest));
+    text
+}
+
+pub(super) fn install(app: &mut ScratchpadApp, shape: TableShape, markdown: bool, bytes: usize) {
+    let mut buffer = BufferState::new(
+        "editor_frames_table.md".to_owned(),
+        table_document(shape, bytes),
+        None,
+    );
+    buffer.markdown = markdown;
+    install_profile_tab(app, WorkspaceTab::new(buffer), |_| ());
+}
+
+/// Puts the active view's caret at the start of the prose line below the
+/// table, so typing edits next to the table, not in it.
+pub(super) fn place_caret_below(app: &mut ScratchpadApp, shape: TableShape) {
+    let Some(tab) = app.tab_manager.active_tab_mut() else {
+        return;
+    };
+    let line_start = tab
+        .active_buffer()
+        .document()
+        .piece_tree()
+        .line_lookup(shape.line_below())
+        .0;
+    let view_id = tab.layout.active_view_id;
+    if let Some((buffer, view)) = tab.buffer_and_view_mut(view_id) {
+        view.set_cursor_range_anchored(buffer, caret(line_start));
+        view.set_pending_cursor_range_anchored(buffer, caret(line_start));
+        view.request_cursor_reveal(CursorRevealMode::Center);
+    }
+}
+
+/// Prepares a first-display frame, untimed: the view's layout cache, the
+/// width cache and the table locator forget everything, and an empty egui
+/// pass makes egui drop every galley it cached (its font atlas stays, as it
+/// does when a document is first shown in a running app).
+pub(super) fn make_cold(frames: &mut UiRenderFrameHarness) {
+    let app = frames.app_mut();
+    if let Some(tab) = app.tab_manager.active_tab_mut() {
+        let buffer_id = tab.active_buffer().id;
+        let view_id = tab.layout.active_view_id;
+        if let Some(view) = tab.layout.view_mut(view_id) {
+            view.layout_cache.clear();
+        }
+        let registry = &mut app.state.background_io.markdown_fences;
+        if let Some(mut fences) = registry.take(buffer_id) {
+            fences.forget_tables();
+            registry.put_back(buffer_id, fences);
+        }
+    }
+    crate::app::ui::editor_content::forget_table_widths();
+    frames.run_empty_pass();
+}
+
+/// The selection a caret at `index` makes.
+fn caret(index: usize) -> CursorRange {
+    CursorRange::one(crate::app::domain::CharCursor::new(index))
+}

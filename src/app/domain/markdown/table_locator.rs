@@ -165,6 +165,14 @@ impl TableLocator {
         self.charge();
     }
 
+    /// Forgets every result, as if no lookup had been made (first-display
+    /// measurement).
+    pub fn clear(&mut self) {
+        self.tables.clear();
+        self.coverage.clear();
+        self.charge();
+    }
+
     /// Bytes this locator charges to the memory budget.
     #[must_use]
     pub fn charged_bytes(&self) -> usize {

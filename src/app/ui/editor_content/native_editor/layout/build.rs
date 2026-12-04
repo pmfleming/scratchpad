@@ -1,0 +1,122 @@
+//! Laying a slice out on a layout-cache miss, and reusing a cached layout:
+//! in parts when Markdown proves grid tables in the slice, else plain.
+use super::{
+    BufferState, EditorViewState, LayoutCacheKey, PartedLayout, TextEditOptions, ViewportTextSlice,
+    highlighting, table,
+};
+use eframe::egui;
+use std::sync::Arc;
+
+pub(super) fn should_warm_nearby_slices(
+    options: TextEditOptions<'_>,
+    cache_was_warm: bool,
+    buffer: &BufferState,
+) -> bool {
+    options.warm_layout_cache
+        && cache_was_warm
+        && !buffer.show_control_chars
+        && !crate::app::memory_budget::over_budget(
+            crate::app::memory_budget::BudgetCategory::Layout,
+        )
+}
+
+/// A galley and, when it was joined from parts, its parts.
+pub(super) type SliceGalley = (Arc<egui::Galley>, Option<Arc<PartedLayout>>);
+
+/// The cached layout for `key`, made current for this frame; `None` on a
+/// miss, or when a joined galley's columns no longer line up.
+pub(super) fn cached_layout(
+    ui: &egui::Ui,
+    view: &mut EditorViewState,
+    key: &LayoutCacheKey,
+) -> Option<SliceGalley> {
+    let (galley, tables) = view.layout_cache.get_with_parts(key)?;
+    let galley = match &tables {
+        // Our cache outlives egui's font atlas. Reuse the layout job, never its
+        // mesh directly: atlas rollover and display-scale changes invalidate
+        // glyph UVs/metrics even when this pane's text and options are unchanged.
+        // egui memoizes this call and rebuilds only when its own cache requires it.
+        None => ui.fonts_mut(|fonts| fonts.layout_job((*galley.job).clone())),
+        // A joined galley's own job cannot rebuild it: re-validate its parts.
+        Some(parts) => table::revalidate(ui, parts)?,
+    };
+    crate::app::capacity_metrics::record_layout_cache_hit();
+    Some((galley, tables))
+}
+
+/// What a slice is laid out from on a cache miss.
+pub(super) struct SliceLayout<'a> {
+    pub(super) slice: &'a ViewportTextSlice<'a>,
+    /// The display text (the slice, possibly projected).
+    pub(super) text: &'a str,
+    pub(super) highlights: highlighting::GalleyHighlights<'a>,
+    pub(super) wrap_width: f32,
+    /// No display projection is active, so the text is the slice as written.
+    pub(super) tables_eligible: bool,
+}
+
+/// Lays a slice out: in parts when Markdown proves grid tables in it, else
+/// exactly as plain text.
+pub(super) fn build_slice_layout(
+    ui: &egui::Ui,
+    buffer: &BufferState,
+    options: TextEditOptions<'_>,
+    request: SliceLayout<'_>,
+) -> SliceGalley {
+    if options.markdown.is_some()
+        && let Some((galley, parts)) = parted_slice_layout(ui, buffer, options, &request)
+    {
+        return (galley, Some(Arc::new(parts)));
+    }
+    let galley = highlighting::build_galley(
+        ui,
+        request.text,
+        options,
+        request.highlights,
+        request.wrap_width,
+    );
+    (galley, None)
+}
+
+/// The slice laid out in parts, when the locator proves grid tables in it
+/// that fit (Markdown on only).
+fn parted_slice_layout(
+    ui: &egui::Ui,
+    buffer: &BufferState,
+    options: TextEditOptions<'_>,
+    request: &SliceLayout<'_>,
+) -> Option<(Arc<egui::Galley>, PartedLayout)> {
+    let eligible = request.tables_eligible
+        && request.slice.virtual_width.is_none()
+        && !options.right_to_left_reading_order;
+    let tables = table::grid_tables(
+        options,
+        buffer.document().piece_tree(),
+        request.text,
+        request.slice.start_line,
+        eligible,
+    );
+    table::build(
+        ui,
+        options,
+        &table::PartedRequest {
+            text: request.text,
+            first_line: request.slice.start_line,
+            highlights: request.highlights.clone(),
+            wrap_width: request.wrap_width,
+            tables: &tables,
+        },
+    )
+}
+
+pub(super) fn insert_layout(
+    view: &mut EditorViewState,
+    key: LayoutCacheKey,
+    built: &SliceGalley,
+    text_bytes: usize,
+) {
+    let (galley, tables) = built;
+    let bytes = text_bytes + tables.as_deref().map_or(0, PartedLayout::approximate_bytes);
+    view.layout_cache
+        .insert_with_parts(key, Arc::clone(galley), bytes, tables.clone());
+}
