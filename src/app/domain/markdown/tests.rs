@@ -1,3 +1,4 @@
+mod edit_log;
 mod index;
 mod line;
 mod scan;

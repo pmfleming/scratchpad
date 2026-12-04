@@ -178,13 +178,22 @@ fn render_tile_body_contents(
     let editor_font_id = editor_font_id(font_size);
     let mut content_style =
         editor_content_style(app, request.is_active, request_focus, &editor_font_id);
-    content_style.text_edit.right_to_left_reading_order = app
+    let (right_to_left, markdown_buffer) = app
         .tab_manager
         .tabs
         .as_slice()
         .get(request.tab_index)
         .and_then(|tab| tab.buffer_for_view(request.view_id))
-        .is_some_and(|buffer| buffer.right_to_left_reading_order);
+        .map_or((false, None), |buffer| {
+            (
+                buffer.right_to_left_reading_order,
+                buffer.markdown.then_some(buffer.id),
+            )
+        });
+    content_style.text_edit.right_to_left_reading_order = right_to_left;
+    if let Some(buffer_id) = markdown_buffer {
+        app.ensure_markdown_fence_index(buffer_id);
+    }
     let tab = &mut app.tab_manager.tabs.as_mut_slice()[request.tab_index];
     let Some(_) = tab.buffer_for_view(request.view_id) else {
         return TileBodyOutcome {

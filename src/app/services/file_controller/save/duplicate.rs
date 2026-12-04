@@ -29,6 +29,7 @@ impl FileController {
         let mut copy = BufferState::new(original.name.clone(), original.text(), None);
         copy.replace_format_without_text_change(original.format.clone());
         copy.show_control_chars = original.show_control_chars;
+        copy.markdown = original.markdown;
         copy.right_to_left_reading_order = original.right_to_left_reading_order;
         copy.is_dirty = true;
         crate::app::app_state::workspace::lifecycle::append_created_tab(

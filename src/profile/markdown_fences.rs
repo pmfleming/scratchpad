@@ -395,9 +395,9 @@ fn shift_edit_costs(app: &mut ScratchpadApp, buffer_id: BufferId) -> EditCostMea
     for sample in 0..EDIT_SAMPLES {
         let insert = sample % 2 == 0;
         let at = 20; // inside line 2 ("Paragraph line 0 ...")
-        let edit = edit_document(app, buffer_id, at, insert, "\n", &mut classify);
+        edit_document(app, buffer_id, at, insert, "\n", &mut classify);
         let started = Instant::now();
-        app.apply_markdown_fence_edit(buffer_id, &edit);
+        app.sync_markdown_fence_edits(buffer_id);
         apply.push(started.elapsed().as_nanos());
         assert_eq!(status(app, buffer_id), Some(FenceIndexStatus::Complete));
     }
@@ -408,7 +408,8 @@ fn shift_edit_costs(app: &mut ScratchpadApp, buffer_id: BufferId) -> EditCostMea
     )
 }
 
-/// Inserts (or removes) `text` at `at` in the buffer and classifies the edit.
+/// Inserts (or removes) `text` at `at` in the buffer, which logs the edit for
+/// the index, and times classifying it once more on its own.
 fn edit_document(
     app: &mut ScratchpadApp,
     buffer_id: BufferId,
@@ -416,7 +417,7 @@ fn edit_document(
     insert: bool,
     text: &str,
     classify: &mut Vec<u128>,
-) -> FenceEdit {
+) {
     let buffer = app
         .tab_manager
         .tabs
@@ -441,14 +442,14 @@ fn edit_document(
         },
     );
     classify.push(started.elapsed().as_nanos());
-    edit
+    std::hint::black_box(edit);
 }
 
 fn marker_edit_cost(app: &mut ScratchpadApp, buffer_id: BufferId) -> (f64, FenceBuildMeasurement) {
     let mut classify = Vec::new();
     let started = Instant::now();
-    let edit = edit_document(app, buffer_id, 0, true, "```\n", &mut classify);
-    app.apply_markdown_fence_edit(buffer_id, &edit);
+    edit_document(app, buffer_id, 0, true, "```\n", &mut classify);
+    app.sync_markdown_fence_edits(buffer_id);
     let ui_us = started.elapsed().as_secs_f64() * 1e6;
     assert_eq!(status(app, buffer_id), Some(FenceIndexStatus::Scanning));
     let before = app.markdown_fence_index(buffer_id).unwrap().scan_stats();
@@ -461,8 +462,8 @@ fn marker_edit_cost(app: &mut ScratchpadApp, buffer_id: BufferId) -> (f64, Fence
     stats.total_step_ns -= before.total_step_ns;
     let index = app.markdown_fence_index(buffer_id).unwrap();
     let rescan = FenceBuildMeasurement::from_stats(wall, stats, store_reads(app) - reads, index);
-    let edit = edit_document(app, buffer_id, 0, false, "```\n", &mut classify);
-    app.apply_markdown_fence_edit(buffer_id, &edit);
+    edit_document(app, buffer_id, 0, false, "```\n", &mut classify);
+    app.sync_markdown_fence_edits(buffer_id);
     pump_until_settled(app, buffer_id);
     (ui_us, rescan)
 }

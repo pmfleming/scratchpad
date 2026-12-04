@@ -1,6 +1,8 @@
 pub(crate) mod activity;
 mod capture;
 mod database;
+#[cfg(test)]
+mod markdown_tests;
 mod model;
 mod parallel;
 #[cfg(test)]

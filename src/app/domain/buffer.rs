@@ -21,6 +21,7 @@ pub use analysis::{
     EncodingSource, LineEndingCounts, LineEndingStyle, TextArtifactSummary, TextFormatMetadata,
     platform_default_line_ending,
 };
+pub(crate) use document::FenceEditsTaken;
 pub(crate) use document::HistorySnapshot;
 pub use document::TextDocument;
 pub(crate) use document::{DocumentRevision, HistoryToken};

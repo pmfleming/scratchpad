@@ -1,5 +1,8 @@
+mod fence_log;
 mod history_ops;
 mod reference_edits;
+pub(crate) use fence_log::FenceEditsTaken;
+use fence_log::{FenceInserted, RemovedBreaks};
 pub(crate) use history_ops::HistorySnapshot;
 mod tree_ops;
 
@@ -75,6 +78,8 @@ impl Clone for TextDocument {
 pub(super) struct TextDocumentContentState {
     pub(super) piece_tree: Arc<PieceTreeLite>,
     pub(super) preferred_line_ending: LineEndingStyle,
+    /// Present only while Markdown is on; see `fence_log`.
+    pub(super) fence_log: Option<Box<fence_log::FenceEditLog>>,
 }
 
 impl TextDocumentContentState {
@@ -82,6 +87,7 @@ impl TextDocumentContentState {
         Self {
             piece_tree: Arc::new(PieceTreeLite::from_string(text)),
             preferred_line_ending,
+            fence_log: None,
         }
     }
 }
@@ -139,6 +145,7 @@ impl TextDocument {
             content: TextDocumentContentState {
                 piece_tree: Arc::new(piece_tree),
                 preferred_line_ending: platform_default_line_ending(),
+                fence_log: None,
             },
             history: TextDocumentHistoryState::default(),
         };
@@ -352,6 +359,7 @@ impl TextDocument {
         self.refresh_tree_flags();
         self.identity = next_document_identity();
         self.advance_history_revision();
+        self.record_fence_rescan_from(0);
         true
     }
 
@@ -363,6 +371,7 @@ impl TextDocument {
         let store = self.piece_tree().store().cloned();
         self.identity = next_document_identity();
         self.content.piece_tree = Arc::new(PieceTreeLite::from_string(text));
+        self.record_fence_rescan_from(0);
         if let Some(store) = store
             && let Err(cause) = self.bind_store(store)
         {
@@ -519,7 +528,15 @@ impl TextDocument {
         let Ok(_pin) = self.piece_tree().pin_range(char_index..char_index) else {
             return;
         };
-        Arc::make_mut(&mut self.content.piece_tree).insert_with_source(char_index, text, source);
+        let inserted = Arc::make_mut(&mut self.content.piece_tree)
+            .insert_with_source(char_index, text, source);
+        if inserted > 0 {
+            self.record_fence_edit(
+                char_index,
+                RemovedBreaks::Counted(0),
+                FenceInserted::Text(text),
+            );
+        }
     }
 
     fn delete_char_range_internal(&mut self, char_range: Range<usize>) {
@@ -533,7 +550,15 @@ impl TextDocument {
             char_range.start <= char_range.end,
             "start must be <= end, but got {char_range:?}"
         );
-        Arc::make_mut(&mut self.content.piece_tree).remove_char_range(char_range);
+        // Both `None` unless Markdown is on.
+        let removed_breaks = self.fence_removed_breaks(&char_range);
+        let generation = removed_breaks.map(|_| self.content.piece_tree.generation());
+        Arc::make_mut(&mut self.content.piece_tree).remove_char_range(char_range.clone());
+        if let Some(removed_breaks) = removed_breaks
+            && generation != Some(self.content.piece_tree.generation())
+        {
+            self.record_fence_edit(char_range.start, removed_breaks, FenceInserted::Text(""));
+        }
     }
 
     fn fingerprint_for_history_edits(&self, edits: &[PieceHistoryEdit]) -> u64 {

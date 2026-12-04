@@ -31,6 +31,7 @@ impl TextDocument {
                 return Err(cause);
             }
         };
+        self.record_fence_rescan_from(0);
         let mut edits = PieceHistoryEdits::new();
         push_reference_edits(&mut edits, 0, deleted, inserted);
         if !edits.is_empty() {
@@ -104,6 +105,8 @@ impl TextDocument {
         self.piece_tree_mut().remove_char_range(range.clone());
         self.piece_tree_mut()
             .insert_with_source(range.start, &normalized, source);
+        // A bulk edit: its text is not classified, the lines are rescanned.
+        self.record_fence_rescan_from(range.start);
         if self.piece_tree().intake_error().is_some() {
             return Err(TextReplacementError::BulkRefused);
         }

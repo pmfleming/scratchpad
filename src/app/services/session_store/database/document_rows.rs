@@ -33,10 +33,10 @@ disk_modified_millis INTEGER,
 disk_len INTEGER,
 disk_content_digest TEXT,
 observed_digest TEXT,
-observed_missing INTEGER NOT NULL CHECK(observed_missing IN (0,1)),artifact_flags INTEGER NOT NULL CHECK(artifact_flags BETWEEN 0 AND 31),other_control_count INTEGER NOT NULL CHECK(other_control_count>=0),ansi_count INTEGER,backspace_count INTEGER,unicode_format_count INTEGER,other_control_exact INTEGER) STRICT;
+observed_missing INTEGER NOT NULL CHECK(observed_missing IN (0,1)),artifact_flags INTEGER NOT NULL CHECK(artifact_flags BETWEEN 0 AND 31),other_control_count INTEGER NOT NULL CHECK(other_control_count>=0),ansi_count INTEGER,backspace_count INTEGER,unicode_format_count INTEGER,other_control_exact INTEGER,markdown INTEGER NOT NULL CHECK(markdown IN (0,1))) STRICT;
 CREATE INDEX documents_path ON documents(path_key);
 CREATE INDEX documents_buffer ON documents(buffer_id);";
-pub(super) const COLUMNS: &str = "id,buffer_id,name,path,path_key,search_text,is_dirty,text_is_empty,has_recorded_edits,is_settings_file,show_control_chars,right_to_left,encoding_name,has_bom,encoding_source,line_endings,preferred_line_ending,lf_count,crlf_count,cr_count,is_ascii_subset,has_decoding_warnings,line_count,disk_modified_millis,disk_len,disk_content_digest,observed_digest,observed_missing,artifact_flags,other_control_count,ansi_count,backspace_count,unicode_format_count,other_control_exact";
+pub(super) const COLUMNS: &str = "id,buffer_id,name,path,path_key,search_text,is_dirty,text_is_empty,has_recorded_edits,is_settings_file,show_control_chars,right_to_left,encoding_name,has_bom,encoding_source,line_endings,preferred_line_ending,lf_count,crlf_count,cr_count,is_ascii_subset,has_decoding_warnings,line_count,disk_modified_millis,disk_len,disk_content_digest,observed_digest,observed_missing,artifact_flags,other_control_count,ansi_count,backspace_count,unicode_format_count,other_control_exact,markdown";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct DocumentRow {
@@ -69,6 +69,7 @@ pub(super) struct DocumentRow {
     pub observed_digest: Option<String>,
     pub observed_missing: bool,
     pub analysis: BufferTextMetadata,
+    pub markdown: bool,
 }
 impl DocumentRow {
     pub fn capture(b: &SessionBuffer) -> io::Result<Self> {
@@ -122,6 +123,7 @@ impl DocumentRow {
                     preferred_line_ending: b.format.preferred_line_ending,
                     has_non_compliant_characters: false,
                 }),
+            markdown: b.markdown,
         })
     }
     pub fn read(row: &turso::Row) -> io::Result<Self> {
@@ -156,6 +158,7 @@ impl DocumentRow {
             observed_digest: row.get(26).map_err(error)?,
             observed_missing: checked.boolean(27)?,
             analysis: read_analysis(row)?,
+            markdown: checked.boolean(34)?,
         })
     }
     pub fn into_buffer(self) -> io::Result<SessionBuffer> {
@@ -173,6 +176,7 @@ impl DocumentRow {
             has_recorded_edits: self.has_recorded_edits,
             is_settings_file: self.is_settings_file,
             show_control_chars: self.show_control_chars,
+            markdown: self.markdown,
             right_to_left_reading_order: self.right_to_left,
             line_count: usize::try_from(self.line_count).map_err(invalid)?,
             text_metadata: Some(self.analysis),
@@ -210,9 +214,9 @@ impl Database {
         existing: bool,
     ) -> io::Result<()> {
         let sql = if existing {
-            "UPDATE documents SET buffer_id=?2,name=?3,path=?4,path_key=?5,search_text=?6,is_dirty=?7,text_is_empty=?8,has_recorded_edits=?9,is_settings_file=?10,show_control_chars=?11,right_to_left=?12,encoding_name=?13,has_bom=?14,encoding_source=?15,line_endings=?16,preferred_line_ending=?17,lf_count=?18,crlf_count=?19,cr_count=?20,is_ascii_subset=?21,has_decoding_warnings=?22,line_count=?23,disk_modified_millis=?24,disk_len=?25,disk_content_digest=?26,observed_digest=?27,observed_missing=?28,artifact_flags=?29,other_control_count=?30,ansi_count=?31,backspace_count=?32,unicode_format_count=?33,other_control_exact=?34 WHERE id=?1"
+            "UPDATE documents SET buffer_id=?2,name=?3,path=?4,path_key=?5,search_text=?6,is_dirty=?7,text_is_empty=?8,has_recorded_edits=?9,is_settings_file=?10,show_control_chars=?11,right_to_left=?12,encoding_name=?13,has_bom=?14,encoding_source=?15,line_endings=?16,preferred_line_ending=?17,lf_count=?18,crlf_count=?19,cr_count=?20,is_ascii_subset=?21,has_decoding_warnings=?22,line_count=?23,disk_modified_millis=?24,disk_len=?25,disk_content_digest=?26,observed_digest=?27,observed_missing=?28,artifact_flags=?29,other_control_count=?30,ansi_count=?31,backspace_count=?32,unicode_format_count=?33,other_control_exact=?34,markdown=?35 WHERE id=?1"
         } else {
-            "INSERT INTO documents(id,buffer_id,name,path,path_key,search_text,is_dirty,text_is_empty,has_recorded_edits,is_settings_file,show_control_chars,right_to_left,encoding_name,has_bom,encoding_source,line_endings,preferred_line_ending,lf_count,crlf_count,cr_count,is_ascii_subset,has_decoding_warnings,line_count,disk_modified_millis,disk_len,disk_content_digest,observed_digest,observed_missing,artifact_flags,other_control_count,ansi_count,backspace_count,unicode_format_count,other_control_exact) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            "INSERT INTO documents(id,buffer_id,name,path,path_key,search_text,is_dirty,text_is_empty,has_recorded_edits,is_settings_file,show_control_chars,right_to_left,encoding_name,has_bom,encoding_source,line_endings,preferred_line_ending,lf_count,crlf_count,cr_count,is_ascii_subset,has_decoding_warnings,line_count,disk_modified_millis,disk_len,disk_content_digest,observed_digest,observed_missing,artifact_flags,other_control_count,ansi_count,backspace_count,unicode_format_count,other_control_exact,markdown) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
         };
         self.execute_cached(sql, row.values()?).await
     }
@@ -279,7 +283,7 @@ fn read_analysis(row: &turso::Row) -> io::Result<BufferTextMetadata> {
 }
 
 impl DocumentRow {
-    fn values(&self) -> io::Result<[Result<turso::Value, turso::Error>; 34]> {
+    fn values(&self) -> io::Result<[Result<turso::Value, turso::Error>; 35]> {
         let row = self;
         Ok(turso::params![
             row.id.as_str(),
@@ -332,6 +336,7 @@ impl DocumentRow {
                 .other_control_count_exact
                 .map(|n| signed(n as u64))
                 .transpose()?,
+            i64::from(row.markdown),
         ])
     }
 }

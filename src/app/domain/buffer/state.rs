@@ -77,6 +77,9 @@ pub struct BufferState {
     pub is_loading_preview: bool,
     pub(crate) pending_source_check: bool,
     pub show_control_chars: bool,
+    /// Markdown display (heading colour) for this document. Off by default
+    /// for every file; switched per tab and kept in the session.
+    pub markdown: bool,
     pub right_to_left_reading_order: bool,
     pub temp_id: String,
     pub line_count: usize,
@@ -125,6 +128,7 @@ struct BufferBuildState {
     disk_state: Option<DiskFileState>,
     freshness: BufferFreshness,
     show_control_chars: bool,
+    markdown: bool,
     right_to_left_reading_order: bool,
     text_metadata_refresh_stale: bool,
 }
@@ -142,6 +146,7 @@ pub struct RestoredBufferState {
     pub disk_state: Option<DiskFileState>,
     pub freshness: BufferFreshness,
     pub show_control_chars: bool,
+    pub markdown: bool,
     pub right_to_left_reading_order: bool,
 }
 
@@ -224,6 +229,7 @@ impl BufferState {
                 disk_state: None,
                 freshness: BufferFreshness::InSync,
                 show_control_chars: false,
+                markdown: false,
                 right_to_left_reading_order: false,
                 text_metadata_refresh_stale,
             },
@@ -277,6 +283,7 @@ impl BufferState {
                 disk_state: restored.disk_state,
                 freshness: restored.freshness,
                 show_control_chars: restored.show_control_chars,
+                markdown: restored.markdown,
                 right_to_left_reading_order: restored.right_to_left_reading_order,
                 text_metadata_refresh_stale: false,
             },
@@ -381,6 +388,9 @@ impl BufferState {
         }
         let id = self.id;
         let temp_id = self.temp_id.clone();
+        // A display choice of the tab, not of the loaded text: reloading or
+        // finishing a preview keeps it.
+        let markdown = self.markdown;
         if let Some(base) = loaded.prepared_history_base.take() {
             if base != self.document.history_token() {
                 return false;
@@ -388,6 +398,7 @@ impl BufferState {
             *self = loaded;
             self.id = id;
             self.temp_id = temp_id;
+            self.markdown = markdown;
             self.active_selection = None;
             self.refresh.pending_text_history_event = None;
             return true;
@@ -408,6 +419,7 @@ impl BufferState {
         *self = loaded;
         self.id = id;
         self.temp_id = temp_id;
+        self.markdown = markdown;
         if let Some(document) = history {
             self.document = document;
         }
@@ -555,6 +567,7 @@ impl BufferState {
             is_loading_preview: false,
             pending_source_check: false,
             show_control_chars: state.show_control_chars,
+            markdown: state.markdown,
             right_to_left_reading_order: state.right_to_left_reading_order,
             temp_id: state.temp_id,
             line_count: text_metadata.line_count,

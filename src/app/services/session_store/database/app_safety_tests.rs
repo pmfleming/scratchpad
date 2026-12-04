@@ -395,3 +395,62 @@ fn cold_documents_survive_a_failed_backup_and_retry_after_writer_retirement() {
     );
     std::fs::remove_dir_all(backup).unwrap();
 }
+
+/// Check 7: the format break of the Markdown column. A real version-13
+/// database (no `markdown` column) holding unsaved text takes the
+/// incompatible-session path, and Start new session moves it to backup
+/// byte for byte.
+#[test]
+fn a_version_13_session_with_unsaved_text_is_moved_to_backup_unmodified() {
+    let root = tempfile::tempdir().unwrap();
+    let session_root = root.path().join("session");
+    let store = SessionStore::new(session_root.clone());
+    let mut unsaved = BufferState::new("unsaved".into(), "unsaved text".into(), None);
+    unsaved.is_dirty = true;
+    store
+        .persist(&[WorkspaceTab::new(unsaved)], 0, 16.0, false)
+        .unwrap();
+    store
+        .worker()
+        .unwrap()
+        .call(|db| {
+            block_on(async {
+                db.conn
+                    .execute_batch(
+                        "ALTER TABLE documents DROP COLUMN markdown; PRAGMA user_version=13;",
+                    )
+                    .await
+                    .map_err(database::error)?;
+                db.checkpoint().await
+            })
+        })
+        .unwrap();
+    drop(store);
+    let previous = std::fs::read(session_root.join("session.db")).unwrap();
+    let mut app = ScratchpadApp::with_stores_and_startup(
+        SessionStore::new(session_root.clone()),
+        SettingsStore::new(root.path().join("settings")),
+        StartupOptions::default(),
+    );
+    assert!(app.state.persistence.session_restore_failed);
+    let status = app.state.status.current.as_ref().unwrap();
+    assert!(status.detail.as_ref().unwrap().contains("version 13"));
+    assert!(
+        app.tab_manager
+            .tabs
+            .as_slice()
+            .iter()
+            .all(|tab| { tab.buffers().all(|buffer| buffer.text() != "unsaved text") })
+    );
+    assert_eq!(
+        std::fs::read(session_root.join("session.db")).unwrap(),
+        previous
+    );
+    session_manager::start_new_session(&mut app, &egui::Context::default());
+    wait_for_reset(&mut app);
+    let (backup, _) = reset_backup(&app);
+    assert_eq!(std::fs::read(backup.join("session.db")).unwrap(), previous);
+    app.set_session_persist_on_drop(false);
+    drop(app);
+    std::fs::remove_dir_all(backup).unwrap();
+}

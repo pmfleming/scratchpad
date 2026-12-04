@@ -72,6 +72,7 @@ pub(super) fn cold_buffer_shell(buffer: &SessionBuffer) -> BufferState {
             disk_state,
             freshness: BufferFreshness::InSync,
             show_control_chars: buffer.show_control_chars,
+            markdown: buffer.markdown,
             right_to_left_reading_order: buffer.right_to_left_reading_order,
         },
         text_metadata,

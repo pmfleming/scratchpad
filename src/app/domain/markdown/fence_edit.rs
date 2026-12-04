@@ -79,13 +79,74 @@ impl FenceEdit {
     }
 
     fn classify(tree: &PieceTreeLite, edit: EditedSpan<'_>, first_line: usize) -> Option<Self> {
-        let removed = edit.removed_text?;
-        let inserted = edit.inserted_text;
+        let removed_breaks = edit
+            .removed_text?
+            .bytes()
+            .filter(|byte| *byte == b'\n')
+            .count();
+        Self::classify_lines(
+            tree,
+            edit.start_char,
+            removed_breaks,
+            edit.inserted_text,
+            first_line,
+        )
+    }
+
+    /// Describes one replacement from what the document holds right after
+    /// it: `removed_breaks` line breaks were removed at `start_char` (counted
+    /// before the edit, `None` if that failed) and `inserted_chars` chars now
+    /// follow it. The inserted text is read back, fallibly; more than
+    /// [`EDIT_INSERTED_BYTES`] of it, or any failed read, gives a rescan.
+    #[must_use]
+    pub fn after_change(
+        tree: &PieceTreeLite,
+        start_char: usize,
+        removed_breaks: Option<usize>,
+        inserted_chars: usize,
+    ) -> Self {
+        let Ok(first_line) = tree.try_line_index_at_offset(start_char) else {
+            return Self::rescan_from(0);
+        };
+        removed_breaks
+            .filter(|_| inserted_chars <= EDIT_INSERTED_BYTES)
+            .and_then(|removed_breaks| {
+                let end = start_char.checked_add(inserted_chars)?;
+                let inserted = read(tree, start_char..end)?;
+                Self::classify_lines(tree, start_char, removed_breaks, &inserted, first_line)
+            })
+            .unwrap_or(Self::Rescan { first_line })
+    }
+
+    /// Describes one replacement whose inserted text is at hand: `removed_breaks`
+    /// line breaks were removed at `start_char` and `inserted` now follows it.
+    /// `tree` is the document right after this edit and before any other.
+    #[must_use]
+    pub fn after_lines_change(
+        tree: &PieceTreeLite,
+        start_char: usize,
+        removed_breaks: usize,
+        inserted: &str,
+    ) -> Self {
+        let Ok(first_line) = tree.try_line_index_at_offset(start_char) else {
+            return Self::rescan_from(0);
+        };
+        Self::classify_lines(tree, start_char, removed_breaks, inserted, first_line)
+            .unwrap_or(Self::Rescan { first_line })
+    }
+
+    fn classify_lines(
+        tree: &PieceTreeLite,
+        start_char: usize,
+        removed_breaks: usize,
+        inserted: &str,
+        first_line: usize,
+    ) -> Option<Self> {
         if inserted.len() > EDIT_INSERTED_BYTES {
             return None;
         }
-        let end = edit.start_char.checked_add(inserted.chars().count())?;
-        let prefix = line_prefix(tree, edit.start_char)?;
+        let end = start_char.checked_add(inserted.chars().count())?;
+        let prefix = line_prefix(tree, start_char)?;
         let suffix = line_suffix(tree, end)?;
         capacity_metrics::record_markdown_read_beyond_slice(prefix.len() + suffix.len());
         let mut scanner = FenceLineScanner::default();
@@ -100,7 +161,7 @@ impl FenceEdit {
         capacity_metrics::record_markdown_parse_lines(new_lines.len());
         Some(Self::Lines {
             first_line,
-            removed_breaks: removed.bytes().filter(|byte| *byte == b'\n').count(),
+            removed_breaks,
             new_lines,
         })
     }

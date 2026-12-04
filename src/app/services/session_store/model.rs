@@ -2,7 +2,7 @@ use crate::app::domain::{PaneNode, PersistedHistoryEntry, SplitAxis, TextFormatM
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub const SESSION_VERSION: u32 = 10;
+pub const SESSION_VERSION: u32 = 11;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -114,6 +114,7 @@ pub(crate) struct SessionBuffer {
     pub has_recorded_edits: bool,
     pub is_settings_file: bool,
     pub show_control_chars: bool,
+    pub markdown: bool,
     pub right_to_left_reading_order: bool,
     pub temp_id: String,
     pub format: TextFormatMetadata,
@@ -165,6 +166,7 @@ impl SessionBuffer {
                 .any(|entry| entry.summary != "Initial contents"),
             is_settings_file: buffer.is_settings_file,
             show_control_chars: buffer.show_control_chars,
+            markdown: buffer.markdown,
             right_to_left_reading_order: buffer.right_to_left_reading_order,
             temp_id: buffer.temp_id.clone(),
             format: buffer.format.clone(),

@@ -70,6 +70,9 @@ use turso::{Connection, Database as TursoDatabase};
 pub(super) use worker::DatabaseWorker;
 
 const APPLICATION_ID: i64 = 0x5350_4350;
+/// The one session format this build reads and writes. There is no migration:
+/// any other version takes the incompatible-session path.
+pub(super) const SCHEMA_VERSION: i64 = 14;
 const WRITER_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(250);
 const SCHEMA: &str = "
 CREATE TABLE activity(global_seq INTEGER PRIMARY KEY CHECK(global_seq>0), observed_at INTEGER NOT NULL,
@@ -243,7 +246,7 @@ impl Database {
     async fn initialize(&mut self) -> io::Result<()> {
         let version = self.integer("PRAGMA user_version").await?;
         let application = self.integer("PRAGMA application_id").await?;
-        if application == APPLICATION_ID && version == 13 {
+        if application == APPLICATION_ID && version == SCHEMA_VERSION {
             self.create_schema(activity::REPLACE_SCHEMA).await?;
             return Ok(());
         }
@@ -263,7 +266,7 @@ impl Database {
             ));
         }
         self.create_schema(&format!(
-            "{} {} {SCHEMA} {} {} {} {} PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version=13;",
+            "{} {} {SCHEMA} {} {} {} {} PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={SCHEMA_VERSION};",
             document_rows::SCHEMA,
             layouts::SCHEMA,
             quarantine::SCHEMA,

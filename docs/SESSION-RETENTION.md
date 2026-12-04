@@ -26,7 +26,11 @@ pages once neither durable roots nor live process handles need a chunk. It does
 not promise immediate database-file shrinkage. Cache budgets exclude tree
 metadata, mutable tails and pending uncommitted bodies.
 
-Schema 13 (recovery export version 10) does not migrate incompatible older or newer session formats. A failed
+Schema 14 (recovery export version 11) does not migrate incompatible older or newer session formats.
+Schema 14 added the per-tab Markdown flag to each document row; a schema 13 session from
+an earlier build is incompatible. Save or export unsaved tabs before upgrading: **Start new
+session** moves the old session, including its unsaved text, to the backup and does not
+bring those tabs back. A failed
 restore opens Status with the error and a **Start new session** action. The warning
 explains that the old database will move to a temporary backup, which may be
 deleted during temporary-file cleanup. The backup includes database sidecars and

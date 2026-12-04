@@ -6,6 +6,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Added
 
+- A Markdown switch in the tab's right-click menu, next to Encoding, turns Markdown display on or off for the tab's active file. It is off for every file, `.md` files included, and is remembered per tab with the session, through Save a copy, reopening a closed tab and reloading from disk. Switching it changes the session, not the file. With Markdown off the editor does exactly the work it did before.
 - Search settings includes default scope, preserve case, recent searches, result limits, and file/match review thresholds with Unlimited options.
 - The encoding panel opens top-right in History's style: a Reopen │ Save switch, the file's current encoding and how it was chosen, a flat list of encodings with a CURRENT tag, and one action button. It explains why Reopen is unavailable for unsaved or modified files, warns only when a non-Unicode save could stop, works from the keyboard (↑ ↓, Home/End, Enter, Esc), and adds a "with BOM" option for UTF-8 and UTF-16 saves.
 - File prompts use the panel style with no explanatory text: Unsaved changes offers Cancel, Don't save, and Save (Save… for untitled files); Changed on disk shows the first changed lines, with a Compare switch for both versions side by side; Missing on disk adds Save as… and Cancel. Enter takes the highlighted action and Esc cancels.
@@ -20,6 +21,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Changed
 
+- **Session format change.** Sessions are saved in format 14 (recovery export version 11), which adds the Markdown switch. The first start after upgrading shows the incompatible-session warning; **Start new session** moves the old session to a backup in temporary storage, so tabs with unsaved text from the old session do not come back. Saved files and settings are not affected. Save or export unsaved tabs before upgrading.
 - Buttons use flat, square styling across toolbars, window and tile controls, settings, and dialogs, with hover and keyboard-focus feedback.
 - Opening Settings (Ctrl+,) places its tab according to Place new tabs; an already open Settings tab stays where it is.
 

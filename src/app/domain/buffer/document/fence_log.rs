@@ -1,0 +1,212 @@
+//! The edits a document records for its Markdown fence index.
+//!
+//! A document with Markdown on carries a [`FenceEditLog`]. Every text
+//! mutation of the document records one [`FenceEdit`] right after it, while
+//! the piece tree is exactly as that edit left it, which is what
+//! [`FenceEdit::after_edit`] needs to classify the edited lines. The app
+//! drains the log into the index ([`TextDocument::take_fence_edits`]) before
+//! the index is read or scanned.
+//!
+//! The log lives in the document's content state, so it is cloned and
+//! restored together with the text: a history replay that fails and rolls the
+//! text back rolls the log back too.
+//!
+//! Safety net: the log remembers the identity of the tree as of its last
+//! record. A text change that skipped the log (a future edit path, a tree
+//! replaced wholesale) leaves the identity different, and the drain then
+//! answers "rescan everything" instead of a wrong delta.
+//!
+//! A document with Markdown off has no log; each mutation then costs one
+//! `Option` check.
+use super::TextDocument;
+use crate::app::domain::markdown::FenceEdit;
+use std::ops::Range;
+use std::sync::Weak;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Edits kept one by one between drains; later edits are summarised by the
+/// first char offset they touched (see [`FenceEditLog::overflow_from`]).
+const LOGGED_EDITS: usize = 32;
+
+static NEXT_LOG_TOKEN: AtomicU64 = AtomicU64::new(1);
+
+fn next_token() -> u64 {
+    NEXT_LOG_TOKEN.fetch_add(1, Ordering::Relaxed)
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct FenceEditLog {
+    /// Names the text the index was last brought up to date with. Clones of
+    /// a document share it until one of them is drained.
+    token: u64,
+    /// The tree's identity right after the last recorded edit.
+    tree: Weak<()>,
+    edits: Vec<FenceEdit>,
+    /// Once `edits` is full: the smallest char offset any later edit touched.
+    /// Text before it is unchanged by those edits, so they are applied as a
+    /// rescan from its line.
+    overflow_from: Option<usize>,
+}
+
+/// What the index must apply to catch up with the document.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum FenceEditsTaken {
+    /// The index is current.
+    Current,
+    /// Apply these edits, in order.
+    Edits(Vec<FenceEdit>),
+    /// The document cannot be related to what the index describes (no log, a
+    /// different log, or a change the log missed): rescan from the top.
+    Reset,
+}
+
+impl FenceEditsTaken {
+    /// The edits to apply, a reset being a rescan from line 0.
+    #[must_use]
+    pub(crate) fn into_edits(self) -> Vec<FenceEdit> {
+        match self {
+            Self::Current => Vec::new(),
+            Self::Edits(edits) => edits,
+            Self::Reset => vec![FenceEdit::rescan_from(0)],
+        }
+    }
+}
+
+impl TextDocument {
+    /// Starts (or restarts) recording edits for a fence index that describes
+    /// the document as it is now. Returns the token to drain with.
+    pub(crate) fn start_fence_edit_log(&mut self) -> u64 {
+        let token = next_token();
+        self.content.fence_log = Some(Box::new(FenceEditLog {
+            token,
+            tree: self.content.piece_tree.snapshot_identity(),
+            edits: Vec::new(),
+            overflow_from: None,
+        }));
+        token
+    }
+
+    /// Stops recording (Markdown switched off).
+    pub(crate) fn stop_fence_edit_log(&mut self) {
+        self.content.fence_log = None;
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn has_fence_edit_log(&self) -> bool {
+        self.content.fence_log.is_some()
+    }
+
+    /// The edits since the index last caught up (`token`), and the token to
+    /// use next time. Reads at most one line index; O(1) when nothing changed.
+    pub(crate) fn take_fence_edits(&mut self, token: u64) -> (FenceEditsTaken, u64) {
+        let identity = self.content.piece_tree.snapshot_identity();
+        let Some(log) = self.content.fence_log.as_deref_mut() else {
+            return (FenceEditsTaken::Reset, self.start_fence_edit_log());
+        };
+        let continuous = log.token == token && Weak::ptr_eq(&log.tree, &identity);
+        if !continuous {
+            return (FenceEditsTaken::Reset, self.start_fence_edit_log());
+        }
+        if log.edits.is_empty() && log.overflow_from.is_none() {
+            return (FenceEditsTaken::Current, token);
+        }
+        let mut edits = std::mem::take(&mut log.edits);
+        if let Some(offset) = log.overflow_from.take() {
+            let line = self
+                .content
+                .piece_tree
+                .try_line_index_at_offset(offset)
+                .unwrap_or(0);
+            edits.push(FenceEdit::rescan_from(line));
+        }
+        let token = next_token();
+        log.token = token;
+        (FenceEditsTaken::Edits(edits), token)
+    }
+
+    /// Line breaks in `range`, counted before it is removed, for the log.
+    /// `None` when there is no log.
+    pub(super) fn fence_removed_breaks(&self, range: &Range<usize>) -> Option<RemovedBreaks> {
+        let log = self.content.fence_log.as_deref()?;
+        if log.overflow_from.is_some() || log.edits.len() >= LOGGED_EDITS {
+            return Some(RemovedBreaks::Unknown);
+        }
+        let tree = &self.content.piece_tree;
+        let start = tree.try_line_index_at_offset(range.start).ok();
+        let end = tree.try_line_index_at_offset(range.end).ok();
+        Some(
+            start
+                .zip(end)
+                .and_then(|(start, end)| end.checked_sub(start))
+                .map_or(RemovedBreaks::Unknown, RemovedBreaks::Counted),
+        )
+    }
+
+    /// Records a replacement right after it was made: `removed_breaks` from
+    /// [`Self::fence_removed_breaks`], and `inserted` the text now at
+    /// `start_char` (or only its char count, when it is not at hand).
+    pub(super) fn record_fence_edit(
+        &mut self,
+        start_char: usize,
+        removed_breaks: RemovedBreaks,
+        inserted: FenceInserted<'_>,
+    ) {
+        let content = &mut self.content;
+        let Some(log) = content.fence_log.as_deref_mut() else {
+            return;
+        };
+        let tree = &content.piece_tree;
+        log.tree = tree.snapshot_identity();
+        if log.overflow_from.is_some() || log.edits.len() >= LOGGED_EDITS {
+            log.overflow_from = Some(
+                log.overflow_from
+                    .map_or(start_char, |at| at.min(start_char)),
+            );
+            return;
+        }
+        let edit = match (inserted, removed_breaks) {
+            (FenceInserted::Text(text), RemovedBreaks::Counted(removed)) => {
+                FenceEdit::after_lines_change(tree, start_char, removed, text)
+            }
+            (FenceInserted::Chars(chars), RemovedBreaks::Counted(removed)) => {
+                FenceEdit::after_change(tree, start_char, Some(removed), chars)
+            }
+            (_, RemovedBreaks::Unknown) => FenceEdit::after_change(tree, start_char, None, 0),
+        };
+        log.edits.push(edit);
+    }
+
+    /// Records a change the log cannot describe precisely: everything from
+    /// `start_char` on is rescanned.
+    pub(super) fn record_fence_rescan_from(&mut self, start_char: usize) {
+        let content = &mut self.content;
+        let Some(log) = content.fence_log.as_deref_mut() else {
+            return;
+        };
+        log.tree = content.piece_tree.snapshot_identity();
+        if start_char == 0 {
+            // Everything is rescanned: the edits before do not matter.
+            log.edits.clear();
+        }
+        log.overflow_from = Some(
+            log.overflow_from
+                .map_or(start_char, |at| at.min(start_char)),
+        );
+    }
+}
+
+/// Line breaks an edit removed, counted before it.
+#[derive(Clone, Copy)]
+pub(super) enum RemovedBreaks {
+    Counted(usize),
+    /// Not counted (a failed read, or the log is past its per-edit limit).
+    Unknown,
+}
+
+/// The inserted text of a recorded edit.
+#[derive(Clone, Copy)]
+pub(super) enum FenceInserted<'a> {
+    Text(&'a str),
+    Chars(usize),
+}

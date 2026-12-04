@@ -2,9 +2,7 @@
 use crate::app::app_state::ScratchpadApp;
 use crate::app::app_state::test_support::test_app_with_tabs;
 use crate::app::capacity_metrics::{self, CAPACITY_METRICS_TEST_LOCK};
-use crate::app::domain::markdown::{
-    EditedSpan, FenceChar, FenceEdit, FenceIndexStatus, FenceState, fence_marker,
-};
+use crate::app::domain::markdown::{FenceChar, FenceIndexStatus, FenceState, fence_marker};
 use crate::app::domain::{BufferId, BufferState, TextDocument, WorkspaceTab};
 use crate::app::services::chunk_store::ImportContext;
 use crate::app::services::session_store::SessionStore;
@@ -247,16 +245,8 @@ fn an_edit_that_adds_a_fence_resumes_the_scan_on_the_lane() {
         .buffer_by_id_mut(id)
         .unwrap();
     buffer.document_mut().insert_direct(0, "```\n");
-    let edit = FenceEdit::after_edit(
-        buffer.document().piece_tree(),
-        EditedSpan {
-            start_char: 0,
-            removed_text: Some(""),
-            inserted_text: "```\n",
-        },
-    );
     let edited = buffer.document().extract_text();
-    app.apply_markdown_fence_edit(id, &edit);
+    app.sync_markdown_fence_edits(id);
     assert_ne!(status(&app, id), Some(FenceIndexStatus::Complete));
     assert!(pump_until(&mut app, |app| status(app, id)
         == Some(FenceIndexStatus::Complete)));
@@ -317,4 +307,103 @@ fn finish(app: ScratchpadApp) {
         }
         last = now;
     }
+}
+
+#[test]
+fn switching_markdown_on_and_off_starts_and_drops_the_index() {
+    let _guard = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    let text = markdown(2_000);
+    let (mut app, id) = app_with_buffer(
+        root.path(),
+        BufferState::new("a.md".into(), text.clone(), None),
+    );
+    app.tab_manager.session_dirty = false;
+    app.set_buffer_markdown(id, true);
+    assert!(app.tab_manager.session_dirty);
+    assert!(pump_until(&mut app, |app| status(app, id)
+        == Some(FenceIndexStatus::Complete)));
+    assert_matches(&app, id, &text);
+    app.set_buffer_markdown(id, false);
+    assert!(app.markdown_fence_index(id).is_none());
+    let buffer = app.tab_manager.tabs.as_slice()[0].buffer_by_id(id).unwrap();
+    assert!(!buffer.markdown && !buffer.document().has_fence_edit_log());
+    finish(app);
+}
+
+#[test]
+fn edits_made_outside_the_editor_reach_the_index_on_the_next_frame() {
+    let _guard = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    for store_bound in [false, true] {
+        let text = markdown(3_000);
+        let (buffer, _session) = if store_bound {
+            let (buffer, session) = store_buffer(root.path(), &text);
+            (buffer, Some(session))
+        } else {
+            (BufferState::new("a.md".into(), text, None), None)
+        };
+        let (mut app, id) = app_with_buffer(root.path(), buffer);
+        app.set_buffer_markdown(id, true);
+        assert!(pump_until(&mut app, |app| status(app, id)
+            == Some(FenceIndexStatus::Complete)));
+        let buffer = app.tab_manager.tabs.as_mut_slice()[0]
+            .buffer_by_id_mut(id)
+            .unwrap();
+        let caret = crate::app::domain::CursorRange::default();
+        buffer
+            .replace_char_ranges_with_undo(&[(0..0, "```\n".into())], caret, caret)
+            .unwrap();
+        buffer.undo_last_text_operation().unwrap();
+        buffer.redo_last_text_operation().unwrap();
+        let edited = buffer.document().try_extract_text().unwrap();
+        app.maintain_markdown_fence_indexes();
+        assert!(pump_until(&mut app, |app| status(app, id)
+            == Some(FenceIndexStatus::Complete)));
+        assert_matches(&app, id, &edited);
+        finish(app);
+    }
+}
+
+#[test]
+fn a_closed_document_loses_its_index_on_the_next_frame() {
+    let _guard = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    let (mut app, id) = app_with_buffer(
+        root.path(),
+        BufferState::new("a.md".into(), markdown(1_000), None),
+    );
+    app.set_buffer_markdown(id, true);
+    assert!(pump_until(&mut app, |app| status(app, id)
+        == Some(FenceIndexStatus::Complete)));
+    app.tab_manager.tabs.as_mut_slice()[0] =
+        WorkspaceTab::new(BufferState::new("other".into(), String::new(), None));
+    app.maintain_markdown_fence_indexes();
+    assert!(app.markdown_fence_index(id).is_none());
+    assert!(app.state.background_io.markdown_fences.is_empty());
+    finish(app);
+}
+
+#[test]
+fn a_restored_document_with_the_flag_starts_its_index_when_drawn_not_before() {
+    let _guard = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    let mut buffer = BufferState::new("a.md".into(), markdown(1_000), None);
+    buffer.markdown = true;
+    buffer.is_loading_preview = true;
+    let (mut app, id) = app_with_buffer(root.path(), buffer);
+    app.maintain_markdown_fence_indexes();
+    assert!(
+        app.markdown_fence_index(id).is_none(),
+        "nothing until drawn"
+    );
+    app.ensure_markdown_fence_index(id);
+    assert!(app.markdown_fence_index(id).is_none(), "a preview waits");
+    app.tab_manager.tabs.as_mut_slice()[0]
+        .buffer_by_id_mut(id)
+        .unwrap()
+        .is_loading_preview = false;
+    app.ensure_markdown_fence_index(id);
+    assert!(app.markdown_fence_index(id).is_some());
+    finish(app);
 }

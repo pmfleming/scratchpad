@@ -149,6 +149,7 @@ impl Restorer {
                         disk_state: restored.disk_state,
                         freshness: restored.freshness,
                         show_control_chars: buffer.show_control_chars,
+                        markdown: buffer.markdown,
                         right_to_left_reading_order: buffer.right_to_left_reading_order,
                     },
                     restored.document,

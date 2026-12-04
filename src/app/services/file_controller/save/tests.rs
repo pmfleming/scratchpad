@@ -312,6 +312,9 @@ fn default_save_as_file_name_adds_txt_only_when_missing_extension() {
 #[test]
 fn save_as_copy_creates_a_distinct_document_and_keeps_the_conflicted_original() {
     let mut fixture = SavedBufferFixture::dirty("original.txt", "disk", "local");
+    fixture.app.tab_manager.tabs.as_mut_slice()[0]
+        .active_buffer_mut()
+        .markdown = true;
     let original = fixture.app.tab_manager.tabs.as_slice()[0]
         .active_buffer()
         .temp_id
@@ -344,6 +347,7 @@ fn save_as_copy_creates_a_distinct_document_and_keeps_the_conflicted_original() 
         .active_buffer();
     assert_ne!(copy.temp_id, original);
     assert!(!copy.is_dirty);
+    assert!(copy.markdown, "a copy keeps the Markdown display");
 }
 
 #[test]
