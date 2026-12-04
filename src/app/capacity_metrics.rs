@@ -5,17 +5,27 @@ use serde::Serialize;
 
 mod background_io;
 mod frame;
+mod markdown;
 mod preparation;
 pub(crate) use preparation::{PreparationPhase, preparation_metrics, record_preparation};
 
 #[cfg(test)]
 mod tests;
 
+/// Serializes tests that record or assert on the global counters, so one
+/// test's recorded work cannot appear in another's measured interval.
+#[cfg(test)]
+pub(crate) static CAPACITY_METRICS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub use background_io::{
     BackgroundIoLane, BackgroundIoLaneMetricsSnapshot, record_background_io_lane,
     record_background_io_queue_depth, record_background_io_saturation,
 };
 pub use frame::{FramePhase, FramePhaseMetricsSnapshot, record_frame, record_frame_phase};
+pub use markdown::{
+    record_markdown_cell_width_measurement, record_markdown_fence_index_build,
+    record_markdown_parse, record_markdown_read_beyond_slice, record_markdown_table_locator_call,
+};
 
 const FRAME_HISTOGRAM_BUCKETS: usize = 32;
 
@@ -75,6 +85,12 @@ pub struct CapacityMetricsSnapshot {
     pub frame_shortcuts_max_ns: u64,
     pub frame_finish_total_ns: u64,
     pub frame_finish_max_ns: u64,
+    pub markdown_parse_count: u64,
+    pub markdown_cell_width_measurement_count: u64,
+    pub markdown_fence_index_build_count: u64,
+    pub markdown_table_locator_call_count: u64,
+    pub markdown_read_beyond_slice_count: u64,
+    pub markdown_read_beyond_slice_bytes: u64,
 }
 
 macro_rules! capacity_counters {
@@ -109,12 +125,14 @@ pub fn reset_capacity_metrics() {
     SCALAR_COUNTERS.iter().copied().for_each(reset_counter);
     background_io::reset();
     frame::reset();
+    markdown::reset();
 }
 
 #[must_use]
 pub fn capacity_metrics_snapshot() -> CapacityMetricsSnapshot {
     let background_io = background_io::snapshot();
     let frame = frame::snapshot();
+    let markdown = markdown::snapshot();
 
     CapacityMetricsSnapshot {
         full_text_flatten_count: load_counter(&FULL_TEXT_FLATTEN_COUNT),
@@ -171,6 +189,12 @@ pub fn capacity_metrics_snapshot() -> CapacityMetricsSnapshot {
         frame_shortcuts_max_ns: frame.shortcuts.max_ns,
         frame_finish_total_ns: frame.finish.total_ns,
         frame_finish_max_ns: frame.finish.max_ns,
+        markdown_parse_count: markdown.parse_count,
+        markdown_cell_width_measurement_count: markdown.cell_width_measurement_count,
+        markdown_fence_index_build_count: markdown.fence_index_build_count,
+        markdown_table_locator_call_count: markdown.table_locator_call_count,
+        markdown_read_beyond_slice_count: markdown.read_beyond_slice_count,
+        markdown_read_beyond_slice_bytes: markdown.read_beyond_slice_bytes,
     }
 }
 

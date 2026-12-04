@@ -315,7 +315,11 @@ fn build_search_all_tab(tab_index: usize, bytes_per_tab: usize) -> WorkspaceTab 
     tab
 }
 
-fn duplicate_primary_view(tab: &mut WorkspaceTab, primary_view_id: ViewId, axis_seed: usize) {
+pub(super) fn duplicate_primary_view(
+    tab: &mut WorkspaceTab,
+    primary_view_id: ViewId,
+    axis_seed: usize,
+) {
     for offset in 0..SEARCH_VIEW_DUPLICATES_PER_TAB {
         tab.activate_view(primary_view_id);
         let _ = tab.split_active_view(alternating_axis(axis_seed + offset));
@@ -341,7 +345,7 @@ fn corpus_text_of_size(item_index: usize, target_bytes: usize) -> String {
     )
 }
 
-fn repeat_line_to_target_size(line: &str, target_bytes: usize) -> String {
+pub(super) fn repeat_line_to_target_size(line: &str, target_bytes: usize) -> String {
     let repeats = (target_bytes / line.len()).max(1);
     let mut text = String::with_capacity(repeats * line.len());
     for _ in 0..repeats {

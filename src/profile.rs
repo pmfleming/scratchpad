@@ -1,3 +1,9 @@
+mod editor_frames;
+pub use editor_frames::{
+    EDITOR_FRAME_BUDGET_MS, EDITOR_FRAME_P99_BUDGET_MS, EDITOR_FRAME_WARMUP_FRAMES,
+    EditorFrameFixture, EditorFrameHarness, EditorFrameInteraction, EditorFrameWorkload,
+    FrameLatencySummary, assert_no_markdown_work,
+};
 pub mod fixtures;
 pub mod outcomes;
 pub mod process_metrics;

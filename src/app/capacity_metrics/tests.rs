@@ -1,11 +1,10 @@
+use super::CAPACITY_METRICS_TEST_LOCK;
 use super::{
     BackgroundIoLane, CapacityMetricsSnapshot, FramePhase, capacity_metrics_snapshot,
     record_background_io_lane, record_background_io_queue_depth, record_background_io_saturation,
     record_frame, record_frame_phase, reset_capacity_metrics,
 };
-use std::{sync::Mutex, time::Duration};
-
-static CAPACITY_METRICS_TEST_LOCK: Mutex<()> = Mutex::new(());
+use std::time::Duration;
 
 #[test]
 fn snapshot_groups_background_io_lane_metrics() {
@@ -62,5 +61,38 @@ fn snapshot_reports_frame_time_summary_metrics() {
     assert_eq!(
         CapacityMetricsSnapshot::default().frame_time_percentile_ns(0.95),
         0.0
+    );
+}
+
+#[test]
+fn markdown_work_counters_report_only_work_done_since_a_snapshot() {
+    let _guard = CAPACITY_METRICS_TEST_LOCK.lock().unwrap();
+    let before = capacity_metrics_snapshot();
+    assert_eq!(capacity_metrics_snapshot().markdown_work_since(&before), []);
+
+    super::record_markdown_parse();
+    super::record_markdown_cell_width_measurement();
+    super::record_markdown_fence_index_build();
+    super::record_markdown_table_locator_call();
+    super::record_markdown_read_beyond_slice(4096);
+    let after = capacity_metrics_snapshot();
+
+    assert_eq!(
+        after.markdown_work_since(&before),
+        [
+            ("markdown_parse_count", 1),
+            ("markdown_cell_width_measurement_count", 1),
+            ("markdown_fence_index_build_count", 1),
+            ("markdown_table_locator_call_count", 1),
+            ("markdown_read_beyond_slice_count", 1),
+            ("markdown_read_beyond_slice_bytes", 4096),
+        ]
+    );
+    reset_capacity_metrics();
+    assert!(
+        capacity_metrics_snapshot()
+            .markdown_work()
+            .iter()
+            .all(|(_, count)| *count == 0)
     );
 }

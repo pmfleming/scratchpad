@@ -81,3 +81,8 @@ harness = false
 name = "promise_latency"
 path = "benches/promise_latency.rs"
 harness = false
+
+[[bench]]
+name = "editor_frames"
+path = "benches/editor_frames.rs"
+harness = false

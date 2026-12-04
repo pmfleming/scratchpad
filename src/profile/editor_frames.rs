@@ -1,0 +1,438 @@
+//! Real editor-path frame workloads: scrolling, typing, selection drag and pane
+//! resize over prose, a large store-backed file, several views of one buffer
+//! and many tabs.
+//!
+//! Each measured frame has the scope of
+//! [`UiRenderFrameHarness::run_event_to_tessellation_scroll_frame`]: input
+//! construction, app update, the editor widget (layout cache,
+//! `build_editor_galley`, input processing, painting) and egui tessellation.
+//! GPU work and present are outside it. Fixture setup, settling frames and
+//! focusing the editor are outside timing.
+use super::render::{
+    PROFILE_SCREEN_SIZE, RenderPreparationSample, UiRenderFrameHarness, profile_app,
+    store_backed_profile_buffer,
+};
+use super::support::{
+    duplicate_primary_view, install_navigation_workspace, install_profile_tab,
+    repeat_line_to_target_size, unique_profile_session_root,
+};
+use super::{KB, MB, SEARCH_VIEW_DUPLICATES_PER_TAB};
+use crate::ScratchpadApp;
+use crate::app::capacity_metrics::CapacityMetricsSnapshot;
+use crate::app::domain::{BufferState, WorkspaceTab};
+use eframe::egui;
+use serde::Serialize;
+use std::path::Path;
+
+/// The 120 Hz frame budget each frame is compared against.
+pub const EDITOR_FRAME_BUDGET_MS: f64 = 8.33;
+/// The tail budget the realistic frame probe applies to p99.
+pub const EDITOR_FRAME_P99_BUDGET_MS: f64 = 12.0;
+/// Frames run before measurement so caches and egui state are steady.
+pub const EDITOR_FRAME_WARMUP_FRAMES: usize = 30;
+
+const PROSE_BYTES: usize = 256 * KB;
+const STORE_BYTES: usize = 64 * MB;
+const MANY_TABS: usize = 10_000;
+/// The measurement manifest's "all" workload: 10,000 targets of 16 KiB.
+const MANY_TABS_BYTES_PER_TAB: usize = 16 * KB;
+const SETTLE_FRAMES: usize = 3;
+/// A point inside the first editor pane of every fixture, clear of the tab
+/// strip, the line-number gutter and the first vertical split.
+const FOCUS_POINT: egui::Pos2 = egui::pos2(360.0, 240.0);
+const TYPING_SCRIPT: [TypingStep; 12] = [
+    TypingStep::Text("h"),
+    TypingStep::Text("e"),
+    TypingStep::Text("l"),
+    TypingStep::Text("l"),
+    TypingStep::Text("o"),
+    TypingStep::Key(egui::Key::Enter),
+    TypingStep::Key(egui::Key::Backspace),
+    TypingStep::Key(egui::Key::Backspace),
+    TypingStep::Key(egui::Key::Backspace),
+    TypingStep::Key(egui::Key::Backspace),
+    TypingStep::Key(egui::Key::Backspace),
+    TypingStep::Key(egui::Key::Backspace),
+];
+const DRAG_FRAMES: usize = 32;
+const RESIZE_STEPS: usize = 21;
+const RESIZE_STEP_PX: f32 = 20.0;
+
+/// Paragraph-length prose that wraps at any ordinary pane width.
+const PROSE_PARAGRAPH: &str = "Plain-text notes are the oldest kind of document most people keep. \
+A paragraph like this one runs on for several sentences, long enough that the editor wraps it \
+across rows at any ordinary window width, and a blank line separates it from the next. Notes \
+carry dates such as 2026-12-04, quoted phrases, paths like docs/notes.txt and the odd word in \
+another script, such as café or 東京, the way real notes do.\nA short line follows.\n\n";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorFrameFixture {
+    /// An in-memory prose file of wrapped paragraphs.
+    Prose,
+    /// A 64 MiB file opened through the production chunk-store read.
+    StoreLarge,
+    /// One prose buffer shown in five views of the same tab.
+    SharedViews,
+    /// 10,000 tabs; the active tab holds a small file.
+    ManyTabs,
+}
+
+impl EditorFrameFixture {
+    pub const ALL: [Self; 4] = [
+        Self::Prose,
+        Self::StoreLarge,
+        Self::SharedViews,
+        Self::ManyTabs,
+    ];
+
+    /// The Criterion parameter and report name for this fixture.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Prose => "prose",
+            Self::StoreLarge => "store_64mib",
+            Self::SharedViews => "shared_views_5",
+            Self::ManyTabs => "tabs_10000",
+        }
+    }
+
+    #[must_use]
+    pub fn text_backing(self) -> &'static str {
+        match self {
+            Self::StoreLarge => "store",
+            Self::Prose | Self::SharedViews | Self::ManyTabs => "owned",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorFrameInteraction {
+    /// Wheel scrolling as in `run_event_to_tessellation_scroll_frame`, over the
+    /// focused editor rather than the window centre.
+    Scroll,
+    /// Typed characters, Enter and Backspace; every frame edits the buffer.
+    Typing,
+    /// A primary-button drag that extends the selection every frame.
+    SelectionDrag,
+    /// The window narrows step by step, changing the wrap width every frame.
+    Resize,
+}
+
+impl EditorFrameInteraction {
+    pub const ALL: [Self; 4] = [
+        Self::Scroll,
+        Self::Typing,
+        Self::SelectionDrag,
+        Self::Resize,
+    ];
+
+    /// The Criterion group and report name for this interaction.
+    #[must_use]
+    pub fn group(self) -> &'static str {
+        match self {
+            Self::Scroll => "editor_frame_scroll",
+            Self::Typing => "editor_frame_typing",
+            Self::SelectionDrag => "editor_frame_selection_drag",
+            Self::Resize => "editor_frame_resize",
+        }
+    }
+}
+
+/// One fixture under one interaction, with its sizes.
+#[derive(Clone, Copy, Debug)]
+pub struct EditorFrameWorkload {
+    pub fixture: EditorFrameFixture,
+    pub interaction: EditorFrameInteraction,
+    /// Bytes of the edited document (per tab for [`EditorFrameFixture::ManyTabs`]).
+    pub document_bytes: usize,
+    /// Open tabs; one except for [`EditorFrameFixture::ManyTabs`].
+    pub tab_count: usize,
+}
+
+impl EditorFrameWorkload {
+    /// The sizes the benchmarks and the recorded baseline use.
+    #[must_use]
+    pub fn standard(fixture: EditorFrameFixture, interaction: EditorFrameInteraction) -> Self {
+        let (document_bytes, tab_count) = match fixture {
+            EditorFrameFixture::Prose | EditorFrameFixture::SharedViews => (PROSE_BYTES, 1),
+            EditorFrameFixture::StoreLarge => (STORE_BYTES, 1),
+            EditorFrameFixture::ManyTabs => (MANY_TABS_BYTES_PER_TAB, MANY_TABS),
+        };
+        Self {
+            fixture,
+            interaction,
+            document_bytes,
+            tab_count,
+        }
+    }
+
+    #[must_use]
+    pub fn scenario_id(&self) -> String {
+        format!("{}/{}", self.interaction.group(), self.fixture.id())
+    }
+
+    #[must_use]
+    pub fn view_count(&self) -> usize {
+        match self.fixture {
+            EditorFrameFixture::SharedViews => 1 + SEARCH_VIEW_DUPLICATES_PER_TAB,
+            _ => 1,
+        }
+    }
+
+    #[must_use]
+    pub fn measurement_contract(&self) -> serde_json::Value {
+        let mut contract = super::fixtures::contract(
+            self.fixture.text_backing(),
+            true,
+            "ScratchpadApp::logic/ui/native_editor/tessellation",
+        );
+        contract["document_bytes"] = serde_json::json!(self.document_bytes);
+        contract["tab_count"] = serde_json::json!(self.tab_count);
+        contract["view_count"] = serde_json::json!(self.view_count());
+        contract
+    }
+}
+
+#[derive(Clone, Copy)]
+enum TypingStep {
+    Text(&'static str),
+    Key(egui::Key),
+}
+
+/// Drives one [`EditorFrameWorkload`] through the real editor path.
+pub struct EditorFrameHarness {
+    frames: UiRenderFrameHarness,
+    interaction: EditorFrameInteraction,
+    editor_rect: egui::Rect,
+    step: usize,
+}
+
+impl EditorFrameHarness {
+    /// Build the fixture, settle the first frames and, for typing and
+    /// selection, focus the editor with a click. None of this is timed.
+    #[must_use]
+    pub fn new(workload: EditorFrameWorkload) -> Self {
+        let session_root = unique_profile_session_root("editor-frames");
+        let mut app = profile_app(&session_root);
+        install_fixture(&mut app, &session_root, &workload);
+        let mut frames = UiRenderFrameHarness::from_app(app, session_root);
+        for _ in 0..SETTLE_FRAMES {
+            frames.run_untimed_frame(frames.timed_input(PROFILE_SCREEN_SIZE));
+        }
+        let editor_rect = focus_editor(&mut frames);
+        Self {
+            frames,
+            interaction: workload.interaction,
+            editor_rect,
+            step: 0,
+        }
+    }
+
+    /// Run frames that are not measured, so caches and egui state are steady.
+    pub fn warm_up(&mut self, frames: usize) {
+        for _ in 0..frames {
+            let _ = self.run_frame();
+        }
+    }
+
+    /// Run and time one frame of this workload's interaction.
+    pub fn run_frame(&mut self) -> RenderPreparationSample {
+        let step = self.step;
+        self.step += 1;
+        match self.interaction {
+            EditorFrameInteraction::Scroll => {
+                let pointer = self.editor_rect.center();
+                self.frames
+                    .run_event_to_tessellation_frame(|frames| frames.scroll_input_at(pointer))
+            }
+            EditorFrameInteraction::Typing => self
+                .frames
+                .run_event_to_tessellation_frame(|frames| typing_input(frames, step)),
+            EditorFrameInteraction::SelectionDrag => {
+                let rect = self.editor_rect;
+                self.frames
+                    .run_event_to_tessellation_frame(|frames| drag_input(frames, rect, step))
+            }
+            EditorFrameInteraction::Resize => self
+                .frames
+                .run_event_to_tessellation_frame(|frames| resize_input(frames, step)),
+        }
+    }
+
+    /// The app under test, for checks on what the frames did.
+    #[must_use]
+    pub fn app(&self) -> &ScratchpadApp {
+        self.frames.app()
+    }
+}
+
+fn install_fixture(app: &mut ScratchpadApp, session_root: &Path, workload: &EditorFrameWorkload) {
+    let bytes = workload.document_bytes;
+    match workload.fixture {
+        EditorFrameFixture::Prose => {
+            install_profile_tab(app, WorkspaceTab::new(prose_buffer(bytes)), |_| ());
+        }
+        EditorFrameFixture::StoreLarge => {
+            let buffer = store_backed_profile_buffer(app, session_root, bytes);
+            install_profile_tab(app, WorkspaceTab::new(buffer), |_| ());
+        }
+        EditorFrameFixture::SharedViews => {
+            let mut tab = WorkspaceTab::new(prose_buffer(bytes));
+            let primary_view_id = tab.layout.active_view_id;
+            duplicate_primary_view(&mut tab, primary_view_id, 0);
+            install_profile_tab(app, tab, |_| ());
+        }
+        EditorFrameFixture::ManyTabs => {
+            install_navigation_workspace(app, workload.tab_count, 1, bytes);
+        }
+    }
+}
+
+fn prose_buffer(bytes: usize) -> BufferState {
+    BufferState::new(
+        "editor_frames_prose.txt".to_owned(),
+        repeat_line_to_target_size(PROSE_PARAGRAPH, bytes),
+        None,
+    )
+}
+
+/// Click the editor at [`FOCUS_POINT`] and return the visible part of the
+/// focused editor. Its full rect spans the whole document's height.
+fn focus_editor(frames: &mut UiRenderFrameHarness) -> egui::Rect {
+    for pressed in [true, false] {
+        let mut input = frames.timed_input(PROFILE_SCREEN_SIZE);
+        input.events.push(egui::Event::PointerMoved(FOCUS_POINT));
+        input.events.push(egui::Event::PointerButton {
+            pos: FOCUS_POINT,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        frames.run_untimed_frame(input);
+    }
+    let ctx = frames.ctx();
+    let focused = ctx
+        .memory(|memory| memory.focused())
+        .expect("clicking the editor focuses it");
+    ctx.read_response(focused)
+        .expect("the focused editor has a response")
+        .interact_rect
+}
+
+fn typing_input(frames: &UiRenderFrameHarness, step: usize) -> egui::RawInput {
+    let mut input = frames.timed_input(PROFILE_SCREEN_SIZE);
+    input
+        .events
+        .push(match TYPING_SCRIPT[step % TYPING_SCRIPT.len()] {
+            TypingStep::Text(text) => egui::Event::Text(text.to_owned()),
+            TypingStep::Key(key) => egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        });
+    input
+}
+
+/// Press near the editor's top-left, drag towards its centre over
+/// [`DRAG_FRAMES`] frames, release, and repeat. The selection changes every
+/// frame and the pointer never leaves the editor, so nothing auto-scrolls.
+fn drag_input(frames: &UiRenderFrameHarness, editor: egui::Rect, step: usize) -> egui::RawInput {
+    let phase = step % DRAG_FRAMES;
+    let start = editor.min + egui::vec2(editor.width() * 0.15, editor.height() * 0.15);
+    let end = editor.min + egui::vec2(editor.width() * 0.6, editor.height() * 0.6);
+    let pos = start + (end - start) * (phase as f32 / (DRAG_FRAMES - 1) as f32);
+    let mut input = frames.timed_input(PROFILE_SCREEN_SIZE);
+    input.events.push(egui::Event::PointerMoved(pos));
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    if phase == 0 {
+        input.events.push(button(true));
+    } else if phase == DRAG_FRAMES - 1 {
+        input.events.push(button(false));
+    }
+    input
+}
+
+/// Narrow the window by [`RESIZE_STEP_PX`] each frame, then jump back. There
+/// are more distinct widths than layout-cache entries, so every frame lays
+/// the visible slice out again at a new wrap width.
+fn resize_input(frames: &UiRenderFrameHarness, step: usize) -> egui::RawInput {
+    let narrowed = (step % RESIZE_STEPS) as f32 * RESIZE_STEP_PX;
+    frames.timed_input(egui::vec2(
+        PROFILE_SCREEN_SIZE.x - narrowed,
+        PROFILE_SCREEN_SIZE.y,
+    ))
+}
+
+/// Per-frame latency percentiles, by the empirical nearest-rank method the
+/// realistic frame probe uses.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct FrameLatencySummary {
+    pub frame_count: usize,
+    pub mean_ms: f64,
+    pub p50_ms: f64,
+    pub p95_ms: f64,
+    pub p99_ms: f64,
+    pub max_ms: f64,
+}
+
+impl FrameLatencySummary {
+    #[must_use]
+    pub fn from_samples(elapsed_ns: &[u128]) -> Self {
+        let mut sorted = elapsed_ns.to_vec();
+        sorted.sort_unstable();
+        let total: u128 = sorted.iter().sum();
+        let mean_ns = if sorted.is_empty() {
+            0.0
+        } else {
+            total as f64 / sorted.len() as f64
+        };
+        Self {
+            frame_count: sorted.len(),
+            mean_ms: mean_ns / 1e6,
+            p50_ms: nearest_rank_ms(&sorted, 0.50),
+            p95_ms: nearest_rank_ms(&sorted, 0.95),
+            p99_ms: nearest_rank_ms(&sorted, 0.99),
+            max_ms: sorted.last().map_or(0.0, |ns| *ns as f64 / 1e6),
+        }
+    }
+
+    /// The realistic frame probe's rule: p95 over the frame budget or p99
+    /// over the tail budget.
+    #[must_use]
+    pub fn over_budget(&self) -> bool {
+        self.p95_ms > EDITOR_FRAME_BUDGET_MS || self.p99_ms > EDITOR_FRAME_P99_BUDGET_MS
+    }
+}
+
+fn nearest_rank_ms(sorted: &[u128], percentile: f64) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let rank = (percentile * sorted.len() as f64).ceil() as usize;
+    sorted[rank.saturating_sub(1).min(sorted.len() - 1)] as f64 / 1e6
+}
+
+/// Panic unless no Markdown work was recorded between the two snapshots.
+/// Benches and tests call this across runs with Markdown off.
+pub fn assert_no_markdown_work(
+    before: &CapacityMetricsSnapshot,
+    after: &CapacityMetricsSnapshot,
+    context: &str,
+) {
+    let work = after.markdown_work_since(before);
+    assert!(
+        work.is_empty(),
+        "{context}: Markdown work was recorded with Markdown off: {work:?}"
+    );
+}
+
+#[cfg(test)]
+mod tests;

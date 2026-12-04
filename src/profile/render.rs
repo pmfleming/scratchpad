@@ -31,25 +31,9 @@ pub struct UiRenderFrameHarness {
 impl UiRenderFrameHarness {
     pub fn new(bytes: usize) -> Self {
         let session_root = unique_profile_session_root("ui-render-frame-harness");
-        let session_store =
-            crate::app::services::session_store::SessionStore::new(session_root.clone());
-        let mut app = ScratchpadApp::with_session_store(session_store);
-        app.set_session_persist_on_drop(false);
+        let mut app = profile_app(&session_root);
         if bytes > 16 * super::MB {
-            use crate::app::services::file_service::FileService;
-            let path = session_root.join("frame-fixture.txt");
-            std::fs::create_dir_all(&session_root).unwrap();
-            crate::profile::fixtures::write(&path, bytes).unwrap();
-            let content = FileService::read_file_in_store(
-                &path,
-                app.state
-                    .persistence
-                    .session_store
-                    .chunk_store_handle()
-                    .unwrap(),
-            )
-            .unwrap();
-            let buffer = FileService::build_buffer_from_file_content(&path, content, None);
+            let buffer = store_backed_profile_buffer(&app, &session_root, bytes);
             install_profile_tab(
                 &mut app,
                 crate::app::domain::WorkspaceTab::new(buffer),
@@ -58,6 +42,12 @@ impl UiRenderFrameHarness {
         } else {
             install_profile_tab(&mut app, build_balanced_tile_tab(0, 1, bytes), |_| ());
         }
+        Self::from_app(app, session_root)
+    }
+
+    /// Wrap an app whose workspace is already installed. The harness owns
+    /// `session_root` and removes it on drop.
+    pub(super) fn from_app(mut app: ScratchpadApp, session_root: std::path::PathBuf) -> Self {
         if let Some(tab) = app.tab_manager.active_tab_mut() {
             tab.layout.set_line_numbers_visible(true);
         }
@@ -87,8 +77,17 @@ impl UiRenderFrameHarness {
     /// layout, paint command generation, and egui tessellation. GPU submission,
     /// swap, compositor work, and present are deliberately outside this scope.
     pub fn run_event_to_tessellation_scroll_frame(&mut self) -> RenderPreparationSample {
+        self.run_event_to_tessellation_frame(Self::scroll_input)
+    }
+
+    /// The scroll frame's measured scope for any input: `build_input` runs
+    /// inside the timed interval, then update, layout, paint and tessellation.
+    pub(super) fn run_event_to_tessellation_frame(
+        &mut self,
+        build_input: impl FnOnce(&Self) -> egui::RawInput,
+    ) -> RenderPreparationSample {
         let started_at = Instant::now();
-        let input = self.scroll_input();
+        let input = build_input(self);
         let mut output = self.run_ui_with_input(input);
         let shapes = std::mem::take(&mut output.shapes);
         let primitives = self.ctx.tessellate(shapes, output.pixels_per_point);
@@ -108,23 +107,18 @@ impl UiRenderFrameHarness {
     }
 
     fn scroll_input(&self) -> egui::RawInput {
+        self.scroll_input_at(egui::pos2(640.0, 360.0))
+    }
+
+    /// A wheel event over `pointer`, reversing direction every 30 frames.
+    pub(super) fn scroll_input_at(&self, pointer: egui::Pos2) -> egui::RawInput {
         let direction = if (self.frame_index / 30).is_multiple_of(2) {
             -1.0
         } else {
             1.0
         };
-        let mut input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1280.0, 720.0),
-            )),
-            time: Some(self.frame_index as f64 / 120.0),
-            predicted_dt: 1.0 / 120.0,
-            ..Default::default()
-        };
-        input
-            .events
-            .push(egui::Event::PointerMoved(egui::pos2(640.0, 360.0)));
+        let mut input = self.timed_input(PROFILE_SCREEN_SIZE);
+        input.events.push(egui::Event::PointerMoved(pointer));
         input.events.push(egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,
             source: egui::MouseWheelSource::Unknown,
@@ -133,6 +127,29 @@ impl UiRenderFrameHarness {
             modifiers: egui::Modifiers::default(),
         });
         input
+    }
+
+    /// Raw input for the current frame at 120 Hz pacing and the given screen size.
+    pub(super) fn timed_input(&self, screen_size: egui::Vec2) -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen_size)),
+            time: Some(self.frame_index as f64 / 120.0),
+            predicted_dt: 1.0 / 120.0,
+            ..Default::default()
+        }
+    }
+
+    /// Run one frame outside any measurement, for setup such as focusing.
+    pub(super) fn run_untimed_frame(&mut self, input: egui::RawInput) {
+        let _ = self.run_with_input(input);
+    }
+
+    pub(super) fn app(&self) -> &ScratchpadApp {
+        &self.app
+    }
+
+    pub(super) fn ctx(&self) -> &egui::Context {
+        &self.ctx
     }
 
     fn run_with_input(&mut self, input: egui::RawInput) -> u128 {
@@ -154,6 +171,40 @@ impl UiRenderFrameHarness {
         self.frame_index += 1;
         output
     }
+}
+
+/// The window size every frame harness renders at.
+pub(super) const PROFILE_SCREEN_SIZE: egui::Vec2 = egui::vec2(1280.0, 720.0);
+
+pub(super) fn profile_app(session_root: &std::path::Path) -> ScratchpadApp {
+    let session_store =
+        crate::app::services::session_store::SessionStore::new(session_root.to_path_buf());
+    let mut app = ScratchpadApp::with_session_store(session_store);
+    app.set_session_persist_on_drop(false);
+    app
+}
+
+/// Write the versioned fixture to disk and open it through the production
+/// store-backed read, as a large file opened from disk is.
+pub(super) fn store_backed_profile_buffer(
+    app: &ScratchpadApp,
+    session_root: &std::path::Path,
+    bytes: usize,
+) -> BufferState {
+    use crate::app::services::file_service::FileService;
+    let path = session_root.join("frame-fixture.txt");
+    std::fs::create_dir_all(session_root).unwrap();
+    crate::profile::fixtures::write(&path, bytes).unwrap();
+    let content = FileService::read_file_in_store(
+        &path,
+        app.state
+            .persistence
+            .session_store
+            .chunk_store_handle()
+            .unwrap(),
+    )
+    .unwrap();
+    FileService::build_buffer_from_file_content(&path, content, None)
 }
 
 impl Drop for UiRenderFrameHarness {

@@ -215,4 +215,77 @@
       "code_path": "src/app/services/session_store/capture.rs;src/app/services/session_store/database"
     }
   }
+,
+  "editor_frame_scroll": {
+    "description": "Real editor path, one wheel-scroll frame from input construction to tessellation, per fixture (prose, 64 MiB store-backed file, five views of one buffer, 10,000 tabs). p50/p95/p99 per frame are in <target>/editor-frames/report.json.",
+    "workload_family": "wheel-scroll",
+    "parameter_unit": "fixture",
+    "kind": "workflow",
+    "threshold_ms": 8.33,
+    "measurement_scope": "end_to_end_event_to_tessellation",
+    "targets": [
+      "src/app/ui/editor_content/native_editor",
+      "src/app/ui/scrolling",
+      "src/app/ui/editor_area"
+    ],
+    "limiting_resource_hint": "cpu",
+    "measurement_contract": {
+      "text_backing": "mixed",
+      "production_path": true,
+      "code_path": "ScratchpadApp::logic/ui/native_editor/tessellation"
+    }
+  },
+  "editor_frame_typing": {
+    "description": "Real editor path, one typing frame (character, Enter or Backspace; every frame edits the buffer and misses the layout cache) from input construction to tessellation, per fixture.",
+    "workload_family": "typing",
+    "parameter_unit": "fixture",
+    "kind": "workflow",
+    "threshold_ms": 8.33,
+    "measurement_scope": "end_to_end_event_to_tessellation",
+    "targets": [
+      "src/app/ui/editor_content/native_editor",
+      "src/app/domain/buffer"
+    ],
+    "limiting_resource_hint": "cpu",
+    "measurement_contract": {
+      "text_backing": "mixed",
+      "production_path": true,
+      "code_path": "ScratchpadApp::logic/ui/native_editor/tessellation"
+    }
+  },
+  "editor_frame_selection_drag": {
+    "description": "Real editor path, one selection-drag frame (the selection changes every frame) from input construction to tessellation, per fixture.",
+    "workload_family": "selection",
+    "parameter_unit": "fixture",
+    "kind": "workflow",
+    "threshold_ms": 8.33,
+    "measurement_scope": "end_to_end_event_to_tessellation",
+    "targets": [
+      "src/app/ui/editor_content/native_editor"
+    ],
+    "limiting_resource_hint": "cpu",
+    "measurement_contract": {
+      "text_backing": "mixed",
+      "production_path": true,
+      "code_path": "ScratchpadApp::logic/ui/native_editor/tessellation"
+    }
+  },
+  "editor_frame_resize": {
+    "description": "Real editor path, one pane-resize frame (the wrap width changes every frame) from input construction to tessellation, per fixture.",
+    "workload_family": "resize",
+    "parameter_unit": "fixture",
+    "kind": "workflow",
+    "threshold_ms": 8.33,
+    "measurement_scope": "end_to_end_event_to_tessellation",
+    "targets": [
+      "src/app/ui/editor_content/native_editor",
+      "src/app/ui/editor_area"
+    ],
+    "limiting_resource_hint": "cpu",
+    "measurement_contract": {
+      "text_backing": "mixed",
+      "production_path": true,
+      "code_path": "ScratchpadApp::logic/ui/native_editor/tessellation"
+    }
+  }
 }

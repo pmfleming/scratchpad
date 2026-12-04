@@ -150,6 +150,32 @@
       "session_persist_latency": [
         10000
       ]
+    },
+    "editor_frames": {
+      "editor_frame_scroll": [
+        "prose",
+        "store_64mib",
+        "shared_views_5",
+        "tabs_10000"
+      ],
+      "editor_frame_typing": [
+        "prose",
+        "store_64mib",
+        "shared_views_5",
+        "tabs_10000"
+      ],
+      "editor_frame_selection_drag": [
+        "prose",
+        "store_64mib",
+        "shared_views_5",
+        "tabs_10000"
+      ],
+      "editor_frame_resize": [
+        "prose",
+        "store_64mib",
+        "shared_views_5",
+        "tabs_10000"
+      ]
     }
   },
   "resource_budgets": {

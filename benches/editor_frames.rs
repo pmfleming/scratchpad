@@ -1,0 +1,193 @@
+#![forbid(unsafe_code)]
+//! Real editor-path frames: scrolling, typing, selection drag and pane resize
+//! over prose, a 64 MiB store-backed file, five views of one buffer and
+//! 10,000 tabs. One Criterion iteration is one frame, timed from input
+//! construction to tessellation (`scratchpad::profile::EditorFrameHarness`).
+//!
+//! Besides Criterion's estimates, every frame's time is kept and summarized
+//! as p50/p95/p99 against the 8.33 ms budget. The summary is printed and
+//! written as JSON to `$SCRATCHPAD_EDITOR_FRAMES_REPORT`, or by default to
+//! `<target>/editor-frames/report.json`. Every Markdown work counter must
+//! stay zero across each run; the bench panics otherwise.
+//!
+//! nix develop -c cargo bench --bench editor_frames
+//! nix develop -c cargo bench --bench editor_frames -- editor_frame_typing
+
+use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use scratchpad::app::capacity_metrics::{CapacityMetricsSnapshot, capacity_metrics_snapshot};
+use scratchpad::profile::{
+    EDITOR_FRAME_BUDGET_MS, EDITOR_FRAME_P99_BUDGET_MS, EDITOR_FRAME_WARMUP_FRAMES,
+    EditorFrameFixture, EditorFrameHarness, EditorFrameInteraction, EditorFrameWorkload,
+    FrameLatencySummary, assert_no_markdown_work,
+};
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::Duration;
+
+static SCENARIOS: Mutex<Vec<ScenarioReport>> = Mutex::new(Vec::new());
+
+#[derive(Serialize)]
+struct ScenarioReport {
+    scenario_id: String,
+    measurement_contract: serde_json::Value,
+    measurement_scope: &'static str,
+    budget_ms: f64,
+    p99_budget_ms: f64,
+    percentile_method: &'static str,
+    warmup_frames: usize,
+    #[serde(flatten)]
+    latency: FrameLatencySummary,
+    over_budget: bool,
+    layout_cache_hit_count: u64,
+    layout_cache_miss_count: u64,
+    markdown_work: Vec<(&'static str, u64)>,
+}
+
+fn bench_interaction(c: &mut Criterion, interaction: EditorFrameInteraction) {
+    let mut group = c.benchmark_group(interaction.group());
+    group.sample_size(10);
+    group.warm_up_time(Duration::from_secs(1));
+    group.measurement_time(Duration::from_secs(4));
+    for fixture in EditorFrameFixture::ALL {
+        let workload = EditorFrameWorkload::standard(fixture, interaction);
+        // Built on first use so a Criterion filter skips unselected fixtures.
+        let mut run: Option<(EditorFrameHarness, CapacityMetricsSnapshot)> = None;
+        let mut samples = Vec::new();
+        group.bench_function(BenchmarkId::from_parameter(fixture.id()), |b| {
+            let (harness, _) = run.get_or_insert_with(|| {
+                let mut harness = EditorFrameHarness::new(workload);
+                harness.warm_up(EDITOR_FRAME_WARMUP_FRAMES);
+                (harness, capacity_metrics_snapshot())
+            });
+            b.iter_custom(|frames| {
+                let mut measured = Duration::ZERO;
+                for _ in 0..frames {
+                    let sample = std::hint::black_box(harness.run_frame());
+                    samples.push(sample.elapsed_ns);
+                    measured += Duration::from_nanos(sample.elapsed_ns as u64);
+                }
+                measured
+            });
+        });
+        if let Some((harness, before)) = run {
+            let after = capacity_metrics_snapshot();
+            drop(harness);
+            record_scenario(&workload, &samples, &before, &after);
+        }
+    }
+    group.finish();
+}
+
+fn record_scenario(
+    workload: &EditorFrameWorkload,
+    samples: &[u128],
+    before: &CapacityMetricsSnapshot,
+    after: &CapacityMetricsSnapshot,
+) {
+    let scenario_id = workload.scenario_id();
+    assert_no_markdown_work(before, after, &scenario_id);
+    let latency = FrameLatencySummary::from_samples(samples);
+    println!(
+        "{scenario_id:<44} frames={:>6} p50={:>7.3} ms p95={:>7.3} ms p99={:>7.3} ms max={:>8.3} ms budget={EDITOR_FRAME_BUDGET_MS} ms{}",
+        latency.frame_count,
+        latency.p50_ms,
+        latency.p95_ms,
+        latency.p99_ms,
+        latency.max_ms,
+        if latency.over_budget() {
+            " OVER BUDGET"
+        } else {
+            ""
+        }
+    );
+    let report = ScenarioReport {
+        scenario_id,
+        measurement_contract: workload.measurement_contract(),
+        measurement_scope: "end_to_end_event_to_tessellation",
+        budget_ms: EDITOR_FRAME_BUDGET_MS,
+        p99_budget_ms: EDITOR_FRAME_P99_BUDGET_MS,
+        percentile_method: "empirical_nearest_rank",
+        warmup_frames: EDITOR_FRAME_WARMUP_FRAMES,
+        latency,
+        over_budget: latency.over_budget(),
+        layout_cache_hit_count: after
+            .layout_cache_hit_count
+            .saturating_sub(before.layout_cache_hit_count),
+        layout_cache_miss_count: after
+            .layout_cache_miss_count
+            .saturating_sub(before.layout_cache_miss_count),
+        markdown_work: after.markdown_work_since(before),
+    };
+    SCENARIOS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(report);
+}
+
+fn write_report(_: &mut Criterion) {
+    let scenarios = std::mem::take(
+        &mut *SCENARIOS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    if scenarios.is_empty() {
+        return;
+    }
+    let path = std::env::var_os("SCRATCHPAD_EDITOR_FRAMES_REPORT")
+        .map(PathBuf::from)
+        .unwrap_or_else(default_report_path);
+    let report = serde_json::json!({
+        "meta": {
+            "generated_from": "benches/editor_frames.rs",
+            "renderer_scope": "egui event/update/layout/paint/tessellation; no GPU or present",
+            "frame_samples": "every frame Criterion ran, after the harness warm-up",
+            "fixture_kind": scratchpad::profile::fixtures::kind(),
+            "fixture_revision": scratchpad::profile::fixtures::REVISION,
+        },
+        "scenarios": scenarios,
+    });
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).expect("create editor frame report directory");
+    }
+    std::fs::write(
+        &path,
+        serde_json::to_vec_pretty(&report).expect("serialize editor frame report"),
+    )
+    .expect("write editor frame report");
+    println!("editor frame report: {}", path.display());
+}
+
+fn default_report_path() -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target"))
+        .join("editor-frames")
+        .join("report.json")
+}
+
+fn bench_scroll(c: &mut Criterion) {
+    bench_interaction(c, EditorFrameInteraction::Scroll);
+}
+
+fn bench_typing(c: &mut Criterion) {
+    bench_interaction(c, EditorFrameInteraction::Typing);
+}
+
+fn bench_selection_drag(c: &mut Criterion) {
+    bench_interaction(c, EditorFrameInteraction::SelectionDrag);
+}
+
+fn bench_resize(c: &mut Criterion) {
+    bench_interaction(c, EditorFrameInteraction::Resize);
+}
+
+criterion_group!(
+    benches,
+    bench_scroll,
+    bench_typing,
+    bench_selection_drag,
+    bench_resize,
+    write_report
+);
+criterion_main!(benches);
