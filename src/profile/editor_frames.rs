@@ -65,7 +65,7 @@ across rows at any ordinary window width, and a blank line separates it from the
 carry dates such as 2026-12-04, quoted phrases, paths like docs/notes.txt and the odd word in \
 another script, such as café or 東京, the way real notes do.\nA short line follows.\n\n";
 
-/// About 1 KiB of Markdown: headings of several levels, wrapped prose, and a
+/// About 0.6 KiB (28 lines) of Markdown: headings of several levels, wrapped prose, and a
 /// fenced block holding a line that looks like a heading.
 const MARKDOWN_BLOCK: &str = "# Notes for the week\n\nPlain-text notes are the oldest kind of document most people keep. \
 A paragraph like this one runs on for several sentences, long enough that the editor wraps it \
