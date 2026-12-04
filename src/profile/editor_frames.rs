@@ -73,7 +73,7 @@ pub enum EditorFrameFixture {
     StoreLarge,
     /// One prose buffer shown in five views of the same tab.
     SharedViews,
-    /// 10,000 tabs; the active tab holds a small file.
+    /// 10,000 tabs of 16 KiB each; the active tab is one of them.
     ManyTabs,
 }
 
@@ -208,8 +208,9 @@ pub struct EditorFrameHarness {
 }
 
 impl EditorFrameHarness {
-    /// Build the fixture, settle the first frames and, for typing and
-    /// selection, focus the editor with a click. None of this is timed.
+    /// Build the fixture, settle the first frames and focus the editor with a
+    /// click; every interaction then targets the focused editor. None of this
+    /// is timed.
     #[must_use]
     pub fn new(workload: EditorFrameWorkload) -> Self {
         let session_root = unique_profile_session_root("editor-frames");
