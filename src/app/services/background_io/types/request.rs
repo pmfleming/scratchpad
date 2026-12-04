@@ -111,6 +111,9 @@ pub(crate) enum BackgroundIoRequest {
         revision: u64,
         snapshot: DocumentSnapshot,
         format: TextFormatMetadata,
+        /// Set by the UI thread once the buffer has a newer revision; the
+        /// check then stops early and reports no answer.
+        superseded: std::sync::Arc<std::sync::atomic::AtomicBool>,
     },
     /// Runs in bounded steps between the lane's other requests until it
     /// ends or is cancelled through its index; see `FenceScanJob`.

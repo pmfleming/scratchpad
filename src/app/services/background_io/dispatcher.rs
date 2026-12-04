@@ -87,6 +87,15 @@ impl BackgroundIoSendError {
 }
 
 impl BackgroundIoDispatcher {
+    /// Detaches the analysis lane: later analysis requests queue on a fresh
+    /// channel of the same bound, whose receiver the test serves itself.
+    #[cfg(test)]
+    pub(crate) fn hold_analysis_lane_for_test(&mut self) -> Receiver<BackgroundIoRequest> {
+        let (analysis_tx, analysis_rx) = mpsc::sync_channel(ANALYSIS_LANE_QUEUE_BOUND);
+        self.analysis_tx = analysis_tx;
+        analysis_rx
+    }
+
     pub(crate) fn bind_repaint(&self, ctx: &eframe::egui::Context) {
         self.repaint.bind(ctx);
     }

@@ -114,6 +114,9 @@ pub(crate) struct PendingSessionPersistAction {
 pub(crate) struct PendingEncodingComplianceAction {
     pub(crate) buffer_id: BufferId,
     pub(crate) revision: u64,
+    /// Set once the buffer has moved past `revision`: the lane then stops the
+    /// check at its next span instead of reading the rest of the document.
+    pub(crate) superseded: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 pub(crate) struct PendingTextMetadataAction {

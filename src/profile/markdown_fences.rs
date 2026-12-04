@@ -135,8 +135,9 @@ pub struct MarkdownFenceProfile {
     /// Typing frames during a build started on an idle lane, capped at
     /// `TYPING_BUILD_FRAMES`; it counts steps from the build's start.
     pub rebuild_during_typing: FenceBuildMeasurement,
-    /// How long the encoding checks queued by the idle typing frames kept
-    /// the analysis lane busy after typing stopped.
+    /// From the last typed frame until the encoding status is current for
+    /// the latest revision and the analysis lane is idle, with the status
+    /// bar's per-frame request repeated as idle frames would.
     pub typing_queue_drain_ms: f64,
     pub shift_edit_at_top: EditCostMeasurement,
     /// UI-thread cost of an edit that adds a fence at the top: classify,
@@ -206,11 +207,7 @@ pub fn run_markdown_fence_index_profile(document_bytes: usize) -> MarkdownFenceP
     // with. Typing edits the document under the scan and nothing applies
     // those edits to the index until Phase 3, so this build is discarded.
     let frames_typing_idle = frames(&mut harness, EditorFrameInteraction::Typing, IDLE_FRAMES);
-    let typing_queue_drain_ms = {
-        let started = Instant::now();
-        wait_for_idle_lane(harness.app_mut());
-        started.elapsed().as_secs_f64() * 1e3
-    };
+    let typing_queue_drain_ms = drain_after_typing(harness.app_mut(), buffer_id);
     assert!(harness.app_mut().start_markdown_fence_index(buffer_id));
     let first_batch = Instant::now();
     while harness
@@ -346,6 +343,27 @@ fn build_with_frames(
         FrameLatencySummary::from_samples(&samples),
         start_wait.unwrap_or(started.elapsed()).as_secs_f64() * 1e3,
     )
+}
+
+/// Runs what idle frames do for the encoding status (the status bar asks for
+/// a check of the active buffer every frame) until the status is current and
+/// the lane is idle. Returns the time taken in milliseconds.
+fn drain_after_typing(app: &mut ScratchpadApp, buffer_id: BufferId) -> f64 {
+    let started = Instant::now();
+    loop {
+        app.queue_active_buffer_encoding_compliance_refresh();
+        wait_for_idle_lane(app);
+        let current = app
+            .tab_manager
+            .tabs
+            .as_slice()
+            .iter()
+            .find_map(|tab| tab.buffer_by_id(buffer_id))
+            .is_some_and(|buffer| !buffer.encoding_compliance_refresh_needed());
+        if current {
+            return started.elapsed().as_secs_f64() * 1e3;
+        }
+    }
 }
 
 /// Analysis requests queued by earlier frames finish first; a build is

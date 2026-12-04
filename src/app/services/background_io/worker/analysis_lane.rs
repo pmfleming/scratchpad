@@ -6,6 +6,7 @@ use crate::app::domain::{DocumentSnapshot, TextArtifactSummary, TextFormatMetada
 use crate::app::services::background_io::types::{BackgroundIoRequest, BackgroundIoResult};
 use crate::app::services::repaint::WakeSender as Sender;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TryRecvError;
 use std::thread;
 use std::time::Instant;
@@ -122,6 +123,18 @@ impl FenceScans {
     }
 }
 
+/// Serves one non-scan analysis request on the calling thread, as the lane
+/// would, for tests that hold the lane's queue themselves.
+#[cfg(test)]
+pub(crate) fn serve_analysis_request_for_test(
+    request: BackgroundIoRequest,
+) -> Option<BackgroundIoResult> {
+    match handle_analysis_request(request) {
+        LaneOutcome::Result(result) => Some(*result),
+        LaneOutcome::HandledWithSendFailure(_) | LaneOutcome::Skip => None,
+    }
+}
+
 fn handle_analysis_request(request: BackgroundIoRequest) -> LaneOutcome {
     match request {
         BackgroundIoRequest::RefreshTextMetadata {
@@ -142,11 +155,12 @@ fn handle_analysis_request(request: BackgroundIoRequest) -> LaneOutcome {
             revision,
             snapshot,
             format,
+            superseded,
         } => LaneOutcome::result(BackgroundIoResult::EncodingComplianceRefreshed {
             request_id,
             buffer_id,
             revision,
-            result: refresh_encoding_compliance(snapshot, format)
+            result: refresh_encoding_compliance(snapshot, format, &superseded)
                 .map_err(|error| error.to_string()),
         }),
         _ => LaneOutcome::Skip,
@@ -169,25 +183,36 @@ fn refresh_text_metadata(
     ))
 }
 
+/// Whether the snapshot holds text its encoding cannot represent. Returns
+/// `None` as soon as `superseded` is set (checked before each span, so a
+/// check queued behind a newer one reads nothing): its answer would be for a
+/// revision the buffer has already left.
 fn refresh_encoding_compliance(
     snapshot: DocumentSnapshot,
     format: TextFormatMetadata,
-) -> std::io::Result<bool> {
-    for span in snapshot
+    superseded: &AtomicBool,
+) -> std::io::Result<Option<bool>> {
+    let mut spans = snapshot
         .piece_tree()
-        .try_spans_for_range(0..snapshot.len_chars())
-    {
+        .try_spans_for_range(0..snapshot.len_chars());
+    loop {
+        if superseded.load(Ordering::Acquire) {
+            return Ok(None);
+        }
+        let Some(span) = spans.next() else {
+            return Ok(Some(false));
+        };
         if format.has_non_compliant_characters(&span?.text) {
-            return Ok(true);
+            return Ok(Some(true));
         }
     }
-    Ok(false)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{refresh_encoding_compliance, refresh_text_metadata};
     use crate::app::domain::{BufferState, EncodingSource, TextDocument, TextFormatMetadata};
+    use std::sync::atomic::AtomicBool;
 
     #[test]
     fn refresh_text_metadata_reports_lines_and_control_artifacts() {
@@ -217,6 +242,15 @@ mod tests {
             false,
         );
 
-        assert!(refresh_encoding_compliance(snapshot, format).unwrap());
+        let current = AtomicBool::new(false);
+        assert_eq!(
+            refresh_encoding_compliance(snapshot.clone(), format.clone(), &current).unwrap(),
+            Some(true)
+        );
+        let superseded = AtomicBool::new(true);
+        assert_eq!(
+            refresh_encoding_compliance(snapshot, format, &superseded).unwrap(),
+            None
+        );
     }
 }

@@ -75,7 +75,8 @@ pub(crate) enum BackgroundIoResult {
         request_id: u64,
         buffer_id: u64,
         revision: u64,
-        result: Result<bool, String>,
+        /// `Ok(None)`: superseded by a newer revision before it finished.
+        result: Result<Option<bool>, String>,
     },
     /// Progress of a `ScanMarkdownFences` job; several per job.
     MarkdownFencesScanned {

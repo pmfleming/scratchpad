@@ -154,10 +154,11 @@ fn stale_encoding_compliance_result_clears_action_without_mutating_buffer() {
         PendingBackgroundAction::RefreshEncodingCompliance(PendingEncodingComplianceAction {
             buffer_id,
             revision: stale_revision,
+            superseded: std::sync::Arc::default(),
         }),
     );
 
-    app.apply_encoding_compliance_refreshed_result(7, buffer_id, stale_revision, Ok(true));
+    app.apply_encoding_compliance_refreshed_result(7, buffer_id, stale_revision, Ok(Some(true)));
 
     assert!(
         !app.state
@@ -559,4 +560,135 @@ fn a_close_keeps_input_waiting_for_its_view_to_replay() {
             .len(),
         1
     );
+}
+
+/// A store-bound buffer over `text`, encoded as windows-1252.
+fn store_bound_cp1252_buffer(
+    root: &std::path::Path,
+    text: &str,
+) -> (
+    BufferState,
+    crate::app::services::session_store::SessionStore,
+) {
+    use crate::app::domain::{EncodingSource, TextDocument};
+    use crate::app::services::chunk_store::ImportContext;
+    let path = root.join("typed.txt");
+    std::fs::write(&path, text).unwrap();
+    let session = SessionStore::new(root.join("store-session"));
+    let store = session.chunk_store_handle().unwrap();
+    let context = ImportContext {
+        store: Some(store.clone()),
+        ..Default::default()
+    };
+    let (document, _) = TextDocument::import_utf8_file(&path, 0, &context).unwrap();
+    session.flush_text_chunks().unwrap();
+    store.set_limits(0, 0);
+    let mut buffer = BufferState::new("typed.txt".into(), String::new(), Some(path));
+    *buffer.document_mut() = document;
+    buffer.replace_format_without_text_change(TextFormatMetadata::detected(
+        text,
+        "windows-1252".to_owned(),
+        false,
+        EncodingSource::Heuristic,
+        false,
+    ));
+    (buffer, session)
+}
+
+fn pending_encoding_checks(app: &ScratchpadApp) -> usize {
+    app.state
+        .background_io
+        .pending_background_actions
+        .values()
+        .filter(|action| {
+            matches!(
+                action,
+                PendingBackgroundAction::RefreshEncodingCompliance(_)
+            )
+        })
+        .count()
+}
+
+/// Serves every queued analysis request as the lane would and applies the
+/// results. Returns how many encoding checks read the whole document.
+fn serve_held_analysis_lane(
+    app: &mut ScratchpadApp,
+    lane: &std::sync::mpsc::Receiver<crate::app::services::background_io::BackgroundIoRequest>,
+) -> usize {
+    use crate::app::services::background_io::{
+        BackgroundIoResult, serve_analysis_request_for_test,
+    };
+    let mut full_checks = 0;
+    while let Ok(request) = lane.try_recv() {
+        let Some(result) = serve_analysis_request_for_test(request) else {
+            continue;
+        };
+        if let BackgroundIoResult::EncodingComplianceRefreshed {
+            result: Ok(Some(_)),
+            ..
+        } = &result
+        {
+            full_checks += 1;
+        }
+        app.apply_background_io_result(result);
+    }
+    full_checks
+}
+
+/// Typing on a very large file used to queue one full-file encoding check per
+/// revision, filling the analysis lane for many seconds. Each buffer now has
+/// at most one check queued: a newer revision supersedes it (it stops before
+/// reading), and the latest revision is checked once it has come back.
+#[test]
+fn typing_keeps_one_encoding_check_per_buffer_and_checks_the_latest_revision() {
+    const KEYSTROKES: usize = 60;
+    // The lane gets a turn every `turn_every` keystrokes (never, while
+    // typing, for usize::MAX): it is slower than the typing.
+    for turn_every in [usize::MAX, 7] {
+        let root = tempfile::tempdir().unwrap();
+        let (buffer, _session) =
+            store_bound_cp1252_buffer(root.path(), &"plain text\n".repeat(4096));
+        assert!(buffer.document().piece_tree().store().is_some());
+        let mut app = app_with_buffer(buffer);
+        let lane = app.state.background_io.tx.hold_analysis_lane_for_test();
+        let mut full_checks = 0;
+        for keystroke in 0..KEYSTROKES {
+            let typed = if keystroke + 1 == KEYSTROKES {
+                "😀"
+            } else {
+                "é"
+            };
+            let buffer = app
+                .tab_manager
+                .active_tab_mut()
+                .unwrap()
+                .active_buffer_mut();
+            let end = buffer.current_file_length().chars;
+            let caret =
+                crate::app::domain::CursorRange::one(crate::app::domain::CharCursor::new(end));
+            buffer
+                .replace_char_ranges_with_undo(&[(end..end, typed.to_owned())], caret, caret)
+                .unwrap();
+            assert!(buffer.encoding_compliance_refresh_needed());
+            // What the status bar does every frame.
+            app.queue_active_buffer_encoding_compliance_refresh();
+            assert_eq!(pending_encoding_checks(&app), 1);
+            if keystroke % turn_every == turn_every - 1 {
+                full_checks += serve_held_analysis_lane(&mut app, &lane);
+            }
+        }
+        // Typing stopped: frames run until the status is current.
+        for _ in 0..4 {
+            app.queue_active_buffer_encoding_compliance_refresh();
+            full_checks += serve_held_analysis_lane(&mut app, &lane);
+        }
+        let buffer = app.tab_manager.active_tab().unwrap().active_buffer();
+        assert!(!buffer.encoding_compliance_refresh_needed());
+        assert!(
+            buffer.has_non_compliant_characters,
+            "the emoji is not windows-1252"
+        );
+        assert_eq!(pending_encoding_checks(&app), 0);
+        assert_eq!(full_checks, 1, "only the latest revision is read in full");
+    }
 }

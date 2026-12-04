@@ -141,15 +141,21 @@ impl BackgroundIoState {
         })
     }
 
-    pub(crate) fn has_pending_encoding_compliance_refresh(
+    /// The buffer's encoding check on the analysis lane; there is at most one.
+    pub(crate) fn pending_encoding_compliance_refresh(
         &self,
         buffer_id: BufferId,
-        revision: u64,
-    ) -> bool {
-        self.any_pending(|action| {
-            matches!(action, PendingBackgroundAction::RefreshEncodingCompliance(pending)
-                if pending.buffer_id == buffer_id && pending.revision == revision)
-        })
+    ) -> Option<&super::PendingEncodingComplianceAction> {
+        self.pending_background_actions
+            .values()
+            .find_map(|action| match action {
+                PendingBackgroundAction::RefreshEncodingCompliance(pending)
+                    if pending.buffer_id == buffer_id =>
+                {
+                    Some(pending)
+                }
+                _ => None,
+            })
     }
 
     /// Registers a cancellation token for a new background import of `path`.

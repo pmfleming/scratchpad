@@ -106,6 +106,8 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- Typing in a very large file no longer queues a whole-file encoding check for every keystroke. Each file has at most one check running; a newer edit stops the older check early, and the status bar shows the result for the latest text once typing pauses. On a 1 GiB file, background work that used to take about 12 seconds to clear after typing now finishes with one check.
+
 - Restore Windows builds by isolating native file-identity calls behind a safe helper crate while preserving the application's unsafe-code prohibition.
 
 - Preserve the Windows application icon when the checkout path contains resource-script escape sequences. Windows profiling checks now recognize equivalent file paths and account for native line endings.

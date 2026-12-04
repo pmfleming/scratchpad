@@ -609,7 +609,7 @@ impl ScratchpadApp {
         request_id: u64,
         buffer_id: u64,
         revision: u64,
-        result: Result<bool, String>,
+        result: Result<Option<bool>, String>,
     ) {
         let Some(_action) = self.take_pending_action(
             request_id,
@@ -618,7 +618,9 @@ impl ScratchpadApp {
         ) else {
             return;
         };
-        if let Ok(has_non_compliant_characters) = result
+        // A superseded check (`Ok(None)`) leaves the buffer stale, so the
+        // status bar queues the check for its current revision next frame.
+        if let Ok(Some(has_non_compliant_characters)) = result
             && let Some(buffer) = self.buffer_by_id_mut(buffer_id)
         {
             buffer.apply_encoding_compliance_refresh(revision, has_non_compliant_characters);

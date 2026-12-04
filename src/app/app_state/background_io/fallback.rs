@@ -238,6 +238,7 @@ mod tests {
                     revision: 9,
                     snapshot: snapshot(),
                     format: format(),
+                    superseded: std::sync::Arc::default(),
                 },
                 "encoding compliance refresh",
                 1,

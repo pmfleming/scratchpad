@@ -9,3 +9,5 @@ pub(crate) use types::{
     BackgroundIoRequest, BackgroundIoResult, ColdFileShellResult, LoadedPathResult,
     PathLoadRequest, RestoredTabResult,
 };
+#[cfg(test)]
+pub(crate) use worker::serve_analysis_request_for_test;

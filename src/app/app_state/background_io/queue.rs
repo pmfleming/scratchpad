@@ -6,12 +6,8 @@ use super::{
     record_background_send_error,
 };
 use crate::app::domain::{DocumentSnapshot, TextFormatMetadata};
-
-#[derive(Clone, Copy)]
-enum AnalysisRefreshKind {
-    TextMetadata,
-    EncodingCompliance,
-}
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 impl ScratchpadApp {
     pub(crate) fn queue_retained_open(
@@ -49,23 +45,36 @@ impl ScratchpadApp {
         self.send_background_request(request);
     }
 
+    /// Keeps at most one encoding check per buffer on the analysis lane. Each
+    /// check reads the whole document, so while the user types a check for an
+    /// older revision is marked superseded (it stops at its next span and
+    /// reports no answer) and the check for the latest revision is queued
+    /// once that one has come back, on the next frame that still needs it.
     pub(crate) fn queue_active_buffer_encoding_compliance_refresh(&mut self) {
-        let Some((buffer_id, revision, snapshot, format)) =
-            self.tab_manager.active_tab().and_then(|tab| {
-                let buffer = tab.active_buffer();
-                buffer.encoding_compliance_refresh_needed().then(|| {
-                    (
-                        buffer.id,
-                        buffer.document_revision(),
-                        buffer.document_snapshot(),
-                        buffer.format.clone(),
-                    )
-                })
-            })
-        else {
+        let Some((buffer_id, revision)) = self.tab_manager.active_tab().and_then(|tab| {
+            let buffer = tab.active_buffer();
+            buffer
+                .encoding_compliance_refresh_needed()
+                .then(|| (buffer.id, buffer.document_revision()))
+        }) else {
             return;
         };
-
+        if let Some(pending) = self
+            .state
+            .background_io
+            .pending_encoding_compliance_refresh(buffer_id)
+        {
+            if pending.revision != revision {
+                pending.superseded.store(true, Ordering::Release);
+            }
+            return;
+        }
+        let Some((snapshot, format)) = self.tab_manager.active_tab().map(|tab| {
+            let buffer = tab.active_buffer();
+            (buffer.document_snapshot(), buffer.format.clone())
+        }) else {
+            return;
+        };
         self.queue_background_encoding_compliance_refresh(buffer_id, revision, snapshot, format);
     }
 
@@ -392,70 +401,57 @@ impl ScratchpadApp {
         snapshot: DocumentSnapshot,
         format: TextFormatMetadata,
     ) {
-        self.queue_background_analysis_refresh(
-            AnalysisRefreshKind::TextMetadata,
-            buffer_id,
-            revision,
-            snapshot,
-            format,
-        );
-    }
-
-    pub(crate) fn queue_background_encoding_compliance_refresh(
-        &mut self,
-        buffer_id: u64,
-        revision: u64,
-        snapshot: DocumentSnapshot,
-        format: TextFormatMetadata,
-    ) {
-        self.queue_background_analysis_refresh(
-            AnalysisRefreshKind::EncodingCompliance,
-            buffer_id,
-            revision,
-            snapshot,
-            format,
-        );
-    }
-
-    fn queue_background_analysis_refresh(
-        &mut self,
-        kind: AnalysisRefreshKind,
-        buffer_id: u64,
-        revision: u64,
-        snapshot: DocumentSnapshot,
-        format: TextFormatMetadata,
-    ) {
-        if self.has_pending_analysis_refresh(kind, buffer_id, revision) {
+        if self
+            .state
+            .background_io
+            .has_pending_text_metadata_refresh(buffer_id, revision)
+        {
             return;
         }
-
         let request_id = self.state.background_io.allocate_background_request_id();
         self.state.background_io.insert_pending_background_action(
             request_id,
-            pending_analysis_refresh_action(kind, buffer_id, revision),
+            PendingBackgroundAction::RefreshTextMetadata(PendingTextMetadataAction {
+                buffer_id,
+                revision,
+            }),
         );
-
-        let request =
-            analysis_refresh_request(kind, request_id, buffer_id, revision, snapshot, format);
-        self.send_background_request(request);
+        self.send_background_request(BackgroundIoRequest::RefreshTextMetadata {
+            request_id,
+            buffer_id,
+            revision,
+            snapshot,
+            format,
+        });
     }
 
-    fn has_pending_analysis_refresh(
-        &self,
-        kind: AnalysisRefreshKind,
+    /// Queues an encoding check; the caller has made sure none is pending for
+    /// the buffer.
+    fn queue_background_encoding_compliance_refresh(
+        &mut self,
         buffer_id: u64,
         revision: u64,
-    ) -> bool {
-        match kind {
-            AnalysisRefreshKind::TextMetadata => self
-                .state
-                .background_io
-                .has_pending_text_metadata_refresh(buffer_id, revision),
-            AnalysisRefreshKind::EncodingCompliance => self
-                .state
-                .background_io
-                .has_pending_encoding_compliance_refresh(buffer_id, revision),
-        }
+        snapshot: DocumentSnapshot,
+        format: TextFormatMetadata,
+    ) {
+        let superseded = Arc::new(AtomicBool::new(false));
+        let request_id = self.state.background_io.allocate_background_request_id();
+        self.state.background_io.insert_pending_background_action(
+            request_id,
+            PendingBackgroundAction::RefreshEncodingCompliance(PendingEncodingComplianceAction {
+                buffer_id,
+                revision,
+                superseded: Arc::clone(&superseded),
+            }),
+        );
+        self.send_background_request(BackgroundIoRequest::RefreshEncodingCompliance {
+            request_id,
+            buffer_id,
+            revision,
+            snapshot,
+            format,
+            superseded,
+        });
     }
 
     /// Queues `request`, or applies its unavailable result when it cannot be queued.
@@ -468,52 +464,5 @@ impl ScratchpadApp {
             self.apply_background_io_result(result);
         }
         false
-    }
-}
-
-fn pending_analysis_refresh_action(
-    kind: AnalysisRefreshKind,
-    buffer_id: u64,
-    revision: u64,
-) -> PendingBackgroundAction {
-    match kind {
-        AnalysisRefreshKind::TextMetadata => {
-            PendingBackgroundAction::RefreshTextMetadata(PendingTextMetadataAction {
-                buffer_id,
-                revision,
-            })
-        }
-        AnalysisRefreshKind::EncodingCompliance => {
-            PendingBackgroundAction::RefreshEncodingCompliance(PendingEncodingComplianceAction {
-                buffer_id,
-                revision,
-            })
-        }
-    }
-}
-
-fn analysis_refresh_request(
-    kind: AnalysisRefreshKind,
-    request_id: u64,
-    buffer_id: u64,
-    revision: u64,
-    snapshot: DocumentSnapshot,
-    format: TextFormatMetadata,
-) -> BackgroundIoRequest {
-    match kind {
-        AnalysisRefreshKind::TextMetadata => BackgroundIoRequest::RefreshTextMetadata {
-            request_id,
-            buffer_id,
-            revision,
-            snapshot,
-            format,
-        },
-        AnalysisRefreshKind::EncodingCompliance => BackgroundIoRequest::RefreshEncodingCompliance {
-            request_id,
-            buffer_id,
-            revision,
-            snapshot,
-            format,
-        },
     }
 }
