@@ -1,4 +1,5 @@
 use crate::app::capacity_metrics::BackgroundIoLane;
+use crate::app::domain::markdown::FenceScanJob;
 use crate::app::domain::{DocumentSnapshot, TextFormatMetadata};
 use crate::app::services::session_store::{ColdSessionTab, SessionPersistRequest, SessionStore};
 use std::path::PathBuf;
@@ -111,6 +112,12 @@ pub(crate) enum BackgroundIoRequest {
         snapshot: DocumentSnapshot,
         format: TextFormatMetadata,
     },
+    /// Runs in bounded steps between the lane's other requests until it
+    /// ends or is cancelled through its index; see `FenceScanJob`.
+    ScanMarkdownFences {
+        buffer_id: u64,
+        job: Box<FenceScanJob>,
+    },
 }
 
 impl BackgroundIoRequest {
@@ -126,6 +133,7 @@ impl BackgroundIoRequest {
             Self::PersistSession { .. } => "persist_session",
             Self::RefreshTextMetadata { .. } => "refresh_text_metadata",
             Self::RefreshEncodingCompliance { .. } => "refresh_encoding_compliance",
+            Self::ScanMarkdownFences { .. } => "scan_markdown_fences",
         }
     }
 
@@ -139,9 +147,9 @@ impl BackgroundIoRequest {
             Self::RestoreSession { .. }
             | Self::HydrateSessionTab { .. }
             | Self::PersistSession { .. } => BackgroundIoLane::Session,
-            Self::RefreshTextMetadata { .. } | Self::RefreshEncodingCompliance { .. } => {
-                BackgroundIoLane::Analysis
-            }
+            Self::RefreshTextMetadata { .. }
+            | Self::RefreshEncodingCompliance { .. }
+            | Self::ScanMarkdownFences { .. } => BackgroundIoLane::Analysis,
         }
     }
 }

@@ -1,0 +1,41 @@
+//! Markdown line classification and the per-document fence index.
+//!
+//! Everything here is pure over `&str` or over a [`DocumentSnapshot`] and has
+//! no egui dependency. Nothing in this module runs unless Markdown is switched
+//! on for a document; the call sites record the work through the Markdown
+//! counters in `capacity_metrics`, the functions themselves do not.
+//!
+//! Scope: ATX headings, fenced code blocks and GitHub-style pipe tables at the
+//! top level of the document. Container blocks (block quotes, list items),
+//! HTML blocks, setext headings and inline syntax are not recognised, so a
+//! fence inside a block quote (`> ```), or indented four or more spaces, is
+//! not a fence here.
+//!
+//! [`DocumentSnapshot`]: crate::app::domain::DocumentSnapshot
+
+mod fence_edit;
+mod fence_index;
+mod fence_line;
+mod fence_scan;
+mod line;
+mod table;
+
+pub use fence_edit::{EDIT_INSERTED_BYTES, EDIT_LINE_PROBE_CHARS, EditedSpan, FenceEdit};
+pub use fence_index::{FenceEntry, FenceIndex, FenceIndexStatus, FenceLayoutKey, FenceState};
+pub(crate) use fence_line::FenceLineScanner;
+pub use fence_scan::{
+    FENCE_SCAN_PUBLISH_INTERVAL, FENCE_SCAN_STEP_BYTES, FenceScanBatch, FenceScanJob,
+    FenceScanStats, FenceScanStatus, FenceScanStep,
+};
+pub use line::{FenceChar, FenceMarker, fence_marker, heading_level};
+pub use table::{ColumnAlignment, TableCell, TableDelimiter, TableRow, table_delimiter, table_row};
+
+/// The line's text without its line ending: a trailing `\n`, then a trailing
+/// `\r`, are removed. Text after an earlier `\n` is ignored.
+fn line_content(line: &str) -> &str {
+    let line = line.split('\n').next().unwrap_or_default();
+    line.strip_suffix('\r').unwrap_or(line)
+}
+
+#[cfg(test)]
+mod tests;

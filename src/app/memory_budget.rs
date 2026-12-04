@@ -18,12 +18,18 @@ use super::capacity_metrics::update_max;
 pub enum BudgetCategory {
     /// Cached `egui::Galley`s and bounded viewport layout records.
     Layout,
+    /// Markdown fence indexes (the fence lines of documents with Markdown on).
+    /// An index that would exceed the cap stops growing; lines past that
+    /// point stay unknown, so Markdown shows them as plain text.
+    MarkdownFenceIndex,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct MemoryBudgetSnapshot {
     pub layout_bytes: u64,
     pub layout_peak_bytes: u64,
+    pub markdown_fence_index_bytes: u64,
+    pub markdown_fence_index_peak_bytes: u64,
 }
 
 /// Soft cap per category; readings above the cap should trigger eviction at
@@ -31,12 +37,23 @@ pub struct MemoryBudgetSnapshot {
 /// view because layouts rebuild quickly.
 pub const LAYOUT_BUDGET_BYTES: u64 = 32 * 1024 * 1024;
 
+/// Hard cap for all Markdown fence indexes together. Real documents have a
+/// few hundred fence lines; 16 MiB holds about 700,000.
+pub const MARKDOWN_FENCE_INDEX_BUDGET_BYTES: u64 = 16 * 1024 * 1024;
+
 static LAYOUT_BYTES: AtomicU64 = AtomicU64::new(0);
 static LAYOUT_PEAK: AtomicU64 = AtomicU64::new(0);
+static MARKDOWN_FENCE_INDEX_BYTES: AtomicU64 = AtomicU64::new(0);
+static MARKDOWN_FENCE_INDEX_PEAK: AtomicU64 = AtomicU64::new(0);
 
 fn counters(category: BudgetCategory) -> (&'static AtomicU64, &'static AtomicU64, u64) {
     match category {
         BudgetCategory::Layout => (&LAYOUT_BYTES, &LAYOUT_PEAK, LAYOUT_BUDGET_BYTES),
+        BudgetCategory::MarkdownFenceIndex => (
+            &MARKDOWN_FENCE_INDEX_BYTES,
+            &MARKDOWN_FENCE_INDEX_PEAK,
+            MARKDOWN_FENCE_INDEX_BUDGET_BYTES,
+        ),
     }
 }
 
@@ -62,14 +79,30 @@ pub fn over_budget(category: BudgetCategory) -> bool {
     current.load(Ordering::Relaxed) > cap
 }
 
+/// Bytes still available under the category's cap.
+#[must_use]
+pub fn remaining(category: BudgetCategory) -> u64 {
+    let (current, _peak, cap) = counters(category);
+    cap.saturating_sub(current.load(Ordering::Relaxed))
+}
+
 pub fn snapshot() -> MemoryBudgetSnapshot {
     MemoryBudgetSnapshot {
         layout_bytes: LAYOUT_BYTES.load(Ordering::Relaxed),
         layout_peak_bytes: LAYOUT_PEAK.load(Ordering::Relaxed),
+        markdown_fence_index_bytes: MARKDOWN_FENCE_INDEX_BYTES.load(Ordering::Relaxed),
+        markdown_fence_index_peak_bytes: MARKDOWN_FENCE_INDEX_PEAK.load(Ordering::Relaxed),
     }
 }
 
+/// Resets the layout counters. The fence-index counters track live indexes,
+/// which a reset would make negative when they are dropped, so only their
+/// peak restarts from the current reading.
 pub fn reset() {
     LAYOUT_BYTES.store(0, Ordering::Relaxed);
     LAYOUT_PEAK.store(0, Ordering::Relaxed);
+    MARKDOWN_FENCE_INDEX_PEAK.store(
+        MARKDOWN_FENCE_INDEX_BYTES.load(Ordering::Relaxed),
+        Ordering::Relaxed,
+    );
 }

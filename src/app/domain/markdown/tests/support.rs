@@ -1,0 +1,142 @@
+//! Shared helpers: a reference fence classifier, synchronous scans, and
+//! owned or store-bound documents.
+use crate::app::domain::TextDocument;
+use crate::app::domain::markdown::fence_line::FenceMachine;
+use crate::app::domain::markdown::{
+    FenceIndex, FenceScanBatch, FenceScanStatus, FenceState, fence_marker,
+};
+use crate::app::services::chunk_store::ImportContext;
+use crate::app::services::session_store::SessionStore;
+
+/// Fence state of every line (`\n`-separated, so a trailing newline gives a
+/// last empty line), computed independently of the index.
+pub(super) fn reference_states(text: &str) -> Vec<FenceState> {
+    let mut machine = FenceMachine::Outside;
+    text.split('\n')
+        .map(|line| {
+            let before = machine;
+            let changed = machine.advance(fence_marker(line));
+            let fence = match changed {
+                Some(false) => before,
+                Some(true) | None => machine,
+            };
+            match fence {
+                FenceMachine::Outside => FenceState::Outside,
+                FenceMachine::Inside { marker, length } => FenceState::Inside { marker, length },
+            }
+        })
+        .collect()
+}
+
+pub(super) fn states(index: &FenceIndex, lines: usize) -> Vec<FenceState> {
+    let iterated: Vec<_> = index.states(0..lines).collect();
+    let probed: Vec<_> = (0..lines).map(|line| index.state_at(line)).collect();
+    assert_eq!(iterated, probed, "states() and state_at() disagree");
+    iterated
+}
+
+/// Runs a scan of `document` to its end on this thread, applying every
+/// batch. Returns the batches.
+pub(super) fn scan(
+    index: &mut FenceIndex,
+    document: &TextDocument,
+    step_bytes: usize,
+) -> Vec<FenceScanBatch> {
+    let mut job = index.begin_scan(7, document.snapshot());
+    let mut batches = Vec::new();
+    loop {
+        let step = job.step(step_bytes);
+        if let Some(batch) = step.batch {
+            index.apply_batch(batch.clone());
+            batches.push(batch);
+        }
+        if step.finished {
+            return batches;
+        }
+    }
+}
+
+pub(super) fn scanned(text: &str) -> (FenceIndex, TextDocument) {
+    let document = TextDocument::new(text.to_owned());
+    let mut index = FenceIndex::new();
+    let batches = scan(&mut index, &document, 64);
+    assert_eq!(
+        batches.last().map(|batch| &batch.status),
+        Some(&FenceScanStatus::Complete)
+    );
+    (index, document)
+}
+
+/// A document imported into a chunk store whose cache is disabled, so every
+/// read goes to the store, as for a large file opened from disk.
+pub(super) struct StoreDocument {
+    pub(super) document: TextDocument,
+    pub(super) session: SessionStore,
+    _root: tempfile::TempDir,
+}
+
+pub(super) fn store_document(text: &str) -> StoreDocument {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("doc.md");
+    std::fs::write(&path, text).unwrap();
+    let session = SessionStore::new(root.path().join("session"));
+    let store = session.chunk_store_handle().unwrap();
+    let (document, _) = TextDocument::import_utf8_file(
+        &path,
+        0,
+        &ImportContext {
+            store: Some(store.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    session.flush_text_chunks().unwrap();
+    store.set_limits(0, 0);
+    assert!(document.piece_tree().store().is_some());
+    StoreDocument {
+        document,
+        session,
+        _root: root,
+    }
+}
+
+/// A Markdown document of about `lines` lines with headings, prose, tables
+/// and fences of every kind, including nested and mismatched markers.
+pub(super) fn sample_markdown(lines: usize, line_ending: &str) -> String {
+    const BLOCK: &[&str] = &[
+        "# Heading é",
+        "Some prose with `code` and | a pipe.",
+        "| a | b |",
+        "|---|:-:|",
+        "| 1 | 東京 |",
+        "````md",
+        "```",
+        "inner fence text is code",
+        "```",
+        "````",
+        "~~~ title",
+        "```",
+        "still inside the tilde fence",
+        "~~~",
+        "   ```js",
+        "    ```",
+        "``` not a closer",
+        "```",
+        "```a`b",
+        "after an invalid opener",
+    ];
+    let mut text = String::new();
+    for index in 0..lines {
+        text.push_str(BLOCK[index % BLOCK.len()]);
+        text.push_str(line_ending);
+    }
+    text
+}
+
+/// Scans record into the global Markdown counters; hold this so tests that
+/// assert those counters (the Markdown-off goldens) never see the work.
+pub(super) fn metrics_guard() -> std::sync::MutexGuard<'static, ()> {
+    crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}

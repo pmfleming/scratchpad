@@ -24,7 +24,8 @@ pub use background_io::{
 pub use frame::{FramePhase, FramePhaseMetricsSnapshot, record_frame, record_frame_phase};
 pub use markdown::{
     record_markdown_cell_width_measurement, record_markdown_fence_index_build,
-    record_markdown_parse, record_markdown_read_beyond_slice, record_markdown_table_locator_call,
+    record_markdown_parse, record_markdown_parse_lines, record_markdown_read_beyond_slice,
+    record_markdown_table_locator_call,
 };
 
 const FRAME_HISTOGRAM_BUCKETS: usize = 32;

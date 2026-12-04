@@ -22,6 +22,7 @@ pub(crate) mod frame;
 mod instance_broker;
 #[cfg(test)]
 mod lifecycle_tests;
+pub(crate) mod markdown_fences;
 mod runtime_state;
 pub(crate) mod search_state;
 pub(crate) mod settings_state;

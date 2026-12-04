@@ -302,6 +302,9 @@ impl ScratchpadApp {
                     request_id, buffer_id, revision, result,
                 );
             }
+            BackgroundIoResult::MarkdownFencesScanned { buffer_id, batch } => {
+                self.apply_markdown_fence_batch(buffer_id, *batch);
+            }
         }
     }
 
@@ -789,7 +792,7 @@ fn record_background_result_mismatch(
     );
 }
 
-fn record_background_send_error(error: &BackgroundIoSendError) {
+pub(super) fn record_background_send_error(error: &BackgroundIoSendError) {
     diagnostics::record_background_failure(
         "background_send",
         "app_state::background_io",

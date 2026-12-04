@@ -1,42 +1,156 @@
-use super::{LaneEndpoints, LaneOutcome, spawn_lane};
-use crate::app::capacity_metrics::BackgroundIoLane;
+use super::{LaneEndpoints, LaneOutcome};
+use crate::app::capacity_metrics::{self, BackgroundIoLane};
 use crate::app::domain::buffer::BufferLength;
+use crate::app::domain::markdown::{FENCE_SCAN_STEP_BYTES, FenceScanJob};
 use crate::app::domain::{DocumentSnapshot, TextArtifactSummary, TextFormatMetadata};
 use crate::app::services::background_io::types::{BackgroundIoRequest, BackgroundIoResult};
+use crate::app::services::repaint::WakeSender as Sender;
+use std::collections::VecDeque;
+use std::sync::mpsc::TryRecvError;
+use std::thread;
+use std::time::Instant;
 
+/// The analysis lane serves its requests in order. Markdown fence scans are
+/// long-running jobs: the lane keeps them and alternates, running one bounded
+/// step of one job (round-robin) after each request, and steps back to back
+/// while no request waits. A request therefore waits at most one step for a
+/// scan, and a scan keeps progressing however many requests arrive.
 pub(in crate::app::services::background_io) fn spawn_analysis_lane(endpoints: LaneEndpoints) {
-    spawn_lane(
-        BackgroundIoLane::Analysis,
-        endpoints,
-        |request, _| match request {
-            BackgroundIoRequest::RefreshTextMetadata {
-                request_id,
-                buffer_id,
-                revision,
-                snapshot,
-                format,
-            } => LaneOutcome::result(BackgroundIoResult::TextMetadataRefreshed {
-                request_id,
-                buffer_id,
-                revision,
-                result: refresh_text_metadata(snapshot, format).map_err(|error| error.to_string()),
-            }),
-            BackgroundIoRequest::RefreshEncodingCompliance {
-                request_id,
-                buffer_id,
-                revision,
-                snapshot,
-                format,
-            } => LaneOutcome::result(BackgroundIoResult::EncodingComplianceRefreshed {
-                request_id,
-                buffer_id,
-                revision,
-                result: refresh_encoding_compliance(snapshot, format)
-                    .map_err(|error| error.to_string()),
-            }),
-            _ => LaneOutcome::Skip,
+    thread::spawn(move || run_analysis_lane(endpoints));
+}
+
+fn run_analysis_lane(
+    LaneEndpoints {
+        request_rx,
+        result_tx,
+        lane_depths,
+    }: LaneEndpoints,
+) {
+    let mut scans = FenceScans::default();
+    loop {
+        let request = if scans.is_empty() {
+            match request_rx.recv() {
+                Ok(request) => Some(request),
+                Err(_) => return,
+            }
+        } else {
+            match request_rx.try_recv() {
+                Ok(request) => Some(request),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => return,
+            }
+        };
+        if let Some(request) = request {
+            lane_depths.decrement(BackgroundIoLane::Analysis);
+            if !serve_request(request, &result_tx, &mut scans) {
+                return;
+            }
+        }
+        if !scans.run_step(&result_tx) {
+            return;
+        }
+    }
+}
+
+/// Handles one request. Returns false when the result channel is closed.
+fn serve_request(
+    request: BackgroundIoRequest,
+    result_tx: &Sender<BackgroundIoResult>,
+    scans: &mut FenceScans,
+) -> bool {
+    let started_at = Instant::now();
+    let send_failed = match request {
+        BackgroundIoRequest::ScanMarkdownFences { buffer_id, job } => {
+            scans.push(buffer_id, job);
+            false
+        }
+        request => match handle_analysis_request(request) {
+            LaneOutcome::Result(result) => result_tx.send(*result).is_err(),
+            LaneOutcome::HandledWithSendFailure(failed) => failed,
+            LaneOutcome::Skip => return true,
         },
-    );
+    };
+    if !send_failed {
+        capacity_metrics::record_background_io_lane(
+            BackgroundIoLane::Analysis,
+            started_at.elapsed(),
+        );
+    }
+    !send_failed
+}
+
+/// Fence scans waiting for their next step, in round-robin order.
+#[derive(Default)]
+struct FenceScans {
+    jobs: VecDeque<(u64, Box<FenceScanJob>)>,
+}
+
+impl FenceScans {
+    fn is_empty(&self) -> bool {
+        self.jobs.is_empty()
+    }
+
+    fn push(&mut self, buffer_id: u64, job: Box<FenceScanJob>) {
+        self.jobs.push_back((buffer_id, job));
+    }
+
+    /// Runs one step of the front job. Returns false when the result channel
+    /// is closed and the lane should end.
+    fn run_step(&mut self, result_tx: &Sender<BackgroundIoResult>) -> bool {
+        let Some((buffer_id, mut job)) = self.jobs.pop_front() else {
+            return true;
+        };
+        let started_at = Instant::now();
+        let step = job.step(FENCE_SCAN_STEP_BYTES);
+        capacity_metrics::record_background_io_lane(
+            BackgroundIoLane::Analysis,
+            started_at.elapsed(),
+        );
+        if let Some(batch) = step.batch {
+            let result = BackgroundIoResult::MarkdownFencesScanned {
+                buffer_id,
+                batch: Box::new(batch),
+            };
+            if result_tx.send(result).is_err() {
+                return false;
+            }
+        }
+        if !step.finished {
+            self.jobs.push_back((buffer_id, job));
+        }
+        true
+    }
+}
+
+fn handle_analysis_request(request: BackgroundIoRequest) -> LaneOutcome {
+    match request {
+        BackgroundIoRequest::RefreshTextMetadata {
+            request_id,
+            buffer_id,
+            revision,
+            snapshot,
+            format,
+        } => LaneOutcome::result(BackgroundIoResult::TextMetadataRefreshed {
+            request_id,
+            buffer_id,
+            revision,
+            result: refresh_text_metadata(snapshot, format).map_err(|error| error.to_string()),
+        }),
+        BackgroundIoRequest::RefreshEncodingCompliance {
+            request_id,
+            buffer_id,
+            revision,
+            snapshot,
+            format,
+        } => LaneOutcome::result(BackgroundIoResult::EncodingComplianceRefreshed {
+            request_id,
+            buffer_id,
+            revision,
+            result: refresh_encoding_compliance(snapshot, format)
+                .map_err(|error| error.to_string()),
+        }),
+        _ => LaneOutcome::Skip,
+    }
 }
 
 fn refresh_text_metadata(

@@ -1,8 +1,13 @@
 mod editor_frames;
+mod markdown_fences;
 pub use editor_frames::{
     EDITOR_FRAME_BUDGET_MS, EDITOR_FRAME_P99_BUDGET_MS, EDITOR_FRAME_WARMUP_FRAMES,
     EditorFrameFixture, EditorFrameHarness, EditorFrameInteraction, EditorFrameWorkload,
     FrameLatencySummary, assert_no_markdown_work,
+};
+pub use markdown_fences::{
+    EditCostMeasurement, FenceBuildMeasurement, MarkdownFenceProfile,
+    run_markdown_fence_index_profile,
 };
 pub mod fixtures;
 pub mod outcomes;

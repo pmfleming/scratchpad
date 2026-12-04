@@ -16,6 +16,12 @@ pub fn record_markdown_parse() {
     PARSE_COUNT.fetch_add(1, Ordering::Relaxed);
 }
 
+/// `lines` classifier calls made in one batch, as the background fence scan
+/// does per step instead of one atomic increment per line.
+pub fn record_markdown_parse_lines(lines: usize) {
+    PARSE_COUNT.fetch_add(saturating_u64(lines), Ordering::Relaxed);
+}
+
 /// One table cell measured for column alignment (a width-cache miss).
 pub fn record_markdown_cell_width_measurement() {
     CELL_WIDTH_MEASUREMENT_COUNT.fetch_add(1, Ordering::Relaxed);

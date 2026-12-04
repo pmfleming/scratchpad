@@ -77,6 +77,11 @@ pub(crate) enum BackgroundIoResult {
         revision: u64,
         result: Result<bool, String>,
     },
+    /// Progress of a `ScanMarkdownFences` job; several per job.
+    MarkdownFencesScanned {
+        buffer_id: u64,
+        batch: Box<crate::app::domain::markdown::FenceScanBatch>,
+    },
 }
 
 pub(crate) struct ColdFileShellResult {

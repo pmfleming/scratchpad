@@ -216,6 +216,16 @@ impl EditorFrameHarness {
         let session_root = unique_profile_session_root("editor-frames");
         let mut app = profile_app(&session_root);
         install_fixture(&mut app, &session_root, &workload);
+        Self::from_app(app, session_root, workload.interaction)
+    }
+
+    /// The same setup over an app whose workspace is already installed. The
+    /// harness owns `session_root` and removes it on drop.
+    pub(super) fn from_app(
+        app: ScratchpadApp,
+        session_root: std::path::PathBuf,
+        interaction: EditorFrameInteraction,
+    ) -> Self {
         let mut frames = UiRenderFrameHarness::from_app(app, session_root);
         for _ in 0..SETTLE_FRAMES {
             frames.run_untimed_frame(frames.timed_input(PROFILE_SCREEN_SIZE));
@@ -223,10 +233,15 @@ impl EditorFrameHarness {
         let editor_rect = focus_editor(&mut frames);
         Self {
             frames,
-            interaction: workload.interaction,
+            interaction,
             editor_rect,
             step: 0,
         }
+    }
+
+    /// Switch the interaction later frames perform.
+    pub(super) fn set_interaction(&mut self, interaction: EditorFrameInteraction) {
+        self.interaction = interaction;
     }
 
     /// Run frames that are not measured, so caches and egui state are steady.
@@ -264,6 +279,10 @@ impl EditorFrameHarness {
     #[must_use]
     pub fn app(&self) -> &ScratchpadApp {
         self.frames.app()
+    }
+
+    pub(super) fn app_mut(&mut self) -> &mut ScratchpadApp {
+        self.frames.app_mut()
     }
 }
 

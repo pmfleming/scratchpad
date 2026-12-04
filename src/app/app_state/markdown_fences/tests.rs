@@ -1,0 +1,320 @@
+//! The fence index driven through the app and the real analysis lane.
+use crate::app::app_state::ScratchpadApp;
+use crate::app::app_state::test_support::test_app_with_tabs;
+use crate::app::capacity_metrics::{self, CAPACITY_METRICS_TEST_LOCK};
+use crate::app::domain::markdown::{
+    EditedSpan, FenceChar, FenceEdit, FenceIndexStatus, FenceState, fence_marker,
+};
+use crate::app::domain::{BufferId, BufferState, TextDocument, WorkspaceTab};
+use crate::app::services::chunk_store::ImportContext;
+use crate::app::services::session_store::SessionStore;
+use std::time::{Duration, Instant};
+
+/// Fence state of every `\n`-separated line, computed line by line.
+fn reference_states(text: &str) -> Vec<FenceState> {
+    let mut open: Option<(FenceChar, usize)> = None;
+    text.split('\n')
+        .map(|line| {
+            let marker = fence_marker(line);
+            match (open, marker) {
+                (None, Some(marker)) => {
+                    open = Some((marker.marker, marker.length));
+                    FenceState::Inside {
+                        marker: marker.marker,
+                        length: marker.length,
+                    }
+                }
+                (Some((fence, length)), Some(marker)) if marker.closes(fence, length) => {
+                    open = None;
+                    FenceState::Inside {
+                        marker: fence,
+                        length,
+                    }
+                }
+                (Some((marker, length)), _) => FenceState::Inside { marker, length },
+                (None, None) => FenceState::Outside,
+            }
+        })
+        .collect()
+}
+
+fn markdown(lines: usize) -> String {
+    const BLOCK: [&str; 8] = [
+        "# Heading",
+        "| a | b |",
+        "```rust",
+        "| not | a table |",
+        "```",
+        "~~~~",
+        "```",
+        "~~~~",
+    ];
+    let mut text = String::new();
+    for line in 0..lines {
+        text.push_str(BLOCK[line % BLOCK.len()]);
+        text.push('\n');
+    }
+    text
+}
+
+fn app_with_buffer(root: &std::path::Path, buffer: BufferState) -> (ScratchpadApp, BufferId) {
+    let id = buffer.id;
+    (
+        test_app_with_tabs(root, vec![WorkspaceTab::new(buffer)]),
+        id,
+    )
+}
+
+/// Drains results until `done` holds or ten seconds pass.
+fn pump_until(app: &mut ScratchpadApp, mut done: impl FnMut(&ScratchpadApp) -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        app.drain_background_io_results();
+        if done(app) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    false
+}
+
+fn status(app: &ScratchpadApp, id: BufferId) -> Option<FenceIndexStatus> {
+    app.markdown_fence_index(id).map(|index| index.status())
+}
+
+fn assert_matches(app: &ScratchpadApp, id: BufferId, text: &str) {
+    let index = app.markdown_fence_index(id).unwrap();
+    let expected = reference_states(text);
+    assert_eq!(index.frontier(), expected.len());
+    assert_eq!(
+        index.states(0..expected.len()).collect::<Vec<_>>(),
+        expected
+    );
+}
+
+fn store_buffer(root: &std::path::Path, text: &str) -> (BufferState, SessionStore) {
+    let path = root.join("doc.md");
+    std::fs::write(&path, text).unwrap();
+    let session = SessionStore::new(root.join("store-session"));
+    let store = session.chunk_store_handle().unwrap();
+    let (document, _) = TextDocument::import_utf8_file(
+        &path,
+        0,
+        &ImportContext {
+            store: Some(store.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    session.flush_text_chunks().unwrap();
+    store.set_limits(0, 0);
+    let mut buffer = BufferState::new("doc.md".into(), String::new(), Some(path));
+    *buffer.document_mut() = document;
+    (buffer, session)
+}
+
+#[test]
+fn nothing_runs_until_an_index_is_started() {
+    let _guard = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    let (mut app, id) = app_with_buffer(
+        root.path(),
+        BufferState::new("a.md".into(), markdown(100), None),
+    );
+    app.drain_background_io_results();
+    assert!(app.markdown_fence_index(id).is_none());
+    assert!(app.state.background_io.markdown_fences.get(id).is_none());
+}
+
+#[test]
+fn the_lane_builds_the_index_and_counts_its_work() {
+    let _guard = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    let text = markdown(40_000);
+    let (mut app, id) = app_with_buffer(
+        root.path(),
+        BufferState::new("a.md".into(), text.clone(), None),
+    );
+    let before = capacity_metrics::capacity_metrics_snapshot();
+    assert!(app.start_markdown_fence_index(id));
+    assert!(pump_until(&mut app, |app| status(app, id)
+        == Some(FenceIndexStatus::Complete)));
+    let after = capacity_metrics::capacity_metrics_snapshot();
+    assert_matches(&app, id, &text);
+    let work = after.markdown_work_since(&before);
+    let count = |name| {
+        work.iter()
+            .find(|(found, _)| *found == name)
+            .map_or(0, |(_, n)| *n)
+    };
+    assert!(count("markdown_fence_index_build_count") >= 1);
+    assert_eq!(count("markdown_parse_count"), 40_001);
+    assert_eq!(count("markdown_read_beyond_slice_bytes"), text.len() as u64);
+    assert_eq!(count("markdown_table_locator_call_count"), 0);
+    finish(app);
+}
+
+#[test]
+fn store_bound_buffers_are_scanned_through_fallible_reads() {
+    let _guard = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    let text = markdown(20_000).replace('\n', "\r\n");
+    let (buffer, _session) = store_buffer(root.path(), &text);
+    let (mut app, id) = app_with_buffer(root.path(), buffer);
+    assert!(app.start_markdown_fence_index(id));
+    assert!(pump_until(&mut app, |app| status(app, id)
+        == Some(FenceIndexStatus::Complete)));
+    assert_matches(&app, id, &text);
+    finish(app);
+}
+
+#[test]
+fn a_read_failure_on_the_lane_stops_the_scan_without_panicking() {
+    let _guard = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    let text = markdown(20_000);
+    let (buffer, _session) = store_buffer(root.path(), &text);
+    buffer
+        .document()
+        .piece_tree()
+        .inject_read_failure_for_test();
+    let (mut app, id) = app_with_buffer(root.path(), buffer);
+    assert!(app.start_markdown_fence_index(id));
+    assert!(pump_until(&mut app, |app| status(app, id)
+        == Some(FenceIndexStatus::ReadFailed)));
+    let index = app.markdown_fence_index(id).unwrap();
+    assert_eq!(index.frontier(), 0);
+    assert_eq!(index.state_at(0), FenceState::Unknown);
+    finish(app);
+}
+
+#[test]
+fn cancelling_stops_the_lane_work() {
+    let _guard = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    let (mut app, id) = app_with_buffer(
+        root.path(),
+        BufferState::new("big.md".into(), markdown(3_000_000), None),
+    );
+    assert!(app.start_markdown_fence_index(id));
+    assert!(pump_until(&mut app, |app| {
+        app.markdown_fence_index(id)
+            .is_some_and(|index| index.frontier() > 0)
+    }));
+    app.cancel_markdown_fence_index(id);
+    assert!(app.markdown_fence_index(id).is_none());
+    // The lane notices within one step; after that the counter is still.
+    std::thread::sleep(Duration::from_millis(100));
+    app.drain_background_io_results();
+    let settled = capacity_metrics::capacity_metrics_snapshot().markdown_fence_index_build_count;
+    std::thread::sleep(Duration::from_millis(100));
+    app.drain_background_io_results();
+    assert_eq!(
+        capacity_metrics::capacity_metrics_snapshot().markdown_fence_index_build_count,
+        settled
+    );
+    assert!(app.markdown_fence_index(id).is_none());
+    finish(app);
+}
+
+#[test]
+fn closing_the_tab_drops_the_index() {
+    let _guard = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    let (mut app, id) = app_with_buffer(
+        root.path(),
+        BufferState::new("big.md".into(), markdown(2_000_000), None),
+    );
+    assert!(app.start_markdown_fence_index(id));
+    app.tab_manager.tabs.as_mut_slice()[0] =
+        WorkspaceTab::new(BufferState::new("other".into(), String::new(), None));
+    assert!(pump_until(&mut app, |app| app
+        .markdown_fence_index(id)
+        .is_none()));
+    finish(app);
+}
+
+#[test]
+fn an_edit_that_adds_a_fence_resumes_the_scan_on_the_lane() {
+    let _guard = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    let text = markdown(5_000);
+    let (mut app, id) = app_with_buffer(root.path(), BufferState::new("a.md".into(), text, None));
+    assert!(app.start_markdown_fence_index(id));
+    assert!(pump_until(&mut app, |app| status(app, id)
+        == Some(FenceIndexStatus::Complete)));
+    let buffer = app.tab_manager.tabs.as_mut_slice()[0]
+        .buffer_by_id_mut(id)
+        .unwrap();
+    buffer.document_mut().insert_direct(0, "```\n");
+    let edit = FenceEdit::after_edit(
+        buffer.document().piece_tree(),
+        EditedSpan {
+            start_char: 0,
+            removed_text: Some(""),
+            inserted_text: "```\n",
+        },
+    );
+    let edited = buffer.document().extract_text();
+    app.apply_markdown_fence_edit(id, &edit);
+    assert_ne!(status(&app, id), Some(FenceIndexStatus::Complete));
+    assert!(pump_until(&mut app, |app| status(app, id)
+        == Some(FenceIndexStatus::Complete)));
+    assert_matches(&app, id, &edited);
+    finish(app);
+}
+
+#[test]
+fn other_analysis_requests_are_answered_while_a_scan_runs() {
+    let _guard = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    let (mut app, id) = app_with_buffer(
+        root.path(),
+        BufferState::new("big.md".into(), markdown(6_000_000), None),
+    );
+    let small = BufferState::new("small.txt".into(), "plain 😀".into(), None);
+    assert!(app.start_markdown_fence_index(id));
+    assert!(pump_until(&mut app, |app| {
+        app.markdown_fence_index(id)
+            .is_some_and(|index| index.frontier() > 0)
+    }));
+    let started = Instant::now();
+    app.queue_background_text_metadata_refresh(
+        small.id,
+        1,
+        small.document_snapshot(),
+        small.format.clone(),
+    );
+    assert!(pump_until(&mut app, |app| !app
+        .state
+        .background_io
+        .has_pending_background_actions()));
+    let refresh = started.elapsed();
+    let scanning = status(&app, id) == Some(FenceIndexStatus::Scanning);
+    assert!(scanning, "the refresh must not wait for the scan to finish");
+    assert!(refresh < Duration::from_millis(500), "{refresh:?}");
+    finish(app);
+}
+
+/// Lane scans record into the global Markdown counters; hold this so tests
+/// that assert those counters (the Markdown-off goldens) never see the work.
+fn metrics_guard() -> std::sync::MutexGuard<'static, ()> {
+    CAPACITY_METRICS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Drops the app (its lanes stop when their channels close) and waits until
+/// the lane has run its last step, so no scan work leaks past the lock.
+fn finish(app: ScratchpadApp) {
+    drop(app);
+    let mut last = capacity_metrics::capacity_metrics_snapshot().markdown_fence_index_build_count;
+    loop {
+        std::thread::sleep(Duration::from_millis(20));
+        let now = capacity_metrics::capacity_metrics_snapshot().markdown_fence_index_build_count;
+        if now == last {
+            return;
+        }
+        last = now;
+    }
+}

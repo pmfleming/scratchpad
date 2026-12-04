@@ -148,6 +148,10 @@ impl UiRenderFrameHarness {
         &self.app
     }
 
+    pub(super) fn app_mut(&mut self) -> &mut ScratchpadApp {
+        &mut self.app
+    }
+
     pub(super) fn ctx(&self) -> &egui::Context {
         &self.ctx
     }
@@ -191,12 +195,20 @@ pub(super) fn store_backed_profile_buffer(
     session_root: &std::path::Path,
     bytes: usize,
 ) -> BufferState {
-    use crate::app::services::file_service::FileService;
     let path = session_root.join("frame-fixture.txt");
     std::fs::create_dir_all(session_root).unwrap();
     crate::profile::fixtures::write(&path, bytes).unwrap();
+    store_backed_buffer_from_path(app, &path)
+}
+
+/// Open an existing file through the production store-backed read.
+pub(super) fn store_backed_buffer_from_path(
+    app: &ScratchpadApp,
+    path: &std::path::Path,
+) -> BufferState {
+    use crate::app::services::file_service::FileService;
     let content = FileService::read_file_in_store(
-        &path,
+        path,
         app.state
             .persistence
             .session_store
@@ -204,7 +216,7 @@ pub(super) fn store_backed_profile_buffer(
             .unwrap(),
     )
     .unwrap();
-    FileService::build_buffer_from_file_content(&path, content, None)
+    FileService::build_buffer_from_file_content(path, content, None)
 }
 
 impl Drop for UiRenderFrameHarness {

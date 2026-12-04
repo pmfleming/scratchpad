@@ -1,4 +1,5 @@
 pub mod buffer;
+pub mod markdown;
 pub mod panes;
 pub mod selection;
 pub mod tab;

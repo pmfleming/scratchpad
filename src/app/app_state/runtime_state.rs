@@ -24,6 +24,8 @@ pub(crate) struct BackgroundIoState {
     pub(crate) rx: Receiver<BackgroundIoResult>,
     pub(crate) next_request_id: u64,
     pub(crate) pending_background_actions: HashMap<u64, PendingBackgroundAction>,
+    /// Empty unless Markdown is on for some document.
+    pub(crate) markdown_fences: super::markdown_fences::MarkdownFenceIndexes,
 }
 
 impl BackgroundIoState {
@@ -36,6 +38,7 @@ impl BackgroundIoState {
             rx,
             next_request_id: 1,
             pending_background_actions: HashMap::new(),
+            markdown_fences: super::markdown_fences::MarkdownFenceIndexes::default(),
         }
     }
 
