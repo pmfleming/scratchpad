@@ -27,8 +27,12 @@
 //! - Tab and Shift+Tab select the content of the next or previous cell; a
 //!   blank cell gets a caret after its first padding space. Shift+Tab in the
 //!   first cell selects that cell's content. Enter puts the caret at the end
-//!   of the content of the cell below. Past the table's last cell, Tab and
-//!   Enter are plain for now.
+//!   of the content of the cell below.
+//! - A new row (Tab in the last cell, Enter on the last row) has the table's
+//!   cell count, each cell two spaces, and the line ending of the row it
+//!   follows; it is one undo step. If the row would take the table over a
+//!   cap, the caret leaves the table to the line below instead (a line break
+//!   is added after the table when it ends the document).
 //! - A caret placed by anything but a key or a click (undo, redo, find,
 //!   go-to) before the opening pipe, after the closing pipe or in the
 //!   delimiter row moves into the nearest cell (the delimiter row's caret to

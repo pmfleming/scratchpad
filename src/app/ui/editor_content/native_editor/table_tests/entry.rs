@@ -212,5 +212,10 @@ fn store_bound_buffers_follow_the_same_rules() {
         key_event(Key::Backspace, Modifiers::NONE),
     ]);
     // `\|` went as a pair; taking "q" would leave "p\" escaping the pipe.
-    assert_eq!(ed.text(), TEXT);
+    let text = ed.text();
+    assert_eq!(text, TEXT);
+    ed.press(&[Key::Tab]);
+    assert_eq!(row_cells(&ed.text(), 5), 2, "a row was added");
+    let _ = ed.send(vec![key_event(Key::Z, Modifiers::COMMAND)]);
+    assert_eq!(ed.text(), text);
 }

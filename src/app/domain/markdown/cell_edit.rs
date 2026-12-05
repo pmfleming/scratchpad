@@ -174,6 +174,24 @@ pub fn cell_content(row: &GridRow, column: usize) -> Option<Range<usize>> {
     Some(cell.chars.start + leading..cell.chars.end - trailing)
 }
 
+/// A new body row of `columns` empty cells, each two spaces wide, so the
+/// caret can sit between its padding spaces.
+#[must_use]
+pub fn empty_row(columns: usize) -> String {
+    let mut row = String::with_capacity(1 + columns * 3);
+    row.push('|');
+    for _ in 0..columns {
+        row.push_str("  |");
+    }
+    row
+}
+
+/// The line-local char where an empty cell of [`empty_row`] puts the caret.
+#[must_use]
+pub fn empty_row_caret(column: usize) -> usize {
+    2 + column * 3
+}
+
 struct Shift {
     chars: isize,
     bytes: isize,

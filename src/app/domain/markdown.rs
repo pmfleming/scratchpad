@@ -24,7 +24,8 @@ mod table;
 mod table_locator;
 
 pub use cell_edit::{
-    cell_content, cell_text, keeps_cells, keeps_cells_by_ends, widen_over_escapes,
+    cell_content, cell_text, empty_row, empty_row_caret, keeps_cells, keeps_cells_by_ends,
+    widen_over_escapes,
 };
 pub use document_fences::{DocumentFences, FenceCatchUp};
 pub use fence_edit::{EDIT_INSERTED_BYTES, EDIT_LINE_PROBE_CHARS, EditedSpan, FenceEdit};

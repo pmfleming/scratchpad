@@ -1,7 +1,8 @@
 //! The cell invariant: text written into a cell, deletions widened over
 //! escapes, and the check that an edit keeps every cell boundary.
 use crate::app::domain::markdown::{
-    GridRow, cell_content, cell_text, keeps_cells, keeps_cells_by_ends, widen_over_escapes,
+    GridRow, cell_content, cell_text, empty_row, empty_row_caret, keeps_cells, keeps_cells_by_ends,
+    widen_over_escapes,
 };
 
 fn row(line: &str) -> GridRow {
@@ -124,4 +125,10 @@ fn cell_content_skips_padding() {
     assert_eq!(cell_content(&padded, 2), Some(17..18));
     assert_eq!(cell_content(&padded, 3), Some(21..22));
     assert_eq!(cell_content(&row("||"), 0), Some(1..1), "empty");
+    let new = row(&empty_row(3));
+    assert_eq!(new.cells().len(), 3);
+    for column in 0..3 {
+        let content = cell_content(&new, column).unwrap();
+        assert_eq!(content, empty_row_caret(column)..empty_row_caret(column));
+    }
 }

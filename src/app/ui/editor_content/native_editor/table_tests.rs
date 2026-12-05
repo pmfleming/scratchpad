@@ -10,4 +10,6 @@ mod geometry;
 mod keys;
 mod plain;
 mod pointer;
+mod random;
+mod rows;
 mod support;
