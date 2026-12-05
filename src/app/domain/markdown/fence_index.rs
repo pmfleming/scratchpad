@@ -5,14 +5,14 @@
 //! run on the background analysis lane and deliver [`FenceScanBatch`]es, and
 //! it is kept current across edits by [`FenceIndex::apply_edit`]. It never
 //! reads document text itself.
+mod edit;
 mod entries;
 #[cfg(test)]
-pub(crate) use entries::take_rewritten_entries;
+pub(crate) use entries::{STORED_ENTRY_BYTES, take_rewritten_entries};
 
-use super::fence_line::LineClass;
 use super::fence_machine::FenceMachine;
 use super::fence_scan::{FenceScanControl, FenceScanJob};
-use super::{FenceChar, FenceEdit, FenceScanBatch, FenceScanStats, FenceScanStatus};
+use super::{FenceChar, FenceScanBatch, FenceScanStats, FenceScanStatus};
 use crate::app::domain::DocumentSnapshot;
 use crate::app::memory_budget::{self, BudgetCategory};
 use entries::FenceEntries;
@@ -34,8 +34,11 @@ pub enum FenceState {
     Inside { marker: FenceChar, length: usize },
 }
 
-/// A line where the fence state changes: a fence opens or closes, or the
-/// state becomes unknown or known again. 24 bytes.
+/// A line where the stored fence machine state changes: a fence opens or
+/// closes, the state becomes unknown or known again, or the list item a
+/// container may hold changes. States are stored canonical (see
+/// `FenceMachine::canonical`): blank lines inside a container change
+/// nothing. The index stores 16 bytes of each (`entries`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FenceEntry {
     pub line: usize,
@@ -58,7 +61,8 @@ impl FenceEntry {
     }
 }
 
-const ENTRY_BYTES: usize = std::mem::size_of::<FenceEntry>();
+/// Bytes one stored entry takes (16: its line and the state after it).
+const ENTRY_BYTES: usize = entries::STORED_ENTRY_BYTES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FenceIndexStatus {
@@ -104,6 +108,9 @@ pub struct FenceIndex {
     entries: FenceEntries,
     /// First line whose state is unknown.
     frontier: usize,
+    /// The machine entering the frontier, exactly (stored entries leave out
+    /// a container's blank-line flag): where a scan resumes.
+    frontier_machine: FenceMachine,
     status: FenceIndexStatus,
     generation: u64,
     edit_generation: u64,
@@ -134,6 +141,7 @@ impl FenceIndex {
         Self {
             entries: FenceEntries::default(),
             frontier: 0,
+            frontier_machine: FenceMachine::Outside,
             status: FenceIndexStatus::Pending,
             generation,
             edit_generation: generation,
@@ -263,7 +271,7 @@ impl FenceIndex {
             Arc::clone(&control),
             snapshot,
             self.frontier,
-            self.machine_entering(self.frontier),
+            self.frontier_machine,
             self.admissible_entries(),
         );
         self.scan = Some(ActiveScan {
@@ -301,6 +309,7 @@ impl FenceIndex {
         self.entries.clear();
         self.charge();
         self.frontier = 0;
+        self.frontier_machine = FenceMachine::Outside;
         self.status = FenceIndexStatus::Pending;
         self.bump_edit_generation();
     }
@@ -320,13 +329,33 @@ impl FenceIndex {
         self.edit_generation = self.generation;
     }
 
-    /// State of the fence machine before `line` is read.
-    fn machine_entering(&self, line: usize) -> FenceMachine {
+    /// The stored (canonical) state of the fence machine before `line` is
+    /// read.
+    fn canonical_entering(&self, line: usize) -> FenceMachine {
+        self.entry_before(line)
+            .map_or(FenceMachine::Outside, |entry| entry.machine_after())
+    }
+
+    /// The last entry on a line before `line`.
+    fn entry_before(&self, line: usize) -> Option<FenceEntry> {
         let index = self.entries.partition(|entry_line| entry_line < line);
         index
             .checked_sub(1)
             .and_then(|index| self.entries.get(index))
-            .map_or(FenceMachine::Outside, |entry| entry.machine_after())
+    }
+
+    /// The latest line at or before `line` (below which the entries are
+    /// complete) where a scan can resume with the exact machine state the
+    /// entries give, and that state: `line` itself, unless a container may
+    /// be open there, whose blank-line flag the entries leave out; then just
+    /// after the entry that entered it, a non-blank line, after which the
+    /// flag is clear.
+    fn exact_resume(&self, line: usize) -> (usize, FenceMachine) {
+        match self.entry_before(line) {
+            Some(entry) if entry.after.needs_previous_line() => (entry.line + 1, entry.after),
+            Some(entry) => (line, entry.after),
+            None => (line, FenceMachine::Outside),
+        }
     }
 
     /// Applies one batch from the running scan. Returns false when the batch
@@ -348,11 +377,15 @@ impl FenceIndex {
         let entries = batch.entries.iter().filter(|entry| entry.line < to_line);
         let admitted = self.push_scanned(entries, offset);
         let reached = match admitted {
-            Ok(()) => shifted(to_line, offset).unwrap_or(self.frontier),
-            Err(line) => line,
+            // The scan knows its machine exactly where it stopped.
+            Ok(()) if !clamped => shifted(to_line, offset).map(|line| (line, batch.end_machine)),
+            Ok(()) => shifted(to_line, offset).map(|line| self.exact_resume(line)),
+            Err(line) => Some(self.exact_resume(line)),
         };
-        if reached != self.frontier {
-            self.frontier = reached;
+        let (frontier, machine) = reached.unwrap_or_else(|| self.exact_resume(self.frontier));
+        self.frontier_machine = machine;
+        if frontier != self.frontier {
+            self.frontier = frontier;
             self.bump_generation();
         }
         self.finish_batch(admitted.is_err(), clamped, &batch.status);
@@ -396,132 +429,6 @@ impl FenceIndex {
             self.cancel_scan();
             self.status = next;
         }
-    }
-
-    /// Applies an edit made to the document. Reads no text: `edit` carries
-    /// the classification of the edited lines (see [`FenceEdit`]).
-    ///
-    /// An edit that leaves every fence line in place only shifts the entries
-    /// after it, lazily (`entries`: O(1) for repeated edits in one place).
-    /// One that adds, removes or changes a fence line so that the
-    /// state after the edited lines differs moves the frontier back to just
-    /// after them; the scan must then resume from there.
-    pub fn apply_edit(&mut self, edit: &FenceEdit) {
-        match edit {
-            FenceEdit::Rescan { first_line } => self.rescan_from(*first_line),
-            FenceEdit::Lines {
-                first_line,
-                removed_breaks,
-                new_lines,
-            } => self.replace_lines(*first_line, *removed_breaks, new_lines),
-        }
-        self.charge();
-    }
-
-    fn rescan_from(&mut self, line: usize) {
-        if line >= self.frontier {
-            self.edit_past_frontier(line);
-            return;
-        }
-        self.cancel_scan();
-        self.truncate_from(line);
-        self.frontier = line;
-        self.status = FenceIndexStatus::Pending;
-        self.bump_edit_generation();
-    }
-
-    fn replace_lines(&mut self, first: usize, removed_breaks: usize, new_lines: &[LineClass]) {
-        if first >= self.frontier {
-            self.edit_past_frontier(first);
-            return;
-        }
-        let Some(new_last) = (first + new_lines.len()).checked_sub(1) else {
-            self.rescan_from(first);
-            return;
-        };
-        let old_last = first.saturating_add(removed_breaks);
-        let mut machine = self.machine_entering(first);
-        let replacement: Vec<FenceEntry> = new_lines
-            .iter()
-            .enumerate()
-            .filter_map(|(offset, class)| machine.entry_for_line(first + offset, class))
-            .collect();
-        let unchanged_after =
-            old_last < self.frontier && machine == self.machine_entering(old_last + 1);
-        let tail_start = self.entries.partition(|entry_line| entry_line <= old_last);
-        let head_end = self.entries.partition(|entry_line| entry_line < first);
-        if unchanged_after {
-            let delta = new_last as isize - old_last as isize;
-            self.entries.shift_from(tail_start, delta);
-            self.frontier = shifted(self.frontier, delta).unwrap_or(new_last + 1);
-            if let Some(scan) = self.scan.as_mut() {
-                scan.line_offset += delta;
-            }
-        } else {
-            self.cancel_scan();
-            self.entries.truncate(tail_start);
-            self.frontier = new_last + 1;
-            self.status = FenceIndexStatus::Pending;
-        }
-        self.splice_entries(head_end, tail_start, replacement, first);
-        self.bump_edit_generation();
-    }
-
-    fn splice_entries(
-        &mut self,
-        from: usize,
-        to: usize,
-        replacement: Vec<FenceEntry>,
-        first: usize,
-    ) {
-        let to = to.min(self.entries.len());
-        let removed = to.saturating_sub(from);
-        if replacement.len() > removed
-            && self.admit(replacement.len() - removed) < replacement.len() - removed
-        {
-            // No room for the new fence lines: forget from the edit on.
-            self.cancel_scan();
-            self.truncate_from(first);
-            self.frontier = first;
-            self.status = FenceIndexStatus::OverBudget;
-            return;
-        }
-        self.entries.splice(from, to, replacement);
-    }
-
-    fn truncate_from(&mut self, line: usize) {
-        let keep = self.entries.partition(|entry_line| entry_line < line);
-        self.entries.truncate(keep);
-    }
-
-    /// An edit from `line` on, at or past the frontier. One at the frontier
-    /// of a scan that stopped there (a read failure or the memory budget;
-    /// a reset is a rescan from line 0) changed the text the scan stopped
-    /// on, so it may be tried once more. Nothing else retries a stopped
-    /// scan, apart from switching Markdown on again
-    /// ([`Self::clear_failure`]), so a failure that persists costs one
-    /// attempt per change, never one per frame.
-    fn edit_past_frontier(&mut self, line: usize) {
-        if line == self.frontier {
-            self.clear_failure();
-        }
-        self.limit_scan(line);
-    }
-
-    /// An edit at or after `line` (current numbering), which is at or past
-    /// the frontier: lines before it are unchanged, so the running scan's
-    /// results stay valid only above it.
-    fn limit_scan(&mut self, line: usize) {
-        let Some(scan) = self.scan.as_mut() else {
-            return;
-        };
-        let Some(scan_line) = shifted(line, -scan.line_offset) else {
-            self.cancel_scan();
-            self.status = FenceIndexStatus::Pending;
-            return;
-        };
-        scan.valid_below = scan.valid_below.min(scan_line);
-        scan.control.stop_at(scan.valid_below);
     }
 
     /// How many more entries this index may hold now.

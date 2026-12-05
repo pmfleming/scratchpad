@@ -414,3 +414,35 @@ fn table_command_fixtures_apply_each_command_at_the_caps() {
         }
     }
 }
+
+/// The 64 MiB Markdown fixture's index fits the fence-index memory budget,
+/// so its benches start from a complete index (the harness requires it):
+/// entries per block of the fixture's text, times its blocks, times the
+/// bytes an entry is charged.
+#[test]
+fn the_64_mib_markdown_fixture_index_fits_the_memory_budget() {
+    let _guard = crate::app::capacity_metrics::metrics_test_guard();
+    let blocks = 64;
+    let document = crate::app::domain::TextDocument::new(super::MARKDOWN_BLOCK.repeat(blocks));
+    let mut index = crate::app::domain::markdown::FenceIndex::new();
+    let mut job = index.begin_scan(1, document.snapshot());
+    loop {
+        let step = job.step(1 << 20);
+        if let Some(batch) = step.batch {
+            index.apply_batch(batch);
+        }
+        if step.finished {
+            break;
+        }
+    }
+    assert_eq!(index.entry_count() % blocks, 0);
+    let per_block = index.entry_count() / blocks;
+    let entry_bytes = index.charged_bytes() / index.entry_capacity();
+    let fixture_blocks = super::STORE_BYTES.div_ceil(super::MARKDOWN_BLOCK.len());
+    let needed = fixture_blocks * per_block * entry_bytes;
+    let budget = crate::app::memory_budget::MARKDOWN_FENCE_INDEX_BUDGET_BYTES as usize;
+    assert!(
+        needed <= budget * 3 / 4,
+        "{per_block} entries per block of {entry_bytes} B: {needed} B of {budget} B"
+    );
+}

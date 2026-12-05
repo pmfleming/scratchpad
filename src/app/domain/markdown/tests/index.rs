@@ -490,10 +490,9 @@ fn the_entry_cap_stops_the_index_and_leaves_the_rest_unknown() {
     assert_eq!(index.frontier(), 6, "the fourth fence line stays unknown");
     assert_eq!(index.state_at(5), INSIDE_3);
     assert_eq!(index.state_at(6), FenceState::Unknown);
-    assert!(
-        index.charged_bytes()
-            >= 3 * std::mem::size_of::<crate::app::domain::markdown::FenceEntry>()
-    );
+    let stored = crate::app::domain::markdown::fence_index::STORED_ENTRY_BYTES;
+    assert_eq!(stored, 16, "an entry is stored as its line and one state");
+    assert!(index.charged_bytes() >= 3 * stored);
 }
 
 #[test]

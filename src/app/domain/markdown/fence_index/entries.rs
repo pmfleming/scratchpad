@@ -12,11 +12,35 @@
 //! Tail entries are stored with wrapping arithmetic, so a stored value may
 //! be below the delta it is read with; only the line read back is
 //! meaningful, and it is always a real line.
+//!
+//! An entry is stored as its line and the state after it, 16 bytes: the
+//! state of the line itself follows from the state before it, which is the
+//! previous entry's (see [`FenceMachine::line_state`]).
 use super::FenceEntry;
+use crate::app::domain::markdown::fence_machine::FenceMachine;
+
+/// What is stored of one entry.
+#[derive(Clone, Copy, Debug)]
+struct Stored {
+    line: usize,
+    after: FenceMachine,
+}
+
+/// Bytes one entry takes.
+pub(crate) const STORED_ENTRY_BYTES: usize = std::mem::size_of::<Stored>();
+
+impl Stored {
+    fn of(entry: FenceEntry) -> Self {
+        Self {
+            line: entry.line,
+            after: entry.after,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct FenceEntries {
-    entries: Vec<FenceEntry>,
+    entries: Vec<Stored>,
     /// Entries from this index on are stored less `tail_delta`.
     split: usize,
     tail_delta: isize,
@@ -37,11 +61,21 @@ impl FenceEntries {
 
     /// Entry `index`, with its real line.
     pub(super) fn get(&self, index: usize) -> Option<FenceEntry> {
-        let mut entry = *self.entries.get(index)?;
-        if index >= self.split {
-            entry.line = entry.line.wrapping_add_signed(self.tail_delta);
-        }
-        Some(entry)
+        let stored = *self.entries.get(index)?;
+        let line = if index >= self.split {
+            stored.line.wrapping_add_signed(self.tail_delta)
+        } else {
+            stored.line
+        };
+        let before = index
+            .checked_sub(1)
+            .and_then(|previous| self.entries.get(previous))
+            .map_or(FenceMachine::Outside, |previous| previous.after);
+        Some(FenceEntry {
+            line,
+            own: FenceMachine::line_state(before, stored.after),
+            after: stored.after,
+        })
     }
 
     /// Every entry, with its real line, in order.
@@ -63,12 +97,13 @@ impl FenceEntries {
     }
 
     /// Appends `entry` (its real line, after every entry's).
-    pub(super) fn push(&mut self, mut entry: FenceEntry) {
+    pub(super) fn push(&mut self, entry: FenceEntry) {
+        let mut stored = Stored::of(entry);
         // The end is always in the tail.
-        entry.line = entry
+        stored.line = stored
             .line
             .wrapping_add_signed(self.tail_delta.wrapping_neg());
-        self.entries.push(entry);
+        self.entries.push(stored);
     }
 
     pub(super) fn truncate(&mut self, len: usize) {
@@ -99,15 +134,17 @@ impl FenceEntries {
     pub(super) fn splice(&mut self, from: usize, to: usize, replacement: Vec<FenceEntry>) {
         if from >= self.split {
             let delta = self.tail_delta.wrapping_neg();
-            let stored = replacement.into_iter().map(|mut entry| {
-                entry.line = entry.line.wrapping_add_signed(delta);
-                entry
+            let stored = replacement.into_iter().map(|entry| {
+                let mut stored = Stored::of(entry);
+                stored.line = stored.line.wrapping_add_signed(delta);
+                stored
             });
             self.entries.splice(from..to, stored);
         } else {
             self.move_split(to.max(self.split));
             let added = replacement.len();
-            self.entries.splice(from..to, replacement);
+            self.entries
+                .splice(from..to, replacement.into_iter().map(Stored::of));
             self.split = self.split - (to - from) + added;
         }
         self.forget_empty_tail();

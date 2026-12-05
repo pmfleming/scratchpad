@@ -90,11 +90,54 @@ impl FenceMachine {
         } else {
             before.next(line)
         };
-        if matches!(before, Self::Inside { .. }) && *self == Self::Outside {
+        Self::line_state(before, *self)
+    }
+
+    /// The state of a line that took the machine from `before` to `after`:
+    /// `after`, except for a line that closes a top-level block, which
+    /// belongs to the block.
+    pub(crate) fn line_state(before: Self, after: Self) -> Self {
+        if matches!(before, Self::Inside { .. }) && after == Self::Outside {
             before
         } else {
-            *self
+            after
         }
+    }
+
+    /// The state as the index stores it. In a container, whether the line
+    /// before was blank is left out: it is true exactly when that line is
+    /// blank (every non-blank line that enters or stays in a container
+    /// clears it, every blank line in one sets it), so blank lines inside a
+    /// list or quote change nothing stored. [`Self::resumed`] puts it back.
+    #[must_use]
+    pub(crate) fn canonical(self) -> Self {
+        match self {
+            Self::Container { item, .. } => Self::Container {
+                item,
+                after_blank: false,
+            },
+            other => other,
+        }
+    }
+
+    /// The machine entering a line whose stored (canonical) state is this,
+    /// given whether the line before it is blank.
+    #[must_use]
+    pub(crate) fn resumed(self, previous_blank: bool) -> Self {
+        match self {
+            Self::Container { item, .. } => Self::Container {
+                item,
+                after_blank: previous_blank,
+            },
+            other => other,
+        }
+    }
+
+    /// Whether the stored state needs the line before to resume from (see
+    /// [`Self::canonical`]).
+    #[must_use]
+    pub(crate) fn needs_previous_line(self) -> bool {
+        matches!(self, Self::Container { .. })
     }
 
     fn next(self, line: &LineClass) -> Self {
@@ -118,7 +161,8 @@ impl FenceMachine {
     }
 
     /// Applies `line` (the classification of document line `line_index`) and
-    /// returns the index entry it produces, if the state changes there.
+    /// returns the index entry it produces, if the stored (canonical) state
+    /// changes there.
     pub(crate) fn entry_for_line(
         &mut self,
         line_index: usize,
@@ -128,12 +172,20 @@ impl FenceMachine {
             // Most lines: no fence, no block start, no lone CR.
             return None;
         }
-        let before = *self;
-        let own = self.advance(line);
-        (*self != before).then_some(super::FenceEntry {
+        self.entry_after(line_index, line)
+    }
+
+    /// [`Self::entry_for_line`] for a line that may change the state, kept
+    /// out of line so the scan's loop over ordinary lines stays small.
+    #[inline(never)]
+    fn entry_after(&mut self, line_index: usize, line: &LineClass) -> Option<super::FenceEntry> {
+        let before = self.canonical();
+        let own = self.advance(line).canonical();
+        let after = self.canonical();
+        (after != before).then_some(super::FenceEntry {
             line: line_index,
             own,
-            after: *self,
+            after,
         })
     }
 }

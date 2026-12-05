@@ -6,7 +6,7 @@
 use super::index::{PIECES, assert_matches_reference, char_offset_of_line, edit};
 use super::support::{metrics_guard, scan};
 use crate::app::domain::TextDocument;
-use crate::app::domain::markdown::fence_index::take_rewritten_entries;
+use crate::app::domain::markdown::fence_index::{STORED_ENTRY_BYTES, take_rewritten_entries};
 use crate::app::domain::markdown::{FenceIndex, FenceIndexStatus};
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 
@@ -84,7 +84,7 @@ fn moving_edit_sites_and_batches_in_flight_match_a_reference() {
             assert_matches_reference(&index, &document, &context);
             assert_eq!(
                 index.charged_bytes(),
-                index.entry_capacity() * 24,
+                index.entry_capacity() * STORED_ENTRY_BYTES,
                 "{context}"
             );
         }

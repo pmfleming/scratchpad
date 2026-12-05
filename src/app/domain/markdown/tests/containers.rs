@@ -193,11 +193,12 @@ fn inside_a_fence_everything_is_code() {
     ]);
 }
 
-/// The richer state costs the index no memory: an entry is still 24 bytes.
+/// The index stores an entry as its line and the state after it: 16 bytes,
+/// whatever the machine tracks.
 #[test]
-fn an_index_entry_is_still_24_bytes() {
+fn an_index_entry_is_stored_in_16_bytes() {
     assert_eq!(
-        std::mem::size_of::<crate::app::domain::markdown::FenceEntry>(),
-        24
+        crate::app::domain::markdown::fence_index::STORED_ENTRY_BYTES,
+        16
     );
 }

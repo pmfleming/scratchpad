@@ -406,29 +406,28 @@ impl EditorFrameHarness {
         harness
     }
 
-    /// Runs untimed frames until the active document's fence index stops
-    /// scanning: complete, or stopped at its memory budget (the 64 MiB
-    /// Markdown fixture holds more fence lines than the budget allows; its
-    /// last lines stay unknown). The first frame that draws a Markdown
-    /// document starts the index.
+    /// Runs untimed frames until the active document's fence index is
+    /// complete (every fixture's index fits the memory budget). The first
+    /// frame that draws a Markdown document starts the index.
     fn wait_for_fence_index(&mut self) {
         let started = std::time::Instant::now();
         loop {
             let app = self.frames.app();
-            let complete = app
+            let status = app
                 .tab_manager
                 .active_tab()
                 .map(|tab| tab.active_buffer().id)
                 .and_then(|id| app.markdown_fence_index(id))
-                .is_some_and(|index| {
-                    matches!(
-                        index.status(),
-                        crate::app::domain::markdown::FenceIndexStatus::Complete
-                            | crate::app::domain::markdown::FenceIndexStatus::OverBudget
-                    )
-                });
-            if complete {
-                return;
+                .map(crate::app::domain::markdown::FenceIndex::status);
+            match status {
+                Some(crate::app::domain::markdown::FenceIndexStatus::Complete) => return,
+                Some(
+                    stopped @ (crate::app::domain::markdown::FenceIndexStatus::OverBudget
+                    | crate::app::domain::markdown::FenceIndexStatus::ReadFailed),
+                ) => {
+                    panic!("the fence index stopped: {stopped:?}")
+                }
+                _ => {}
             }
             assert!(
                 started.elapsed() < std::time::Duration::from_secs(120),

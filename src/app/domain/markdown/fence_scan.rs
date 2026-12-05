@@ -129,8 +129,28 @@ pub struct FenceScanBatch {
     pub from_line: usize,
     pub to_line: usize,
     pub entries: Vec<FenceEntry>,
+    /// The machine entering `to_line`, exactly (entries store states
+    /// canonical, without a container's blank-line flag).
+    pub(crate) end_machine: FenceMachine,
     pub status: FenceScanStatus,
     pub stats: FenceScanStats,
+}
+
+impl FenceScanBatch {
+    /// Progress to `to_line` with no fence line and nothing open: a
+    /// running scan's batch over plain text, for tests.
+    #[cfg(test)]
+    pub(crate) fn plain_progress(job_id: u64, from_line: usize, to_line: usize) -> Self {
+        Self {
+            job_id,
+            from_line,
+            to_line,
+            entries: Vec::new(),
+            end_machine: FenceMachine::Outside,
+            status: FenceScanStatus::Running,
+            stats: FenceScanStats::default(),
+        }
+    }
 }
 
 /// What one step produced.
@@ -366,6 +386,7 @@ impl FenceScanJob {
             from_line,
             to_line: self.next_line,
             entries: std::mem::take(&mut self.pending),
+            end_machine: self.machine,
             status,
             stats: std::mem::take(&mut self.stats),
         }

@@ -4,9 +4,7 @@ use super::{
     Arc, BufferState, EditorViewState, TextEditOptions, build_editor_galley, egui,
     warm_nearby_layout_slices,
 };
-use crate::app::domain::markdown::{
-    DocumentFences, FenceIndexStatus, FenceScanBatch, FenceScanStats, FenceScanStatus,
-};
+use crate::app::domain::markdown::{DocumentFences, FenceIndexStatus, FenceScanBatch};
 use crate::app::domain::{MarkdownStyle, TextDocument};
 use crate::app::services::chunk_store::ImportContext;
 use crate::app::services::session_store::SessionStore;
@@ -215,14 +213,11 @@ fn lines_past_the_scan_frontier_stay_plain() {
     let mut fences = DocumentFences::start(buffer.document_mut());
     // A scan that has reached line 10 so far.
     let job = fences.index_mut().begin_scan(1, buffer.document_snapshot());
-    assert!(fences.index_mut().apply_batch(FenceScanBatch {
-        job_id: job.id(),
-        from_line: 0,
-        to_line: 10,
-        entries: Vec::new(),
-        status: FenceScanStatus::Running,
-        stats: FenceScanStats::default(),
-    }));
+    assert!(
+        fences
+            .index_mut()
+            .apply_batch(FenceScanBatch::plain_progress(job.id(), 0, 10))
+    );
     let frontier = fences.index().frontier();
     assert_eq!(frontier, 10);
     let fences = RefCell::new(fences);

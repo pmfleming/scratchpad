@@ -165,6 +165,7 @@ impl TableLocator {
                 first_line,
                 removed_breaks,
                 ref new_lines,
+                ..
             } => self.apply_lines_edit(first_line, removed_breaks, new_lines.len()),
             FenceEdit::Rescan { first_line } => {
                 self.tables
