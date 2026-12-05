@@ -96,7 +96,9 @@ impl TableLocator {
 
     /// The grid tables that have a line in `slice`, in document order. Reads
     /// beyond the slice only as the module documentation says; a failed read
-    /// leaves that table plain source.
+    /// leaves that table plain source. A slice that runs past the document's
+    /// last line cannot be the document's text (it was cut with a stale line
+    /// count): it finds nothing and changes nothing.
     pub fn grid_tables(
         &mut self,
         tree: &PieceTreeLite,
@@ -112,6 +114,9 @@ impl TableLocator {
                 lines: slice.text.split('\n').collect(),
             },
         };
+        if lookup.slice.end_line() > lookup.line_count {
+            return Vec::new();
+        }
         let lines = slice.first_line..lookup.slice.end_line();
         self.refresh_dirty_rows(&lookup, &lines);
         for gap in self.coverage.gaps(lines.clone()) {
@@ -133,6 +138,9 @@ impl TableLocator {
         fences: &FenceIndex,
         line: usize,
     ) -> Option<Arc<GridTable>> {
+        if line > tree.metrics().newlines {
+            return None; // past the document's last line
+        }
         if self.table_holding(line).is_none() && self.coverage.gaps(line..line + 1).is_empty() {
             capacity_metrics::record_markdown_table_locator_call();
             return None; // examined, and in no grid table

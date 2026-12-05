@@ -395,3 +395,34 @@ fn numbered_rows(count: usize) -> String {
         rows
     })
 }
+
+/// A slice cut with a stale line count (it starts or runs past the last
+/// line, its text clamped to the document's end) finds nothing and leaves
+/// the cached tables alone, and a line past the end is in no table.
+#[test]
+fn a_slice_past_the_last_line_changes_nothing() {
+    let _metrics = metrics_guard();
+    let text = format!("intro\n\n{}", TABLE.trim_end());
+    let mut document = TextDocument::new(text);
+    let mut fences = started(&mut document);
+    let lines = 0..line_count(&document);
+    assert_eq!(lookup(&mut fences, &document, lines.clone()).len(), 1);
+    let last_row = TABLE.trim_end().lines().last().unwrap();
+    for (first_line, slice) in [(8, last_row.to_owned()), (4, slice_text(&document, 4..6))] {
+        let tables = fences.grid_tables(
+            document.piece_tree(),
+            SliceLines {
+                text: &format!("{slice}\n{last_row}"),
+                first_line,
+            },
+        );
+        assert!(tables.is_empty(), "slice at {first_line}");
+    }
+    let tree = document.piece_tree();
+    assert_eq!(fences.table_at_line(tree, 9), None);
+    assert_eq!(
+        fences.table_at_line(tree, 5).map(|table| table.lines()),
+        Some(2..6)
+    );
+    assert_eq!(lookup(&mut fences, &document, lines).len(), 1);
+}
