@@ -473,7 +473,8 @@ fn warm_nearby_layout_slices(
             wrap_width,
             dark_mode: ui.visuals().dark_mode,
         });
-        if view.layout_cache.get(&cache_key).is_some() {
+        if view.layout_cache.get(&cache_key).is_some() || !build::may_warm(buffer, options, &slice)
+        {
             continue;
         }
         let headings = slice.headings(options, markdown_key.as_ref(), None);

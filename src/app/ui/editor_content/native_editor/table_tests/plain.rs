@@ -152,10 +152,11 @@ fn two_views_share_one_locator() {
     assert!(after.markdown_table_locator_call_count > first.markdown_table_locator_call_count);
 }
 
-/// Slices warmed around the view are laid out in parts as the main path
-/// lays them out, so scrolling onto them is a cache hit with the same grid.
+/// Slices around the view that hold a grid table are not warmed (their
+/// first layout is the costly one): scrolling onto one lays it out then,
+/// with its grids.
 #[test]
-fn warmed_slices_with_tables_match_the_main_path() {
+fn slices_with_tables_are_laid_out_when_shown_not_warmed() {
     let _metrics = metrics_guard();
     let block = format!("prose line\n\n{TABLE}\n");
     let text = block.repeat(60);
@@ -163,28 +164,16 @@ fn warmed_slices_with_tables_match_the_main_path() {
     ed.top_line = 150;
     ed.settle();
     ed.top_line = 151;
-    ed.settle(); // a miss with a warm cache: neighbours are warmed
+    ed.settle(); // a miss with a warm cache: neighbours would be warmed
     let row = ed.ctx.fonts_mut(|fonts| fonts.row_height(&ed.font));
     let visible = (ed.viewport.y / row).ceil() as usize;
     ed.top_line = 151 + visible;
-    let hits = capacity_metrics_snapshot().layout_cache_hit_count;
-    let warmed = ed.frame(Vec::new());
+    let misses = capacity_metrics_snapshot().layout_cache_miss_count;
+    let shown = ed.frame(Vec::new());
     assert!(
-        capacity_metrics_snapshot().layout_cache_hit_count > hits,
-        "a warmed slice"
+        capacity_metrics_snapshot().layout_cache_miss_count > misses,
+        "laid out when shown, not warmed"
     );
-    let warmed_parts = ed.parts().unwrap();
-    let mut fresh = Ed::new(&text, true);
-    fresh.top_line = 151 + visible;
-    let built = fresh.settle();
-    assert_eq!(warmed.galley.text(), built.galley.text());
-    assert_eq!(warmed_parts.tables, fresh.parts().unwrap().tables);
-    let rows = |galley: &egui::Galley| -> Vec<_> {
-        galley
-            .rows
-            .iter()
-            .map(|row| (row.pos, row.glyphs.len()))
-            .collect()
-    };
-    assert_eq!(rows(&warmed.galley), rows(&built.galley));
+    assert!(ed.parts().is_some_and(|parts| !parts.tables.is_empty()));
+    assert!(shown.galley.rows.len() > visible / 2);
 }

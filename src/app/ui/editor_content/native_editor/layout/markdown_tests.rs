@@ -441,3 +441,49 @@ fn typing_a_fence_above_a_heading_uncolours_it_in_the_same_frame() {
     );
     assert!(coloured(&typed).is_empty(), "{:?}", coloured(&typed));
 }
+
+/// A slice holding a grid table is not warmed: its first layout (cell
+/// widths, a parted galley) is the costly one, and building one above and
+/// one below the frame's own slice could overrun the frame. Such a slice
+/// is laid out when it is shown; a slice of plain text is still warmed.
+#[test]
+fn slices_holding_a_grid_table_are_not_warmed() {
+    let _metrics = metrics_guard();
+    let mut text = String::new();
+    for block in 0..80 {
+        if block < 30 {
+            let _ = write!(text, "| t{block} | v |\n|---|---|\n| a | b |\n\n");
+        } else {
+            text.push_str("body text\nbody text\nbody text\n\n");
+        }
+    }
+    let mut buffer = BufferState::new("a.md".into(), text, None);
+    let fences = scanned(&mut buffer);
+    let font = egui::FontId::monospace(16.0);
+    let options = options(&font, false, Some(&fences));
+    let row = row_height(&font);
+    let ctx = egui::Context::default();
+    // Tables above and below; tables above and prose below; prose.
+    for (top_line, warmed_slices) in [(40.0, 0), (140.0, 1), (200.0, 2)] {
+        let mut view = EditorViewState::new(buffer.id);
+        let before = crate::app::capacity_metrics::capacity_metrics_snapshot();
+        run_frame(&ctx, |ui| {
+            warm_nearby_layout_slices(
+                ui,
+                &buffer,
+                &mut view,
+                options,
+                viewport(top_line * row, 400.0),
+                f32::INFINITY,
+                0..1,
+            );
+        });
+        let after = crate::app::capacity_metrics::capacity_metrics_snapshot();
+        assert_eq!(view.layout_cache.len(), warmed_slices, "line {top_line}");
+        assert_eq!(
+            after.markdown_cell_width_measurement_count,
+            before.markdown_cell_width_measurement_count,
+            "no cell measured for a warmed slice"
+        );
+    }
+}

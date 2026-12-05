@@ -4,6 +4,7 @@ use super::{
     BufferState, EditorViewState, LayoutCacheKey, PartedLayout, TextEditOptions, ViewportTextSlice,
     highlighting, table,
 };
+use crate::app::domain::markdown::GridTable;
 use eframe::egui;
 use std::sync::Arc;
 
@@ -86,16 +87,7 @@ fn parted_slice_layout(
     options: TextEditOptions<'_>,
     request: &SliceLayout<'_>,
 ) -> Option<(Arc<egui::Galley>, PartedLayout)> {
-    let eligible = request.tables_eligible
-        && request.slice.virtual_width.is_none()
-        && !options.right_to_left_reading_order;
-    let tables = table::grid_tables(
-        options,
-        buffer.document().piece_tree(),
-        request.text,
-        request.slice.start_line,
-        eligible,
-    );
+    let tables = slice_grid_tables(buffer, options, request.slice, request.tables_eligible);
     table::build(
         ui,
         options,
@@ -107,6 +99,38 @@ fn parted_slice_layout(
             tables: &tables,
         },
     )
+}
+
+/// The grid tables of `slice` (Markdown on only; none for a slice that
+/// cannot be laid out in parts).
+fn slice_grid_tables(
+    buffer: &BufferState,
+    options: TextEditOptions<'_>,
+    slice: &ViewportTextSlice<'_>,
+    tables_eligible: bool,
+) -> Vec<Arc<GridTable>> {
+    let eligible =
+        tables_eligible && slice.virtual_width.is_none() && !options.right_to_left_reading_order;
+    table::grid_tables(
+        options,
+        buffer.document().piece_tree(),
+        &slice.text,
+        slice.start_line,
+        eligible,
+    )
+}
+
+/// Whether warming may lay `slice` out ahead of time: not when it holds a
+/// grid table (Markdown on). A table's first layout (cell widths, a parted
+/// galley) is the costly one; warming the slices above and below the
+/// frame's own could put three such layouts in one frame, past its budget.
+/// The slice is laid out, once, when it is shown (decision D4).
+pub(super) fn may_warm(
+    buffer: &BufferState,
+    options: TextEditOptions<'_>,
+    slice: &ViewportTextSlice<'_>,
+) -> bool {
+    options.markdown.is_none() || slice_grid_tables(buffer, options, slice, true).is_empty()
 }
 
 pub(super) fn insert_layout(
