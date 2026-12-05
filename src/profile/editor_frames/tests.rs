@@ -359,3 +359,68 @@ fn the_wide_table_fixture_widens_the_canvas_and_scrolls_sideways() {
         }
     }
 }
+
+/// Each row and column command scenario applies its command on every
+/// measured frame at every cap shape: insertions end at the shape and
+/// deletions start at it, the table is a grid after each frame, and every
+/// frame edits the document.
+#[test]
+fn table_command_fixtures_apply_each_command_at_the_caps() {
+    use super::{CommandFrame, TableShape};
+    use crate::app::domain::markdown::TableCommand;
+    let _guard = crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // The table's rows and columns in the text, every row with the same
+    // cells.
+    let shape_after = |harness: &EditorFrameHarness| {
+        let tab = harness.app().tab_manager.active_tab().expect("tab");
+        let text = tab.active_buffer().document().piece_tree().extract_text();
+        let rows: Vec<_> = text
+            .lines()
+            .skip(2)
+            .take_while(|line| !line.is_empty())
+            .map(|line| crate::app::domain::markdown::GridRow::parse(line).expect("a row"))
+            .collect();
+        let columns = rows.first().map_or(0, |row| row.cells().len());
+        assert!(rows.iter().all(|row| row.cells().len() == columns));
+        (rows.len(), columns)
+    };
+    for shape in TableShape::ALL {
+        let (rows, columns, _) = shape.dimensions();
+        for interaction in EditorFrameInteraction::TABLE_COMMANDS {
+            let EditorFrameInteraction::TableCommand(command, measured) = interaction else {
+                continue;
+            };
+            if measured == CommandFrame::Layout && shape != TableShape::Rows40Cols8 {
+                continue;
+            }
+            let expected = match command {
+                TableCommand::DeleteRow => (rows - 1, columns),
+                TableCommand::DeleteColumn => (rows, columns - 1),
+                _ => (rows, columns),
+            };
+            let mut harness = small(EditorFrameFixture::MarkdownTable(shape), interaction);
+            for frame in 0..3 {
+                let revision = harness
+                    .app()
+                    .tab_manager
+                    .active_tab()
+                    .expect("tab")
+                    .active_buffer()
+                    .document_revision();
+                let _ = harness.run_frame();
+                let after = harness.app().tab_manager.active_tab().expect("tab");
+                assert_ne!(after.active_buffer().document_revision(), revision);
+                let context = format!("{shape:?} {command:?} {measured:?} frame {frame}");
+                assert_eq!(shape_after(&harness), expected, "{context}");
+                if measured == CommandFrame::Layout {
+                    let view = active_view(harness.app());
+                    let parts = view.layout_cache.newest_parts().cloned().expect("a grid");
+                    let drawn = (parts.tables[0].table_rows, parts.tables[0].columns);
+                    assert_eq!(drawn, expected, "{context}: laid out");
+                }
+            }
+        }
+    }
+}

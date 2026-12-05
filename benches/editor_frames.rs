@@ -9,7 +9,8 @@
 //! (typing, typing in a column's widest cell, moving between cells, adding
 //! a row) and in a pipe block over the caps, and a table at the caps wider
 //! than the pane (idle, scrolling through it, sideways scrolling, typing in
-//! a cell, first display). One Criterion iteration is
+//! a cell, first display), and the row and column commands of the context
+//! menu on the tables at the caps. One Criterion iteration is
 //! one frame, timed from input construction to tessellation
 //! (`scratchpad::profile::EditorFrameHarness`).
 //!
@@ -261,6 +262,19 @@ fn bench_wide_table(c: &mut Criterion) {
     }
 }
 
+/// Row and column commands on the grid tables at the caps, as the context
+/// menu applies them: the frame that applies each command and the frame
+/// that lays the edited table out (insertions end at the cap shape,
+/// deletions start at it).
+fn bench_table_commands(c: &mut Criterion) {
+    let markdown_on = EditorFrameFixture::TABLES
+        .into_iter()
+        .filter(|fixture| fixture.markdown());
+    for interaction in EditorFrameInteraction::TABLE_COMMANDS {
+        bench_fixtures(c, interaction, markdown_on.clone());
+    }
+}
+
 criterion_group!(
     benches,
     bench_scroll,
@@ -271,6 +285,7 @@ criterion_group!(
     bench_cold,
     bench_table_input,
     bench_wide_table,
+    bench_table_commands,
     write_report
 );
 criterion_main!(benches);

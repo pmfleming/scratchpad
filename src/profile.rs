@@ -1,7 +1,7 @@
 mod editor_frames;
 mod markdown_fences;
 pub use editor_frames::{
-    EDITOR_FRAME_BUDGET_MS, EDITOR_FRAME_P99_BUDGET_MS, EDITOR_FRAME_WARMUP_FRAMES,
+    CommandFrame, EDITOR_FRAME_BUDGET_MS, EDITOR_FRAME_P99_BUDGET_MS, EDITOR_FRAME_WARMUP_FRAMES,
     EditorFrameFixture, EditorFrameHarness, EditorFrameInteraction, EditorFrameWorkload,
     FrameLatencySummary, TableShape, assert_no_markdown_work, table_document,
 };

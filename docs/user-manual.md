@@ -306,10 +306,28 @@ not made. Ctrl + Home, Ctrl + End, Page Up and Page Down move as in plain text.
 
 Shift with the arrow keys, Home or End, and dragging across cells, select as in
 plain text, and what such a selection does (typing over it, Delete, Cut) is plain
-text editing too. This is how rows, or the whole table, are deleted: select whole
-lines, for example from the blank line below the table with Shift + Up, and press
-Delete. A row left with a different number of cells turns the table back into
-plain text.
+text editing too. Whole rows, or the whole table, can also be deleted this way:
+select whole lines, for example from the blank line below the table with Shift +
+Up, and press Delete. A row left with a different number of cells turns the table
+back into plain text.
+
+Right-click a cell for editor context menu > Table, which works on the table
+under the caret:
+
+| Command | What it does |
+| --- | --- |
+| Insert row above, Insert row below | Adds an empty row (two spaces in each cell) above or below the caret's row, with that row's line ending. Below the header row, the new row goes under the delimiter row. |
+| Insert column left, Insert column right | Adds an empty cell to every row, beside the caret's column; the delimiter row gets `---`, spaced like the cell next to it. |
+| Delete row | Deletes the caret's row. |
+| Delete column | Deletes the caret's column from every row. |
+
+Each command is one undo step, and the caret goes into the new row's or column's
+cell, or after a deletion into the cell beside the deleted one. The header row,
+the delimiter row and a table's only column cannot be deleted, a row cannot be
+inserted above the header row, and a command that would take the table over a
+limit (100 rows, 8 columns, 320 cells, 8 KiB) is shown disabled. Deleting the last
+body row leaves the header and delimiter rows, which are still a table. Outside a
+grid, and with Markdown off, the menu has no Table row.
 
 ## Search and Replace
 

@@ -18,10 +18,9 @@ use super::support::{
 };
 use super::{KB, MB, SEARCH_VIEW_DUPLICATES_PER_TAB};
 use crate::ScratchpadApp;
-use crate::app::capacity_metrics::CapacityMetricsSnapshot;
+use crate::app::domain::markdown::TableCommand;
 use crate::app::domain::{BufferState, WorkspaceTab};
 use eframe::egui;
-use serde::Serialize;
 use std::path::Path;
 
 /// The 120 Hz frame budget each frame is compared against.
@@ -210,6 +209,9 @@ pub enum EditorFrameInteraction {
     TableAddRow,
     /// Sideways wheel scrolling over the editor, reversing every 8 frames.
     SidewaysScroll,
+    /// A row or column command on a grid table, as the context menu applies
+    /// it: the frame that applies it, or the frame that lays it out.
+    TableCommand(TableCommand, CommandFrame),
 }
 
 impl EditorFrameInteraction {
@@ -219,6 +221,23 @@ impl EditorFrameInteraction {
         Self::SelectionDrag,
         Self::Resize,
     ];
+
+    /// Every row and column command, the frame that applies it and the frame
+    /// that lays it out.
+    pub const TABLE_COMMANDS: [Self; 12] = {
+        let mut all = [Self::Idle; 12];
+        let mut index = 0;
+        while index < 12 {
+            let frame = if index % 2 == 0 {
+                CommandFrame::Apply
+            } else {
+                CommandFrame::Layout
+            };
+            all[index] = Self::TableCommand(TableCommand::ALL[index / 2], frame);
+            index += 1;
+        }
+        all
+    };
 
     /// The Criterion group and report name for this interaction.
     #[must_use]
@@ -235,6 +254,7 @@ impl EditorFrameInteraction {
             Self::TableNavigation => "editor_frame_table_navigation",
             Self::TableAddRow => "editor_frame_table_add_row",
             Self::SidewaysScroll => "editor_frame_sideways_scroll",
+            Self::TableCommand(command, frame) => table_commands::group(command, frame),
         }
     }
 }
@@ -332,7 +352,9 @@ impl EditorFrameHarness {
         if let EditorFrameFixture::MarkdownTable(shape)
         | EditorFrameFixture::MarkdownTableOff(shape) = workload.fixture
         {
-            if table_input::is_table_input(workload.interaction) {
+            if let EditorFrameInteraction::TableCommand(command, _) = workload.interaction {
+                table_commands::prepare(&mut harness.frames, command);
+            } else if table_input::is_table_input(workload.interaction) {
                 table_input::place_caret(harness.app_mut(), shape, workload.interaction);
             } else {
                 tables::place_caret_below(harness.app_mut(), shape);
@@ -436,6 +458,9 @@ impl EditorFrameHarness {
                 self.frames.run_event_to_tessellation_frame(|frames| {
                     frames.timed_input(PROFILE_SCREEN_SIZE)
                 })
+            }
+            EditorFrameInteraction::TableCommand(command, measured) => {
+                table_commands::frame(&mut self.frames, command, measured, step)
             }
             interaction => self.frames.run_event_to_tessellation_frame(|frames| {
                 table_input::input(frames, interaction, step)
@@ -579,71 +604,12 @@ fn resize_input(frames: &UiRenderFrameHarness, step: usize) -> egui::RawInput {
     ))
 }
 
-/// Per-frame latency percentiles, by the empirical nearest-rank method the
-/// realistic frame probe uses.
-#[derive(Clone, Copy, Debug, Serialize)]
-pub struct FrameLatencySummary {
-    pub frame_count: usize,
-    pub mean_ms: f64,
-    pub p50_ms: f64,
-    pub p95_ms: f64,
-    pub p99_ms: f64,
-    pub max_ms: f64,
-}
-
-impl FrameLatencySummary {
-    #[must_use]
-    pub fn from_samples(elapsed_ns: &[u128]) -> Self {
-        let mut sorted = elapsed_ns.to_vec();
-        sorted.sort_unstable();
-        let total: u128 = sorted.iter().sum();
-        let mean_ns = if sorted.is_empty() {
-            0.0
-        } else {
-            total as f64 / sorted.len() as f64
-        };
-        Self {
-            frame_count: sorted.len(),
-            mean_ms: mean_ns / 1e6,
-            p50_ms: nearest_rank_ms(&sorted, 0.50),
-            p95_ms: nearest_rank_ms(&sorted, 0.95),
-            p99_ms: nearest_rank_ms(&sorted, 0.99),
-            max_ms: sorted.last().map_or(0.0, |ns| *ns as f64 / 1e6),
-        }
-    }
-
-    /// The realistic frame probe's rule: p95 over the frame budget or p99
-    /// over the tail budget.
-    #[must_use]
-    pub fn over_budget(&self) -> bool {
-        self.p95_ms > EDITOR_FRAME_BUDGET_MS || self.p99_ms > EDITOR_FRAME_P99_BUDGET_MS
-    }
-}
-
-fn nearest_rank_ms(sorted: &[u128], percentile: f64) -> f64 {
-    if sorted.is_empty() {
-        return 0.0;
-    }
-    let rank = (percentile * sorted.len() as f64).ceil() as usize;
-    sorted[rank.saturating_sub(1).min(sorted.len() - 1)] as f64 / 1e6
-}
-
-/// Panic unless no Markdown work was recorded between the two snapshots.
-/// Benches and tests call this across runs with Markdown off.
-pub fn assert_no_markdown_work(
-    before: &CapacityMetricsSnapshot,
-    after: &CapacityMetricsSnapshot,
-    context: &str,
-) {
-    let work = after.markdown_work_since(before);
-    assert!(
-        work.is_empty(),
-        "{context}: Markdown work was recorded with Markdown off: {work:?}"
-    );
-}
-
+mod latency;
+mod table_commands;
 mod table_input;
 mod tables;
+pub use latency::{FrameLatencySummary, assert_no_markdown_work};
+pub use table_commands::CommandFrame;
 pub use tables::{TableShape, table_document};
 
 #[cfg(test)]

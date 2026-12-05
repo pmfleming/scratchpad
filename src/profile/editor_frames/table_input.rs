@@ -118,7 +118,7 @@ pub(super) fn place_caret(
     set_caret(app, TABLE_LINE + row, local);
 }
 
-fn set_caret(app: &mut ScratchpadApp, line: usize, local: usize) {
+pub(super) fn set_caret(app: &mut ScratchpadApp, line: usize, local: usize) {
     let Some(tab) = app.tab_manager.active_tab_mut() else {
         return;
     };
