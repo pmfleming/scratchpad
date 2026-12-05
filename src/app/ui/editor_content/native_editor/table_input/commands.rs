@@ -9,11 +9,13 @@
 //! replacement, line endings as given).
 //!
 //! After a command the view's drawn grids are accepted for the new
-//! revision, as table rules do for their own edits: a command never moves
-//! the header line of the table it edits, which is how a drawn table is
-//! identified, so a second command before the next frame acts on the text
-//! the first one left (proved again by the locator) instead of being
-//! refused. The next frame lays the grid out again.
+//! revision: a command never moves the header line of the table it edits,
+//! which is how a drawn table is identified, and a row command moves every
+//! later table by its line delta, which the accepted drawing follows
+//! (`PartedLayout::with_rows_moved`). So a second command, or a menu edit,
+//! before the next frame acts on the text the first one left (proved again
+//! by the locator), in this table or another, instead of being refused or
+//! taken for plain text. The next frame lays the grids out again.
 use super::navigation::{has_line_after, try_line_start};
 use super::normalized;
 use crate::app::domain::buffer::TextHistoryEvent;
@@ -79,6 +81,7 @@ pub fn apply_table_command(
         .map(|(range, text)| (start + range.start..start + range.end, text))
         .collect();
     let next = CursorRange::one(CharCursor::new(start + edit.caret));
+    let lines_before = tree.metrics().newlines;
     let document = buffer.document_mut();
     document.seal_history_group();
     let applied = document
@@ -91,6 +94,13 @@ pub fn apply_table_command(
     buffer.note_text_history_event(TextHistoryEvent::Edit);
     view.set_cursor_range_anchored(buffer, next);
     if let Some((_, parts)) = view.drawn_grids.take() {
+        let delta =
+            buffer.document().piece_tree().metrics().newlines as isize - lines_before as isize;
+        let parts = if delta == 0 {
+            parts
+        } else {
+            Arc::new(parts.with_rows_moved(table.first_line(), delta))
+        };
         view.drawn_grids = Some((buffer.document_revision(), parts));
     }
     true

@@ -123,6 +123,34 @@ impl PartedLayout {
             .fold(0.0, f32::max)
     }
 
+    /// The tables' line identities after rows were added (`delta` > 0) or
+    /// removed in the table whose header is on line `edited`: that table has
+    /// `delta` more rows and every later table starts `delta` lines further
+    /// down. The parts and geometry are kept as they were laid out; only
+    /// header lines and row counts change, which is what identifies a drawn
+    /// table until the next layout.
+    #[must_use]
+    pub fn with_rows_moved(&self, edited: usize, delta: isize) -> Self {
+        let tables = self
+            .tables
+            .iter()
+            .map(|table| {
+                let mut table = table.clone();
+                if table.first_line > edited {
+                    table.first_line = table.first_line.saturating_add_signed(delta);
+                } else if table.first_line == edited {
+                    table.table_rows = table.table_rows.saturating_add_signed(delta);
+                }
+                table
+            })
+            .collect();
+        Self {
+            part_jobs: self.part_jobs.clone(),
+            joined_job: Arc::clone(&self.joined_job),
+            tables,
+        }
+    }
+
     /// Bytes this layout holds besides its galley, for the layout budget.
     #[must_use]
     pub fn approximate_bytes(&self) -> usize {

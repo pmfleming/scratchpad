@@ -43,11 +43,12 @@
 //!   backslash typed before a pipe, text between the two halves of an
 //!   escaped pipe). Text too large for the UI thread is converted on the
 //!   preparation worker and checked by its ends.
-//! - Several events in one frame: the edits these rules make keep the
-//!   frame's drawn grid valid (they never move a table's header line), but
-//!   any other edit (plain typing outside the table, undo) makes it stale,
-//!   and the rest of the frame's input then waits for the next frame
-//!   whenever the caret is in a pipe table ([`TableInput::must_defer`]).
+//! - Several events in one frame: the edits these rules make inside a row
+//!   keep the frame's drawn grids valid, but any other edit (a new row, which
+//!   moves the tables below it; plain typing outside the table; undo) makes
+//!   them stale, and the rest of the frame's input then waits for the next
+//!   frame whenever the caret is in a pipe table or on a drawn grid's line
+//!   ([`TableInput::must_defer`]).
 mod commands;
 mod edit;
 mod navigation;
@@ -199,8 +200,8 @@ pub(super) struct TableInput<'a> {
     /// The tables this view's layout drew as grids.
     drawn: &'a PartedLayout,
     /// The revision the drawn layout describes, moved on by the edits table
-    /// rules make (which never move a table's header line). Any other edit
-    /// makes the drawn layout stale.
+    /// rules make that keep the line count (they move no table). Any other
+    /// edit makes the drawn layout stale.
     accepted_revision: u64,
 }
 
@@ -295,6 +296,7 @@ impl<'a> TableInput<'a> {
                 return TableOutcome::Unavailable;
             }
         };
+        let lines_before = buffer.document().piece_tree().metrics().newlines;
         let outcome = match action {
             TableAction::Insert { text, source } => {
                 edit::insert(&caret, text, source, buffer, view)
@@ -310,7 +312,12 @@ impl<'a> TableInput<'a> {
             TableAction::NextCell { backward } => rows::next_cell(&caret, backward, buffer, view),
             TableAction::CellBelow => rows::cell_below(&caret, buffer, view),
         };
-        self.accepted_revision = buffer.document_revision();
+        // An edit inside one row leaves every drawn table where it was drawn;
+        // one that adds a line (a new row, a line below the table) moves the
+        // tables below it, so the rest of the pass waits for a new layout.
+        if buffer.document().piece_tree().metrics().newlines == lines_before {
+            self.accepted_revision = buffer.document_revision();
+        }
         outcome
     }
 

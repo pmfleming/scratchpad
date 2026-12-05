@@ -11,6 +11,7 @@ mod eviction;
 mod fallthrough;
 mod geometry;
 mod keys;
+mod line_shift;
 mod plain;
 mod pointer;
 mod random;
