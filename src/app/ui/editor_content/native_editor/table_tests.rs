@@ -2,6 +2,7 @@
 //! column alignment, the caret, selection and IME against cell geometry,
 //! what stays plain source, the shared locator, and the keyboard and
 //! editing rules inside a grid (plan check 5).
+mod bulk_paste;
 mod cells;
 mod command_random;
 mod commands;

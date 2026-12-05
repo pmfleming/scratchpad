@@ -13,19 +13,52 @@ use crate::app::domain::{BufferState, CharCursor, EditorViewState, PieceSource};
 use std::borrow::Cow;
 use std::ops::Range;
 
+/// Text for a cell: borrowed, or a string the caller owns (a typed or
+/// pasted event's) and lends, which a rule that queues it for the worker
+/// takes instead of copying. A rule that takes it never falls through to
+/// plain handling, so plain handling always gets the text whole.
+#[derive(Debug)]
+pub(in super::super) enum CellText<'t> {
+    Borrowed(&'t str),
+    Owned(&'t mut String),
+}
+
+impl CellText<'_> {
+    fn as_str(&self) -> &str {
+        match self {
+            Self::Borrowed(text) => text,
+            Self::Owned(text) => text,
+        }
+    }
+
+    /// The text as a `String`: an owned one is taken, not copied.
+    fn into_owned(self) -> String {
+        match self {
+            Self::Borrowed(text) => text.to_owned(),
+            Self::Owned(text) => std::mem::take(text),
+        }
+    }
+}
+
 pub(super) fn insert(
     caret: &CellCaret,
-    text: &str,
+    text: CellText<'_>,
     source: PieceSource,
     buffer: &mut BufferState,
     view: &mut EditorViewState,
 ) -> TableOutcome {
     view.ime_preedit = None;
     let range = widen_over_escapes(caret.grid_row().text(), caret.selection.clone());
-    if text.len() >= BULK_TEXT_BYTES {
-        return queue_bulk_insert(caret, range, text, source, buffer, view);
+    if text.as_str().len() >= BULK_TEXT_BYTES {
+        return queue_bulk_insert(caret, range, text.into_owned(), source, buffer, view);
     }
-    let written = cell_text(text);
+    let written = cell_text(text.as_str());
+    if written.len() >= BULK_TEXT_BYTES {
+        // Escaping pipes grew it (to at most twice its size) past what is
+        // written here. Converted once; the worker's conversion of converted
+        // text changes nothing.
+        return queue_bulk_insert(caret, range, written.into_owned(), source, buffer, view);
+    }
     if !keeps_cells(caret.grid_row(), caret.column, range.clone(), &written) {
         return TableOutcome::Done { changed: false };
     }
@@ -148,11 +181,12 @@ fn replace(
 
 /// Text too large to convert on the UI thread is converted with `cell_text`
 /// on the preparation worker; whether it keeps the row's cells is decided
-/// here from its ends (`keeps_cells_by_ends`).
+/// here from its ends (`keeps_cells_by_ends`). `text` is handed to the
+/// worker as it is, without a copy.
 fn queue_bulk_insert(
     caret: &CellCaret,
     range: Range<usize>,
-    text: &str,
+    text: String,
     source: PieceSource,
     buffer: &mut BufferState,
     view: &EditorViewState,
@@ -164,7 +198,7 @@ fn queue_bulk_insert(
     if keeps_cells_by_ends(caret.grid_row(), caret.column, range.clone(), last) {
         buffer.queue_cell_text_preparation(
             caret.at(range.start)..caret.at(range.end),
-            text.to_owned(),
+            text,
             caret.cursor,
             source,
             view.id,

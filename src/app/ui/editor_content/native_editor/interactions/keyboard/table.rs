@@ -2,7 +2,7 @@
 //! Shift with movement keys, Page Up and Down, Ctrl+Home and Ctrl+End,
 //! undo and redo, copy, select all and IME preedit stay plain. Every key
 //! that edits text has a table rule or is inert inside a cell.
-use super::super::super::table_input::{Motion, TableAction, TableInput, TableOutcome};
+use super::super::super::table_input::{CellText, Motion, TableAction, TableInput, TableOutcome};
 use super::{PressedKeyEvent, RelevantInputEvent, history_direction};
 use crate::app::domain::{BufferState, EditorViewState, PieceSource};
 use eframe::egui;
@@ -11,7 +11,7 @@ use eframe::egui;
 /// the clipboard here.
 pub(super) fn dispatch(
     ui: &egui::Ui,
-    event: &RelevantInputEvent,
+    event: &mut RelevantInputEvent,
     tables: &mut TableInput<'_>,
     buffer: &mut BufferState,
     view: &mut EditorViewState,
@@ -33,14 +33,14 @@ pub(super) fn dispatch(
     }
 }
 
-fn table_action(event: &RelevantInputEvent) -> Option<TableAction<'_>> {
+fn table_action(event: &mut RelevantInputEvent) -> Option<TableAction<'_>> {
     match event {
         RelevantInputEvent::Text(text) => Some(TableAction::Insert {
-            text,
+            text: CellText::Owned(text),
             source: PieceSource::Edit,
         }),
         RelevantInputEvent::Paste(text) => Some(TableAction::Insert {
-            text,
+            text: CellText::Owned(text),
             source: PieceSource::Paste,
         }),
         RelevantInputEvent::Cut => Some(TableAction::Cut),

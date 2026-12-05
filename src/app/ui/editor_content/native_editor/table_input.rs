@@ -54,6 +54,7 @@
 //!   ([`TableInput::must_defer`]).
 mod commands;
 mod edit;
+pub(super) use edit::CellText;
 mod navigation;
 mod rows;
 
@@ -119,7 +120,7 @@ pub fn table_edit_from_menu(
             word: false,
         },
         MenuTableEdit::Insert(text) => TableAction::Insert {
-            text,
+            text: CellText::Borrowed(text),
             source: PieceSource::Edit,
         },
     };
@@ -138,11 +139,11 @@ pub fn table_edit_from_menu(
 }
 
 /// What a table rule is asked to do.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub(super) enum TableAction<'t> {
     /// Typed, committed or pasted text.
     Insert {
-        text: &'t str,
+        text: CellText<'t>,
         source: PieceSource,
     },
     Cut,

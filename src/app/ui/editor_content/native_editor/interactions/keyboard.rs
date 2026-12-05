@@ -120,12 +120,12 @@ fn handle_keyboard_events_with(
             view.deferred_editor_events.push(raw);
             continue;
         }
-        let Some(event) = relevant_input_event(raw) else {
+        let Some(mut event) = relevant_input_event(raw) else {
             continue;
         };
         let scrubber_visibility = scrubber_visibility_for_event(&event);
         let outcome = pass.tables.as_mut().map_or(TableOutcome::Plain, |tables| {
-            table::dispatch(ui, &event, tables, buffer, view)
+            table::dispatch(ui, &mut event, tables, buffer, view)
         });
         changed |= finish_event(
             ui,

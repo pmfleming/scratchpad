@@ -151,3 +151,48 @@ fn the_menu_is_unchanged_with_markdown_off_and_outside_tables() {
     expected.sort();
     assert_eq!(button_labels(&inside), expected, "in a cell: one more row");
 }
+
+/// Text the menu inserts with the caret in a grid cell follows table rules
+/// at any size: text too large to write on the UI thread is queued as cell
+/// text (one line, pipes escaped), never as plain text.
+#[test]
+fn a_large_menu_insert_in_a_cell_is_queued_as_cell_text() {
+    let _metrics = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    let mut harness = harness(root.path(), true);
+    {
+        let tab = harness.state_mut().tab_manager.active_tab_mut().unwrap();
+        let view_id = tab.layout.active_view_id;
+        let (buffer, view) = tab.buffer_and_view_mut(view_id).unwrap();
+        let caret = crate::app::domain::CursorRange::one(crate::app::domain::CharCursor::new(2));
+        view.set_cursor_range_anchored(buffer, caret);
+    }
+    harness.run();
+    let inserted = "x|y\n".repeat(crate::app::domain::buffer::BULK_TEXT_BYTES / 4 + 1);
+    assert!(
+        crate::app::app_state::workspace::editing::insert_text_in_active_view(
+            harness.state_mut(),
+            &inserted,
+        )
+    );
+    let started = std::time::Instant::now();
+    while harness
+        .state()
+        .tab_manager
+        .active_tab()
+        .unwrap()
+        .active_buffer()
+        .is_preparing_text()
+    {
+        assert!(started.elapsed().as_secs() < 20, "the insert was prepared");
+        let _ = harness
+            .state_mut()
+            .wait_for_background_io_idle_timeout(std::time::Duration::from_millis(50));
+        harness.run();
+    }
+    let written = "x\\|y ".repeat(crate::app::domain::buffer::BULK_TEXT_BYTES / 4 + 1);
+    assert_eq!(
+        text(&harness),
+        format!("| {written}Name | Qty |\n{}", &TEXT[15..])
+    );
+}

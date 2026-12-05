@@ -3,7 +3,7 @@
 //! the table was cached and drawn). Every rule that needs such a line does
 //! nothing: no panic, no edit.
 use super::super::apply_table_command;
-use super::super::table_input::{Motion, TableAction, TableInput, TableOutcome};
+use super::super::table_input::{CellText, Motion, TableAction, TableInput, TableOutcome};
 use super::support::{Ed, line_start, metrics_guard};
 use crate::app::domain::markdown::TableCommand;
 use crate::app::domain::{CursorRange, PieceSource};
@@ -113,7 +113,7 @@ const KEYS: [TableAction<'static>; 9] = [
     TableAction::NextCell { backward: true },
     TableAction::CellBelow,
     TableAction::Insert {
-        text: "q",
+        text: CellText::Borrowed("q"),
         source: PieceSource::Edit,
     },
 ];
@@ -124,9 +124,10 @@ fn rules_do_nothing_when_the_caret_row_cannot_be_read() {
     for action in KEYS {
         let mut ed = caret_in_typed_text();
         let before = state(&ed);
+        let what = format!("{action:?}");
         let outcome = act(&mut ed, action);
-        assert_eq!(outcome, TableOutcome::Unavailable, "{action:?}");
-        assert_unchanged(&ed, before, &format!("{action:?}"));
+        assert_eq!(outcome, TableOutcome::Unavailable, "{what}");
+        assert_unchanged(&ed, before, &what);
     }
 }
 
@@ -168,9 +169,10 @@ fn rules_and_commands_that_need_an_unreadable_line_do_nothing() {
     ] {
         let mut ed = caret_in_resident_last_row(local);
         let before = state(&ed);
+        let what = format!("{action:?}");
         let outcome = act(&mut ed, action);
-        assert_eq!(outcome, TableOutcome::Done { changed: false }, "{action:?}");
-        assert_unchanged(&ed, before, &format!("{action:?}"));
+        assert_eq!(outcome, TableOutcome::Done { changed: false }, "{what}");
+        assert_unchanged(&ed, before, &what);
     }
     for table_command in TableCommand::ALL {
         let mut ed = caret_in_resident_last_row(first_cell);
@@ -197,7 +199,7 @@ fn typing_in_a_readable_row_still_works() {
     let outcome = act(
         &mut ed,
         TableAction::Insert {
-            text: "q",
+            text: CellText::Borrowed("q"),
             source: PieceSource::Edit,
         },
     );

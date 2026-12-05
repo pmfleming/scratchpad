@@ -122,55 +122,87 @@ pub(crate) fn delete_selected_text_in_active_view(app: &mut ScratchpadApp) -> bo
     true
 }
 
+/// What became of text the menu inserts.
+enum MenuInsert {
+    /// Written; the selection after it.
+    Applied(CursorRange),
+    /// Queued for the preparation worker.
+    Queued,
+    Refused,
+}
+
+/// Inserts `text` at the active view's selection. Table rules come first, so
+/// text for a grid cell is written (or queued) as cell text, never queued as
+/// plain text, whatever its size.
 pub(crate) fn insert_text_in_active_view(app: &mut ScratchpadApp, text: &str) -> bool {
     let active_tab_index = app.tab_manager.active_tab_index;
     let active_view_id = match app.tab_manager.active_tab() {
         Some(tab) => tab.layout.active_view_id,
         None => return false,
     };
-    if text.len() >= crate::app::domain::buffer::BULK_TEXT_BYTES {
-        let tab = &mut app.tab_manager.tabs.as_mut_slice()[active_tab_index];
-        let Some((buffer, view)) = tab.buffer_and_view_mut(active_view_id) else {
-            return false;
-        };
-        let selection = view.cursor_range.unwrap_or_else(|| {
-            CursorRange::one(CharCursor::new(buffer.current_file_length().chars))
-        });
-        let queued = buffer.queue_text_preparation(
-            vec![(selection.as_sorted_char_range(), text.to_owned())],
-            selection,
-            None,
-            crate::app::domain::PieceSource::Paste,
-            Some(active_view_id),
-        );
-        if queued {
-            app.queue_text_preparations();
-        }
-        return queued;
-    }
-    let next_selection = {
+    let inserted = {
         let registry = &mut app.state.background_io.markdown_fences;
         let tab = &mut app.tab_manager.tabs.as_mut_slice()[active_tab_index];
         let Some((buffer, view)) = tab.buffer_and_view_mut(active_view_id) else {
             return false;
         };
-        let next = match menu_table_edit(registry, buffer, view, MenuTableEdit::Insert(text)) {
-            MenuTableOutcome::Plain => insert_plain_text(buffer, view, text),
-            MenuTableOutcome::Refused => None,
-            MenuTableOutcome::Applied { .. } => view.cursor_range,
+        let was_preparing = buffer.is_preparing_text();
+        let inserted = match menu_table_edit(registry, buffer, view, MenuTableEdit::Insert(text)) {
+            MenuTableOutcome::Plain
+                if text.len() >= crate::app::domain::buffer::BULK_TEXT_BYTES =>
+            {
+                queue_plain_insert(buffer, view, text)
+            }
+            MenuTableOutcome::Plain => insert_plain_text(buffer, view, text)
+                .map_or(MenuInsert::Refused, MenuInsert::Applied),
+            // A cell rule queues text too large to write here.
+            MenuTableOutcome::Refused if !was_preparing && buffer.is_preparing_text() => {
+                MenuInsert::Queued
+            }
+            MenuTableOutcome::Refused => MenuInsert::Refused,
+            MenuTableOutcome::Applied { .. } => view
+                .cursor_range
+                .map_or(MenuInsert::Refused, MenuInsert::Applied),
         };
-        let Some(next_selection) = next else {
-            return false;
-        };
-        view.set_cursor_range_anchored(buffer, next_selection);
-        view.set_pending_cursor_range_anchored(buffer, next_selection);
-        view.request_cursor_reveal(CursorRevealMode::KeepVisible);
-        buffer.active_selection = None;
-        next_selection
+        if let MenuInsert::Applied(next_selection) = inserted {
+            view.set_cursor_range_anchored(buffer, next_selection);
+            view.set_pending_cursor_range_anchored(buffer, next_selection);
+            view.request_cursor_reveal(CursorRevealMode::KeepVisible);
+            buffer.active_selection = None;
+        }
+        inserted
     };
+    match inserted {
+        MenuInsert::Applied(next_selection) => {
+            finish_active_view_edit(app, active_tab_index, next_selection);
+            true
+        }
+        MenuInsert::Queued => {
+            app.queue_text_preparations();
+            true
+        }
+        MenuInsert::Refused => false,
+    }
+}
 
-    finish_active_view_edit(app, active_tab_index, next_selection);
-    true
+/// Queues `text` for the view's selection (or the end without one) on the
+/// preparation worker, as a large paste.
+fn queue_plain_insert(buffer: &mut BufferState, view: &EditorViewState, text: &str) -> MenuInsert {
+    let selection = view
+        .cursor_range
+        .unwrap_or_else(|| CursorRange::one(CharCursor::new(buffer.current_file_length().chars)));
+    let queued = buffer.queue_text_preparation(
+        vec![(selection.as_sorted_char_range(), text.to_owned())],
+        selection,
+        None,
+        crate::app::domain::PieceSource::Paste,
+        Some(view.id),
+    );
+    if queued {
+        MenuInsert::Queued
+    } else {
+        MenuInsert::Refused
+    }
 }
 
 /// Replaces the view's selection (or inserts at the end without one) with

@@ -216,6 +216,13 @@ impl PrepareTextRequest {
         Ok(self.copy_metadata.take().expect("copy metadata captured"))
     }
 }
+#[cfg(test)]
+impl PrepareTextRequest {
+    /// The queued texts, for tests that check how they were handed over.
+    pub(crate) fn replacement_texts(&self) -> impl Iterator<Item = &String> {
+        self.replacements.iter().map(|(_, text)| text)
+    }
+}
 /// The outcome of the mutation step of a preparation.
 struct AppliedEdit {
     selection: CursorRange,
