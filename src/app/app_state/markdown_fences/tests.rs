@@ -412,3 +412,106 @@ fn a_restored_document_with_the_flag_starts_its_index_when_drawn_not_before() {
     app.ensure_markdown_fence_index(id);
     assert!(app.markdown_fence_index(id).is_some());
 }
+
+fn buffer_mut(app: &mut ScratchpadApp, id: BufferId) -> &mut BufferState {
+    app.tab_manager.tabs.as_mut_slice()[0]
+        .buffer_by_id_mut(id)
+        .unwrap()
+}
+
+/// Queues `text` at the start of the document on the preparation worker, as
+/// a large paste is.
+fn queue_paste(app: &mut ScratchpadApp, id: BufferId, text: &str) {
+    let caret = crate::app::domain::CursorRange::default();
+    assert!(buffer_mut(app, id).queue_text_preparation(
+        vec![(0..0, text.to_owned())],
+        caret,
+        None,
+        crate::app::domain::PieceSource::Paste,
+        None,
+    ));
+}
+
+/// The document of an app on its own temporary root: in memory, or imported
+/// into the app's own chunk store, as an opened file is.
+fn markdown_app(store_bound: bool, text: &str) -> (ScratchpadApp, BufferId, tempfile::TempDir) {
+    let root = tempfile::tempdir().unwrap();
+    let buffer = BufferState::new("a.md".into(), text.to_owned(), None);
+    let (mut app, id) = app_with_buffer(root.path(), buffer);
+    if store_bound {
+        let path = root.path().join("doc.md");
+        std::fs::write(&path, text).unwrap();
+        let store = app.state.persistence.session_store.chunk_store_handle();
+        let (document, _) = TextDocument::import_utf8_file(
+            &path,
+            0,
+            &ImportContext {
+                store: Some(store.unwrap()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        *buffer_mut(&mut app, id).document_mut() = document;
+    }
+    (app, id, root)
+}
+
+fn preparing(app: &ScratchpadApp, id: BufferId) -> bool {
+    app.tab_manager.tabs.as_slice()[0]
+        .buffer_by_id(id)
+        .unwrap()
+        .is_preparing_text()
+}
+
+/// Markdown switched off while a paste is prepared on the worker: the
+/// installed text brings back no edit log, and later edits do no Markdown
+/// work (the copy the worker edited was made while Markdown was on).
+#[test]
+fn switching_markdown_off_while_text_is_prepared_leaves_no_markdown_work() {
+    let _guard = metrics_guard();
+    for store_bound in [false, true] {
+        let (mut app, id, _root) = markdown_app(store_bound, &markdown(1_000));
+        app.set_buffer_markdown(id, true);
+        assert!(pump_until(&mut app, |app| status(app, id)
+            == Some(FenceIndexStatus::Complete)));
+        queue_paste(&mut app, id, &"| pasted | row |\n".repeat(64));
+        app.set_buffer_markdown(id, false);
+        app.queue_text_preparations();
+        assert!(pump_until(&mut app, |app| !preparing(app, id)));
+        assert!(buffer_mut(&mut app, id).text().starts_with("| pasted"));
+        let before = capacity_metrics::capacity_metrics_snapshot();
+        let caret = crate::app::domain::CursorRange::default();
+        for typed in ["x", "\n", "```\n"] {
+            buffer_mut(&mut app, id)
+                .replace_char_ranges_with_undo(&[(0..0, typed.into())], caret, caret)
+                .unwrap();
+            app.maintain_markdown_fence_indexes();
+        }
+        let after = capacity_metrics::capacity_metrics_snapshot();
+        crate::profile::assert_no_markdown_work(&before, &after, "editing after the switch-off");
+        assert!(!buffer_mut(&mut app, id).document().has_fence_edit_log());
+        assert!(app.state.background_io.markdown_fences.is_empty());
+    }
+}
+
+/// Markdown switched on while a paste is prepared: the index started on the
+/// text before the paste, and the installed text is scanned again from the
+/// top.
+#[test]
+fn switching_markdown_on_while_text_is_prepared_rescans_the_installed_text() {
+    let _guard = metrics_guard();
+    for store_bound in [false, true] {
+        let (mut app, id, _root) = markdown_app(store_bound, &markdown(1_000));
+        queue_paste(&mut app, id, "```\n| in | code |\n");
+        app.set_buffer_markdown(id, true);
+        app.queue_text_preparations();
+        assert!(pump_until(&mut app, |app| !preparing(app, id)));
+        // The next frame catches the index up with the installed text.
+        app.maintain_markdown_fence_indexes();
+        assert!(pump_until(&mut app, |app| status(app, id)
+            == Some(FenceIndexStatus::Complete)));
+        let text = buffer_mut(&mut app, id).text();
+        assert!(text.starts_with("```\n| in | code |\n"));
+        assert_matches(&app, id, &text);
+    }
+}

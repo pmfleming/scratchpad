@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod disk;
+mod markdown;
 mod metadata;
 mod preparation;
 pub(crate) use preparation::{BULK_TEXT_BYTES, PrepareTextRequest, PreparedText};
@@ -400,6 +401,7 @@ impl BufferState {
             self.id = id;
             self.temp_id = temp_id;
             self.markdown = markdown;
+            self.reconcile_fence_log();
             self.active_selection = None;
             self.refresh.pending_text_history_event = None;
             return true;
@@ -424,6 +426,7 @@ impl BufferState {
         if let Some(document) = history {
             self.document = document;
         }
+        self.reconcile_fence_log();
         self.active_selection = None;
         self.refresh.pending_text_history_event = None;
         true
@@ -562,7 +565,7 @@ impl BufferState {
     ) -> Self {
         Self {
             id,
-            document,
+            document: markdown::reconciled(document, state.markdown),
             name: state.name,
             storage_attention: None,
             storage_committed_revision: None,

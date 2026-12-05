@@ -425,6 +425,7 @@ impl BufferState {
         let selection = prepared.selection;
         let event = prepared.event;
         self.document = prepared.document;
+        self.reconcile_fence_log();
         self.format = prepared.format;
         self.apply_text_metadata_refresh(
             self.document_revision(),
