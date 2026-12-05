@@ -398,9 +398,13 @@ fn several_replacements_rescan_from_the_first() {
     );
 }
 
+/// Text the randomised edits are made of: fence lines, and what makes their
+/// meaning depend on context (list items, block quotes, HTML, indentation,
+/// tabs, carriage returns).
 const PIECES: &[&str] = &[
     "```", "````", "~~~", "```js", "~~~ x", "   ```", "    ```", "text", "# h", "| a |", "\n",
-    "\n", "\n", "`", "~", " ", "é",
+    "\n", "\n", "`", "~", " ", "é", "- ", "- ```", "  ```", "1. ", "2) ", "> ", "> ```", "<div>",
+    "<!--", "-->", "<pre>", "\r", "\r\n", "\t", "  ", "* ",
 ];
 
 #[test]

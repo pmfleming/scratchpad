@@ -1,30 +1,20 @@
 //! Shared helpers: a reference fence classifier, synchronous scans, and
 //! owned or store-bound documents.
 use crate::app::domain::TextDocument;
-use crate::app::domain::markdown::fence_line::FenceMachine;
+use crate::app::domain::markdown::fence_machine::FenceMachine;
 use crate::app::domain::markdown::{
-    FenceIndex, FenceScanBatch, FenceScanStatus, FenceState, fence_marker,
+    FenceIndex, FenceScanBatch, FenceScanStatus, FenceState, line_class,
 };
 use crate::app::services::chunk_store::ImportContext;
 use crate::app::services::session_store::SessionStore;
 
 /// Fence state of every line (`\n`-separated, so a trailing newline gives a
-/// last empty line), computed independently of the index.
+/// last empty line), computed line by line with the fence state machine,
+/// independently of the index, its scans and its edits.
 pub(super) fn reference_states(text: &str) -> Vec<FenceState> {
     let mut machine = FenceMachine::Outside;
     text.split('\n')
-        .map(|line| {
-            let before = machine;
-            let changed = machine.advance(fence_marker(line));
-            let fence = match changed {
-                Some(false) => before,
-                Some(true) | None => machine,
-            };
-            match fence {
-                FenceMachine::Outside => FenceState::Outside,
-                FenceMachine::Inside { marker, length } => FenceState::Inside { marker, length },
-            }
-        })
+        .map(|line| machine.advance(&line_class(line)).state())
         .collect()
 }
 

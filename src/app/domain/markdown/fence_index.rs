@@ -5,9 +5,10 @@
 //! run on the background analysis lane and deliver [`FenceScanBatch`]es, and
 //! it is kept current across edits by [`FenceIndex::apply_edit`]. It never
 //! reads document text itself.
-use super::fence_line::FenceMachine;
+use super::fence_line::LineClass;
+use super::fence_machine::FenceMachine;
 use super::fence_scan::{FenceScanControl, FenceScanJob};
-use super::{FenceChar, FenceEdit, FenceMarker, FenceScanBatch, FenceScanStats, FenceScanStatus};
+use super::{FenceChar, FenceEdit, FenceScanBatch, FenceScanStats, FenceScanStatus};
 use crate::app::domain::DocumentSnapshot;
 use crate::app::memory_budget::{self, BudgetCategory};
 use std::ops::Range;
@@ -17,8 +18,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Fence state of one line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FenceState {
-    /// The scan has not reached this line, or could not read it. Markdown
-    /// treats the line as plain text.
+    /// The scan has not reached this line, could not read it, or cannot
+    /// establish its state (see `fence_machine`). Markdown treats the line
+    /// as plain text.
     Unknown,
     /// The line is ordinary Markdown text.
     Outside,
@@ -27,26 +29,27 @@ pub enum FenceState {
     Inside { marker: FenceChar, length: usize },
 }
 
-/// One fence line: where a fence opens (`opens`) or closes. A closing entry
-/// carries the marker and length of the fence it closes.
+/// A line where the fence state changes: a fence opens or closes, or the
+/// state becomes unknown or known again. 24 bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FenceEntry {
     pub line: usize,
-    pub marker: FenceChar,
-    pub length: usize,
-    pub opens: bool,
+    /// The state of the line itself (a closing fence line belongs to the
+    /// block it closes).
+    pub(crate) own: FenceMachine,
+    /// The state of the lines after it.
+    pub(crate) after: FenceMachine,
 }
 
 impl FenceEntry {
+    /// The fence state of the entry's line.
+    #[must_use]
+    pub fn state(&self) -> FenceState {
+        self.own.state()
+    }
+
     fn machine_after(&self) -> FenceMachine {
-        if self.opens {
-            FenceMachine::Inside {
-                marker: self.marker,
-                length: self.length,
-            }
-        } else {
-            FenceMachine::Outside
-        }
+        self.after
     }
 }
 
@@ -143,16 +146,12 @@ impl FenceIndex {
             return FenceState::Unknown;
         }
         let index = self.entries.partition_point(|entry| entry.line <= line);
-        match index
-            .checked_sub(1)
-            .and_then(|index| self.entries.get(index))
-        {
-            Some(entry) if entry.opens || entry.line == line => FenceState::Inside {
-                marker: entry.marker,
-                length: entry.length,
-            },
-            Some(_) | None => FenceState::Outside,
-        }
+        line_state(
+            index
+                .checked_sub(1)
+                .and_then(|index| self.entries.get(index)),
+            line,
+        )
     }
 
     /// States of every line in `lines`, with one binary search.
@@ -182,13 +181,7 @@ impl FenceIndex {
                 .checked_sub(1)
                 .and_then(|index| self.entries.get(index)),
         };
-        match entry {
-            Some(entry) if entry.opens || entry.line == line => FenceState::Inside {
-                marker: entry.marker,
-                length: entry.length,
-            },
-            Some(_) | None => FenceState::Outside,
-        }
+        line_state(entry, line)
     }
 
     /// The first line whose state is unknown.
@@ -420,12 +413,7 @@ impl FenceIndex {
         self.bump_edit_generation();
     }
 
-    fn replace_lines(
-        &mut self,
-        first: usize,
-        removed_breaks: usize,
-        new_lines: &[Option<FenceMarker>],
-    ) {
+    fn replace_lines(&mut self, first: usize, removed_breaks: usize, new_lines: &[LineClass]) {
         if first >= self.frontier {
             self.limit_scan(first);
             return;
@@ -439,7 +427,7 @@ impl FenceIndex {
         let replacement: Vec<FenceEntry> = new_lines
             .iter()
             .enumerate()
-            .filter_map(|(offset, marker)| machine.entry_for_line(first + offset, *marker))
+            .filter_map(|(offset, class)| machine.entry_for_line(first + offset, class))
             .collect();
         let unchanged_after =
             old_last < self.frontier && machine == self.machine_entering(old_last + 1);
@@ -567,6 +555,15 @@ impl Drop for FenceIndex {
     fn drop(&mut self) {
         self.cancel_scan();
         memory_budget::record_free(BudgetCategory::MarkdownFenceIndex, self.charged_bytes);
+    }
+}
+
+/// The state of `line`, given the last entry at or before it.
+fn line_state(entry: Option<&FenceEntry>, line: usize) -> FenceState {
+    match entry {
+        Some(entry) if entry.line == line => entry.own.state(),
+        Some(entry) => entry.after.state(),
+        None => FenceState::Outside,
     }
 }
 

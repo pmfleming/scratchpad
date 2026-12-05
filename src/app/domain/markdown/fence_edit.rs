@@ -13,7 +13,8 @@
 //! scan settle the lines.
 //!
 //! [`FenceIndex::apply_edit`]: super::FenceIndex::apply_edit
-use super::{FenceLineScanner, FenceMarker};
+use super::FenceLineScanner;
+use super::fence_line::LineClass;
 use crate::app::capacity_metrics;
 use crate::app::domain::buffer::PieceTreeLite;
 use std::ops::ControlFlow;
@@ -46,7 +47,7 @@ pub enum FenceEdit {
     Lines {
         first_line: usize,
         removed_breaks: usize,
-        new_lines: Vec<Option<FenceMarker>>,
+        new_lines: Vec<LineClass>,
     },
     /// Everything from `first_line` on must be rescanned.
     Rescan { first_line: usize },
@@ -168,8 +169,8 @@ impl FenceEdit {
         let mut scanner = FenceLineScanner::default();
         let mut new_lines = Vec::new();
         for text in [prefix.as_str(), inserted, suffix.as_str()] {
-            let _ = scanner.feed(text.as_bytes(), |marker| {
-                new_lines.push(marker);
+            let _ = scanner.feed(text.as_bytes(), |class| {
+                new_lines.push(class);
                 ControlFlow::Continue(())
             });
         }

@@ -244,6 +244,13 @@ Markdown is switched on, in small steps, so even a very large file stays
 responsive. Until that pass has reached a line, the line is shown as plain text.
 Switching Markdown off, or closing the tab, stops the pass.
 
+Scratchpad does not guess where a fenced block ends. Lines in a list, block quote
+or HTML block are shown as plain text until a blank line followed by an
+unindented line ends it (code indented to its list item's text is recognised),
+and a fence it cannot place there, such as one indented less than the item's
+text, or a line holding a lone carriage return (CR without LF), leaves the rest
+of the file plain.
+
 ### Tables
 
 With Markdown on, a pipe table is drawn as a grid: its columns line up, the

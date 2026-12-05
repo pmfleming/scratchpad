@@ -4,7 +4,7 @@ use super::support::{
 };
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::{
-    FenceIndex, FenceIndexStatus, FenceLineScanner, FenceScanStatus, fence_marker,
+    FenceIndex, FenceIndexStatus, FenceLineScanner, FenceScanStatus, line_class,
 };
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 use std::ops::ControlFlow;
@@ -12,8 +12,9 @@ use std::ops::ControlFlow;
 #[test]
 fn split_feeding_matches_line_by_line_classification() {
     let _metrics = metrics_guard();
-    let text = sample_markdown(200, "\r\n") + "```\n~~~~\n  ~~~ x`y\n";
-    let expected: Vec<_> = text.split('\n').map(fence_marker).collect();
+    let text = sample_markdown(200, "\r\n")
+        + "```\n~~~~\n  ~~~ x`y\n- ```js\n  ```\n> ~~~\n1. x\n10) y\n* \n<!-- c -->\n<div>\n<pre>\n<!--\na\rb\n\r\n";
+    let expected: Vec<_> = text.split('\n').map(line_class).collect();
     for seed in 0..20 {
         let mut rng = StdRng::seed_from_u64(seed);
         let bytes = text.as_bytes();

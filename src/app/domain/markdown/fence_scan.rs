@@ -10,7 +10,8 @@
 //!
 //! [`FenceIndex`]: super::FenceIndex
 use super::FenceEntry;
-use super::fence_line::{FenceLineScanner, FenceMachine};
+use super::fence_line::{FenceLineScanner, LineClass};
+use super::fence_machine::FenceMachine;
 use crate::app::capacity_metrics;
 use crate::app::domain::DocumentSnapshot;
 use std::ops::ControlFlow;
@@ -258,7 +259,7 @@ impl FenceScanJob {
         }
         self.position = Some(end_char);
         let last = self.scanner.finish_line();
-        match self.complete_line(last, stop_line) {
+        match self.complete_line(&last, stop_line) {
             ControlFlow::Continue(()) => (StepEnd::EndOfText, bytes),
             ControlFlow::Break(status) => (StepEnd::Stop(status), bytes),
         }
@@ -284,7 +285,7 @@ impl FenceScanJob {
     fn scan_text(&mut self, text: &[u8], stop_line: usize) -> Option<FenceScanStatus> {
         let mut scanner = self.scanner;
         let mut stopped = None;
-        let flow = scanner.feed(text, |marker| match self.complete_line(marker, stop_line) {
+        let flow = scanner.feed(text, |class| match self.complete_line(&class, stop_line) {
             ControlFlow::Continue(()) => ControlFlow::Continue(()),
             ControlFlow::Break(status) => {
                 stopped = Some(status);
@@ -297,7 +298,7 @@ impl FenceScanJob {
 
     fn complete_line(
         &mut self,
-        marker: Option<super::FenceMarker>,
+        class: &LineClass,
         stop_line: usize,
     ) -> ControlFlow<FenceScanStatus> {
         let line = self.next_line;
@@ -305,7 +306,7 @@ impl FenceScanJob {
             return ControlFlow::Break(FenceScanStatus::Stopped);
         }
         let mut machine = self.machine;
-        if let Some(entry) = machine.entry_for_line(line, marker) {
+        if let Some(entry) = machine.entry_for_line(line, class) {
             if self.allowance == 0 {
                 // This line stays unknown, so the index never holds a fence
                 // opening without the state that follows from it.

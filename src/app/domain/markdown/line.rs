@@ -79,6 +79,13 @@ pub fn heading_level(line: &str) -> Option<u8> {
 /// [`FenceMarker`]. A trailing line ending is ignored.
 #[must_use]
 pub fn fence_marker(line: &str) -> Option<FenceMarker> {
+    line_class(line).top_level_fence()
+}
+
+/// The classification of `line` for the fence state machine. A trailing line
+/// ending is ignored.
+#[must_use]
+pub(crate) fn line_class(line: &str) -> super::fence_line::LineClass {
     let mut scanner = FenceLineScanner::default();
     let _ = scanner.feed(super::line_content(line).as_bytes(), |_| {
         std::ops::ControlFlow::Continue(())

@@ -5,6 +5,7 @@
 mod cells;
 mod command_random;
 mod commands;
+mod containers;
 mod edits;
 mod entry;
 mod eviction;

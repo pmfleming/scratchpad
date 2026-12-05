@@ -6,10 +6,11 @@
 //! counters in `capacity_metrics`, the functions themselves do not.
 //!
 //! Scope: ATX headings, fenced code blocks and GitHub-style pipe tables at the
-//! top level of the document. Container blocks (block quotes, list items),
-//! HTML blocks, setext headings and inline syntax are not recognised, so a
-//! fence inside a block quote (`> ```), or indented four or more spaces, is
-//! not a fence here.
+//! top level of the document. Container blocks (block quotes, list items) and
+//! HTML blocks are not parsed; where they could decide which lines are fenced
+//! code, the fence state is `Unknown` (plain text) until it can be proven
+//! again, and a lone carriage return makes the rest unknown (the rules are in
+//! `fence_machine`). Setext headings and inline syntax are not recognised.
 //!
 //! [`DocumentSnapshot`]: crate::app::domain::DocumentSnapshot
 
@@ -18,6 +19,7 @@ mod document_fences;
 mod fence_edit;
 mod fence_index;
 mod fence_line;
+mod fence_machine;
 mod fence_scan;
 mod line;
 mod table;
@@ -32,10 +34,13 @@ pub use document_fences::{DocumentFences, FenceCatchUp};
 pub use fence_edit::{EDIT_INSERTED_BYTES, EDIT_LINE_PROBE_CHARS, EditedSpan, FenceEdit};
 pub use fence_index::{FenceEntry, FenceIndex, FenceIndexStatus, FenceLayoutKey, FenceState};
 pub(crate) use fence_line::FenceLineScanner;
+pub use fence_line::LineClass;
 pub use fence_scan::{
     FENCE_SCAN_PUBLISH_INTERVAL, FENCE_SCAN_STEP_BYTES, FenceScanBatch, FenceScanJob,
     FenceScanStats, FenceScanStatus, FenceScanStep,
 };
+#[cfg(test)]
+pub(crate) use line::line_class;
 pub use line::{FenceChar, FenceMarker, fence_marker, heading_level};
 pub use table::{ColumnAlignment, TableCell, TableDelimiter, TableRow, table_delimiter, table_row};
 pub use table_commands::{
