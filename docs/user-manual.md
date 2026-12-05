@@ -257,12 +257,44 @@ Only a strict table becomes a grid:
 - at most 100 rows, 8 columns, 320 cells and 8 KiB of text;
 - no wider than the pane (with word wrap off, any width).
 
-Anything else is shown as plain text.
+Anything else is shown as plain text and edited as plain text: a grid hides its
+pipes, so it is only drawn when Scratchpad can also prove the rules below keep
+every row's cells; a ragged table, one over a limit or inside fenced code is
+left as you wrote it.
 
 A click anywhere in a cell, including the empty space after its text, puts the
 caret in that cell; right-click and middle-click do the same before the menu or
-paste acts. A double click selects a word without crossing a pipe. Dragging
-across cells selects as in plain text.
+paste acts. A click on the hidden delimiter row goes to the row above or below
+it. A double click selects a word without crossing a pipe.
+
+Inside a grid, the keyboard works cell by cell:
+
+| Keys | In a grid |
+| --- | --- |
+| Typing, IME, paste | Edits the cell. A typed pipe is written with a backslash before it; pasted line breaks become spaces. |
+| Left, Right | Move through the cell, padding spaces included; at its edge, into the next or previous cell (across rows, skipping the delimiter row), and out of the table at its first or last cell. |
+| Ctrl + Left, Ctrl + Right | Move by word, stopping at the cell's edges. |
+| Home, End | The start or end of the cell's text (without its padding). |
+| Up, Down | The same column in the row above or below; past the header or the last row, out of the table. |
+| Tab, Shift + Tab | The next or previous cell, its text selected. Tab in the last cell adds a row. |
+| Enter | The end of the text of the cell below; on the last row, adds a row. |
+| Backspace, Delete, Ctrl + Backspace, Ctrl + Delete | Delete within the cell, never past its edges. An escaped pipe (a backslash and a pipe) is deleted whole. |
+
+A new row has the table's number of cells, each holding two spaces, and the
+line ending of the row above it; adding it is one undo step. When the table is
+already at a limit, Tab and Enter move the caret to the line below the table
+instead.
+
+An edit that would still change a row's cells, such as a backslash typed just
+before a pipe, or text between the backslash and the pipe of an escaped pipe, is
+not made. Ctrl + Home, Ctrl + End, Page Up and Page Down move as in plain text.
+
+Shift with the arrow keys, Home or End, and dragging across cells, select as in
+plain text, and what such a selection does (typing over it, Delete, Cut) is plain
+text editing too. This is how rows, or the whole table, are deleted: select whole
+lines, for example from the blank line below the table with Shift + Up, and press
+Delete. A row left with a different number of cells turns the table back into
+plain text.
 
 ## Search and Replace
 
