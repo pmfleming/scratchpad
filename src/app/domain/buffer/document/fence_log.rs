@@ -127,7 +127,7 @@ impl TextDocument {
             let line = self
                 .content
                 .piece_tree
-                .try_line_index_at_offset(offset)
+                .resident_line_index_at_offset(offset)
                 .unwrap_or(0);
             edits.push(FenceEdit::rescan_from(line));
         }
@@ -136,16 +136,16 @@ impl TextDocument {
         (FenceEditsTaken::Edits(edits), token)
     }
 
-    /// Line breaks in `range`, counted before it is removed, for the log.
-    /// `None` when there is no log.
+    /// Line breaks in `range`, counted before it is removed, for the log, from
+    /// text in memory only (see `FenceEdit`). `None` when there is no log.
     pub(super) fn fence_removed_breaks(&self, range: &Range<usize>) -> Option<RemovedBreaks> {
         let log = self.content.fence_log.as_deref()?;
         if log.overflow_from.is_some() || log.edits.len() >= LOGGED_EDITS {
             return Some(RemovedBreaks::Unknown);
         }
         let tree = &self.content.piece_tree;
-        let start = tree.try_line_index_at_offset(range.start).ok();
-        let end = tree.try_line_index_at_offset(range.end).ok();
+        let start = tree.resident_line_index_at_offset(range.start);
+        let end = tree.resident_line_index_at_offset(range.end);
         Some(
             start
                 .zip(end)

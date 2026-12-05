@@ -3,12 +3,12 @@ use super::analysis::{
 };
 use super::{
     BufferLength, BufferTextMetadata, DocumentSnapshot, EncodingSource, LineEndingStyle,
-    PieceSource, TextArtifactSummary, TextDocument, TextDocumentOperationRecord,
-    TextFormatMetadata, TextHistoryApplyError, TextReplacementError, TextReplacements,
-    buffer_text_metadata, buffer_text_metadata_from_piece_tree,
+    TextArtifactSummary, TextDocument, TextDocumentOperationRecord, TextFormatMetadata,
+    TextHistoryApplyError, TextReplacementError, TextReplacements, buffer_text_metadata,
+    buffer_text_metadata_from_piece_tree,
 };
 use crate::app::CanonicalPathKey;
-use crate::app::domain::{CursorRange, buffer::OperationRecord};
+use crate::app::domain::CursorRange;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -470,10 +470,11 @@ impl BufferState {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn push_text_edit_operation_with_source(
         &mut self,
-        record: OperationRecord,
-        source: PieceSource,
+        record: crate::app::domain::buffer::OperationRecord,
+        source: super::PieceSource,
     ) {
         self.document
             .push_edit_operation_with_source(record, source);

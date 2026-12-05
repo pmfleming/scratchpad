@@ -506,12 +506,15 @@ pub fn cut_selected_text(
     buffer: &mut BufferState,
     cursor: CursorRange,
 ) -> Option<(CursorRange, String)> {
-    (!buffer.is_loading_preview && !cursor.is_empty()).then(|| editing::apply_cut(buffer, &cursor))
+    (!buffer.is_loading_preview && !cursor.is_empty())
+        .then(|| editing::apply_cut(buffer, &cursor))
+        .flatten()
 }
 
 pub fn delete_selected_text(buffer: &mut BufferState, cursor: CursorRange) -> Option<CursorRange> {
     (!buffer.is_loading_preview && !cursor.is_empty())
         .then(|| editing::apply_delete_selection(buffer, &cursor))
+        .flatten()
 }
 
 fn store_latest_snapshot(

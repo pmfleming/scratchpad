@@ -110,6 +110,8 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- An edit that replaces text (typing over a selection, paste, Cut, Backspace, Tab on several lines, Replace) is now made whole or not at all. If the file's stored text became unreadable at that moment, the old text could be deleted without the new text being inserted, with no undo step for it, while the edit was reported as made. With Markdown on, this could also happen when only text elsewhere in the file was unreadable.
+
 - With word wrap off, moving the caret past the right edge of the pane (End, typing at the end of a long line, find next) now scrolls it into view. Before, it stopped about one line-number gutter's width past the edge with line numbers shown, and typing at the end of the longest line left the new text just out of view. With word wrap on and padding set, a sideways trackpad swipe no longer makes the text reflow for a frame.
 
 - Typing in a very large file no longer queues a whole-file encoding check for every keystroke. Each file has at most one check running; a newer edit stops the older check early, and the status bar shows the result for the latest text once typing pauses. On a 1 GiB file, background work that used to take about 12 seconds to clear after typing now finishes with one check.

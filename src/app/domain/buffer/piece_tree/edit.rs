@@ -3,7 +3,7 @@ mod rebalance;
 
 use super::{
     ByteSpan, LeafAddress, Piece, PieceBuffer, PieceSource, PieceTreeInternalNode, PieceTreeLeaf,
-    PieceTreeLite, PieceTreeText, build_chunked_pieces, byte_range_for_char_range,
+    PieceTreeLite, PieceTreeText, TextPin, build_chunked_pieces, byte_range_for_char_range,
     pack_pieces_into_leaves,
 };
 use std::ops::Range;
@@ -32,9 +32,23 @@ impl PieceTreeLite {
         if self.read_fault().is_some() {
             return 0;
         }
-        let Ok(_pin) = self.pin_range(offset_chars..offset_chars) else {
+        let Ok(pin) = self.pin_range(offset_chars..offset_chars) else {
             return 0;
         };
+        self.insert_pinned_with_source(offset_chars, text, source, &pin)
+    }
+
+    /// As [`Self::insert_with_source`], for a caller that already pinned the
+    /// text around `offset_chars` (`_pin`): it neither pins again nor
+    /// consults the read fault, so a fault another reader records meanwhile
+    /// cannot stop it halfway through the caller's operation.
+    pub(crate) fn insert_pinned_with_source(
+        &mut self,
+        offset_chars: usize,
+        text: &str,
+        source: PieceSource,
+        _pin: &TextPin,
+    ) -> usize {
         if text.is_empty() {
             return 0;
         }
@@ -99,9 +113,16 @@ impl PieceTreeLite {
         if self.read_fault().is_some() {
             return;
         }
-        let Ok(_pin) = self.pin_edit_boundaries(range_chars.clone()) else {
+        let Ok(pin) = self.pin_edit_boundaries(range_chars.clone()) else {
             return;
         };
+        self.remove_pinned_char_range(range_chars, &pin);
+    }
+
+    /// As [`Self::remove_char_range`], for a caller that already pinned the
+    /// text at both ends of `range_chars` (`_pin`); see
+    /// [`Self::insert_pinned_with_source`].
+    pub(crate) fn remove_pinned_char_range(&mut self, range_chars: Range<usize>, _pin: &TextPin) {
         if range_chars.is_empty() {
             return;
         }

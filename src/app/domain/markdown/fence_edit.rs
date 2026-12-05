@@ -2,13 +2,15 @@
 //!
 //! Whether an edit adds, removes or changes a fence line depends only on the
 //! edited lines. [`FenceEdit::after_edit`] classifies them right after the
-//! edit, on the UI thread, from text that is already resident: the inserted
-//! text (held by the caller) and the rest of the first and last edited lines,
-//! which surround the edit position that the edit itself just pinned. Those
-//! two reads are fallible and bounded by [`EDIT_LINE_PROBE_CHARS`] each; a
-//! longer line, a failed read, an edit too large to classify cheaply, or
-//! removed text that is not in memory gives [`FenceEdit::Rescan`] instead,
-//! which reads nothing and lets the background scan settle the lines.
+//! edit, on the UI thread, from the inserted text (held by the caller) and the
+//! rest of the first and last edited lines, bounded by
+//! [`EDIT_LINE_PROBE_CHARS`] each. Classifying is optional work, done in the
+//! middle of an edit: it reads only text that is already in memory
+//! (`resident_*` reads), so it never reads the store, waits for it or faults
+//! the document. A longer line, text that is not resident, an edit too large
+//! to classify cheaply, or removed text that is not in memory gives
+//! [`FenceEdit::Rescan`] instead, which reads nothing and lets the background
+//! scan settle the lines.
 //!
 //! [`FenceIndex::apply_edit`]: super::FenceIndex::apply_edit
 use super::{FenceLineScanner, FenceMarker};
@@ -74,7 +76,7 @@ impl FenceEdit {
     /// before any other.
     #[must_use]
     pub fn after_edit(tree: &PieceTreeLite, edit: EditedSpan<'_>) -> Self {
-        let Ok(first_line) = tree.try_line_index_at_offset(edit.start_char) else {
+        let Some(first_line) = tree.resident_line_index_at_offset(edit.start_char) else {
             return Self::rescan_from(0);
         };
         Self::classify(tree, edit, first_line).unwrap_or(Self::Rescan { first_line })
@@ -89,7 +91,7 @@ impl FenceEdit {
             return Self::after_edit(tree, *edit);
         }
         let start = edits.iter().map(|edit| edit.start_char).min().unwrap_or(0);
-        Self::rescan_from(tree.try_line_index_at_offset(start).unwrap_or(0))
+        Self::rescan_from(tree.resident_line_index_at_offset(start).unwrap_or(0))
     }
 
     fn classify(tree: &PieceTreeLite, edit: EditedSpan<'_>, first_line: usize) -> Option<Self> {
@@ -110,8 +112,8 @@ impl FenceEdit {
     /// Describes one replacement from what the document holds right after
     /// it: `removed_breaks` line breaks were removed at `start_char` (counted
     /// before the edit, `None` if that failed) and `inserted_chars` chars now
-    /// follow it. The inserted text is read back, fallibly; more than
-    /// [`EDIT_INSERTED_BYTES`] of it, or any failed read, gives a rescan.
+    /// follow it. The inserted text is read back from memory; more than
+    /// [`EDIT_INSERTED_BYTES`] of it, or text not resident, gives a rescan.
     #[must_use]
     pub fn after_change(
         tree: &PieceTreeLite,
@@ -119,7 +121,7 @@ impl FenceEdit {
         removed_breaks: Option<usize>,
         inserted_chars: usize,
     ) -> Self {
-        let Ok(first_line) = tree.try_line_index_at_offset(start_char) else {
+        let Some(first_line) = tree.resident_line_index_at_offset(start_char) else {
             return Self::rescan_from(0);
         };
         removed_breaks
@@ -142,7 +144,7 @@ impl FenceEdit {
         removed_breaks: usize,
         inserted: &str,
     ) -> Self {
-        let Ok(first_line) = tree.try_line_index_at_offset(start_char) else {
+        let Some(first_line) = tree.resident_line_index_at_offset(start_char) else {
             return Self::rescan_from(0);
         };
         Self::classify_lines(tree, start_char, removed_breaks, inserted, first_line)
@@ -182,18 +184,30 @@ impl FenceEdit {
 }
 
 /// Text from the start of the line containing `offset` up to `offset`.
+/// Text before the line's start need not be resident: a span that is not
+/// in memory only matters if no line break follows it.
 fn line_prefix(tree: &PieceTreeLite, offset: usize) -> Option<String> {
     let window = offset.saturating_sub(EDIT_LINE_PROBE_CHARS)..offset;
-    let at_document_start = window.start == 0;
-    let text = read(tree, window)?;
+    // Whether `text` runs unbroken from the start of the document.
+    let mut from_document_start = window.start == 0;
+    let mut text = String::new();
+    for span in tree.resident_spans(window) {
+        if let Some(span) = span {
+            text.push_str(&span.text);
+        } else {
+            text.clear();
+            from_document_start = false;
+        }
+    }
     match text.rfind('\n') {
-        Some(newline) => Some(text.get(newline + 1..)?.to_owned()),
-        None if at_document_start => Some(text),
+        Some(newline) => Some(text.split_off(newline + 1)),
+        None if from_document_start => Some(text),
         None => None,
     }
 }
 
-/// Text from `offset` up to the end of its line, without the `\n`.
+/// Text from `offset` up to the end of its line, without the `\n`; read
+/// only up to that line break, which must come within the probe.
 fn line_suffix(tree: &PieceTreeLite, offset: usize) -> Option<String> {
     if offset > tree.len_chars() {
         return None;
@@ -203,21 +217,24 @@ fn line_suffix(tree: &PieceTreeLite, offset: usize) -> Option<String> {
             .saturating_add(EDIT_LINE_PROBE_CHARS)
             .min(tree.len_chars());
     let at_document_end = window.end == tree.len_chars();
-    let mut text = read(tree, window)?;
-    match text.find('\n') {
-        Some(newline) => {
-            text.truncate(newline);
-            Some(text)
+    let mut text = String::new();
+    for span in tree.resident_spans(window) {
+        let span = span?;
+        if let Some(newline) = span.text.find('\n') {
+            text.push_str(span.text.get(..newline)?);
+            return Some(text);
         }
-        None if at_document_end => Some(text),
-        None => None,
+        text.push_str(&span.text);
     }
+    at_document_end.then_some(text)
 }
 
+/// The text of `range` if it is all in memory; reads and faults nothing
+/// otherwise.
 fn read(tree: &PieceTreeLite, range: std::ops::Range<usize>) -> Option<String> {
     let mut text = String::new();
-    for span in tree.try_spans_for_range(range) {
-        text.push_str(&span.ok()?.text);
+    for span in tree.resident_spans(range) {
+        text.push_str(&span?.text);
     }
     Some(text)
 }

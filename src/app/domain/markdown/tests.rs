@@ -1,4 +1,5 @@
 mod cell_edit;
+mod edit_faults;
 mod edit_log;
 mod index;
 mod line;

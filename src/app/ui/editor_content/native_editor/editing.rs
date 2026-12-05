@@ -1,6 +1,6 @@
-use super::types::{CharCursor, CursorRange, EditOperation, OperationRecord};
+use super::types::{CharCursor, CursorRange};
 use super::word_boundary;
-use crate::app::domain::buffer::ByteSpan;
+use crate::app::domain::buffer::TextHistoryEvent;
 use crate::app::domain::{BufferState, PieceSource};
 use crate::app::services::settings_store::IndentationStyle;
 use std::borrow::Cow;
@@ -61,34 +61,31 @@ impl InputRead {
     }
 }
 
-struct RecordedEdit {
-    new_cursor: CursorRange,
-    start_char: usize,
-    deleted_text: String,
-    inserted_text: String,
-    deleted_spans: Vec<ByteSpan>,
-}
-
 fn is_wordwise_modifier(modifiers: &eframe::egui::Modifiers) -> bool {
     modifiers.alt || modifiers.ctrl
 }
 
+/// Replaces the selection with `text` (line endings converted to the
+/// document's). Returns the caret after it, or `None` with nothing changed
+/// when the text cannot be read.
 pub(super) fn apply_text_insert_with_source(
     buffer: &mut BufferState,
     cursor: &CursorRange,
     text: &str,
     source: PieceSource,
-) -> CursorRange {
+) -> Option<CursorRange> {
     let (start, end) = cursor.sorted_indices();
     let normalized = normalize_line_endings(text, buffer.document().preferred_line_ending_str());
     let new_cursor = CursorRange::one(CharCursor::new(start + normalized.chars().count()));
-    apply_replacement(buffer, cursor, start..end, normalized, new_cursor, source);
-    new_cursor
+    apply_replacement(buffer, cursor, start..end, normalized, new_cursor, source)
+        .then_some(new_cursor)
 }
 
 /// Replaces document chars `range` with `text`, exactly as given (no line
-/// ending conversion), as one undo operation from `previous` to `next`. The
-/// caller pins the text it removes.
+/// ending conversion), as one undo operation from `previous` to `next`.
+/// False, with nothing changed (text, history or selection), when the text
+/// cannot be read.
+#[must_use]
 pub(super) fn apply_replacement(
     buffer: &mut BufferState,
     previous: &CursorRange,
@@ -96,37 +93,39 @@ pub(super) fn apply_replacement(
     text: Cow<'_, str>,
     next: CursorRange,
     source: PieceSource,
-) {
-    let (deleted_text, deleted_spans) =
-        extract_spans_and_delete_range(buffer, range.start, range.end);
-    buffer
+) -> bool {
+    apply_edits(buffer, &mut [(range, text)], (*previous, next), source)
+}
+
+/// Applies `edits` (descending, non-overlapping) as one undo operation, all
+/// or nothing; see [`apply_replacement`].
+#[must_use]
+fn apply_edits(
+    buffer: &mut BufferState,
+    edits: &mut [(std::ops::Range<usize>, Cow<'_, str>)],
+    selections: (CursorRange, CursorRange),
+    source: PieceSource,
+) -> bool {
+    let applied = buffer
         .document_mut()
-        .insert_direct_with_source(range.start, &text, source);
-    record_edit(
-        buffer,
-        previous,
-        RecordedEdit {
-            new_cursor: next,
-            start_char: range.start,
-            deleted_text,
-            inserted_text: text.into_owned(),
-            deleted_spans,
-        },
-        source,
-    );
+        .replace_ranges_exact_with_undo(edits, selections, source);
+    if applied {
+        buffer.note_text_history_event(TextHistoryEvent::Edit);
+    }
+    applied
 }
 
 pub(super) fn apply_backspace(
     buffer: &mut BufferState,
     cursor: &CursorRange,
     modifiers: &eframe::egui::Modifiers,
-) -> CursorRange {
+) -> Option<CursorRange> {
     let (start, end) = cursor.sorted_indices();
     if start < end {
         return apply_delete_selection(buffer, cursor);
     }
     if start == 0 {
-        return *cursor;
+        return Some(*cursor);
     }
 
     let delete_start = if is_wordwise_modifier(modifiers) {
@@ -142,14 +141,14 @@ pub(super) fn apply_delete(
     buffer: &mut BufferState,
     cursor: &CursorRange,
     modifiers: &eframe::egui::Modifiers,
-) -> CursorRange {
+) -> Option<CursorRange> {
     let (start, end) = cursor.sorted_indices();
     let total = buffer.current_file_length().chars;
     if start < end {
         return apply_delete_selection(buffer, cursor);
     }
     if start >= total {
-        return *cursor;
+        return Some(*cursor);
     }
 
     let delete_end = if is_wordwise_modifier(modifiers) {
@@ -165,9 +164,9 @@ pub(super) fn apply_delete(
 pub(super) fn apply_delete_selection(
     buffer: &mut BufferState,
     cursor: &CursorRange,
-) -> CursorRange {
+) -> Option<CursorRange> {
     let (start, end) = cursor.sorted_indices();
-    delete_range(buffer, cursor, start, end, true).0
+    delete_range(buffer, cursor, start, end, true)
 }
 
 pub(super) fn indentation_range(
@@ -193,7 +192,7 @@ pub(super) fn apply_indent(
     cursor: &CursorRange,
     style: IndentationStyle,
     width: u8,
-) -> CursorRange {
+) -> Option<CursorRange> {
     let width = usize::from(width.clamp(1, 16));
     if selection_spans_lines(buffer, cursor) {
         let line_starts = selected_line_starts(buffer, cursor);
@@ -242,31 +241,18 @@ pub(super) fn apply_outdent(
     removals.sort_unstable_by_key(|(start, _)| *start);
 
     let next_cursor = transform_cursor_after_removals(*cursor, &removals);
-    let mut edits = Vec::with_capacity(removals.len());
-    for &(line_start, chars_to_remove) in removals.iter().rev() {
-        let remove_range = line_start..line_start + chars_to_remove;
-        let deleted_text = buffer
-            .document()
-            .piece_tree()
-            .extract_range_with_capacity(remove_range.clone(), remove_range.len());
-        let deleted_spans = buffer.document().byte_spans_for_range(remove_range.clone());
-        buffer.document_mut().delete_char_range_direct(remove_range);
-        edits.push(EditOperation {
-            start_char: line_start,
-            deleted_text,
-            inserted_text: String::new(),
-            deleted_spans,
-        });
-    }
-    buffer.push_text_edit_operation_with_source(
-        OperationRecord {
-            previous_cursor: *cursor,
-            next_cursor,
-            edits,
-        },
+    let mut edits: Vec<_> = removals
+        .iter()
+        .rev()
+        .map(|&(line_start, chars)| (line_start..line_start + chars, Cow::Borrowed("")))
+        .collect();
+    apply_edits(
+        buffer,
+        &mut edits,
+        (*cursor, next_cursor),
         PieceSource::Edit,
-    );
-    Some(next_cursor)
+    )
+    .then_some(next_cursor)
 }
 
 fn apply_indent_to_lines(
@@ -274,30 +260,21 @@ fn apply_indent_to_lines(
     cursor: &CursorRange,
     line_starts: &[usize],
     indentation: &str,
-) -> CursorRange {
+) -> Option<CursorRange> {
     let indentation_chars = indentation.chars().count();
     let next_cursor = transform_cursor_after_insertions(*cursor, line_starts, indentation_chars);
-    let mut edits = Vec::with_capacity(line_starts.len());
-    for &line_start in line_starts.iter().rev() {
-        buffer
-            .document_mut()
-            .insert_direct_with_source(line_start, indentation, PieceSource::Edit);
-        edits.push(EditOperation {
-            start_char: line_start,
-            deleted_text: String::new(),
-            inserted_text: indentation.to_owned(),
-            deleted_spans: Vec::new(),
-        });
-    }
-    buffer.push_text_edit_operation_with_source(
-        OperationRecord {
-            previous_cursor: *cursor,
-            next_cursor,
-            edits,
-        },
+    let mut edits: Vec<_> = line_starts
+        .iter()
+        .rev()
+        .map(|&line_start| (line_start..line_start, Cow::Borrowed(indentation)))
+        .collect();
+    apply_edits(
+        buffer,
+        &mut edits,
+        (*cursor, next_cursor),
         PieceSource::Edit,
-    );
-    next_cursor
+    )
+    .then_some(next_cursor)
 }
 
 fn indentation_unit(style: IndentationStyle, width: usize) -> String {
@@ -407,9 +384,18 @@ fn leading_outdent_width(line_prefix: &str, width: usize) -> Option<usize> {
     }
 }
 
-pub(super) fn apply_cut(buffer: &mut BufferState, cursor: &CursorRange) -> (CursorRange, String) {
+/// Deletes the selection; returns the caret after it and the deleted text,
+/// or `None` with nothing changed when the text cannot be read.
+pub(super) fn apply_cut(
+    buffer: &mut BufferState,
+    cursor: &CursorRange,
+) -> Option<(CursorRange, String)> {
     let (start, end) = cursor.sorted_indices();
-    delete_range_with_source(buffer, cursor, start, end, true, PieceSource::Cut)
+    let tree = buffer.document().piece_tree();
+    let _pin = tree.pin_range(start..end).ok()?;
+    let text = tree.extract_range_with_capacity(start..end, end - start);
+    let next = delete_range_with_source(buffer, cursor, start, end, true, PieceSource::Cut)?;
+    Some((next, text))
 }
 
 fn apply_char_delete(
@@ -418,8 +404,8 @@ fn apply_char_delete(
     delete_start: usize,
     delete_end: usize,
     prefer_next_row: bool,
-) -> CursorRange {
-    delete_range(buffer, cursor, delete_start, delete_end, prefer_next_row).0
+) -> Option<CursorRange> {
+    delete_range(buffer, cursor, delete_start, delete_end, prefer_next_row)
 }
 
 fn delete_range(
@@ -428,7 +414,7 @@ fn delete_range(
     start: usize,
     end: usize,
     prefer_next_row: bool,
-) -> (CursorRange, String) {
+) -> Option<CursorRange> {
     delete_range_with_source(
         buffer,
         cursor,
@@ -446,63 +432,13 @@ fn delete_range_with_source(
     end: usize,
     prefer_next_row: bool,
     source: PieceSource,
-) -> (CursorRange, String) {
-    let (deleted_text, deleted_spans) = extract_spans_and_delete_range(buffer, start, end);
+) -> Option<CursorRange> {
     let new_cursor = CursorRange::one(CharCursor {
         index: start,
         prefer_next_row,
     });
-    record_edit(
-        buffer,
-        cursor,
-        RecordedEdit {
-            new_cursor,
-            start_char: start,
-            deleted_text: deleted_text.clone(),
-            inserted_text: String::new(),
-            deleted_spans,
-        },
-        source,
-    );
-    (new_cursor, deleted_text)
-}
-
-fn extract_spans_and_delete_range(
-    buffer: &mut BufferState,
-    start: usize,
-    end: usize,
-) -> (String, Vec<ByteSpan>) {
-    if start >= end {
-        return (String::new(), Vec::new());
-    }
-    let text = buffer
-        .document()
-        .piece_tree()
-        .extract_range_with_capacity(start..end, end - start);
-    let spans = buffer.document().byte_spans_for_range(start..end);
-    buffer.document_mut().delete_char_range_direct(start..end);
-    (text, spans)
-}
-
-fn record_edit(
-    buffer: &mut BufferState,
-    cursor: &CursorRange,
-    edit: RecordedEdit,
-    source: PieceSource,
-) {
-    buffer.push_text_edit_operation_with_source(
-        OperationRecord {
-            previous_cursor: *cursor,
-            next_cursor: edit.new_cursor,
-            edits: vec![EditOperation {
-                start_char: edit.start_char,
-                deleted_text: edit.deleted_text,
-                inserted_text: edit.inserted_text,
-                deleted_spans: edit.deleted_spans,
-            }],
-        },
-        source,
-    );
+    let mut edit = [(start..end, Cow::Borrowed(""))];
+    apply_edits(buffer, &mut edit, (*cursor, new_cursor), source).then_some(new_cursor)
 }
 
 fn normalize_line_endings<'a>(text: &'a str, preferred: &str) -> Cow<'a, str> {
@@ -544,6 +480,9 @@ fn consume_lf_after_cr(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
 }
 
 #[cfg(test)]
+mod fault_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{
         BufferState, CharCursor, CursorRange, apply_backspace, apply_cut, apply_delete,
@@ -579,7 +518,8 @@ mod tests {
             &selection(6, 11),
             "there",
             PieceSource::Edit,
-        );
+        )
+        .unwrap();
 
         assert_eq!(buffer.text(), "hello there");
         assert_eq!(next, cursor(11));
@@ -608,7 +548,7 @@ mod tests {
     fn backspace_deletes_previous_scalar_value() {
         let mut buffer = buffer("a😀b");
 
-        let next = apply_backspace(&mut buffer, &cursor(2), &egui::Modifiers::default());
+        let next = apply_backspace(&mut buffer, &cursor(2), &egui::Modifiers::default()).unwrap();
 
         assert_eq!(buffer.text(), "ab");
         assert_eq!(next, cursor(1));
@@ -622,7 +562,7 @@ mod tests {
     fn delete_removes_next_scalar_value() {
         let mut buffer = buffer("a😀b");
 
-        let next = apply_delete(&mut buffer, &cursor(1), &egui::Modifiers::default());
+        let next = apply_delete(&mut buffer, &cursor(1), &egui::Modifiers::default()).unwrap();
 
         assert_eq!(buffer.text(), "ab");
         assert_eq!(next.primary.index, 1);
@@ -631,14 +571,14 @@ mod tests {
 
     #[test]
     fn wordwise_deletion_removes_a_word_and_the_whitespace_toward_it() {
-        type Delete = fn(&mut BufferState, &CursorRange, &egui::Modifiers) -> CursorRange;
+        type Delete = fn(&mut BufferState, &CursorRange, &egui::Modifiers) -> Option<CursorRange>;
         let wordwise = modifiers(|modifiers| modifiers.ctrl = true);
         for (delete, at, expected_text, expected_index) in [
             (apply_backspace as Delete, 11, "alpha  ", 7),
             (apply_delete as Delete, 0, "beta", 0),
         ] {
             let mut buffer = buffer("alpha  beta");
-            let next = delete(&mut buffer, &cursor(at), &wordwise);
+            let next = delete(&mut buffer, &cursor(at), &wordwise).unwrap();
             assert_eq!(buffer.text(), expected_text);
             assert_eq!(next.primary.index, expected_index);
         }
@@ -648,7 +588,7 @@ mod tests {
     fn delete_selection_collapses_to_start_with_next_row_preference() {
         let mut buffer = buffer("alpha beta");
 
-        let next = apply_delete_selection(&mut buffer, &selection(5, 10));
+        let next = apply_delete_selection(&mut buffer, &selection(5, 10)).unwrap();
 
         assert_eq!(buffer.text(), "alpha");
         assert_eq!(next.primary.index, 5);
@@ -659,7 +599,7 @@ mod tests {
     fn cut_records_cut_source_and_returns_document_text() {
         let mut buffer = buffer("a\u{200e}\n\tb");
 
-        let (next, cut) = apply_cut(&mut buffer, &selection(1, 4));
+        let (next, cut) = apply_cut(&mut buffer, &selection(1, 4)).unwrap();
 
         assert_eq!(cut, "\u{200e}\n\t");
         assert_eq!(buffer.text(), "ab");
@@ -699,7 +639,7 @@ mod tests {
         ] {
             let mut buffer = buffer(text);
             let end = text.chars().count();
-            let next = apply_indent(&mut buffer, &cursor(end), style, width);
+            let next = apply_indent(&mut buffer, &cursor(end), style, width).unwrap();
             assert_eq!(buffer.text(), expected_text);
             assert_eq!(next, cursor(expected_text.chars().count()));
         }
@@ -715,7 +655,8 @@ mod tests {
             &original_selection,
             IndentationStyle::TabCharacter,
             4,
-        );
+        )
+        .unwrap();
 
         assert_eq!(buffer.text(), "\tone\n\ttwo\nthree");
         assert_eq!(next, selection(2, 9));

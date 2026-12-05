@@ -114,7 +114,8 @@ fn deletion_range(caret: &CellCaret, forward: bool, word: bool) -> Option<Range<
 
 /// Replaces line-local chars `range` of the caret's row with `text` as one
 /// undo step and moves the caret to `next`. Returns the removed text, or
-/// `None` (nothing changed) if the row could not be pinned.
+/// `None` (nothing changed) if the row could not be pinned or the text
+/// cannot be read.
 fn replace(
     caret: &CellCaret,
     range: Range<usize>,
@@ -129,7 +130,7 @@ fn replace(
     let _pin = tree.pin_range(row_chars).ok()?;
     let range = caret.at(range.start)..caret.at(range.end);
     let removed = tree.extract_range_with_capacity(range.clone(), range.len());
-    editing::apply_replacement(
+    let applied = editing::apply_replacement(
         buffer,
         &caret.cursor,
         range,
@@ -137,6 +138,9 @@ fn replace(
         next,
         source,
     );
+    if !applied {
+        return None;
+    }
     view.set_cursor_range_anchored(buffer, next);
     Some(removed)
 }

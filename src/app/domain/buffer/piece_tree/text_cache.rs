@@ -57,6 +57,14 @@ impl ChunkText {
             )),
         }
     }
+    /// The body if it is in memory now; never reads the store or faults.
+    pub(super) fn resident(&self) -> Option<Arc<String>> {
+        match self {
+            Self::Inline(body) | Self::Memory(body) => Some(body.clone()),
+            Self::Stored(chunk) => chunk.resident_body(),
+            Self::Missing(_) => None,
+        }
+    }
     pub(super) fn load(&self) -> Arc<String> {
         self.try_load()
             .expect("immutable text must be preflighted and pinned before infallible access")

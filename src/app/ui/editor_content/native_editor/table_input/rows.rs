@@ -133,7 +133,7 @@ fn insert_lines(
     view: &mut EditorViewState,
 ) -> TableOutcome {
     buffer.document_mut().seal_history_group();
-    editing::apply_replacement(
+    let applied = editing::apply_replacement(
         buffer,
         &caret.cursor,
         at..at,
@@ -142,6 +142,9 @@ fn insert_lines(
         PieceSource::Edit,
     );
     buffer.document_mut().seal_history_group();
+    if !applied {
+        return TableOutcome::Done { changed: false };
+    }
     view.set_cursor_range_anchored(buffer, next);
     TableOutcome::Done { changed: true }
 }

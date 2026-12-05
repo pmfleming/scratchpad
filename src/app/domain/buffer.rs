@@ -24,6 +24,8 @@ pub use analysis::{
 pub(crate) use document::FenceEditsTaken;
 pub(crate) use document::HistorySnapshot;
 pub use document::TextDocument;
+#[cfg(test)]
+pub(crate) use document::fault_injection;
 pub(crate) use document::{DocumentRevision, HistoryToken};
 pub(crate) use document::{TextReplacementError, TextReplacements};
 pub(crate) use history::{

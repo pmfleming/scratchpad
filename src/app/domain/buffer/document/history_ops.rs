@@ -50,14 +50,26 @@ impl TextDocument {
         }
     }
 
+    /// Records an edit its caller already made. Nothing is recorded once the
+    /// text is unreadable: callers that mutate edit by edit made none of it.
     pub(super) fn push_operation_record(
         &mut self,
-        mut record: TextDocumentOperationRecord,
+        record: TextDocumentOperationRecord,
         source: PieceSource,
     ) {
         if self.piece_tree().read_fault().is_some() {
             return;
         }
+        self.record_applied_operation(record, source);
+    }
+
+    /// Records an operation that was applied whole (see `replace`), whatever
+    /// fault another reader may have recorded since it began.
+    pub(super) fn record_applied_operation(
+        &mut self,
+        mut record: TextDocumentOperationRecord,
+        source: PieceSource,
+    ) {
         record
             .edits
             .retain(|edit| !edit.deleted_text.is_empty() || !edit.inserted_text.is_empty());
@@ -161,8 +173,10 @@ impl TextDocument {
                     .checked_add(later.inserted_text.chars().count())?;
             }
         }
-        let spans = self
-            .byte_spans_for_range(start..start.checked_add(edit.inserted_text.chars().count())?);
+        // The inserted text is in memory; a failed read (none expected) just
+        // stores a copy of it instead of a reference.
+        let end = start.checked_add(edit.inserted_text.chars().count())?;
+        let spans = self.piece_tree().reference_spans(start..end).ok()?;
         let mut merged = *spans.first()?;
         for span in &spans[1..] {
             if span.buffer != merged.buffer || span.start_byte != merged.byte_end() {

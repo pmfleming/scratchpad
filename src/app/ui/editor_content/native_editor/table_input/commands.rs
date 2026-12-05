@@ -56,6 +56,11 @@ pub fn apply_table_command(
         return false;
     };
     let tree = buffer.document().piece_tree();
+    // The command rewrites rows of this (capped) table: holding them in
+    // memory lets the fence index classify each edit without a rescan.
+    let Ok(_rows) = tree.pin_lines(table.lines()) else {
+        return false;
+    };
     let target = CommandTarget {
         table: &table,
         terminated: has_line_after(&table, tree),

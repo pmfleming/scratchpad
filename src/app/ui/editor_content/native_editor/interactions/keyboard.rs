@@ -262,7 +262,9 @@ fn handle_relevant_input_event(
             false
         }
         RelevantInputEvent::Cut => {
-            let (new_cursor, selected) = editing::apply_cut(buffer, &cursor);
+            let Some((new_cursor, selected)) = editing::apply_cut(buffer, &cursor) else {
+                return false;
+            };
             ui.copy_text(selected);
             view.set_cursor_range_anchored(buffer, new_cursor);
             true
@@ -485,6 +487,7 @@ fn handle_tab_key(
                     indentation.style,
                     indentation.width,
                 )
+                .unwrap_or(previous)
             };
             let changes = reference_changes(&working, before);
             working.document_mut().set_bulk_intake(false);
@@ -498,8 +501,11 @@ fn handle_tab_key(
         return false;
     }
     if !modifiers.shift {
-        let next_cursor =
-            editing::apply_indent(buffer, cursor, indentation.style, indentation.width);
+        let Some(next_cursor) =
+            editing::apply_indent(buffer, cursor, indentation.style, indentation.width)
+        else {
+            return false;
+        };
         view.set_cursor_range_anchored(buffer, next_cursor);
         return true;
     }
@@ -520,6 +526,9 @@ fn handle_delete_key(
         egui::Key::Backspace => editing::apply_backspace(buffer, cursor, &key_event.modifiers),
         egui::Key::Delete => editing::apply_delete(buffer, cursor, &key_event.modifiers),
         _ => return None,
+    };
+    let Some(new_cursor) = new_cursor else {
+        return Some(false);
     };
     view.set_cursor_range_anchored(buffer, new_cursor);
     Some(true)
@@ -615,7 +624,10 @@ fn insert_text_with_source(
     source: PieceSource,
 ) -> bool {
     view.ime_preedit = None;
-    let new_cursor = editing::apply_text_insert_with_source(buffer, cursor, text, source);
+    let Some(new_cursor) = editing::apply_text_insert_with_source(buffer, cursor, text, source)
+    else {
+        return false;
+    };
     view.set_cursor_range_anchored(buffer, new_cursor);
     true
 }

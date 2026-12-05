@@ -73,7 +73,12 @@ impl PieceTreeLite {
         } else if piece.is_ascii {
             (chars.start, chars.len())
         } else {
-            let text = self.storage.try_text_for_span(piece.byte_span(), false)?;
+            // Text in memory needs no read and cannot fail: an edit holding a
+            // pin gets its spans even if another reader just faulted.
+            let text = match self.storage.resident_text_for_span(piece.byte_span()) {
+                Some(text) => text,
+                None => self.storage.try_text_for_span(piece.byte_span(), false)?,
+            };
             let boundary = |n| text.char_indices().nth(n).map_or(text.len(), |(b, _)| b);
             let start = boundary(chars.start);
             (start, boundary(chars.end) - start)

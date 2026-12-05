@@ -189,6 +189,39 @@ impl PieceTreeLite {
         }
     }
 
+    /// The spans of `range`, from text already in memory only: `None` stands
+    /// for a span that is not resident, which is neither read nor faulted.
+    pub fn resident_spans(
+        &self,
+        range: Range<usize>,
+    ) -> impl Iterator<Item = Option<PieceTreeSpan<'_>>> {
+        let mut spans = self.spans_for_range(range);
+        std::iter::from_fn(move || {
+            spans
+                .next_with(|tree, piece| {
+                    tree.storage
+                        .resident_text_for_span(piece.byte_span())
+                        .ok_or_else(not_resident)
+                })
+                .map(Result::ok)
+        })
+    }
+
+    /// The line holding `offset`, if the text that finding it needs is in
+    /// memory; reads and faults nothing otherwise.
+    #[must_use]
+    pub fn resident_line_index_at_offset(&self, offset: usize) -> Option<usize> {
+        let offset = offset.min(self.len_chars());
+        let _pin = self
+            .pin_range_with(offset..offset, |span| {
+                self.storage
+                    .pin_resident_span(span)
+                    .ok_or_else(not_resident)
+            })
+            .ok()?;
+        Some(self.line_index_at_offset(offset))
+    }
+
     pub(crate) fn pin_edit_boundaries(&self, range: Range<usize>) -> io::Result<super::TextPin> {
         let mut pin = self.pin_range(range.start..range.start)?;
         if range.start != range.end {
@@ -197,6 +230,15 @@ impl PieceTreeLite {
         Ok(pin)
     }
     pub fn pin_range(&self, range: Range<usize>) -> io::Result<super::TextPin> {
+        self.pin_range_with(range, |span| self.storage.pin_span(span, true))
+    }
+
+    /// Pins every piece touching `range` with `pin_span`.
+    fn pin_range_with(
+        &self,
+        range: Range<usize>,
+        pin_span: impl Fn(ByteSpan) -> io::Result<super::TextPin>,
+    ) -> io::Result<super::TextPin> {
         if range.start > range.end || range.end > self.len_chars() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -212,7 +254,7 @@ impl PieceTreeLite {
                 break;
             }
             if end >= range.start {
-                pin.extend(self.storage.pin_span(piece.byte_span(), true)?);
+                pin.extend(pin_span(piece.byte_span())?);
             }
             position = end;
         }
@@ -249,4 +291,8 @@ impl PieceTreeLite {
         }
         Ok(pin)
     }
+}
+
+fn not_resident() -> io::Error {
+    io::Error::new(io::ErrorKind::WouldBlock, "text is not in memory")
 }

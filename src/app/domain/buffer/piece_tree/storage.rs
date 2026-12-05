@@ -3,6 +3,7 @@ mod import;
 mod metrics;
 mod persistence;
 mod ranges;
+mod resident;
 use super::text_cache::{self, ChunkText};
 use super::{ByteSpan, Piece, PieceBuffer, PieceSource, PieceTreeText};
 use crate::app::domain::buffer::PersistentVector;
@@ -33,7 +34,11 @@ pub struct TextPin {
 }
 impl TextPin {
     pub(crate) fn extend(&mut self, other: Self) {
-        self.bodies.extend(other.bodies);
+        if self.bodies.is_empty() {
+            self.bodies = other.bodies;
+        } else {
+            self.bodies.extend(other.bodies);
+        }
     }
     /// Checks that `range` cuts `body` (stored at logical offset `base`) on
     /// UTF-8 boundaries, then keeps the body when its residency needs a pin.
@@ -369,7 +374,7 @@ impl PieceTreeStorage {
         let result = if let Some(cause) = self.read_fault() {
             Err(io::Error::other(cause))
         } else {
-            self.pin_span_inner(span, retain, include_owned)
+            self.pin_span_inner(span, include_owned, |text| text.try_load_for_scan(retain))
         };
         if let Err(error) = &result
             && error.kind() != io::ErrorKind::Interrupted
@@ -385,11 +390,12 @@ impl PieceTreeStorage {
         result
     }
 
+    /// Pins the bodies behind `span`, each obtained with `load`.
     fn pin_span_inner(
         &self,
         span: ByteSpan,
-        retain: bool,
         include_owned: bool,
+        load: impl Fn(&ChunkText) -> io::Result<Arc<String>>,
     ) -> io::Result<TextPin> {
         let (start, end) = checked_span_bounds(span)?;
         let mut pin = TextPin::default();
@@ -402,7 +408,7 @@ impl PieceTreeStorage {
                     return Err(invalid_span());
                 }
                 for chunk in original.chunks_overlapping(start, end) {
-                    let body = chunk.text.try_load_for_scan(retain).map_err(|error| {
+                    let body = load(&chunk.text).map_err(|error| {
                         io::Error::new(
                             error.kind(),
                             format!("{}: {error}", original.path.display()),
@@ -422,7 +428,7 @@ impl PieceTreeStorage {
                     return Err(invalid_span());
                 }
                 for chunk in self.add.chunks_overlapping(start, end) {
-                    let body = chunk.text.try_load_for_scan(retain)?;
+                    let body = load(&chunk.text)?;
                     pin.hold(
                         &chunk.text,
                         body,
@@ -442,14 +448,20 @@ impl PieceTreeStorage {
         retain: bool,
     ) -> io::Result<PieceTreeText<'_>> {
         let pin = self.pin_span_with_owned(span, retain, true)?;
+        Ok(self.text_from_pin(span, pin))
+    }
+
+    /// The text of `span` from `pin`, which holds every body behind it,
+    /// owned ones included.
+    fn text_from_pin(&self, span: ByteSpan, pin: TextPin) -> PieceTreeText<'_> {
         let start = span.start_byte as usize;
         let end = start + span.byte_len as usize;
         if start == end {
-            return Ok(PieceTreeText::owned(String::new()));
+            return PieceTreeText::owned(String::new());
         }
         let first = match (&self.original, span.buffer) {
             (OriginalTextStorage::Owned(text), PieceBuffer::Original) => {
-                return Ok(PieceTreeText::borrowed(&text[start..end]));
+                return PieceTreeText::borrowed(&text[start..end]);
             }
             (OriginalTextStorage::Chunked(original), PieceBuffer::Original) => {
                 let index = original
@@ -466,10 +478,7 @@ impl PieceTreeStorage {
             }
         };
         if pin.bodies.len() == 1 {
-            return Ok(PieceTreeText::shared(
-                pin.bodies[0].clone(),
-                start - first..end - first,
-            ));
+            return PieceTreeText::shared(pin.bodies[0].clone(), start - first..end - first);
         }
         let mut result = String::with_capacity(end - start);
         let mut position = first;
@@ -478,7 +487,7 @@ impl PieceTreeStorage {
                 .push_str(&body[start.saturating_sub(position)..(end - position).min(body.len())]);
             position += body.len();
         }
-        Ok(PieceTreeText::owned(result))
+        PieceTreeText::owned(result)
     }
 
     #[cfg(test)]

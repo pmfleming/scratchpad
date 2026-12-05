@@ -1,9 +1,12 @@
 mod fence_log;
 mod history_ops;
 mod reference_edits;
+mod replace;
 pub(crate) use fence_log::FenceEditsTaken;
-use fence_log::{FenceInserted, RemovedBreaks};
+use fence_log::FenceInserted;
 pub(crate) use history_ops::HistorySnapshot;
+#[cfg(test)]
+pub(crate) use replace::fault_injection;
 mod tree_ops;
 
 use super::PersistentVector;
@@ -11,7 +14,7 @@ use super::history::{OperationDirection, TextDocumentEditOperation, TextHistoryA
 use super::{
     ByteSpan, DocumentSnapshot, LineEndingStyle, PersistedHistoryEntry, PieceHistoryEdit,
     PieceHistoryEntry, PieceSource, PieceTreeLite, TextDocumentOperationRecord, TextHistoryBudget,
-    fingerprint_parts, normalize_inserted_text_line_endings, platform_default_line_ending,
+    fingerprint_parts, platform_default_line_ending,
 };
 use crate::app::capacity_metrics;
 use crate::app::domain::{CursorRange, buffer::OperationRecord};
@@ -380,127 +383,6 @@ impl TextDocument {
         self.clear_operation_history();
     }
 
-    pub(crate) fn replace_char_ranges_with_undo(
-        &mut self,
-        replacements: TextReplacements<'_>,
-        previous_selection: CursorRange,
-        next_selection: CursorRange,
-    ) -> Result<(), TextReplacementError> {
-        self.replace_char_ranges_with_source(
-            replacements,
-            previous_selection,
-            next_selection,
-            PieceSource::SearchReplace,
-        )
-    }
-
-    pub(crate) fn replace_char_ranges_with_source(
-        &mut self,
-        replacements: TextReplacements<'_>,
-        previous_selection: CursorRange,
-        next_selection: CursorRange,
-        source: PieceSource,
-    ) -> Result<(), TextReplacementError> {
-        let line_ending = self.content.preferred_line_ending;
-        self.replace_char_ranges(
-            replacements,
-            (previous_selection, next_selection),
-            source,
-            Some(line_ending),
-        )
-    }
-
-    /// As [`Self::replace_char_ranges_with_source`], but the text goes in
-    /// exactly as given, line endings included (a grid table's row commands
-    /// keep the line ending of the rows they edit). For small edits only:
-    /// replacements large enough to be stored as references are refused.
-    pub(crate) fn replace_char_ranges_exact_with_source(
-        &mut self,
-        replacements: TextReplacements<'_>,
-        previous_selection: CursorRange,
-        next_selection: CursorRange,
-        source: PieceSource,
-    ) -> Result<(), TextReplacementError> {
-        self.replace_char_ranges(
-            replacements,
-            (previous_selection, next_selection),
-            source,
-            None,
-        )
-    }
-
-    /// Inserted line endings become `line_ending`, or stay as given with
-    /// `None`.
-    fn replace_char_ranges(
-        &mut self,
-        replacements: TextReplacements<'_>,
-        (previous_selection, next_selection): (CursorRange, CursorRange),
-        source: PieceSource,
-        line_ending: Option<LineEndingStyle>,
-    ) -> Result<(), TextReplacementError> {
-        if replacements.is_empty() {
-            return Ok(());
-        }
-
-        validate_replacements(replacements, self.content.piece_tree.len_chars())?;
-        if self.piece_tree().read_fault().is_some() {
-            return Err(TextReplacementError::StorageUnreadable);
-        }
-        if replacements.len() > 256
-            || replacements
-                .iter()
-                .any(|(range, text)| range.len() >= 64 * 1024 || text.len() >= 256 * 1024)
-        {
-            if line_ending.is_none() {
-                return Err(TextReplacementError::BulkRefused);
-            }
-            return self.replace_references(
-                replacements,
-                previous_selection,
-                next_selection,
-                source,
-            );
-        }
-        let _pins = replacements
-            .iter()
-            .map(|(range, _)| self.piece_tree().pin_range(range.clone()))
-            .collect::<io::Result<Vec<_>>>()
-            .map_err(|_| TextReplacementError::StorageUnreadable)?;
-        let mut operation_record = TextDocumentOperationRecord {
-            previous_selection,
-            next_selection,
-            edits: Vec::with_capacity(replacements.len()),
-        };
-        for (range, replacement) in replacements {
-            let deleted_text = self
-                .content
-                .piece_tree
-                .extract_range_with_capacity(range.clone(), range.len());
-            let deleted_spans = self.byte_spans_for_range(range.clone());
-            let normalized = match line_ending {
-                Some(style) => normalize_inserted_text_line_endings(replacement, style),
-                None => std::borrow::Cow::Borrowed(replacement.as_str()),
-            };
-            self.delete_char_range_internal(range.clone());
-            self.insert_raw_text_with_source(&normalized, range.start, source);
-            operation_record.edits.push(TextDocumentEditOperation {
-                start_char: range.start,
-                deleted_text,
-                inserted_text: normalized.into_owned(),
-                deleted_spans,
-            });
-        }
-        self.push_operation_record(operation_record, source);
-        Ok(())
-    }
-
-    pub(crate) fn validate_char_replacements(
-        &self,
-        replacements: TextReplacements<'_>,
-    ) -> Result<(), TextReplacementError> {
-        validate_replacements(replacements, self.content.piece_tree.len_chars())
-    }
-
     pub fn undo_last_operation(&mut self) -> Option<CursorRange> {
         self.replay_last_operation(OperationDirection::Undo)
     }
@@ -516,31 +398,12 @@ impl TextDocument {
         self.content.preferred_line_ending.as_str()
     }
 
-    /// Insert text directly via piece tree.
-    pub fn insert_direct(&mut self, char_index: usize, text: &str) {
-        self.insert_raw_text_with_source(text, char_index, PieceSource::Edit);
-    }
-
-    pub fn insert_direct_with_source(
-        &mut self,
-        char_index: usize,
-        text: &str,
-        source: PieceSource,
-    ) {
-        self.insert_raw_text_with_source(text, char_index, source);
-    }
-
     #[must_use]
     pub fn byte_spans_for_range(&self, char_range: Range<usize>) -> Vec<ByteSpan> {
         self.content
             .piece_tree
             .reference_spans(char_range)
             .expect("text ranges must be preflighted before mutation")
-    }
-
-    /// Delete a char range directly via piece tree.
-    pub fn delete_char_range_direct(&mut self, char_range: Range<usize>) {
-        self.delete_char_range_internal(char_range);
     }
 
     /// Push a native operation record for undo/redo.
@@ -559,46 +422,6 @@ impl TextDocument {
             edits: record.edits,
         };
         self.push_operation_record(converted, source);
-    }
-
-    fn insert_raw_text_with_source(&mut self, text: &str, char_index: usize, source: PieceSource) {
-        if self.piece_tree().read_fault().is_some() {
-            return;
-        }
-        let Ok(_pin) = self.piece_tree().pin_range(char_index..char_index) else {
-            return;
-        };
-        let inserted = Arc::make_mut(&mut self.content.piece_tree)
-            .insert_with_source(char_index, text, source);
-        if inserted > 0 {
-            self.record_fence_edit(
-                char_index,
-                RemovedBreaks::Counted(0),
-                FenceInserted::Text(text),
-            );
-        }
-    }
-
-    fn delete_char_range_internal(&mut self, char_range: Range<usize>) {
-        if self.piece_tree().read_fault().is_some() {
-            return;
-        }
-        let Ok(_pin) = self.piece_tree().pin_range(char_range.clone()) else {
-            return;
-        };
-        assert!(
-            char_range.start <= char_range.end,
-            "start must be <= end, but got {char_range:?}"
-        );
-        // Both `None` unless Markdown is on.
-        let removed_breaks = self.fence_removed_breaks(&char_range);
-        let generation = removed_breaks.map(|_| self.content.piece_tree.generation());
-        Arc::make_mut(&mut self.content.piece_tree).remove_char_range(char_range.clone());
-        if let Some(removed_breaks) = removed_breaks
-            && generation != Some(self.content.piece_tree.generation())
-        {
-            self.record_fence_edit(char_range.start, removed_breaks, FenceInserted::Text(""));
-        }
     }
 
     fn fingerprint_for_history_edits(&self, edits: &[PieceHistoryEdit]) -> u64 {
@@ -621,31 +444,6 @@ impl TextDocument {
     fn visible_generation(&self) -> u64 {
         self.content.piece_tree.generation()
     }
-}
-
-fn validate_replacements(
-    replacements: TextReplacements<'_>,
-    text_char_len: usize,
-) -> Result<(), TextReplacementError> {
-    let mut previous_start = text_char_len;
-
-    for (range, _) in replacements {
-        if range.start > range.end {
-            return Err(TextReplacementError::InvalidRange);
-        }
-        if range.end > text_char_len {
-            return Err(TextReplacementError::OutOfBounds);
-        }
-        if range.start > previous_start {
-            return Err(TextReplacementError::NotDescending);
-        }
-        if range.end > previous_start {
-            return Err(TextReplacementError::OverlappingRanges);
-        }
-        previous_start = range.start;
-    }
-
-    Ok(())
 }
 
 #[cfg(test)]

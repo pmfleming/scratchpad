@@ -9,6 +9,7 @@ mod headroom;
 pub use headroom::AdmissionObservation;
 mod import;
 mod readers;
+mod resident;
 pub(crate) use import::{ImportContext, Utf8Chunks};
 pub use readers::ReadEpoch;
 use std::{

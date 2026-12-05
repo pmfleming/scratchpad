@@ -8,6 +8,7 @@ use crate::app::domain::{CharCursor, CursorRange};
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
+mod atomic;
 mod generation;
 mod helpers;
 mod navigation_contract;
