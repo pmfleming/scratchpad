@@ -10,4 +10,4 @@ pub(crate) use types::{
     PathLoadRequest, RestoredTabResult,
 };
 #[cfg(test)]
-pub(crate) use worker::serve_analysis_request_for_test;
+pub(crate) use worker::{AnalysisLaneForTest, serve_analysis_request_for_test};

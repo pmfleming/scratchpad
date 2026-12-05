@@ -57,15 +57,20 @@ pub fn search_trial(bytes: usize, fixture: &str, rung: &str, launch: u64) -> Val
         .trim()
         .to_owned()
     });
-    search_trial_with_revision(bytes, fixture, rung, launch, &revision)
+    search_trial_with_revision(bytes, fixture, rung, launch, &revision, None)
 }
 
+/// `scan_budget`: the `store_resident` rung's scan-cache budget in bytes;
+/// `None` derives it from the host's available memory and memory pressure,
+/// as the app does (a sample taken during the trial can change it, and the
+/// trial then reports itself unavailable rather than time a store read).
 fn search_trial_with_revision(
     bytes: usize,
     fixture: &str,
     rung: &str,
     launch: u64,
     revision: &str,
+    scan_budget: Option<usize>,
 ) -> Value {
     assert!(
         [
@@ -137,7 +142,10 @@ fn search_trial_with_revision(
         let store = session.chunk_store_handle().unwrap();
         store.set_limits(0, 0);
         if rung == "store_resident" {
-            store.enable_scan_cache();
+            match scan_budget {
+                Some(budget) => store.set_scan_limits(budget, budget),
+                None => store.enable_scan_cache(),
+            }
         }
         let (_, aggregate, owner, _) = store.scan_observation();
         if rung == "store_resident" && bytes > owner.min(aggregate) {
@@ -239,6 +247,9 @@ mod tests {
                     rung,
                     0,
                     "test-revision",
+                    // Not the host's memory: a pressure sample during the trial
+                    // would make the resident rung unavailable on a loaded machine.
+                    Some(64 * 1024 * 1024),
                 );
                 assert_eq!(result["revision"], "test-revision");
                 assert_eq!(result["status"], "ok", "{result}");

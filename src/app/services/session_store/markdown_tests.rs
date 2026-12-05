@@ -3,12 +3,11 @@
 use super::{
     CapturedClosedTab, Restorer, SessionPersistRequest, SessionStore, cold_tab_from_workspace_tab,
 };
-use crate::app::app_state::{ScratchpadApp, test_support};
+use crate::app::app_state::test_support;
 use crate::app::commands::{AppCommand, WorkspaceCommand, handle_command};
 use crate::app::domain::{BufferState, PieceSource, WorkspaceTab};
 use crate::app::services::file_service::FileService;
 use crate::app::services::session_manager;
-use std::time::Duration;
 
 fn with_markdown(mut buffer: BufferState) -> BufferState {
     buffer.markdown = true;
@@ -19,21 +18,6 @@ fn with_markdown(mut buffer: BufferState) -> BufferState {
 /// zero-work assertions of other tests must not see.
 fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
     crate::app::capacity_metrics::metrics_test_guard()
-}
-
-/// Drops the app and waits until its lanes are quiet.
-fn finish(app: ScratchpadApp) {
-    use crate::app::capacity_metrics::capacity_metrics_snapshot;
-    drop(app);
-    let mut last = capacity_metrics_snapshot().markdown_fence_index_build_count;
-    loop {
-        std::thread::sleep(Duration::from_millis(20));
-        let now = capacity_metrics_snapshot().markdown_fence_index_build_count;
-        if now == last {
-            return;
-        }
-        last = now;
-    }
 }
 
 #[test]
@@ -142,6 +126,9 @@ fn toggling_a_cold_tab_hydrates_it_and_persists_without_dirtying_the_file() {
         .set_tabs(vec![Restorer::cold_tab_shell(&cold)], 0);
     app.tab_manager.set_cold_session_tab(0, cold);
     app.tab_manager.session_dirty = false;
+    // The fence scan switching Markdown on starts waits on the held
+    // analysis lane: none of it runs, so no Markdown work outlives the test.
+    let _lane = app.state.background_io.tx.hold_analysis_lane_for_test();
 
     // What the tab menu does: activate (which hydrates), then toggle.
     handle_command(
@@ -165,5 +152,4 @@ fn toggling_a_cold_tab_hydrates_it_and_persists_without_dirtying_the_file() {
     assert!(app.markdown_fence_index(buffer_id).is_none());
     let buffer = app.tab_manager.active_tab().unwrap().active_buffer();
     assert!(!buffer.markdown && !buffer.document().has_fence_edit_log());
-    finish(app);
 }

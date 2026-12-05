@@ -2,9 +2,9 @@ mod analysis_lane;
 mod path_lane;
 mod session_lane;
 
-#[cfg(test)]
-pub(crate) use analysis_lane::serve_analysis_request_for_test;
 pub(super) use analysis_lane::spawn_analysis_lane;
+#[cfg(test)]
+pub(crate) use analysis_lane::{AnalysisLaneForTest, serve_analysis_request_for_test};
 pub(super) use path_lane::spawn_path_lane;
 pub(super) use session_lane::spawn_session_lane;
 

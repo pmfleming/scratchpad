@@ -218,7 +218,7 @@ impl ScratchpadApp {
         extracted
     }
 
-    fn apply_background_io_result(&mut self, result: BackgroundIoResult) {
+    pub(super) fn apply_background_io_result(&mut self, result: BackgroundIoResult) {
         match result {
             BackgroundIoResult::TextPrepared {
                 request_id,

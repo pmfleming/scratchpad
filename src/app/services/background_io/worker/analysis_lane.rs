@@ -4,7 +4,6 @@ use crate::app::domain::buffer::BufferLength;
 use crate::app::domain::markdown::{FENCE_SCAN_STEP_BYTES, FenceScanJob};
 use crate::app::domain::{DocumentSnapshot, TextArtifactSummary, TextFormatMetadata};
 use crate::app::services::background_io::types::{BackgroundIoRequest, BackgroundIoResult};
-use crate::app::services::repaint::WakeSender as Sender;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TryRecvError;
@@ -28,6 +27,7 @@ fn run_analysis_lane(
     }: LaneEndpoints,
 ) {
     let mut scans = FenceScans::default();
+    let mut send = |result| result_tx.send(result).is_ok();
     loop {
         let request = if scans.is_empty() {
             match request_rx.recv() {
@@ -41,23 +41,36 @@ fn run_analysis_lane(
                 Err(TryRecvError::Disconnected) => return,
             }
         };
-        if let Some(request) = request {
+        if request.is_some() {
             lane_depths.decrement(BackgroundIoLane::Analysis);
-            if !serve_request(request, &result_tx, &mut scans) {
-                return;
-            }
         }
-        if !scans.run_step(&result_tx) {
+        if !turn(request, &mut scans, &mut send) {
             return;
         }
     }
 }
 
+/// One turn of the lane: `request`, if one waited, is served, then one step
+/// of the front scan runs. Each result goes to `send`, which answers false
+/// when the result channel is closed; the turn then answers false too.
+fn turn(
+    request: Option<BackgroundIoRequest>,
+    scans: &mut FenceScans,
+    send: &mut impl FnMut(BackgroundIoResult) -> bool,
+) -> bool {
+    if let Some(request) = request
+        && !serve_request(request, scans, send)
+    {
+        return false;
+    }
+    scans.step().is_none_or(send)
+}
+
 /// Handles one request. Returns false when the result channel is closed.
 fn serve_request(
     request: BackgroundIoRequest,
-    result_tx: &Sender<BackgroundIoResult>,
     scans: &mut FenceScans,
+    send: &mut impl FnMut(BackgroundIoResult) -> bool,
 ) -> bool {
     let started_at = Instant::now();
     let send_failed = match request {
@@ -66,7 +79,7 @@ fn serve_request(
             false
         }
         request => match handle_analysis_request(request) {
-            LaneOutcome::Result(result) => result_tx.send(*result).is_err(),
+            LaneOutcome::Result(result) => !send(*result),
             LaneOutcome::HandledWithSendFailure(failed) => failed,
             LaneOutcome::Skip => return true,
         },
@@ -95,31 +108,62 @@ impl FenceScans {
         self.jobs.push_back((buffer_id, job));
     }
 
-    /// Runs one step of the front job. Returns false when the result channel
-    /// is closed and the lane should end.
-    fn run_step(&mut self, result_tx: &Sender<BackgroundIoResult>) -> bool {
-        let Some((buffer_id, mut job)) = self.jobs.pop_front() else {
-            return true;
-        };
+    /// One step of the front job, which goes to the back unless it ended;
+    /// the batch it published, if any.
+    fn step(&mut self) -> Option<BackgroundIoResult> {
+        let (buffer_id, mut job) = self.jobs.pop_front()?;
         let started_at = Instant::now();
         let step = job.step(FENCE_SCAN_STEP_BYTES);
         capacity_metrics::record_background_io_lane(
             BackgroundIoLane::Analysis,
             started_at.elapsed(),
         );
-        if let Some(batch) = step.batch {
-            let result = BackgroundIoResult::MarkdownFencesScanned {
-                buffer_id,
-                batch: Box::new(batch),
-            };
-            if result_tx.send(result).is_err() {
-                return false;
-            }
-        }
         if !step.finished {
             self.jobs.push_back((buffer_id, job));
         }
-        true
+        step.batch
+            .map(|batch| BackgroundIoResult::MarkdownFencesScanned {
+                buffer_id,
+                batch: Box::new(batch),
+            })
+    }
+}
+
+/// The analysis lane's turns, taken on the test's own thread from a held
+/// lane's queue (`BackgroundIoDispatcher::hold_analysis_lane_for_test`), so
+/// a test decides when each scan step runs and knows, when a turn returns,
+/// that its work is done: no deadline, sleep or quiet period.
+#[cfg(test)]
+pub(crate) struct AnalysisLaneForTest {
+    requests: std::sync::mpsc::Receiver<BackgroundIoRequest>,
+    scans: FenceScans,
+}
+
+#[cfg(test)]
+impl AnalysisLaneForTest {
+    pub(crate) fn new(requests: std::sync::mpsc::Receiver<BackgroundIoRequest>) -> Self {
+        Self {
+            requests,
+            scans: FenceScans::default(),
+        }
+    }
+
+    /// One turn, the lane's own [`turn`]: a waiting request is served, then
+    /// one step of the front scan. The results, in the order the lane sends
+    /// them.
+    pub(crate) fn turn(&mut self) -> Vec<BackgroundIoResult> {
+        let mut results = Vec::new();
+        let request = self.requests.try_recv().ok();
+        turn(request, &mut self.scans, &mut |result| {
+            results.push(result);
+            true
+        });
+        results
+    }
+
+    /// Scans the lane still has steps to run for.
+    pub(crate) fn scans(&self) -> usize {
+        self.scans.jobs.len()
     }
 }
 
