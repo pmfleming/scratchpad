@@ -1,7 +1,7 @@
-//! "Table": the row commands, offered only when the menu is open
+//! "Table": the row and column commands, offered only when the menu is open
 //! with the caret in a Markdown grid table (a right-click puts it in the
 //! cell under the pointer first). A command that is not possible there
-//! (deleting the header row, or growing the table past a
+//! (deleting the header row or the only column, or growing the table past a
 //! grid table's caps) is shown disabled.
 use super::widgets::{EDITOR_CONTEXT_MENU_WIDTH, menu_action_button, set_menu_width, submenu_row};
 use crate::app::app_state::{
@@ -10,10 +10,12 @@ use crate::app::app_state::{
 };
 use crate::app::domain::markdown::{TableCommand, TableCommandSet};
 use eframe::egui;
-use egui_phosphor::regular::{ROWS, ROWS_PLUS_BOTTOM, ROWS_PLUS_TOP, TABLE};
+use egui_phosphor::regular::{
+    COLUMNS, COLUMNS_PLUS_LEFT, COLUMNS_PLUS_RIGHT, ROWS, ROWS_PLUS_BOTTOM, ROWS_PLUS_TOP, TABLE,
+};
 
 /// The submenu's rows, in order; `None` is a separator.
-const TABLE_MENU_ITEMS: [Option<(&str, &str, TableCommand)>; 4] = [
+const TABLE_MENU_ITEMS: [Option<(&str, &str, TableCommand)>; 7] = [
     Some((
         "Insert row above",
         ROWS_PLUS_TOP,
@@ -24,8 +26,19 @@ const TABLE_MENU_ITEMS: [Option<(&str, &str, TableCommand)>; 4] = [
         ROWS_PLUS_BOTTOM,
         TableCommand::InsertRowBelow,
     )),
+    Some((
+        "Insert column left",
+        COLUMNS_PLUS_LEFT,
+        TableCommand::InsertColumnLeft,
+    )),
+    Some((
+        "Insert column right",
+        COLUMNS_PLUS_RIGHT,
+        TableCommand::InsertColumnRight,
+    )),
     None,
     Some(("Delete row", ROWS, TableCommand::DeleteRow)),
+    Some(("Delete column", COLUMNS, TableCommand::DeleteColumn)),
 ];
 
 /// The "Table" group and the separator after it, when the active view's

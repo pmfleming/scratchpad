@@ -1,5 +1,5 @@
-//! Row commands on a grid table: insert a row above or below, delete a
-//! row.
+//! Row and column commands on a grid table: insert a row above or below,
+//! insert a column left or right, delete a row, delete a column.
 //!
 //! A command is planned from the proven table alone ([`GridTable`], as the
 //! locator returned it for the current text) and comes back as replacements
@@ -12,14 +12,18 @@
 //!   cannot be inserted above the header row, which would become a body
 //!   row; "below" the header row inserts the first body row, under the
 //!   delimiter row.
-//! - The header row and the delimiter row cannot be deleted. Deleting the
-//!   last body row leaves a header-only table, which is still a grid.
+//! - A new column adds a cell to every row, so the table stays a strict
+//!   grid: two spaces in the header and body rows, and `---` in the
+//!   delimiter row, spaced like the delimiter cell beside it.
+//! - The header row, the delimiter row and the only column cannot be
+//!   deleted. Deleting the last body row leaves a header-only table, which
+//!   is still a grid.
 //! - A command that would take the table over a cap (rows, columns, cells or
 //!   bytes) is not available: it is never applied and then shown as source.
-//! - The caret goes into the new row's cell, between its two spaces.
-//!   After a deletion it goes to the end of the content of the cell in the
-//!   same column of the row below (else above; the header row for the
-//!   first body row).
+//! - The caret goes into the new row's or column's cell, between its two
+//!   spaces. After a deletion it goes to the end of the content of the
+//!   neighbouring cell: in the row below (else above; the header row for the
+//!   first body row), or the column to the right (else to the left).
 use super::cell_edit::{cell_content, empty_row, empty_row_caret, empty_row_len};
 use super::table_locator::{
     GridTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
@@ -31,7 +35,10 @@ use std::ops::Range;
 pub enum TableCommand {
     InsertRowAbove,
     InsertRowBelow,
+    InsertColumnLeft,
+    InsertColumnRight,
     DeleteRow,
+    DeleteColumn,
 }
 
 /// A cell of a table: its row (header 0, delimiter 1, then body rows) and
@@ -85,11 +92,23 @@ enum Plan {
     InsertRow {
         after: usize,
     },
+    /// A new column right (or left) of the caret's column.
+    InsertColumn {
+        right: bool,
+    },
     DeleteRow,
+    DeleteColumn,
 }
 
 impl TableCommand {
-    pub const ALL: [Self; 3] = [Self::InsertRowAbove, Self::InsertRowBelow, Self::DeleteRow];
+    pub const ALL: [Self; 6] = [
+        Self::InsertRowAbove,
+        Self::InsertRowBelow,
+        Self::InsertColumnLeft,
+        Self::InsertColumnRight,
+        Self::DeleteRow,
+        Self::DeleteColumn,
+    ];
 
     /// The commands available on `target`'s cell.
     #[must_use]
@@ -110,7 +129,9 @@ impl TableCommand {
         let starts = row_starts(target.table, target.terminated);
         Some(match plan {
             Plan::InsertRow { after } => insert_row(target, &starts, after),
+            Plan::InsertColumn { right } => insert_column(target, &starts, right),
             Plan::DeleteRow => delete_row(target, &starts),
+            Plan::DeleteColumn => delete_column(target, &starts),
         })
     }
 
@@ -140,10 +161,20 @@ impl TableCommand {
                 let added = empty_row_len(columns) + row_ending(table, after, terminated).len();
                 fits(rows + 1, columns, table.bytes() + added).then_some(Plan::InsertRow { after })
             }
+            Self::InsertColumnLeft | Self::InsertColumnRight => {
+                let added = NEW_CELL.len() * (rows - 1) + delimiter_cell(table, cell.column).len();
+                let right = self == Self::InsertColumnRight;
+                fits(rows, columns + 1, table.bytes() + added)
+                    .then_some(Plan::InsertColumn { right })
+            }
             Self::DeleteRow => (cell.row >= 2).then_some(Plan::DeleteRow),
+            Self::DeleteColumn => (columns > 1).then_some(Plan::DeleteColumn),
         }
     }
 }
+
+/// A new header or body cell with the pipe that closes it.
+const NEW_CELL: &str = "  |";
 
 fn fits(rows: usize, columns: usize, bytes: usize) -> bool {
     rows <= MAX_TABLE_ROWS
@@ -166,6 +197,23 @@ fn row_ending(table: &GridTable, after: usize, terminated: bool) -> &'static str
         "\r\n"
     } else {
         "\n"
+    }
+}
+
+/// The delimiter cell of a new column, with its closing pipe: `---`, with a
+/// space before (after) it when the delimiter cell of `column` has one.
+fn delimiter_cell(table: &GridTable, column: usize) -> &'static str {
+    let model = table
+        .rows()
+        .get(1)
+        .and_then(|row| row.cell_text(column))
+        .unwrap_or_default();
+    let blank = [' ', '\t'];
+    match (model.starts_with(blank), model.ends_with(blank)) {
+        (false, false) => "---|",
+        (true, false) => " ---|",
+        (false, true) => "--- |",
+        (true, true) => " --- |",
     }
 }
 
@@ -226,5 +274,52 @@ fn delete_row(target: &CommandTarget<'_>, starts: &[usize]) -> TableCommandEdit 
     TableCommandEdit {
         replacements: vec![(range, String::new())],
         caret,
+    }
+}
+
+fn insert_column(target: &CommandTarget<'_>, starts: &[usize], right: bool) -> TableCommandEdit {
+    let table = target.table;
+    let column = target.cell.column;
+    let delimiter = delimiter_cell(table, column);
+    let mut replacements = Vec::with_capacity(table.rows().len());
+    let mut caret = 0;
+    let mut inserted = 0;
+    for (index, row) in table.rows().iter().enumerate() {
+        let cell = &row.cells()[column].chars;
+        let at = starts[index] + if right { cell.end + 1 } else { cell.start };
+        let text = if index == 1 { delimiter } else { NEW_CELL };
+        if index == target.cell.row {
+            caret = at + inserted + 1;
+        }
+        inserted += text.len();
+        replacements.push((at..at, text.to_owned()));
+    }
+    TableCommandEdit {
+        replacements,
+        caret,
+    }
+}
+
+fn delete_column(target: &CommandTarget<'_>, starts: &[usize]) -> TableCommandEdit {
+    let table = target.table;
+    let CellIndex { row, column } = target.cell;
+    let neighbour = if column + 1 < table.columns() {
+        column + 1
+    } else {
+        column - 1
+    };
+    let mut replacements = Vec::with_capacity(table.rows().len());
+    let mut removed_before = 0;
+    for (index, grid_row) in table.rows().iter().enumerate() {
+        let cell = &grid_row.cells()[column].chars;
+        let range = starts[index] + cell.start..starts[index] + cell.end + 1;
+        if index < row || (index == row && neighbour > column) {
+            removed_before += range.len();
+        }
+        replacements.push((range, String::new()));
+    }
+    TableCommandEdit {
+        replacements,
+        caret: starts[row] + content_end(table, row, neighbour) - removed_before,
     }
 }

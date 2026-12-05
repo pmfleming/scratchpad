@@ -93,7 +93,14 @@ fn a_right_click_in_a_grid_cell_offers_the_table_commands() {
     right_click_line(&mut harness, 2);
     harness.get_by_label("Table").hover();
     harness.run();
-    for label in ["Insert row above", "Insert row below", "Delete row"] {
+    for label in [
+        "Insert row above",
+        "Insert row below",
+        "Insert column left",
+        "Insert column right",
+        "Delete row",
+        "Delete column",
+    ] {
         harness.get_by_label(label);
     }
     harness.get_by_label("Insert row below").click();

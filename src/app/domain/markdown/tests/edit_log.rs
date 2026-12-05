@@ -181,3 +181,49 @@ fn a_document_without_markdown_logs_nothing() {
     assert!(!document.has_fence_edit_log());
     assert_eq!(fences.catch_up(&mut document), FenceCatchUp::Reset);
 }
+
+/// An operation of up to 256 edits that keep the line count (a grid table's
+/// column command edits every row) reaches the index edit by edit, with no
+/// rescan, and so does its undo; more than 32 edits that change the line
+/// count still overflow into a rescan from the first one.
+#[test]
+fn many_edits_that_keep_the_line_count_need_no_rescan() {
+    let _metrics = metrics_guard();
+    let mut document = TextDocument::new(sample_markdown(400, "\n"));
+    let mut fences = started(&mut document);
+    let lines = document.piece_tree().metrics().newlines;
+    // Line ends of lines that are not fence lines (a closing fence with text
+    // after it would no longer close).
+    let text = document.try_extract_text().unwrap();
+    let ends: Vec<usize> = text
+        .split_inclusive('\n')
+        .scan(0, |start, line| {
+            *start += line.chars().count();
+            Some((*start - 1, line))
+        })
+        .filter(|(_, line)| !line.starts_with("```") && !line.starts_with("~~~"))
+        .map(|(end, _)| end)
+        .take(200)
+        .collect();
+    assert_eq!(ends.len(), 200);
+    let mut row_edits: Vec<_> = ends.iter().map(|&at| (at..at, " |".to_owned())).collect();
+    row_edits.reverse();
+    replace(&mut document, &row_edits);
+    fences.catch_up(&mut document);
+    assert!(!fences.index().needs_scan(), "applied edit by edit");
+    catch_up_and_check(&mut fences, &mut document, "200 edits in lines");
+    document.undo_last_operation().unwrap();
+    fences.catch_up(&mut document);
+    assert!(!fences.index().needs_scan(), "undo applied edit by edit");
+    catch_up_and_check(&mut fences, &mut document, "their undo");
+
+    let mut breaks: Vec<_> = (lines - 40..lines)
+        .map(|line| line_start(&document, line))
+        .map(|at| (at..at, "\n".to_owned()))
+        .collect();
+    breaks.reverse();
+    replace(&mut document, &breaks);
+    fences.catch_up(&mut document);
+    assert!(fences.index().needs_scan(), "40 line breaks overflow");
+    catch_up_and_check(&mut fences, &mut document, "40 line breaks");
+}

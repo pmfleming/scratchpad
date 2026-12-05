@@ -1,10 +1,12 @@
-//! Row commands: the exact text each leaves, where the caret
+//! Row and column commands: the exact text each leaves, where the caret
 //! goes, and when a command is available.
 use crate::app::domain::markdown::{
     CellIndex, CommandTarget, GridTable, MAX_TABLE_BYTES, MAX_TABLE_ROWS, TableCommand,
 };
 
-use TableCommand::{DeleteRow, InsertRowAbove, InsertRowBelow};
+use TableCommand::{
+    DeleteColumn, DeleteRow, InsertColumnLeft, InsertColumnRight, InsertRowAbove, InsertRowBelow,
+};
 
 const CARET: char = '‸';
 const TABLE: &str = "| A | B |\n|---|---|\n| a1 | b1 |\n| a2 | b2 |\n";
@@ -164,9 +166,79 @@ fn row_commands_keep_crlf_and_an_unterminated_last_row() {
 }
 
 #[test]
+fn column_commands_at_the_table_edges() {
+    for (row, column, command, expected) in [
+        (
+            2,
+            0,
+            InsertColumnLeft,
+            "|  | A | B |\n|---|---|---|\n| ‸ | a1 | b1 |\n|  | a2 | b2 |\n",
+        ),
+        (
+            0,
+            0,
+            InsertColumnLeft,
+            "| ‸ | A | B |\n|---|---|---|\n|  | a1 | b1 |\n|  | a2 | b2 |\n",
+        ),
+        (
+            0,
+            1,
+            InsertColumnRight,
+            "| A | B | ‸ |\n|---|---|---|\n| a1 | b1 |  |\n| a2 | b2 |  |\n",
+        ),
+        (
+            3,
+            1,
+            InsertColumnRight,
+            "| A | B |  |\n|---|---|---|\n| a1 | b1 |  |\n| a2 | b2 | ‸ |\n",
+        ),
+        (2, 0, DeleteColumn, "| B |\n|---|\n| b1‸ |\n| b2 |\n"),
+        (3, 1, DeleteColumn, "| A |\n|---|\n| a1 |\n| a2‸ |\n"),
+        (0, 1, DeleteColumn, "| A‸ |\n|---|\n| a1 |\n| a2 |\n"),
+    ] {
+        assert_eq!(
+            run(TABLE, row, column, command).as_deref(),
+            Some(expected),
+            "{command:?} at ({row}, {column})"
+        );
+    }
+}
+
+#[test]
+fn a_new_delimiter_cell_is_spaced_like_its_neighbour() {
+    let spaced = "| A | B |\n| --- | :-: |\n| a | b |\n";
+    let expected = "| A |  | B |\n| --- | --- | :-: |\n| a | ‸ | b |\n";
+    assert_eq!(
+        run(spaced, 2, 0, InsertColumnRight).as_deref(),
+        Some(expected)
+    );
+    assert_eq!(
+        run(spaced, 2, 1, InsertColumnLeft).as_deref(),
+        Some(expected)
+    );
+    let one_sided = "| A | B |\n|:--- |---: |\n| a | b |\n";
+    assert_eq!(
+        run(one_sided, 2, 1, InsertColumnRight).as_deref(),
+        Some("| A | B |  |\n|:--- |---: |--- |\n| a | b | ‸ |\n")
+    );
+    let crlf = "| A |\r\n|---|\r\n| a |";
+    assert_eq!(
+        run(crlf, 2, 0, InsertColumnRight).as_deref(),
+        Some("| A |  |\r\n|---|---|\r\n| a | ‸ |")
+    );
+}
+
+#[test]
 fn commands_count_chars_past_escaped_pipes_and_non_ascii_text() {
     let text = "| Name | Nöte |\n|---|---|\n| a\\|b | 東京 |\n";
     for (row, column, command, expected) in [
+        (2, 0, DeleteColumn, "| Nöte |\n|---|\n| 東京‸ |\n"),
+        (
+            2,
+            0,
+            InsertColumnRight,
+            "| Name |  | Nöte |\n|---|---|---|\n| a\\|b | ‸ | 東京 |\n",
+        ),
         (
             2,
             1,
@@ -174,6 +246,7 @@ fn commands_count_chars_past_escaped_pipes_and_non_ascii_text() {
             "| Name | Nöte |\n|---|---|\n|  | ‸ |\n| a\\|b | 東京 |\n",
         ),
         (2, 1, DeleteRow, "| Name | Nöte‸ |\n|---|---|\n"),
+        (2, 1, DeleteColumn, "| Name |\n|---|\n| a\\|b‸ |\n"),
     ] {
         assert_eq!(
             run(text, row, column, command).as_deref(),
@@ -184,11 +257,11 @@ fn commands_count_chars_past_escaped_pipes_and_non_ascii_text() {
 }
 
 #[test]
-fn the_header_row_is_not_deleted() {
+fn the_header_row_and_the_only_column_are_not_deleted() {
     let grid = table(TABLE);
     let header = target(&grid, TABLE, 0, 0);
     let set = TableCommand::available(&header);
-    let expected = [false, true, false];
+    let expected = [false, true, true, true, false, true];
     for (command, available) in TableCommand::ALL.into_iter().zip(expected) {
         assert_eq!(
             set.contains(command),
@@ -198,6 +271,8 @@ fn the_header_row_is_not_deleted() {
     }
     assert_eq!(run(TABLE, 0, 0, InsertRowAbove), None);
     assert_eq!(run(TABLE, 0, 1, DeleteRow), None);
+    let single = "| A |\n|---|\n| a |\n";
+    assert_eq!(run(single, 2, 0, DeleteColumn), None);
     // The delimiter row is never a command's cell.
     assert!(TableCommand::available(&target(&grid, TABLE, 1, 0)).is_empty());
 }
@@ -232,12 +307,18 @@ fn a_command_that_would_pass_a_cap_is_not_available() {
     assert!(!available(&grid_text(MAX_TABLE_ROWS, 1), InsertRowBelow));
     assert!(!available(&grid_text(MAX_TABLE_ROWS, 1), InsertRowAbove));
     assert!(available(&grid_text(MAX_TABLE_ROWS, 1), DeleteRow));
+    // Columns.
+    assert!(available(&grid_text(3, 7), InsertColumnLeft));
+    assert!(!available(&grid_text(3, 8), InsertColumnLeft));
+    assert!(!available(&grid_text(3, 8), InsertColumnRight));
+    assert!(available(&grid_text(3, 8), DeleteColumn));
     // Cells: 40 × 8 and 64 × 5 are at 320.
     assert!(!available(&grid_text(40, 8), InsertRowBelow));
     assert!(available(&grid_text(39, 8), InsertRowBelow));
+    assert!(!available(&grid_text(64, 5), InsertColumnRight));
     assert!(!available(&grid_text(64, 5), InsertRowAbove));
     assert!(available(&grid_text(52, 6), InsertRowAbove));
-    // Bytes: a row adds 8 bytes here.
+    // Bytes: a row adds 8 bytes here, a column 10.
     assert_eq!(table(&table_of_bytes(8184)).bytes(), 8184);
     assert!(available(
         &table_of_bytes(MAX_TABLE_BYTES - 8),
@@ -247,4 +328,13 @@ fn a_command_that_would_pass_a_cap_is_not_available() {
         &table_of_bytes(MAX_TABLE_BYTES - 7),
         InsertRowBelow
     ));
+    assert!(available(
+        &table_of_bytes(MAX_TABLE_BYTES - 10),
+        InsertColumnRight
+    ));
+    assert!(!available(
+        &table_of_bytes(MAX_TABLE_BYTES - 9),
+        InsertColumnLeft
+    ));
+    assert!(available(&table_of_bytes(MAX_TABLE_BYTES), DeleteColumn));
 }

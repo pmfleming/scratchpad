@@ -1,4 +1,4 @@
-//! Row commands through the editor (plan check 5): every command
+//! Row and column commands through the editor (plan check 5): every command
 //! at the table's edges on owned and store-bound buffers, with LF, CRLF and
 //! an unterminated last row, escaped pipes and non-ASCII cells; one undo
 //! step each, undo and redo restoring exact bytes and selections; the
@@ -8,7 +8,9 @@ use super::super::{apply_table_command, table_commands_at_caret};
 use super::support::{Ed, cells, line_of, line_start, metrics_guard};
 use crate::app::domain::markdown::{GridRow, TableCommand, TableCommandSet, table_delimiter};
 use crate::app::domain::{CursorRange, EditorViewState};
-use TableCommand::{DeleteRow, InsertRowAbove, InsertRowBelow};
+use TableCommand::{
+    DeleteColumn, DeleteRow, InsertColumnLeft, InsertColumnRight, InsertRowAbove, InsertRowBelow,
+};
 
 /// Document line of the tables' header row.
 const FIRST: usize = 2;
@@ -107,11 +109,14 @@ fn expected_after(
     match command {
         InsertRowAbove => ((row, column), (rows + 1, columns)),
         InsertRowBelow => ((row.max(1) + 1, column), (rows + 1, columns)),
+        InsertColumnLeft => ((row, column), (rows, columns + 1)),
+        InsertColumnRight => ((row, column + 1), (rows, columns + 1)),
         DeleteRow if row + 1 < rows => ((row, column), (rows - 1, columns)),
         DeleteRow => (
             ((row - 1) * usize::from(row > 2), column),
             (rows - 1, columns),
         ),
+        DeleteColumn => ((row, column.min(columns - 2)), (rows, columns - 1)),
     }
 }
 
@@ -215,6 +220,18 @@ fn commands_write_exact_bytes_and_place_the_caret() {
             "Intro\n\n| A | Bé |\n|---|:---:|\n| a\\|1 | 東 |\n| a2 | b2 |\n|  | ‸ |\n\nAfter\n",
         ),
         (
+            LF,
+            (2, 0),
+            DeleteColumn,
+            "Intro\n\n| Bé |\n|:---:|\n| 東‸ |\n| b2 |\n\nAfter\n",
+        ),
+        (
+            LF,
+            (0, 1),
+            InsertColumnRight,
+            "Intro\n\n| A | Bé | ‸ |\n|---|:---:|---|\n| a\\|1 | 東 |  |\n| a2 | b2 |  |\n\nAfter\n",
+        ),
+        (
             crlf,
             (2, 0),
             InsertRowAbove,
@@ -275,7 +292,7 @@ fn what_is_offered_follows_the_caret() {
     let mut ed = grid(Ed::new(LF, true));
     caret_in(&mut ed, 0, 1);
     let header = available(&mut ed).unwrap();
-    let expected = [false, true, false];
+    let expected = [false, true, true, true, false, true];
     for (table_command, offered) in TableCommand::ALL.into_iter().zip(expected) {
         assert_eq!(header.contains(table_command), offered, "{table_command:?}");
     }
@@ -307,7 +324,7 @@ fn what_is_offered_follows_the_caret() {
     let mut ed = grid(Ed::new(&full, true));
     caret_in(&mut ed, 5, 3);
     let offered = available(&mut ed).unwrap();
-    let expected = [false, false, true];
+    let expected = [false, false, false, false, true, true];
     for (table_command, offered_now) in TableCommand::ALL.into_iter().zip(expected) {
         assert_eq!(
             offered.contains(table_command),
@@ -328,13 +345,13 @@ fn two_commands_back_to_back_act_on_current_text() {
         caret_in(&mut ed, 2, 0);
         let depth = ed.undo_depth();
         assert!(command(&mut ed, InsertRowBelow));
-        assert!(command(&mut ed, InsertRowAbove));
+        assert!(command(&mut ed, InsertColumnRight));
         assert_eq!(
             with_caret(&ed),
-            "Intro\n\n| A | Bé |\n|---|:---:|\n| a\\|1 | 東 |\n| ‸ |  |\n|  |  |\n| a2 | b2 |\n\nAfter\n"
+            "Intro\n\n| A |  | Bé |\n|---|---|:---:|\n| a\\|1 |  | 東 |\n|  | ‸ |  |\n| a2 |  | b2 |\n\nAfter\n"
         );
         assert!(command(&mut ed, DeleteRow));
-        assert!(command(&mut ed, DeleteRow));
+        assert!(command(&mut ed, DeleteColumn));
         assert_eq!(ed.text(), LF);
         assert_eq!(ed.undo_depth(), depth + 4, "one undo step each");
         ed.settle();
@@ -394,7 +411,7 @@ fn two_views_of_one_buffer_stay_consistent() {
     let b2 = ed.cursor();
     std::mem::swap(&mut ed.view, &mut other);
     caret_in(&mut ed, 2, 0);
-    assert!(command(&mut ed, InsertRowAbove));
+    assert!(command(&mut ed, InsertColumnLeft));
     assert!(command(&mut ed, InsertRowAbove));
     std::mem::swap(&mut ed.view, &mut other);
     assert_eq!(
@@ -404,13 +421,39 @@ fn two_views_of_one_buffer_stay_consistent() {
     );
     ed.settle();
     let text = ed.text();
-    assert_eq!(grid_shape(&text), (6, 2));
+    assert_eq!(grid_shape(&text), (5, 3));
     assert_eq!(ed.cursor(), char_index_of(&text, "b2"), "was {b2}");
-    assert_eq!(ed.parts().unwrap().tables[0].table_rows, 6);
-    assert!(command(&mut ed, DeleteRow));
+    assert_eq!(ed.parts().unwrap().tables[0].table_rows, 5);
+    assert!(command(&mut ed, DeleteColumn));
     assert_eq!(caret_cell(&ed), (4, 1));
 }
 
 fn char_index_of(text: &str, needle: &str) -> usize {
     text[..text.find(needle).unwrap()].chars().count()
+}
+
+/// A column command edits every row in one operation (here 62 rows); the
+/// fence index takes it edit by edit, so the very next frame draws the
+/// grid (no rescan, no frame of plain source), and so does its undo.
+#[test]
+fn a_column_command_on_a_long_table_is_drawn_on_the_next_frame() {
+    let _metrics = metrics_guard();
+    let rows = "| c | d |\n".repeat(60);
+    let text = format!("Intro\n\n| A | B |\n|---|---|\n{rows}\n# After\n");
+    let mut ed = grid(Ed::new(&text, true));
+    caret_in(&mut ed, 10, 0);
+    for table_command in [DeleteColumn, InsertColumnRight] {
+        assert!(command(&mut ed, table_command), "{table_command:?}");
+        let _ = ed.frame(Vec::new());
+        let needs_scan = ed.fences.as_ref().unwrap().borrow().index().needs_scan();
+        assert!(!needs_scan, "{table_command:?}: no rescan");
+        assert!(ed.parts().is_some(), "{table_command:?}: drawn at once");
+        assert!(undo(&mut ed).is_some());
+        let _ = ed.frame(Vec::new());
+        assert!(
+            ed.parts().is_some(),
+            "{table_command:?} undone: drawn at once"
+        );
+        assert_eq!(ed.text(), text);
+    }
 }

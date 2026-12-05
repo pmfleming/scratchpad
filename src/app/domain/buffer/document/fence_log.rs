@@ -26,7 +26,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Edits kept one by one between drains; later edits are summarised by the
 /// first char offset they touched (see [`FenceEditLog::overflow_from`]).
-const LOGGED_EDITS: usize = 32;
+/// An edit that keeps the line count applies to the index in O(log n), so
+/// up to this many are kept: enough for one row or column command on a grid
+/// table, which edits every row (at most 100) in one operation, and its undo.
+const LOGGED_EDITS: usize = 256;
+/// Of the kept edits, those that change the line count: each shifts every
+/// later index entry when applied.
+const LOGGED_SHIFTING_EDITS: usize = 32;
 
 static NEXT_LOG_TOKEN: AtomicU64 = AtomicU64::new(1);
 
@@ -42,7 +48,10 @@ pub(crate) struct FenceEditLog {
     /// The tree's identity right after the last recorded edit.
     tree: Weak<()>,
     edits: Vec<FenceEdit>,
-    /// Once `edits` is full: the smallest char offset any later edit touched.
+    /// How many of `edits` change the line count.
+    shifting: usize,
+    /// Once the log is full (see [`LOGGED_EDITS`]): the smallest char offset
+    /// any later edit touched.
     /// Text before it is unchanged by those edits, so they are applied as a
     /// rescan from its line.
     overflow_from: Option<usize>,
@@ -81,6 +90,7 @@ impl TextDocument {
             token,
             tree: self.content.piece_tree.snapshot_identity(),
             edits: Vec::new(),
+            shifting: 0,
             overflow_from: None,
         }));
         token
@@ -112,6 +122,7 @@ impl TextDocument {
             return (FenceEditsTaken::Current, token);
         }
         let mut edits = std::mem::take(&mut log.edits);
+        log.shifting = 0;
         if let Some(offset) = log.overflow_from.take() {
             let line = self
                 .content
@@ -174,6 +185,13 @@ impl TextDocument {
             }
             (_, RemovedBreaks::Unknown) => FenceEdit::after_change(tree, start_char, None, 0),
         };
+        if edit.moves_lines() {
+            if log.shifting >= LOGGED_SHIFTING_EDITS {
+                log.overflow_from = Some(start_char);
+                return;
+            }
+            log.shifting += 1;
+        }
         log.edits.push(edit);
     }
 
@@ -188,6 +206,7 @@ impl TextDocument {
         if start_char == 0 {
             // Everything is rescanned: the edits before do not matter.
             log.edits.clear();
+            log.shifting = 0;
         }
         log.overflow_from = Some(
             log.overflow_from

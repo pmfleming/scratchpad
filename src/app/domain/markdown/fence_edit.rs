@@ -56,6 +56,20 @@ impl FenceEdit {
         Self::Rescan { first_line }
     }
 
+    /// Whether the edit changes the line count, so that applying it moves
+    /// every later line of the index.
+    #[must_use]
+    pub fn moves_lines(&self) -> bool {
+        match self {
+            Self::Lines {
+                removed_breaks,
+                new_lines,
+                ..
+            } => new_lines.len() != removed_breaks + 1,
+            Self::Rescan { .. } => false,
+        }
+    }
+
     /// Describes one edit. `tree` is the document right after this edit and
     /// before any other.
     #[must_use]
