@@ -4,7 +4,7 @@
 //! 10,000 tabs, all with Markdown off, then a Markdown document and a 64 MiB
 //! store-backed Markdown file with Markdown on and, for the overhead, the
 //! same two texts with Markdown off, and a document opening with a grid table
-//! at the caps (100×4, 50×8, 30×6) with Markdown on and off, also idle (cache
+//! at the caps (40×8, 80×4, 100×3) with Markdown on and off, also idle (cache
 //! hits) and cold (first display). One Criterion iteration is
 //! one frame, timed from input construction to tessellation
 //! (`scratchpad::profile::EditorFrameHarness`).

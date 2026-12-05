@@ -8,7 +8,7 @@ pub const MAX_TABLE_ROWS: usize = 100;
 /// Most columns a grid table may have.
 pub const MAX_TABLE_COLUMNS: usize = 8;
 /// Most cells (rows × columns) a grid table may have.
-pub const MAX_TABLE_CELLS: usize = 400;
+pub const MAX_TABLE_CELLS: usize = 320;
 /// Most bytes of text a grid table may have, line breaks included.
 pub const MAX_TABLE_BYTES: usize = 8 * 1024;
 

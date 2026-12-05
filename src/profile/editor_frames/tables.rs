@@ -7,40 +7,40 @@ use crate::ScratchpadApp;
 use crate::app::domain::{BufferState, CursorRange, CursorRevealMode, WorkspaceTab};
 use std::fmt::Write as _;
 
-/// A table at the caps (at most 100 rows, 8 columns, 400 cells, 8 KiB), each
+/// A table at the caps (at most 100 rows, 8 columns, 320 cells, 8 KiB), each
 /// as wide as the bench pane allows, so it is a grid and not plain source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TableShape {
-    /// 100 rows of 4 columns, about 8 KiB.
-    Rows100Cols4,
-    /// 50 rows of 8 columns (400 cells), about 6 KiB.
-    Rows50Cols8,
-    /// 30 rows of 6 columns, about 4 KiB.
-    Rows30Cols6,
+    /// 40 rows of 8 columns (320 cells), about 5 KiB.
+    Rows40Cols8,
+    /// 80 rows of 4 columns (320 cells), about 7.5 KiB.
+    Rows80Cols4,
+    /// 100 rows of 3 columns, about 7.5 KiB.
+    Rows100Cols3,
 }
 
 impl TableShape {
-    pub const ALL: [Self; 3] = [Self::Rows100Cols4, Self::Rows50Cols8, Self::Rows30Cols6];
+    pub const ALL: [Self; 3] = [Self::Rows40Cols8, Self::Rows80Cols4, Self::Rows100Cols3];
 
     /// Rows (header and delimiter included), columns, and chars per cell.
     #[must_use]
     pub fn dimensions(self) -> (usize, usize, usize) {
         match self {
-            Self::Rows100Cols4 => (100, 4, 18),
-            Self::Rows50Cols8 => (50, 8, 14),
-            Self::Rows30Cols6 => (30, 6, 20),
+            Self::Rows40Cols8 => (40, 8, 14),
+            Self::Rows80Cols4 => (80, 4, 22),
+            Self::Rows100Cols3 => (100, 3, 24),
         }
     }
 
     #[must_use]
     pub fn id(self, markdown: bool) -> &'static str {
         match (self, markdown) {
-            (Self::Rows100Cols4, true) => "markdown_table_100x4",
-            (Self::Rows50Cols8, true) => "markdown_table_50x8",
-            (Self::Rows30Cols6, true) => "markdown_table_30x6",
-            (Self::Rows100Cols4, false) => "markdown_table_100x4_off",
-            (Self::Rows50Cols8, false) => "markdown_table_50x8_off",
-            (Self::Rows30Cols6, false) => "markdown_table_30x6_off",
+            (Self::Rows40Cols8, true) => "markdown_table_40x8",
+            (Self::Rows80Cols4, true) => "markdown_table_80x4",
+            (Self::Rows100Cols3, true) => "markdown_table_100x3",
+            (Self::Rows40Cols8, false) => "markdown_table_40x8_off",
+            (Self::Rows80Cols4, false) => "markdown_table_80x4_off",
+            (Self::Rows100Cols3, false) => "markdown_table_100x3_off",
         }
     }
 

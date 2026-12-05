@@ -122,12 +122,12 @@ impl EditorFrameFixture {
     /// The grid-table fixtures: Markdown on, then the same texts with
     /// Markdown off.
     pub const TABLES: [Self; 6] = [
-        Self::MarkdownTable(TableShape::Rows100Cols4),
-        Self::MarkdownTable(TableShape::Rows50Cols8),
-        Self::MarkdownTable(TableShape::Rows30Cols6),
-        Self::MarkdownTableOff(TableShape::Rows100Cols4),
-        Self::MarkdownTableOff(TableShape::Rows50Cols8),
-        Self::MarkdownTableOff(TableShape::Rows30Cols6),
+        Self::MarkdownTable(TableShape::Rows40Cols8),
+        Self::MarkdownTable(TableShape::Rows80Cols4),
+        Self::MarkdownTable(TableShape::Rows100Cols3),
+        Self::MarkdownTableOff(TableShape::Rows40Cols8),
+        Self::MarkdownTableOff(TableShape::Rows80Cols4),
+        Self::MarkdownTableOff(TableShape::Rows100Cols3),
     ];
 
     /// Whether the fixture switches Markdown on.

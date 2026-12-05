@@ -126,7 +126,7 @@ fn anything_not_proven_stays_plain_source() {
             table_with(MAX_TABLE_ROWS + 1, 2, " x "),
         ),
         ("columns over the cap", table_with(3, 9, " x ")),
-        ("cells over the cap", table_with(51, 8, "x")),
+        ("cells over the cap", table_with(41, 8, "x")),
         ("bytes over the cap", table_with(40, 8, &"x".repeat(30))),
     ];
     for (name, text) in cases {
@@ -136,7 +136,7 @@ fn anything_not_proven_stays_plain_source() {
     for text in [
         table_with(MAX_TABLE_ROWS, 2, " x "),
         table_with(3, 8, " x "),
-        table_with(50, 8, "x"),
+        table_with(40, 8, "x"),
         table_with(30, 8, &"x".repeat(30)),
     ] {
         assert!(text.len() <= 8 * 1024);

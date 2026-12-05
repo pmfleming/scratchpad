@@ -180,7 +180,10 @@ fn table_fixtures_draw_a_grid_at_the_caps() {
             continue;
         };
         let (rows, columns, _) = shape.dimensions();
-        assert!(shape.table().len() <= 8 * 1024 && rows * columns <= 400);
+        assert!(
+            shape.table().len() <= 8 * 1024
+                && rows * columns <= crate::app::domain::markdown::MAX_TABLE_CELLS
+        );
         for interaction in [
             EditorFrameInteraction::Idle,
             EditorFrameInteraction::Scroll,

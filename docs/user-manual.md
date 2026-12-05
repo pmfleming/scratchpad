@@ -254,7 +254,7 @@ Only a strict table becomes a grid:
 - every row starts and ends with a pipe, with nothing before or after, and has
   the same number of cells;
 - outside fenced code, once the background pass has reached it;
-- at most 100 rows, 8 columns, 400 cells and 8 KiB of text;
+- at most 100 rows, 8 columns, 320 cells and 8 KiB of text;
 - no wider than the pane (with word wrap off, any width).
 
 Anything else is shown as plain text.
