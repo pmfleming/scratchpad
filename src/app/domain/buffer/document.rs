@@ -2,8 +2,8 @@ mod fence_log;
 mod history_ops;
 mod reference_edits;
 mod replace;
-pub(crate) use fence_log::FenceEditsTaken;
 use fence_log::FenceInserted;
+pub(crate) use fence_log::{FenceEditsTaken, FenceLogWatch};
 pub(crate) use history_ops::HistorySnapshot;
 #[cfg(test)]
 pub(crate) use replace::fault_injection;

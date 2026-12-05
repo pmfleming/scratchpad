@@ -8,7 +8,8 @@
 //! hits) and cold (first display), and keyboard input inside those tables
 //! (typing, typing in a column's widest cell, moving between cells, adding
 //! a row) and in a pipe block over the caps, and in one cell of a document
-//! with 5,000 small tables the locator already holds, and a table at the caps wider
+//! with 5,000 small tables the locator already holds, idle and typing frames
+//! with 1,000 tabs that have Markdown on, and a table at the caps wider
 //! than the pane (idle, scrolling through it, sideways scrolling, typing in
 //! a cell, first display), and the row and column commands of the context
 //! menu on the tables at the caps. One Criterion iteration is
@@ -282,6 +283,18 @@ fn bench_table_commands(c: &mut Criterion) {
     }
 }
 
+/// Idle frames and typing with 1,000 tabs that have Markdown on, one
+/// active: the fence indexes of the other documents cost nothing per frame.
+fn bench_idle_markdown_tabs(c: &mut Criterion) {
+    for interaction in [EditorFrameInteraction::Idle, EditorFrameInteraction::Typing] {
+        bench_fixtures(
+            c,
+            interaction,
+            std::iter::once(EditorFrameFixture::IdleMarkdownTabs),
+        );
+    }
+}
+
 criterion_group!(
     benches,
     bench_scroll,
@@ -293,6 +306,7 @@ criterion_group!(
     bench_table_input,
     bench_wide_table,
     bench_table_commands,
+    bench_idle_markdown_tabs,
     write_report
 );
 criterion_main!(benches);

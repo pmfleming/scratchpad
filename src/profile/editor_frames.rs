@@ -101,6 +101,9 @@ pub enum EditorFrameFixture {
     /// Thousands of small grid tables, every one already found by the
     /// table locator, Markdown on.
     ManyTables,
+    /// 1,000 tabs with Markdown on and their fence indexes built, one of
+    /// them active.
+    IdleMarkdownTabs,
 }
 
 impl EditorFrameFixture {
@@ -150,7 +153,11 @@ impl EditorFrameFixture {
     pub fn markdown(self) -> bool {
         matches!(
             self,
-            Self::MarkdownProse | Self::MarkdownStore | Self::MarkdownTable(_) | Self::ManyTables
+            Self::MarkdownProse
+                | Self::MarkdownStore
+                | Self::MarkdownTable(_)
+                | Self::ManyTables
+                | Self::IdleMarkdownTabs
         )
     }
 
@@ -169,6 +176,7 @@ impl EditorFrameFixture {
             Self::MarkdownTable(shape) => shape.id(true),
             Self::MarkdownTableOff(shape) => shape.id(false),
             Self::ManyTables => "many_tables_5000",
+            Self::IdleMarkdownTabs => "idle_markdown_tabs_1000",
         }
     }
 
@@ -183,7 +191,8 @@ impl EditorFrameFixture {
             | Self::MarkdownProseOff
             | Self::MarkdownTable(_)
             | Self::MarkdownTableOff(_)
-            | Self::ManyTables => "owned",
+            | Self::ManyTables
+            | Self::IdleMarkdownTabs => "owned",
         }
     }
 }
@@ -291,6 +300,10 @@ impl EditorFrameWorkload {
             | EditorFrameFixture::MarkdownStoreOff => (STORE_BYTES, 1),
             EditorFrameFixture::ManyTabs => (MANY_TABS_BYTES_PER_TAB, MANY_TABS),
             EditorFrameFixture::ManyTables => (many_tables::document_bytes(), 1),
+            EditorFrameFixture::IdleMarkdownTabs => (
+                idle_markdown_tabs::BYTES_PER_TAB,
+                idle_markdown_tabs::IDLE_MARKDOWN_TABS,
+            ),
         };
         Self {
             fixture,
@@ -366,6 +379,9 @@ impl EditorFrameHarness {
                 tables::place_caret_below(harness.app_mut(), shape);
             }
             harness.warm_up(SETTLE_FRAMES);
+        }
+        if workload.fixture == EditorFrameFixture::IdleMarkdownTabs {
+            idle_markdown_tabs::wait_until_indexed(&mut harness);
         }
         if workload.fixture == EditorFrameFixture::ManyTables {
             many_tables::prepare(harness.app_mut());
@@ -536,6 +552,7 @@ fn install_fixture(app: &mut ScratchpadApp, session_root: &Path, workload: &Edit
             tables::install(app, shape, workload.fixture.markdown(), bytes);
         }
         EditorFrameFixture::ManyTables => many_tables::install(app),
+        EditorFrameFixture::IdleMarkdownTabs => idle_markdown_tabs::install(app),
     }
 }
 
@@ -622,6 +639,7 @@ fn resize_input(frames: &UiRenderFrameHarness, step: usize) -> egui::RawInput {
     ))
 }
 
+mod idle_markdown_tabs;
 mod latency;
 mod many_tables;
 mod table_commands;

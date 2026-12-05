@@ -8,30 +8,53 @@
 //! hydrated document, or when a view of a document whose flag is on is first
 //! drawn (a restored, reopened, copied or freshly hydrated document; a cold
 //! tab is never drawn, so it reads nothing until it is activated). It is
-//! dropped when Markdown is switched off, and on the next frame after its
-//! document closed.
+//! dropped when Markdown is switched off, and on the frame after its
+//! document closed (once the last copy of its edit log is gone).
 //!
 //! Edits. A document with an index logs every text mutation as it happens
 //! (see `TextDocument::take_fence_edits`); the index catches up before it is
 //! read, scanned or resumed: in the editor frame after input, and once per
-//! frame for every indexed document in [`ScratchpadApp::maintain_markdown_fence_indexes`].
+//! frame, in [`ScratchpadApp::maintain_markdown_fence_indexes`], for each
+//! document whose log reported an edit or its end since the last frame (a
+//! document nobody edits is not visited).
 //!
 //! Threading: everything here runs on the UI thread. Starting a scan takes a
 //! document snapshot (no text is read) and queues a `ScanMarkdownFences`
 //! request; the lane reads the snapshot and sends `MarkdownFencesScanned`
 //! batches back, which [`ScratchpadApp::poll_background_io`] applies here.
 use super::ScratchpadApp;
+use crate::app::domain::buffer::FenceLogWatch;
 use crate::app::domain::markdown::{DocumentFences, FenceIndex, FenceScanBatch};
 use crate::app::domain::{BufferId, BufferState, TabManager, TextDocument};
 use crate::app::services::background_io::{
     BackgroundIoDispatcher, BackgroundIoRequest, BackgroundIoSendError,
 };
 use std::collections::HashMap;
+use std::sync::mpsc::{self, Receiver, Sender};
 
-#[derive(Default)]
 pub(crate) struct MarkdownFenceIndexes {
     documents: HashMap<BufferId, DocumentFences>,
     next_job_id: u64,
+    /// Where documents' logs report edits to catch up with and their end
+    /// (`FenceLogSignal`); drained once per frame.
+    notices: (Sender<BufferId>, Receiver<BufferId>),
+    /// Documents whose scan the lane could not take yet: tried again on
+    /// the next frame.
+    retry: Vec<BufferId>,
+    /// The documents one frame visits, kept for its allocation.
+    due: Vec<BufferId>,
+}
+
+impl Default for MarkdownFenceIndexes {
+    fn default() -> Self {
+        Self {
+            documents: HashMap::new(),
+            next_job_id: 0,
+            notices: mpsc::channel(),
+            retry: Vec::new(),
+            due: Vec::new(),
+        }
+    }
 }
 
 /// What became of a batch.
@@ -87,10 +110,14 @@ impl MarkdownFenceIndexes {
         document: &mut TextDocument,
         tx: &BackgroundIoDispatcher,
     ) -> Result<(), BackgroundIoSendError> {
+        let watch = FenceLogWatch {
+            buffer_id,
+            notices: self.notices.0.clone(),
+        };
         let fences = self
             .documents
             .entry(buffer_id)
-            .or_insert_with(|| DocumentFences::start(document));
+            .or_insert_with(|| DocumentFences::start_watched(document, Some(watch)));
         fences.index_mut().clear_failure();
         self.resume(buffer_id, document, tx).map(|_| ())
     }
@@ -98,7 +125,7 @@ impl MarkdownFenceIndexes {
     /// Catches the index up with `document` and queues a scan from the
     /// frontier if it needs one. Returns whether a scan was queued. If the
     /// lane cannot take it, the index stays pending and the error is
-    /// returned; resume again later.
+    /// returned; the next frame tries again.
     pub(crate) fn resume(
         &mut self,
         buffer_id: BufferId,
@@ -121,6 +148,7 @@ impl MarkdownFenceIndexes {
             Ok(()) => Ok(true),
             Err(error) => {
                 index.abandon_scan(job_id);
+                self.retry.push(buffer_id);
                 Err(error)
             }
         }
@@ -130,6 +158,24 @@ impl MarkdownFenceIndexes {
     /// is cancelled and its memory returned to the budget.
     pub(crate) fn cancel(&mut self, buffer_id: BufferId) -> bool {
         self.documents.remove(&buffer_id).is_some()
+    }
+
+    /// The documents this frame must visit: those whose log reported edits
+    /// to catch up with or its end since the last frame, and those whose
+    /// scan the lane could not take. Give the list back with
+    /// [`Self::done_with`]; no allocation once warm.
+    fn take_due(&mut self) -> Vec<BufferId> {
+        let mut due = std::mem::take(&mut self.due);
+        due.append(&mut self.retry);
+        due.extend(self.notices.1.try_iter());
+        due.sort_unstable();
+        due.dedup();
+        due
+    }
+
+    fn done_with(&mut self, mut due: Vec<BufferId>) {
+        due.clear();
+        self.due = due;
     }
 
     pub(crate) fn apply_batch(
@@ -257,29 +303,47 @@ impl ScratchpadApp {
         self.resume_markdown_fence_scan(buffer_id);
     }
 
-    /// Once per frame, only while some document has an index: drops the
-    /// indexes of documents that closed or switched Markdown off, catches the
-    /// others up with edits made outside their editor (replace all, history,
-    /// reload) and resumes scans that are pending.
+    /// Once per frame, only while some document has an index, and only for
+    /// the documents that need it (see `MarkdownFenceIndexes::take_due`):
+    /// drops the index of a document that closed, was replaced without its
+    /// log, or switched Markdown off; catches the others up with edits made
+    /// outside their editor (replace all, history, reload) and resumes
+    /// scans that are pending. A document nobody edits costs nothing here.
     pub(crate) fn maintain_markdown_fence_indexes(&mut self) {
-        if self.state.background_io.markdown_fences.is_empty() {
+        let fences = &mut self.state.background_io.markdown_fences;
+        if fences.is_empty() {
             return;
         }
-        let ids: Vec<BufferId> = self
-            .state
-            .background_io
-            .markdown_fences
-            .documents
-            .keys()
-            .copied()
-            .collect();
-        for buffer_id in ids {
-            let wanted = find_buffer_mut(&mut self.tab_manager, buffer_id)
-                .is_some_and(|buffer| buffer.markdown);
-            if wanted {
-                self.resume_markdown_fence_scan(buffer_id);
-            } else {
-                self.cancel_markdown_fence_index(buffer_id);
+        let due = fences.take_due();
+        for &buffer_id in &due {
+            self.maintain_markdown_fence_index(buffer_id);
+        }
+        self.state.background_io.markdown_fences.done_with(due);
+    }
+
+    /// One document's upkeep, with one lookup of its buffer.
+    fn maintain_markdown_fence_index(&mut self, buffer_id: BufferId) {
+        let background_io = &mut self.state.background_io;
+        if !background_io.markdown_fences.contains(buffer_id) {
+            return;
+        }
+        let buffer = find_buffer_mut(&mut self.tab_manager, buffer_id);
+        match buffer {
+            Some(buffer) if buffer.markdown => {
+                let sent = background_io.markdown_fences.resume(
+                    buffer_id,
+                    buffer.document_mut(),
+                    &background_io.tx,
+                );
+                if let Err(error) = sent {
+                    super::background_io::record_background_send_error(&error);
+                }
+            }
+            buffer => {
+                background_io.markdown_fences.cancel(buffer_id);
+                if let Some(buffer) = buffer {
+                    buffer.document_mut().stop_fence_edit_log();
+                }
             }
         }
     }
@@ -324,6 +388,8 @@ impl ScratchpadApp {
 /// The buffer by id: through the tab manager's buffer index, or by a search
 /// when that index is behind.
 fn find_buffer_mut(tabs: &mut TabManager, buffer_id: BufferId) -> Option<&mut BufferState> {
+    #[cfg(test)]
+    BUFFER_LOOKUPS.with(|lookups| lookups.set(lookups.get() + 1));
     let indexed = tabs.tab_index_for_buffer(buffer_id).filter(|&index| {
         tabs.tabs
             .as_slice()
@@ -342,4 +408,17 @@ fn find_buffer_mut(tabs: &mut TabManager, buffer_id: BufferId) -> Option<&mut Bu
 }
 
 #[cfg(test)]
+mod maintain_tests;
+#[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+thread_local! {
+    static BUFFER_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Buffers looked up by id on this thread since the last call.
+#[cfg(test)]
+fn take_buffer_lookups() -> usize {
+    BUFFER_LOOKUPS.with(|lookups| lookups.replace(0))
+}

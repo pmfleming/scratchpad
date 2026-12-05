@@ -21,12 +21,12 @@ pub use analysis::{
     EncodingSource, LineEndingCounts, LineEndingStyle, TextArtifactSummary, TextFormatMetadata,
     platform_default_line_ending,
 };
-pub(crate) use document::FenceEditsTaken;
 pub(crate) use document::HistorySnapshot;
 pub use document::TextDocument;
 #[cfg(test)]
 pub(crate) use document::fault_injection;
 pub(crate) use document::{DocumentRevision, HistoryToken};
+pub(crate) use document::{FenceEditsTaken, FenceLogWatch};
 pub(crate) use document::{TextReplacementError, TextReplacements};
 pub(crate) use history::{
     ByteSpan, HistoryPreview, PieceHistoryEdit, PieceHistoryEdits, PieceHistoryEntry,

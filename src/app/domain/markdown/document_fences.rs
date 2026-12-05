@@ -3,7 +3,7 @@
 use super::FenceIndex;
 use super::table_locator::{GridTable, SliceLines, TableLocator};
 use crate::app::domain::TextDocument;
-use crate::app::domain::buffer::{FenceEditsTaken, PieceTreeLite};
+use crate::app::domain::buffer::{FenceEditsTaken, FenceLogWatch, PieceTreeLite};
 use std::sync::Arc;
 
 /// The fence index and table locator of one document with Markdown on, and
@@ -13,6 +13,8 @@ pub struct DocumentFences {
     index: FenceIndex,
     tables: TableLocator,
     log_token: u64,
+    /// Where the document's log reports its edits, if anyone watches.
+    watch: Option<FenceLogWatch>,
 }
 
 /// What [`DocumentFences::catch_up`] found.
@@ -31,10 +33,17 @@ impl DocumentFences {
     /// An empty index for `document`, which from now on logs its edits.
     #[must_use]
     pub fn start(document: &mut TextDocument) -> Self {
+        Self::start_watched(document, None)
+    }
+
+    /// [`Self::start`], the document's log reporting to `watch`.
+    #[must_use]
+    pub(crate) fn start_watched(document: &mut TextDocument, watch: Option<FenceLogWatch>) -> Self {
         Self {
             index: FenceIndex::new(),
             tables: TableLocator::new(),
-            log_token: document.start_fence_edit_log(),
+            log_token: document.start_fence_edit_log_watched(watch.as_ref()),
+            watch,
         }
     }
 
@@ -77,7 +86,7 @@ impl DocumentFences {
     /// and the table locator describe the document as it is now. O(1) when
     /// the document has not changed.
     pub fn catch_up(&mut self, document: &mut TextDocument) -> FenceCatchUp {
-        let (taken, token) = document.take_fence_edits(self.log_token);
+        let (taken, token) = document.take_fence_edits(self.log_token, self.watch.as_ref());
         self.log_token = token;
         let outcome = match &taken {
             FenceEditsTaken::Current => return FenceCatchUp::Current,

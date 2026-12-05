@@ -19,13 +19,19 @@
 //! ([`TextDocument::fence_log_before_edit`]), so a logged edit cannot hide
 //! an unlogged change made before it.
 //!
+//! The owner of the index visits a document only when it has something
+//! to catch up with: the log reports its first edit after each drain, and
+//! its own end, through a [`FenceLogSignal`] (see the app's
+//! `maintain_markdown_fence_indexes`).
+//!
 //! A document with Markdown off has no log; each mutation then costs one
 //! `Option` check.
 use super::TextDocument;
 use crate::app::domain::markdown::FenceEdit;
 use std::ops::Range;
-use std::sync::Weak;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Weak};
 
 /// Edits kept one by one between drains; later edits are summarised by the
 /// first char offset they touched (see [`FenceEditLog::overflow_from`]).
@@ -62,6 +68,53 @@ pub(crate) struct FenceEditLog {
     /// Text before it is unchanged by those edits, so they are applied as a
     /// rescan from its line.
     overflow_from: Option<usize>,
+    /// Reports edits and the log's end to the index's owner, if it
+    /// watches.
+    signal: Option<Arc<FenceLogSignal>>,
+}
+
+/// Where a document's edit log reports to the owner of its index: the
+/// document's buffer and a channel the owner drains once per frame.
+#[derive(Clone, Debug)]
+pub(crate) struct FenceLogWatch {
+    pub(crate) buffer_id: u64,
+    pub(crate) notices: Sender<u64>,
+}
+
+/// Shared by a log and the copies of its document. Sends the buffer's id
+/// to its watch when the document gets edits to drain (once until the next
+/// drain) and when the last copy of the log is dropped (the document closed
+/// or was replaced, or Markdown was switched off), so the owner visits only
+/// the documents that need it.
+#[derive(Debug)]
+pub(crate) struct FenceLogSignal {
+    watch: FenceLogWatch,
+    pending: AtomicBool,
+}
+
+impl FenceLogSignal {
+    fn new(watch: &FenceLogWatch) -> Arc<Self> {
+        Arc::new(Self {
+            watch: watch.clone(),
+            pending: AtomicBool::new(false),
+        })
+    }
+
+    fn note_edit(&self) {
+        if !self.pending.swap(true, Ordering::AcqRel) {
+            let _ = self.watch.notices.send(self.watch.buffer_id);
+        }
+    }
+
+    fn drained(&self) {
+        self.pending.store(false, Ordering::Release);
+    }
+}
+
+impl Drop for FenceLogSignal {
+    fn drop(&mut self) {
+        let _ = self.watch.notices.send(self.watch.buffer_id);
+    }
 }
 
 /// What the index must apply to catch up with the document.
@@ -91,7 +144,19 @@ impl FenceEditsTaken {
 impl TextDocument {
     /// Starts (or restarts) recording edits for a fence index that describes
     /// the document as it is now. Returns the token to drain with.
+    #[cfg(test)]
     pub(crate) fn start_fence_edit_log(&mut self) -> u64 {
+        self.start_fence_edit_log_watched(None)
+    }
+
+    /// [`Self::start_fence_edit_log`], reporting to `watch` (see
+    /// [`FenceLogSignal`]).
+    pub(crate) fn start_fence_edit_log_watched(&mut self, watch: Option<&FenceLogWatch>) -> u64 {
+        let signal = watch.map(FenceLogSignal::new);
+        self.restart_fence_edit_log(signal)
+    }
+
+    fn restart_fence_edit_log(&mut self, signal: Option<Arc<FenceLogSignal>>) -> u64 {
         let token = next_token();
         self.content.fence_log = Some(Box::new(FenceEditLog {
             token,
@@ -99,6 +164,7 @@ impl TextDocument {
             edits: Vec::new(),
             shifting: 0,
             overflow_from: None,
+            signal,
         }));
         token
     }
@@ -116,14 +182,25 @@ impl TextDocument {
 
     /// The edits since the index last caught up (`token`), and the token to
     /// use next time. Reads at most one line index; O(1) when nothing changed.
-    pub(crate) fn take_fence_edits(&mut self, token: u64) -> (FenceEditsTaken, u64) {
+    /// A log started again (a reset) keeps reporting to the same watch, or
+    /// to `watch` if the document had no log.
+    pub(crate) fn take_fence_edits(
+        &mut self,
+        token: u64,
+        watch: Option<&FenceLogWatch>,
+    ) -> (FenceEditsTaken, u64) {
         let identity = self.content.piece_tree.snapshot_identity();
         let Some(log) = self.content.fence_log.as_deref_mut() else {
-            return (FenceEditsTaken::Reset, self.start_fence_edit_log());
+            let signal = watch.map(FenceLogSignal::new);
+            return (FenceEditsTaken::Reset, self.restart_fence_edit_log(signal));
         };
+        if let Some(signal) = &log.signal {
+            signal.drained();
+        }
         let continuous = log.token == token && Weak::ptr_eq(&log.tree, &identity);
         if !continuous {
-            return (FenceEditsTaken::Reset, self.start_fence_edit_log());
+            let signal = log.signal.take();
+            return (FenceEditsTaken::Reset, self.restart_fence_edit_log(signal));
         }
         if log.edits.is_empty() && log.overflow_from.is_none() {
             return (FenceEditsTaken::Current, token);
@@ -153,6 +230,9 @@ impl TextDocument {
         let Some(log) = content.fence_log.as_deref_mut() else {
             return false;
         };
+        if let Some(signal) = &log.signal {
+            signal.note_edit();
+        }
         if log.token != BROKEN && !content.piece_tree.has_snapshot_identity(&log.tree) {
             log.token = BROKEN;
             log.edits = Vec::new();
@@ -243,6 +323,9 @@ impl TextDocument {
         else {
             return;
         };
+        if let Some(signal) = &log.signal {
+            signal.note_edit();
+        }
         log.tree = content.piece_tree.snapshot_identity();
         if start_char == 0 {
             // Everything is rescanned: the edits before do not matter.

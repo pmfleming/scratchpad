@@ -39,7 +39,7 @@ fn reference_states(text: &str) -> Vec<FenceState> {
         .collect()
 }
 
-fn markdown(lines: usize) -> String {
+pub(super) fn markdown(lines: usize) -> String {
     const BLOCK: [&str; 8] = [
         "# Heading",
         "| a | b |",
@@ -71,7 +71,10 @@ fn app_with_buffer(root: &std::path::Path, buffer: BufferState) -> (ScratchpadAp
 /// lane end once the last batch of every scan they started has arrived (a
 /// terminal status): the lane then has no job left and records no more
 /// Markdown work, so none leaks past the metrics lock.
-fn pump_until(app: &mut ScratchpadApp, mut done: impl FnMut(&ScratchpadApp) -> bool) -> bool {
+pub(super) fn pump_until(
+    app: &mut ScratchpadApp,
+    mut done: impl FnMut(&ScratchpadApp) -> bool,
+) -> bool {
     let deadline = Instant::now() + Duration::from_secs(60);
     while Instant::now() < deadline {
         app.drain_background_io_results();
@@ -85,12 +88,12 @@ fn pump_until(app: &mut ScratchpadApp, mut done: impl FnMut(&ScratchpadApp) -> b
 
 /// Holds the app's analysis lane: its requests wait for the test's turns,
 /// and nothing runs between them.
-fn held_lane(app: &mut ScratchpadApp) -> AnalysisLaneForTest {
+pub(super) fn held_lane(app: &mut ScratchpadApp) -> AnalysisLaneForTest {
     AnalysisLaneForTest::new(app.state.background_io.tx.hold_analysis_lane_for_test())
 }
 
 /// One turn of the held lane, its results applied as the next frame would.
-fn turn(app: &mut ScratchpadApp, lane: &mut AnalysisLaneForTest) {
+pub(super) fn turn(app: &mut ScratchpadApp, lane: &mut AnalysisLaneForTest) {
     for result in lane.turn() {
         app.apply_background_io_result(result);
     }
@@ -101,11 +104,11 @@ fn frontier(app: &ScratchpadApp, id: BufferId) -> usize {
         .map_or(0, crate::app::domain::markdown::FenceIndex::frontier)
 }
 
-fn status(app: &ScratchpadApp, id: BufferId) -> Option<FenceIndexStatus> {
+pub(super) fn status(app: &ScratchpadApp, id: BufferId) -> Option<FenceIndexStatus> {
     app.markdown_fence_index(id).map(|index| index.status())
 }
 
-fn assert_matches(app: &ScratchpadApp, id: BufferId, text: &str) {
+pub(super) fn assert_matches(app: &ScratchpadApp, id: BufferId, text: &str) {
     let index = app.markdown_fence_index(id).unwrap();
     let expected = reference_states(text);
     assert_eq!(index.frontier(), expected.len());
@@ -312,7 +315,7 @@ fn other_analysis_requests_are_answered_while_a_scan_runs() {
 
 /// Lane scans record into the global Markdown counters; hold this so tests
 /// that assert those counters (the Markdown-off goldens) never see the work.
-fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
+pub(super) fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
     crate::app::capacity_metrics::metrics_test_guard()
 }
 
