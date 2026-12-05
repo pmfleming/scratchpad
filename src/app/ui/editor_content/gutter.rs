@@ -15,7 +15,7 @@ pub fn render_line_number_gutter(
     background_color: egui::Color32,
 ) {
     let started_at = Instant::now();
-    let line_count = buffer.line_count;
+    let line_count = buffer.line_count();
     let gutter_width = gutter_width(ui, font_id, text_color, previous_snapshot, line_count);
 
     ui.allocate_ui_with_layout(

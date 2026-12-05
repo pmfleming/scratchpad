@@ -134,7 +134,7 @@ fn run_large_utf8_load_cycle(path: &Path) -> StepOutcome {
     let mut outcome = StepOutcome::items(black_box(
         buffer.document().piece_tree().len_bytes()
             + buffer.document().piece_tree().metrics().newlines
-            + buffer.line_count,
+            + buffer.line_count(),
     ));
     outcome.phase_elapsed_ns = serde_json::json!({"import_logical_bytes":std::fs::metadata(path).unwrap().len(),
         "import_database_growth_bytes": std::fs::read_dir(store.root()).unwrap().filter_map(Result::ok)
@@ -242,7 +242,7 @@ fn run_paste_cycle(insert_bytes: usize) -> StepOutcome {
     buffer.document_mut().insert_direct(midpoint, &inserted);
     buffer.refresh_text_metadata();
     StepOutcome::items(black_box(
-        buffer.line_count + buffer.document().piece_tree().len_bytes(),
+        buffer.line_count() + buffer.document().piece_tree().len_bytes(),
     ))
 }
 
@@ -259,7 +259,7 @@ fn run_many_file_count_cycle(file_count: usize) -> StepOutcome {
     StepOutcome::items(black_box(
         buffers
             .iter()
-            .map(|buffer| buffer.line_count + buffer.document().piece_tree().len_bytes())
+            .map(|buffer| buffer.line_count() + buffer.document().piece_tree().len_bytes())
             .sum(),
     ))
 }

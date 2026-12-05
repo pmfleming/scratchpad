@@ -300,7 +300,7 @@ fn emit_file_size_sweep() {
         |text| {
             let bytes = text.len();
             let buffer = BufferState::new(format!("file_size_{bytes}.txt"), text, None);
-            buffer.line_count + buffer.document().piece_tree().len_bytes()
+            buffer.line_count() + buffer.document().piece_tree().len_bytes()
         },
     );
 }

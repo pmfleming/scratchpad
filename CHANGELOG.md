@@ -110,6 +110,8 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- After undo or redo, the editor's line count (line numbers, the scroll bar's extent, how far the view can scroll) no longer drifts. Undoing an edit that added lines counted them again instead of removing them, and Undo, Redo or Insert from the editor menu could count an edit twice, so a file could show more lines than it has; the same edits could also miscount the file's line endings. The count now always matches the text.
+
 - An edit that replaces text (typing over a selection, paste, Cut, Backspace, Tab on several lines, Replace) is now made whole or not at all. If the file's stored text became unreadable at that moment, the old text could be deleted without the new text being inserted, with no undo step for it, while the edit was reported as made. With Markdown on, this could also happen when only text elsewhere in the file was unreadable.
 
 - With word wrap off, moving the caret past the right edge of the pane (End, typing at the end of a long line, find next) now scrolls it into view. Before, it stopped about one line-number gutter's width past the edge with line numbers shown, and typing at the end of the longest line left the new text just out of view. With word wrap on and padding set, a sideways trackpad swipe no longer makes the text reflow for a frame.

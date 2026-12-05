@@ -89,7 +89,7 @@ fn unreliable_artifact_evidence_keeps_line_endings_and_defers_rescan() {
         .unwrap();
 
     assert_eq!(buffer.text(), "one\ntwo");
-    assert_eq!(buffer.line_count, 2);
+    assert_eq!(buffer.line_count(), 2);
     assert_eq!(buffer.format.line_ending_counts.lf, 1);
     assert!(buffer.text_metadata_refresh_needed());
 }
@@ -179,4 +179,78 @@ fn history_with_many_tiny_replacements_uses_preparation_even_with_a_small_payloa
         .unwrap();
     let target = buffer.document().history_step_target(true).unwrap();
     assert!(buffer.document().history_needs_preparation(target));
+}
+
+/// The line count of a text as the editor has always counted it (the text
+/// inspection's: line feeds, CRLFs and lone CRs, plus one).
+fn inspected_line_count(text: &str) -> usize {
+    super::super::detected_text_format_and_metadata(
+        text,
+        "UTF-8".to_owned(),
+        false,
+        crate::app::domain::buffer::EncodingSource::DefaultForNewFile,
+        false,
+    )
+    .1
+    .line_count
+}
+
+#[test]
+fn the_line_count_counts_lf_crlf_and_lone_cr_breaks_plus_one() {
+    for (text, lines) in [
+        ("", 1),
+        ("a", 1),
+        ("a\n", 2),
+        ("a\r", 2),
+        ("\r\n", 2),
+        ("a\rb\rc", 3),
+        ("a\r\nb\nc\rd", 4),
+        ("a\r\r\nb", 3),
+    ] {
+        assert_eq!(inspected_line_count(text), lines, "{text:?}");
+        let buffer = BufferState::new("t".into(), text.to_owned(), None);
+        assert_eq!(buffer.line_count(), lines, "{text:?}");
+    }
+}
+
+/// Edits, undo and redo of line breaks of every kind keep the line count
+/// equal to the text's: it cannot drift.
+#[test]
+fn edits_undo_and_redo_never_make_the_line_count_drift() {
+    let mut buffer = BufferState::new("t".into(), "a\r\nb\nc\rd".to_owned(), None);
+    let pieces = ["\n", "\r", "\r\n", "x\ny", "z"];
+    let mut seed = 7_u64;
+    let mut next = |bound: usize| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(seed >> 33).unwrap() % bound
+    };
+    for step in 0..300 {
+        let len = buffer.current_file_length().chars;
+        match next(4) {
+            0 if buffer.undo_last_text_operation().is_some() => {}
+            1 if buffer.redo_last_text_operation().is_some() => {}
+            _ => {
+                let start = next(len + 1);
+                let end = (start + next(3)).min(len);
+                let text = pieces[next(pieces.len())].to_owned();
+                buffer
+                    .replace_char_ranges_with_undo(
+                        &[(start..end, text)],
+                        cursor(start),
+                        cursor(start),
+                    )
+                    .unwrap();
+            }
+        }
+        if !buffer.text_metadata_refresh_needed() {
+            let text = buffer.text();
+            assert_eq!(
+                buffer.line_count(),
+                inspected_line_count(&text),
+                "step {step}: {text:?}"
+            );
+        }
+    }
 }

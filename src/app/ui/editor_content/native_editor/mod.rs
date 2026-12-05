@@ -114,7 +114,7 @@ fn render_editor_frame(
     let row_height = editor_row_height(ui, options.editor_font_id);
     let viewport_height = editor_viewport_height(ui, viewport);
     let total_content_height = total_editor_content_height(
-        buffer.line_count.max(1),
+        buffer.line_count().max(1),
         row_height,
         &galley_context.galley,
         galley_context.logical_line_base,
@@ -179,7 +179,7 @@ fn render_editor_frame(
             changed: input.changed,
             word_wrap: options.word_wrap,
             previous_content_height: total_content_height,
-            line_count: buffer.line_count.max(1),
+            line_count: buffer.line_count().max(1),
             row_height,
             galley: &galley_context.galley,
             logical_line_base: galley_context.logical_line_base,

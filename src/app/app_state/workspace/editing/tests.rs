@@ -137,3 +137,41 @@ fn seed_layout_caches(tab: &mut WorkspaceTab) {
     })
     .drop_without_applying_deltas();
 }
+
+/// The line count after a menu insertion and its undo and redo is the
+/// text's, for LF, CRLF and CR-only text, and so are the line-ending
+/// counts (each mutation's metadata applied once, in its direction).
+#[test]
+fn undo_and_redo_keep_the_line_count_and_line_endings_exact() {
+    let directory = tempfile::tempdir().unwrap();
+    for (text, inserted) in [
+        ("a\nb\nc", "\nx"),
+        ("a\r\nb\r\nc", "\r\nx"),
+        ("a\rb\rc", "\rx"),
+    ] {
+        let mut app = test_app_with_tabs(directory.path(), named_tabs(&["notes.txt"]));
+        app.tab_manager
+            .active_tab_mut()
+            .unwrap()
+            .active_buffer_mut()
+            .replace_text(text.to_owned());
+        let check = |app: &ScratchpadApp, lines: usize, step: &str| {
+            let buffer = app.tab_manager.active_tab().unwrap().active_buffer();
+            let fresh = BufferState::new("fresh".to_owned(), buffer.text(), None);
+            assert_eq!(buffer.line_count(), lines, "{text:?} {step}");
+            assert_eq!(
+                buffer.format.line_ending_counts, fresh.format.line_ending_counts,
+                "{text:?} {step}"
+            );
+        };
+        check(&app, 3, "before");
+        assert!(insert_text_in_active_view(&mut app, inserted));
+        check(&app, 4, "inserted");
+        assert!(undo_active_buffer_text_operation(&mut app));
+        check(&app, 3, "undone");
+        assert!(redo_active_buffer_text_operation(&mut app));
+        check(&app, 4, "redone");
+        assert!(undo_active_buffer_text_operation(&mut app));
+        check(&app, 3, "undone again");
+    }
+}

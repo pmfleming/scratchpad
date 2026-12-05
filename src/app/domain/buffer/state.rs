@@ -82,7 +82,6 @@ pub struct BufferState {
     pub markdown: bool,
     pub right_to_left_reading_order: bool,
     pub temp_id: String,
-    pub line_count: usize,
     pub artifact_summary: TextArtifactSummary,
     pub format: TextFormatMetadata,
     pub disk_state: Option<DiskFileState>,
@@ -109,6 +108,8 @@ struct BufferRefreshState {
     line_ending_metadata_exact: bool,
     encoding_compliance_stale: bool,
     pending_text_history_event: Option<(super::HistoryToken, TextHistoryEvent)>,
+    /// The document state the metadata last accounted for an operation in.
+    metadata_applied_for: Option<super::HistoryToken>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -320,11 +321,11 @@ impl BufferState {
     }
 
     pub(crate) fn current_file_length(&self) -> BufferLength {
-        BufferLength::from_metrics(self.document.piece_tree().metrics(), self.line_count)
+        BufferLength::from_metrics(self.document.piece_tree().metrics(), self.line_count())
     }
 
     pub(crate) fn has_visible_control_substitutions(&self) -> bool {
-        self.line_count > 1
+        self.line_count() > 1
             || self.artifact_summary.has_control_chars()
             || self
                 .document
@@ -502,25 +503,30 @@ impl BufferState {
     }
 
     pub fn undo_last_text_operation(&mut self) -> Option<CursorRange> {
-        self.replay_text_operation(TextDocument::undo_last_operation)
+        self.replay_text_operation(true)
     }
 
     pub fn redo_last_text_operation(&mut self) -> Option<CursorRange> {
-        self.replay_text_operation(TextDocument::redo_last_operation)
+        self.replay_text_operation(false)
     }
 
     /// Undoes or redoes one operation unless text preparation owns the document.
-    fn replay_text_operation(
-        &mut self,
-        replay: impl FnOnce(&mut TextDocument) -> Option<CursorRange>,
-    ) -> Option<CursorRange> {
+    fn replay_text_operation(&mut self, undo: bool) -> Option<CursorRange> {
         if self.is_preparing_text() {
             return None;
         }
-        let selection = replay(&mut self.document)?;
+        let selection = if undo {
+            self.document.undo_last_operation()
+        } else {
+            self.document.redo_last_operation()
+        }?;
         self.note_text_history_event(TextHistoryEvent::Replay);
-        let latest_edit = self.document.latest_operation_record().cloned();
-        self.refresh_text_metadata_after_operation(latest_edit.as_ref());
+        // The record is the operation as first made: an undo applied it backwards.
+        let applied = self
+            .document
+            .latest_operation_record()
+            .map(|record| metadata::as_applied(record, undo));
+        self.refresh_text_metadata_after_operation(applied.as_ref());
         Some(selection)
     }
 
@@ -571,7 +577,6 @@ impl BufferState {
             markdown: state.markdown,
             right_to_left_reading_order: state.right_to_left_reading_order,
             temp_id: state.temp_id,
-            line_count: text_metadata.line_count,
             artifact_summary: text_metadata.artifact_summary,
             format: state.format,
             disk_state: state.disk_state,
@@ -592,6 +597,7 @@ impl BufferState {
                 line_ending_metadata_exact: !state.text_metadata_refresh_stale,
                 encoding_compliance_stale: false,
                 pending_text_history_event: None,
+                metadata_applied_for: None,
             },
         }
     }

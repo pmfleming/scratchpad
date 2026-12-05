@@ -19,7 +19,7 @@ const UNTERMINATED: &str = "Intro\n\n| A | Bé |\n|---|:---:|\n| a\\|1 | 東 |\n
 const CARET: char = '‸';
 
 /// Applies `command` as the context menu does, including the metadata
-/// refresh the app runs after every edit.
+/// update the app makes after every edit.
 pub(super) fn command(ed: &mut Ed, command: TableCommand) -> bool {
     let fences = ed.fences.as_ref().unwrap();
     let applied = apply_table_command(
@@ -28,23 +28,18 @@ pub(super) fn command(ed: &mut Ed, command: TableCommand) -> bool {
         &mut fences.borrow_mut(),
         command,
     );
-    ed.buffer.refresh_text_metadata();
+    let record = ed.buffer.document().latest_operation_record().cloned();
+    ed.buffer
+        .refresh_text_metadata_after_operation(record.as_ref());
     applied
 }
 
-/// Undo, with the line count recounted. (`BufferState`'s undo and redo
-/// update the line count from the forward edit record, so it drifts; the
-/// harness has no app to correct it.)
 pub(super) fn undo(ed: &mut Ed) -> Option<CursorRange> {
-    let selection = ed.buffer.undo_last_text_operation();
-    ed.buffer.refresh_text_metadata();
-    selection
+    ed.buffer.undo_last_text_operation()
 }
 
 pub(super) fn redo(ed: &mut Ed) -> Option<CursorRange> {
-    let selection = ed.buffer.redo_last_text_operation();
-    ed.buffer.refresh_text_metadata();
-    selection
+    ed.buffer.redo_last_text_operation()
 }
 
 pub(super) fn available(ed: &mut Ed) -> Option<TableCommandSet> {

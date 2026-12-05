@@ -138,8 +138,11 @@ fn text_metadata_result_updates_matching_buffer_and_clears_pending_action() {
     assert_eq!(
         app.tab_manager.tabs.as_slice()[0]
             .active_buffer()
-            .line_count,
-        2
+            .format
+            .line_ending_counts
+            .lf,
+        1,
+        "the refreshed format is applied"
     );
 }
 

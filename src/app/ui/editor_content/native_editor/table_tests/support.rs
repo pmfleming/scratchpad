@@ -72,7 +72,6 @@ impl Ed {
         store.set_limits(0, 0);
         let mut buffer = BufferState::new("table.md".into(), String::new(), Some(path));
         *buffer.document_mut() = document;
-        buffer.line_count = buffer.document().piece_tree().metrics().newlines + 1;
         assert!(buffer.document().piece_tree().store().is_some());
         Self::with_buffer(buffer, markdown, Some((session, root)))
     }

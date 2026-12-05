@@ -597,10 +597,10 @@ impl ScratchpadApp {
         ) else {
             return;
         };
-        if let Ok((_length, line_count, artifact_summary, format)) = result
+        if let Ok((_length, _line_count, artifact_summary, format)) = result
             && let Some(buffer) = self.buffer_by_id_mut(buffer_id)
         {
-            buffer.apply_text_metadata_refresh(revision, line_count, artifact_summary, format);
+            buffer.apply_text_metadata_refresh(revision, artifact_summary, format);
         }
     }
 

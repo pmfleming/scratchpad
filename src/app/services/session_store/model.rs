@@ -170,9 +170,9 @@ impl SessionBuffer {
             right_to_left_reading_order: buffer.right_to_left_reading_order,
             temp_id: buffer.temp_id.clone(),
             format: buffer.format.clone(),
-            line_count: buffer.line_count,
+            line_count: buffer.line_count(),
             text_metadata: Some(crate::app::domain::buffer::BufferTextMetadata {
-                line_count: buffer.line_count,
+                line_count: buffer.line_count(),
                 artifact_summary: buffer.artifact_summary.clone(),
                 preferred_line_ending: buffer.format.preferred_line_ending,
                 has_non_compliant_characters: buffer.has_non_compliant_characters,

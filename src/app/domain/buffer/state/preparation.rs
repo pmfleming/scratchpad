@@ -242,7 +242,7 @@ impl BufferState {
             return false;
         }
         let metadata = BufferTextMetadata {
-            line_count: self.line_count,
+            line_count: self.line_count(),
             artifact_summary: self.artifact_summary.clone(),
             preferred_line_ending: self.format.preferred_line_ending,
             has_non_compliant_characters: self.has_non_compliant_characters,
@@ -428,7 +428,6 @@ impl BufferState {
         self.format = prepared.format;
         self.apply_text_metadata_refresh(
             self.document_revision(),
-            prepared.metadata.line_count,
             prepared.metadata.artifact_summary,
             self.format.clone(),
         );

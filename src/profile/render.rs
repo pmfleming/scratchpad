@@ -286,7 +286,7 @@ pub fn run_viewport_extraction_profile(bytes: usize, iterations: usize) -> usize
     let viewport_lines = 48usize;
     let overscan_lines = 12usize;
     let line_step = 17usize;
-    let line_count = buffer.line_count.max(1);
+    let line_count = buffer.line_count().max(1);
     let mut line_start = 0usize;
     let tree = buffer.document().piece_tree().clone();
 
@@ -321,7 +321,7 @@ pub fn run_scroll_stress_profile(bytes: usize, iterations: usize) -> usize {
         None,
     );
     let tree = buffer.document().piece_tree().clone();
-    let line_count = buffer.line_count.max(1);
+    let line_count = buffer.line_count().max(1);
     let viewport_lines = 48usize;
     let overscan_lines = 12usize;
     let line_step = 17usize;
@@ -402,6 +402,6 @@ pub fn run_paste_stress_profile(
         let _ = insert_char_count;
         buffer.document_mut().insert_direct(midpoint, &insert_text);
         buffer.refresh_text_metadata();
-        black_box(buffer.line_count + buffer.document().piece_tree().len_bytes())
+        black_box(buffer.line_count() + buffer.document().piece_tree().len_bytes())
     })
 }

@@ -5,6 +5,16 @@ use super::{
 };
 
 impl BufferState {
+    /// Logical lines as the editor counts them (slice, gutter, scroll
+    /// extent): one more than the line breaks, a line break being a line
+    /// feed (alone or after a CR) or a lone carriage return. Derived from
+    /// the text's newline metric and the lone-CR count of its line-ending
+    /// metadata, both O(1), so no edit, undo or redo path can make it drift.
+    #[must_use]
+    pub fn line_count(&self) -> usize {
+        self.document.piece_tree().metrics().newlines + 1 + self.format.line_ending_counts.cr
+    }
+
     pub fn refresh_text_metadata(&mut self) {
         let Ok(metadata) =
             buffer_text_metadata_from_piece_tree(self.document.piece_tree(), &mut self.format)
@@ -14,10 +24,19 @@ impl BufferState {
         self.apply_text_metadata(metadata);
     }
 
+    /// Updates the metadata for `operation`, the record of the mutation that
+    /// brought the document to its current state, oriented the way it was
+    /// applied. Each state is accounted for once: a second call for the same
+    /// state (a caller and its finalisation both refreshing) does nothing.
     pub fn refresh_text_metadata_after_operation(
         &mut self,
         operation: Option<&TextDocumentOperationRecord>,
     ) {
+        let token = self.document.history_token();
+        if self.refresh.metadata_applied_for == Some(token) {
+            return;
+        }
+        self.refresh.metadata_applied_for = Some(token);
         let was_text_metadata_stale = self.refresh.text_metadata_refresh_stale;
         if was_text_metadata_stale && !self.refresh.line_ending_metadata_exact {
             return;
@@ -30,7 +49,7 @@ impl BufferState {
         if let Some(update) = operation
             .and_then(|operation| self.incremental_text_metadata_after_operation(operation))
         {
-            self.apply_text_metadata(update.metadata);
+            self.apply_text_metadata_fields(update.artifact_summary, update.preferred_line_ending);
             if was_text_metadata_stale || update.needs_background_rescan {
                 self.refresh.text_metadata_refresh_stale = true;
             }
@@ -62,7 +81,6 @@ impl BufferState {
     pub fn apply_text_metadata_refresh(
         &mut self,
         revision: u64,
-        line_count: usize,
         artifact_summary: TextArtifactSummary,
         format: TextFormatMetadata,
     ) {
@@ -72,24 +90,18 @@ impl BufferState {
 
         let preferred_line_ending = format.preferred_line_ending_style();
         self.format = format;
-        self.apply_text_metadata_fields(line_count, artifact_summary, preferred_line_ending);
+        self.apply_text_metadata_fields(artifact_summary, preferred_line_ending);
     }
 
     fn apply_text_metadata(&mut self, metadata: BufferTextMetadata) {
-        self.apply_text_metadata_fields(
-            metadata.line_count,
-            metadata.artifact_summary,
-            metadata.preferred_line_ending,
-        );
+        self.apply_text_metadata_fields(metadata.artifact_summary, metadata.preferred_line_ending);
     }
 
     fn apply_text_metadata_fields(
         &mut self,
-        line_count: usize,
         artifact_summary: TextArtifactSummary,
         preferred_line_ending: LineEndingStyle,
     ) {
-        self.line_count = line_count;
         self.artifact_summary = artifact_summary;
         self.document
             .set_preferred_line_ending(preferred_line_ending);
@@ -99,6 +111,8 @@ impl BufferState {
         self.refresh.text_metadata_refresh_stale = false;
         self.refresh.line_ending_metadata_exact = true;
         self.refresh.encoding_compliance_stale = true;
+        // Whole-text metadata covers the operation that led here too.
+        self.refresh.metadata_applied_for = Some(self.document.history_token());
     }
 
     pub(super) fn sync_document_preferred_line_ending(&mut self) {
@@ -133,7 +147,6 @@ impl BufferState {
         let next_char = tree.char_at(start_char.saturating_add(inserted_char_len));
 
         buffer_text_metadata_from_edit(
-            self.line_count,
             &self.artifact_summary,
             &mut self.format,
             IncrementalMetadataEdit {
@@ -160,4 +173,19 @@ fn utf8_char_count(text: &str) -> usize {
         .iter()
         .filter(|byte| (*byte & 0b1100_0000) != 0b1000_0000)
         .count()
+}
+
+/// `record` (an operation as first made) as it was just applied: backwards,
+/// its deleted and inserted text swapped, for an undo.
+pub(super) fn as_applied(
+    record: &TextDocumentOperationRecord,
+    undo: bool,
+) -> TextDocumentOperationRecord {
+    let mut applied = record.clone();
+    if undo {
+        for edit in &mut applied.edits {
+            std::mem::swap(&mut edit.deleted_text, &mut edit.inserted_text);
+        }
+    }
+    applied
 }

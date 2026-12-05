@@ -70,7 +70,7 @@ fn bench_paste_stress_latency(c: &mut Criterion) {
                     let midpoint = buffer.document().piece_tree().len_chars() / 2;
                     buffer.document_mut().insert_direct(midpoint, &inserted);
                     buffer.refresh_text_metadata();
-                    black_box(buffer.line_count + buffer.document().piece_tree().len_bytes())
+                    black_box(buffer.line_count() + buffer.document().piece_tree().len_bytes())
                 },
                 BatchSize::LargeInput,
             );
@@ -124,7 +124,7 @@ fn bench_paste_metadata_phase(c: &mut Criterion) {
             },
             |mut buffer| {
                 buffer.refresh_text_metadata();
-                black_box(buffer.line_count)
+                black_box(buffer.line_count())
             },
             BatchSize::LargeInput,
         );

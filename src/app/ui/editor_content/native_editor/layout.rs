@@ -262,7 +262,7 @@ fn viewport_text_slice(
     cursor_offset: Option<usize>,
     word_wrap: bool,
 ) -> io::Result<ViewportTextSlice<'_>> {
-    let line_count = buffer.line_count.max(1);
+    let line_count = buffer.line_count().max(1);
     let top_line = if row_height > 0.0 {
         (viewport.min.y.max(0.0) / row_height).floor() as usize
     } else {

@@ -17,7 +17,6 @@ fn viewport_preflight_reports_unreadable_text_before_building_a_galley() {
     .unwrap();
     let mut buffer = BufferState::new("source".into(), String::new(), Some(path));
     *buffer.document_mut() = document;
-    buffer.line_count = buffer.document().piece_tree().display_line_count();
     buffer
         .document()
         .piece_tree()

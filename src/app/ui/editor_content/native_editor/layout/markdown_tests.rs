@@ -59,7 +59,6 @@ fn store_buffer(root: &std::path::Path, text: &str) -> (BufferState, SessionStor
     store.set_limits(0, 0);
     let mut buffer = BufferState::new("doc.md".into(), String::new(), Some(path));
     *buffer.document_mut() = document;
-    buffer.line_count = buffer.document().piece_tree().display_line_count();
     (buffer, session)
 }
 
@@ -198,7 +197,7 @@ fn a_heading_inside_a_fence_opened_thousands_of_lines_earlier_is_not_coloured() 
         let fences = scanned(&mut buffer);
         let font = egui::FontId::monospace(16.0);
         let row = row_height(&font);
-        let top = (buffer.line_count as f32 - 10.0) * row;
+        let top = (buffer.line_count() as f32 - 10.0) * row;
         let galley = galley(
             &buffer,
             &mut EditorViewState::new(buffer.id),
