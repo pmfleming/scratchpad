@@ -203,11 +203,19 @@ impl ScratchpadApp {
     }
 
     /// Drops what the views of `buffer_id` remember of the grids they drew.
+    /// With word wrap on, only a wide grid scrolled them sideways: they go
+    /// back to x = 0 (the frame shows them there at once; a kept offset
+    /// would come back the next time a wide table is in view).
     fn forget_drawn_grids(&mut self, buffer_id: BufferId) {
+        let word_wrap = self.state.app_settings.editor.word_wrap;
         for tab in self.tab_manager.tabs.as_mut_slice() {
             for view in &mut tab.layout.views {
                 if view.buffer_id == buffer_id {
                     view.drawn_grids = None;
+                    if word_wrap && view.wrapped_canvas_wide {
+                        view.wrapped_canvas_wide = false;
+                        view.clear_horizontal_offset();
+                    }
                 }
             }
         }

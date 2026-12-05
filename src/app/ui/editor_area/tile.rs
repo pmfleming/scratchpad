@@ -351,8 +351,6 @@ fn show_editor_scroll_area(
     ) {
         suppress_selection_drag_reveals(tab, request.view_id);
     }
-    let pane = output.inner_rect.width();
-    wide_canvas::record(tab, request.view_id, word_wrap, content_size.x, pane);
     finish_editor_scroll_frame(ui, tab, request.view_id, &frame, &output, content_size);
     apply_selection_edge_autoscroll_intent(
         ui,
@@ -392,11 +390,9 @@ fn prepare_editor_scroll_frame<'a>(
         layout_resize_scroll_offset(ui, tab, view_id, scroll_id, content_style);
     let scroll_offset = layout_requested_scroll_offset
         .unwrap_or_else(|| resolved_scroll_offset_for_view(tab, view_id, previous_snapshot));
-    let canvas = tab
-        .layout
-        .view(view_id)
-        .map_or_default(|view| WrappedCanvas::for_view(view, content_style));
-    let scroll_offset = if content_style.text_edit.word_wrap && !canvas.scrolls_sideways {
+    let edit = &content_style.text_edit;
+    let canvas = WrappedCanvas::for_tile(tab, view_id, edit.word_wrap, edit.markdown.is_some());
+    let scroll_offset = if canvas.word_wrap && !canvas.scrolls_sideways {
         egui::vec2(0.0, scroll_offset.y)
     } else {
         scroll_offset
@@ -506,6 +502,8 @@ fn finish_editor_scroll_frame(
     content_size: egui::Vec2,
 ) {
     if let Some((buffer, view)) = tab.buffer_and_view_mut(view_id) {
+        let pane = output.inner_rect.width();
+        wide_canvas::record(view, frame.canvas, content_size.x, pane);
         publish_scroll_manager_metrics(view, output.inner_rect, frame.row_height, content_size);
         let had_pending_intents = !view.pending_intents.is_empty();
         if output.did_scroll {

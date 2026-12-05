@@ -577,6 +577,11 @@ impl EditorViewState {
         anchor_id
     }
 
+    /// Scrolls the view back to x = 0.
+    pub(crate) fn clear_horizontal_offset(&mut self) {
+        self.set_horizontal_pixel_offset(0.0);
+    }
+
     fn set_horizontal_pixel_offset(&mut self, offset_x: f32) {
         use crate::app::ui::scrolling::{Axis, naive_anchor_to_row, naive_row_to_anchor};
         self.scroll.apply_intent(

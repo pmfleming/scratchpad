@@ -13,12 +13,15 @@
 //! With Markdown off, or word wrap off, nothing here applies: the offset is
 //! 0 and the canvas is the pane's with word wrap on, as before.
 use crate::app::domain::{EditorViewState, ViewId, WorkspaceTab};
-use crate::app::ui::editor_content::{EditorContentOutcome, EditorContentStyle};
+use crate::app::ui::editor_content::EditorContentOutcome;
 use crate::app::ui::scrolling::ScrollAreaOutput;
 
 /// How one frame treats the sideways axis with word wrap on.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct WrappedCanvas {
+    /// Word wrap is on: the sideways offset is kept only while
+    /// [`Self::scrolls_sideways`].
+    pub(super) word_wrap: bool,
     /// Keep the sideways offset and show the horizontal scrollbar: the
     /// previous frame's canvas was wider than the pane.
     pub(super) scrolls_sideways: bool,
@@ -27,11 +30,30 @@ pub(super) struct WrappedCanvas {
 }
 
 impl WrappedCanvas {
-    /// This frame's treatment for `view`, from what its last frame drew.
-    pub(super) fn for_view(view: &EditorViewState, style: &EditorContentStyle<'_>) -> Self {
-        let scrolls_sideways = style.text_edit.word_wrap
-            && style.text_edit.markdown.is_some()
-            && view.wrapped_canvas_wide;
+    /// This frame's treatment for the tile's view. Only with word wrap and
+    /// Markdown both on does anything here apply; otherwise the view is not
+    /// looked up.
+    pub(super) fn for_tile(
+        tab: &WorkspaceTab,
+        view_id: ViewId,
+        word_wrap: bool,
+        markdown: bool,
+    ) -> Self {
+        let plain = Self {
+            word_wrap,
+            ..Self::default()
+        };
+        if !(word_wrap && markdown) {
+            return plain;
+        }
+        tab.layout
+            .view(view_id)
+            .map_or(plain, |view| plain.with_view(view))
+    }
+
+    /// The treatment for `view`, from what its last frame drew.
+    fn with_view(self, view: &EditorViewState) -> Self {
+        let scrolls_sideways = view.wrapped_canvas_wide;
         let kept_width = if scrolls_sideways && view.scroll.horizontal_px() > 0.0 {
             view.scroll.extent().max_line_width
         } else {
@@ -40,6 +62,7 @@ impl WrappedCanvas {
         Self {
             scrolls_sideways,
             kept_width,
+            ..self
         }
     }
 
@@ -63,22 +86,17 @@ impl WrappedCanvas {
 }
 
 /// Remembers whether this frame drew a word-wrapped canvas wider than the
-/// pane, for the next frame's [`WrappedCanvas::for_view`].
-pub(super) fn record(
-    tab: &mut WorkspaceTab,
-    view_id: ViewId,
-    word_wrap: bool,
-    width: f32,
-    pane: f32,
-) {
-    if let Some(view) = tab.layout.view_mut(view_id) {
-        view.wrapped_canvas_wide = word_wrap && width > pane + 0.5;
-    }
+/// pane, for the next frame's [`WrappedCanvas::for_tile`]. Called with the
+/// view the frame already holds: no lookup.
+pub(super) fn record(view: &mut EditorViewState, canvas: WrappedCanvas, width: f32, pane: f32) {
+    view.wrapped_canvas_wide = canvas.word_wrap && width > pane + 0.5;
 }
 
 #[cfg(test)]
 mod tests {
     use super::WrappedCanvas;
+    use crate::app::domain::tab::take_view_lookups;
+    use crate::app::domain::{BufferState, WorkspaceTab};
 
     #[test]
     fn the_canvas_widens_for_a_wide_table_and_is_kept_while_scrolled() {
@@ -89,7 +107,31 @@ mod tests {
         let kept = WrappedCanvas {
             scrolls_sideways: true,
             kept_width: 2400.0,
+            word_wrap: true,
         };
         assert_eq!(kept.content_width(2400.0, 1200.0, false), 2400.0);
+    }
+
+    /// With word wrap or Markdown off, nothing here applies and the frame
+    /// does not look its view up; with both on, it looks it up once.
+    #[test]
+    fn the_canvas_looks_its_view_up_only_with_word_wrap_and_markdown() {
+        let mut tab = WorkspaceTab::new(BufferState::new("a".into(), String::new(), None));
+        let view_id = tab.layout.active_view_id;
+        if let Some(view) = tab.layout.view_mut(view_id) {
+            view.wrapped_canvas_wide = true;
+        }
+        for (word_wrap, markdown, lookups, sideways) in [
+            (true, false, 0, false),
+            (false, true, 0, false),
+            (false, false, 0, false),
+            (true, true, 1, true),
+        ] {
+            take_view_lookups();
+            let canvas = WrappedCanvas::for_tile(&tab, view_id, word_wrap, markdown);
+            assert_eq!(take_view_lookups(), lookups, "{word_wrap} {markdown}");
+            assert_eq!(canvas.scrolls_sideways, sideways);
+            assert_eq!(canvas.word_wrap, word_wrap);
+        }
     }
 }

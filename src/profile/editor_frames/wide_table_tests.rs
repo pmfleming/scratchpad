@@ -392,3 +392,28 @@ fn each_view_decides_its_own_canvas() {
     assert_eq!(decisions.len(), 2);
     assert_ne!(decisions[0].0, decisions[1].0, "{decisions:?}");
 }
+
+/// Switching Markdown off while scrolled sideways over a wide table: the
+/// next frames show plain text at the pane's width, scrolled back to x = 0,
+/// and the view keeps no wide-canvas state; switching it on again starts
+/// from x = 0.
+#[test]
+fn switching_markdown_off_while_scrolled_sideways_resets_the_canvas() {
+    let _lock = metrics_lock();
+    let mut harness = wide_harness(true);
+    let _ = scroll_until_wide(&mut harness);
+    wheel(&mut harness, egui::vec2(-500.0, 0.0));
+    settle(&mut harness, 240);
+    assert!(canvas(&harness).x > 100.0);
+    let id = buffer(&harness).id;
+    harness.app_mut().set_buffer_markdown(id, false);
+    settle(&mut harness, 10);
+    let plain = canvas(&harness);
+    assert_eq!(plain.x, 0.0, "{plain:?}");
+    assert!(plain.is_pane_width(), "{plain:?}");
+    assert!(!view(&harness).wrapped_canvas_wide);
+    assert!(!table_in_slice(&harness));
+    harness.app_mut().set_buffer_markdown(id, true);
+    settle(&mut harness, 10);
+    assert_eq!(canvas(&harness).x, 0.0);
+}

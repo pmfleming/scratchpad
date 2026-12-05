@@ -11,6 +11,8 @@ pub(crate) mod summary;
 
 pub use buffers::WorkspaceTabBuffers;
 pub use layout_state::WorkspaceTabLayout;
+#[cfg(test)]
+pub(crate) use layout_state::take_view_lookups;
 
 #[derive(Clone)]
 pub struct WorkspaceTab {

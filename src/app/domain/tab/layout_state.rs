@@ -98,10 +98,12 @@ impl WorkspaceTabLayout {
 
     #[must_use]
     pub fn view(&self, view_id: ViewId) -> Option<&EditorViewState> {
+        count_view_lookup();
         self.views.iter().find(|view| view.id == view_id)
     }
 
     pub fn view_mut(&mut self, view_id: ViewId) -> Option<&mut EditorViewState> {
+        count_view_lookup();
         self.views.iter_mut().find(|view| view.id == view_id)
     }
 
@@ -189,4 +191,22 @@ impl WorkspaceTabLayout {
     pub fn into_parts(self) -> (Vec<EditorViewState>, PaneNode, ViewId) {
         (self.views, self.root_pane, self.active_view_id)
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static VIEW_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts one search of a tab's views by id, for tests of how many a frame
+/// makes; nothing outside tests.
+fn count_view_lookup() {
+    #[cfg(test)]
+    VIEW_LOOKUPS.with(|lookups| lookups.set(lookups.get() + 1));
+}
+
+/// View lookups on this thread since the last call.
+#[cfg(test)]
+pub(crate) fn take_view_lookups() -> usize {
+    VIEW_LOOKUPS.with(|lookups| lookups.replace(0))
 }
