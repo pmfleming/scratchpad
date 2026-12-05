@@ -7,7 +7,9 @@
 //! at the caps (40×8, 80×4, 100×3) with Markdown on and off, also idle (cache
 //! hits) and cold (first display), and keyboard input inside those tables
 //! (typing, typing in a column's widest cell, moving between cells, adding
-//! a row) and in a pipe block over the caps. One Criterion iteration is
+//! a row) and in a pipe block over the caps, and a table at the caps wider
+//! than the pane (idle, scrolling through it, sideways scrolling, typing in
+//! a cell, first display). One Criterion iteration is
 //! one frame, timed from input construction to tessellation
 //! (`scratchpad::profile::EditorFrameHarness`).
 //!
@@ -244,6 +246,21 @@ fn bench_table_input(c: &mut Criterion) {
     }
 }
 
+/// A table at the caps wider than the pane (word wrap on widens the
+/// canvas), Markdown on and off: idle (cache hits), wheel scrolling through
+/// it, sideways wheel scrolling, typing in a cell, and first display.
+fn bench_wide_table(c: &mut Criterion) {
+    for interaction in [
+        EditorFrameInteraction::Idle,
+        EditorFrameInteraction::Scroll,
+        EditorFrameInteraction::SidewaysScroll,
+        EditorFrameInteraction::TableTyping,
+        EditorFrameInteraction::Cold,
+    ] {
+        bench_fixtures(c, interaction, EditorFrameFixture::WIDE_TABLE.into_iter());
+    }
+}
+
 criterion_group!(
     benches,
     bench_scroll,
@@ -253,6 +270,7 @@ criterion_group!(
     bench_idle,
     bench_cold,
     bench_table_input,
+    bench_wide_table,
     write_report
 );
 criterion_main!(benches);

@@ -137,6 +137,11 @@ Caret movement:
 - `Page Up` / `Page Down`: move by a page.
 - Add `Shift` to movement keys to extend the selection.
 
+When the caret moves out of view, the editor scrolls just far enough to bring
+it back inside the pane, past the line numbers when they are shown. With word
+wrap off, moving to the start of a line scrolls back to the left edge, line
+numbers included.
+
 Mouse behavior:
 
 - Click: place the caret.
@@ -254,13 +259,23 @@ Only a strict table becomes a grid:
 - every row starts and ends with a pipe, with nothing before or after, and has
   the same number of cells;
 - outside fenced code, once the background pass has reached it;
-- at most 100 rows, 8 columns, 320 cells and 8 KiB of text;
-- no wider than the pane (with word wrap off, any width).
+- at most 100 rows, 8 columns, 320 cells and 8 KiB of text.
 
 Anything else is shown as plain text and edited as plain text: a grid hides its
 pipes, so it is only drawn when Scratchpad can also prove the rules below keep
 every row's cells; a ragged table, one over a limit or inside fenced code is
 left as you wrote it.
+
+A grid keeps its natural width. With word wrap on, a grid wider than the pane
+widens the editor while it is on screen (or within a couple of dozen lines of
+it): the horizontal scroll bar appears and the editor scrolls sideways, while
+ordinary text keeps wrapping at the pane's width, so paragraphs never reflow.
+The caret is scrolled into view when it moves into a cell off screen. While the
+editor is scrolled sideways it keeps its width, even after the table has
+scrolled out of view, so the view does not jump; it returns to the pane's width
+once you scroll back to the left edge, or when the caret moves to text left of
+the view that fits in the pane (Home at the start of a line, or in a first cell).
+With word wrap off, the editor scrolls sideways as it does for any long line.
 
 A click anywhere in a cell, including the empty space after its text, puts the
 caret in that cell; right-click and middle-click do the same before the menu or

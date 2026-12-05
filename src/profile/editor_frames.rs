@@ -130,6 +130,13 @@ impl EditorFrameFixture {
         Self::MarkdownTableOff(TableShape::Rows100Cols3),
     ];
 
+    /// A table at the caps wider than the pane (with word wrap on the
+    /// canvas widens), Markdown on and off.
+    pub const WIDE_TABLE: [Self; 2] = [
+        Self::MarkdownTable(TableShape::Wide40Cols8),
+        Self::MarkdownTableOff(TableShape::Wide40Cols8),
+    ];
+
     /// A pipe block over the caps (plain source), Markdown on and off.
     pub const TABLE_OVER_CAP: [Self; 2] = [
         Self::MarkdownTable(TableShape::OverCap),
@@ -201,6 +208,8 @@ pub enum EditorFrameInteraction {
     TableNavigation,
     /// Tab in the last cell of a table one row short of a cap, then undo.
     TableAddRow,
+    /// Sideways wheel scrolling over the editor, reversing every 8 frames.
+    SidewaysScroll,
 }
 
 impl EditorFrameInteraction {
@@ -225,6 +234,7 @@ impl EditorFrameInteraction {
             Self::TableTypingWidest => "editor_frame_table_typing_widest",
             Self::TableNavigation => "editor_frame_table_navigation",
             Self::TableAddRow => "editor_frame_table_add_row",
+            Self::SidewaysScroll => "editor_frame_sideways_scroll",
         }
     }
 }
@@ -415,6 +425,12 @@ impl EditorFrameHarness {
             EditorFrameInteraction::Idle => self
                 .frames
                 .run_event_to_tessellation_frame(|frames| frames.timed_input(PROFILE_SCREEN_SIZE)),
+            EditorFrameInteraction::SidewaysScroll => {
+                let pointer = self.editor_rect.center();
+                self.frames.run_event_to_tessellation_frame(|frames| {
+                    tables::sideways_input(frames, pointer, step)
+                })
+            }
             EditorFrameInteraction::Cold => {
                 tables::make_cold(&mut self.frames);
                 self.frames.run_event_to_tessellation_frame(|frames| {

@@ -1,14 +1,17 @@
 //! Grid-table fixtures for the editor frame benches: a Markdown document
 //! that opens with a table at the Phase 1 caps, visible at the top of the
-//! pane, then prose; and the preparation of cold (first-display) frames.
+//! pane, then prose; the preparation of cold (first-display) frames; and
+//! sideways wheel input for the table wider than the pane.
 use super::super::render::UiRenderFrameHarness;
 use super::super::support::{install_profile_tab, repeat_line_to_target_size};
 use crate::ScratchpadApp;
 use crate::app::domain::{BufferState, CursorRange, CursorRevealMode, WorkspaceTab};
+use eframe::egui;
 use std::fmt::Write as _;
 
-/// A table at the caps (at most 100 rows, 8 columns, 320 cells, 8 KiB), each
-/// as wide as the bench pane allows, so it is a grid and not plain source.
+/// A table at the caps (at most 100 rows, 8 columns, 320 cells, 8 KiB). Each
+/// is a grid, not plain source; all but [`Self::Wide40Cols8`] fit the bench
+/// pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TableShape {
     /// 40 rows of 8 columns (320 cells), about 5 KiB.
@@ -176,4 +179,29 @@ pub(super) fn make_cold(frames: &mut UiRenderFrameHarness) {
 /// The selection a caret at `index` makes.
 fn caret(index: usize) -> CursorRange {
     CursorRange::one(crate::app::domain::CharCursor::new(index))
+}
+
+/// A sideways wheel event over `pointer`: towards the end of the lines for
+/// 8 frames, then back for 8, so the view keeps moving inside the few
+/// hundred pixels a table at the caps is wider than the bench pane.
+pub(super) fn sideways_input(
+    frames: &UiRenderFrameHarness,
+    pointer: egui::Pos2,
+    step: usize,
+) -> egui::RawInput {
+    let direction = if (step / 8).is_multiple_of(2) {
+        -1.0
+    } else {
+        1.0
+    };
+    let mut input = frames.timed_input(super::super::render::PROFILE_SCREEN_SIZE);
+    input.events.push(egui::Event::PointerMoved(pointer));
+    input.events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        source: egui::MouseWheelSource::Unknown,
+        delta: egui::vec2(24.0 * direction, 0.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::default(),
+    });
+    input
 }

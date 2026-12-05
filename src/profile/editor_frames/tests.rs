@@ -304,3 +304,58 @@ fn table_input_fixtures_edit_inside_the_table() {
         }
     }
 }
+
+/// The wide-table fixture measures what it claims: with Markdown on the
+/// table (at the caps) is a grid wider than the pane, the canvas widens,
+/// and the sideways wheel scrolls; with Markdown off the canvas stays at
+/// the pane's width.
+#[test]
+fn the_wide_table_fixture_widens_the_canvas_and_scrolls_sideways() {
+    use super::canvas_support::Canvas;
+    let _guard = crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for fixture in EditorFrameFixture::WIDE_TABLE {
+        let (EditorFrameFixture::MarkdownTable(shape)
+        | EditorFrameFixture::MarkdownTableOff(shape)) = fixture
+        else {
+            continue;
+        };
+        let (rows, columns, _) = shape.dimensions();
+        assert!(
+            shape.table().len() <= 8 * 1024
+                && rows * columns <= crate::app::domain::markdown::MAX_TABLE_CELLS
+        );
+        for interaction in [
+            EditorFrameInteraction::Idle,
+            EditorFrameInteraction::Scroll,
+            EditorFrameInteraction::SidewaysScroll,
+            EditorFrameInteraction::TableTyping,
+            EditorFrameInteraction::Cold,
+        ] {
+            let mut harness = small(fixture, interaction);
+            let mut offsets = Vec::new();
+            for _ in 0..40 {
+                let _ = harness.run_frame();
+                offsets.push(active_view(harness.app()).scroll.horizontal_px());
+            }
+            let view = active_view(harness.app());
+            let tab = harness.app().tab_manager.active_tab().expect("tab");
+            let canvas = Canvas::of(view, tab.buffer_for_view(view.id).expect("buffer"));
+            let context = format!("{fixture:?} {interaction:?}: {canvas:?}");
+            if !fixture.markdown() {
+                assert!(canvas.is_pane_width() && canvas.x == 0.0, "{context}");
+                continue;
+            }
+            if interaction == EditorFrameInteraction::Scroll {
+                continue; // the wheel may have scrolled the table out of the slice
+            }
+            assert!(view.drawn_grids.is_some(), "{context}: a grid");
+            assert!(!canvas.is_pane_width(), "{context}: wider than the pane");
+            if interaction == EditorFrameInteraction::SidewaysScroll {
+                offsets.dedup();
+                assert!(offsets.len() > 30, "{context}: the view moves: {offsets:?}");
+            }
+        }
+    }
+}
