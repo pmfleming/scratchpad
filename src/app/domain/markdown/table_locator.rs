@@ -399,9 +399,17 @@ fn block_in_slice(slice: &SliceText<'_>, line: usize) -> Range<usize> {
 fn locate_block(lookup: &Lookup<'_>, block: Range<usize>) -> Option<GridTable> {
     let slice = &lookup.slice;
     let inside: Vec<&str> = block.clone().filter_map(|line| slice.line(line)).collect();
+    // The document's last line has no line feed after it.
+    let ends_document = block.end == lookup.line_count;
     let mut budget = Budget {
         rows: MAX_TABLE_ROWS.checked_sub(inside.len())?,
-        bytes: MAX_TABLE_BYTES.checked_sub(inside.iter().map(|line| line.len() + 1).sum())?,
+        bytes: MAX_TABLE_BYTES.checked_sub(
+            inside
+                .iter()
+                .map(|line| line.len() + 1)
+                .sum::<usize>()
+                .saturating_sub(usize::from(ends_document)),
+        )?,
     };
     if inside.iter().any(|line| GridRow::parse(line).is_none()) {
         return None;
@@ -426,7 +434,9 @@ fn locate_block(lookup: &Lookup<'_>, block: Range<usize>) -> Option<GridTable> {
         .chain(inside)
         .chain(below.iter().map(String::as_str))
         .collect();
-    GridTable::from_lines(block.start - above.len(), &lines)
+    let first_line = block.start - above.len();
+    let terminated = first_line + lines.len() < lookup.line_count;
+    GridTable::from_lines(first_line, &lines, terminated)
 }
 
 fn outside_fences(fences: &FenceIndex, table: &GridTable) -> bool {

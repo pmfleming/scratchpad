@@ -13,7 +13,8 @@ const TABLE: &str = "| A | B |\n|---|---|\n| a1 | b1 |\n| a2 | b2 |\n";
 
 fn table(text: &str) -> GridTable {
     let lines: Vec<&str> = text.split_terminator('\n').collect();
-    GridTable::from_lines(0, &lines).unwrap_or_else(|| panic!("a grid: {text:?}"))
+    GridTable::from_lines(0, &lines, text.ends_with('\n'))
+        .unwrap_or_else(|| panic!("a grid: {text:?}"))
 }
 
 fn target<'a>(table: &'a GridTable, text: &str, row: usize, column: usize) -> CommandTarget<'a> {
@@ -337,4 +338,34 @@ fn a_command_that_would_pass_a_cap_is_not_available() {
         InsertColumnLeft
     ));
     assert!(available(&table_of_bytes(MAX_TABLE_BYTES), DeleteColumn));
+}
+
+/// An unterminated last row has no line break to count: a table of exactly
+/// the cap is a grid, and a row or column that brings it to the cap fits.
+#[test]
+fn the_byte_cap_of_an_unterminated_table_counts_no_last_line_break() {
+    let unterminated = |bytes: usize| table_of_bytes(bytes + 1).trim_end().to_owned();
+    assert_eq!(
+        table(&unterminated(MAX_TABLE_BYTES)).bytes(),
+        MAX_TABLE_BYTES
+    );
+    let lines: Vec<&str> = vec!["| A | B |", "|---|---|", "| x | y |"];
+    assert!(GridTable::from_lines(0, &lines, false).is_some());
+    // Inserted after the last row: a line break and the row, 8 bytes.
+    assert!(available(
+        &unterminated(MAX_TABLE_BYTES - 8),
+        InsertRowBelow
+    ));
+    assert!(!available(
+        &unterminated(MAX_TABLE_BYTES - 7),
+        InsertRowBelow
+    ));
+    assert!(available(
+        &unterminated(MAX_TABLE_BYTES - 10),
+        InsertColumnRight
+    ));
+    assert!(!available(
+        &unterminated(MAX_TABLE_BYTES - 9),
+        InsertColumnLeft
+    ));
 }

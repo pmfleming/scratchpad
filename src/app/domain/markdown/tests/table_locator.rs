@@ -3,7 +3,7 @@
 use super::support::{metrics_guard, scan, store_document};
 use crate::app::capacity_metrics::capacity_metrics_snapshot;
 use crate::app::domain::markdown::{
-    DocumentFences, FenceIndexStatus, GridTable, MAX_TABLE_ROWS, SliceLines,
+    DocumentFences, FenceIndexStatus, GridTable, MAX_TABLE_BYTES, MAX_TABLE_ROWS, SliceLines,
 };
 use crate::app::domain::{CursorRange, TextDocument};
 use std::fmt::Write as _;
@@ -425,4 +425,86 @@ fn a_slice_past_the_last_line_changes_nothing() {
         Some(2..6)
     );
     assert_eq!(lookup(&mut fences, &document, lines).len(), 1);
+}
+
+/// `intro`, a blank line and a table of exactly `bytes` bytes with line
+/// ending `nl`, ending the document; its last row ends with `nl` when
+/// `terminated`. Body rows are at most 1,000 bytes, so an edit in one is
+/// classified for the fence index without a rescan.
+fn table_at_the_end(bytes: usize, nl: &str, terminated: bool) -> String {
+    const ROW: usize = 1000;
+    let ending = if terminated { nl } else { "" };
+    let mut table = format!("| A | B |{nl}|---|---|");
+    // Each body row: the line break before it, "| ", filler, " | y |".
+    let mut remaining = bytes - table.len() - ending.len();
+    while remaining > 0 {
+        let row = if remaining > ROW + 20 { ROW } else { remaining };
+        let filler = "x".repeat(row - nl.len() - 8);
+        let _ = write!(table, "{nl}| {filler} | y |");
+        remaining -= row;
+    }
+    table.push_str(ending);
+    assert_eq!(table.len(), bytes);
+    format!("intro{nl}{nl}{table}")
+}
+
+/// The document line of the table's last row.
+fn last_row(document: &TextDocument, terminated: bool) -> usize {
+    line_count(document) - 1 - usize::from(terminated)
+}
+
+/// The byte cap counts the line breaks a table has: none after a last row
+/// that ends the document unterminated. Exactly at the cap is a grid, one
+/// byte over is not, for LF, CRLF and an unterminated last row, whether the
+/// table is in the slice or read beyond it.
+#[test]
+fn the_byte_cap_counts_only_the_line_breaks_that_are_there() {
+    let _metrics = metrics_guard();
+    for nl in ["\n", "\r\n"] {
+        for terminated in [true, false] {
+            for (bytes, grid) in [(MAX_TABLE_BYTES, true), (MAX_TABLE_BYTES + 1, false)] {
+                let text = table_at_the_end(bytes, nl, terminated);
+                let mut document = TextDocument::new(text);
+                let context = format!("{bytes} bytes, {nl:?}, terminated {terminated}");
+                let last = last_row(&document, terminated);
+                for slice in [0..line_count(&document), 2..3, last..last + 1] {
+                    let mut fences = started(&mut document);
+                    let tables = lookup(&mut fences, &document, slice.clone());
+                    assert_eq!(tables.len(), usize::from(grid), "{context}, {slice:?}");
+                    if let Some(table) = tables.first() {
+                        assert_eq!(table.bytes(), bytes, "{context}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Typing in the last row of a table one byte under the cap updates that
+/// row alone: at the cap it is still a grid, one byte over it is not.
+#[test]
+fn typing_up_to_the_byte_cap_in_the_last_row() {
+    let _metrics = metrics_guard();
+    for nl in ["\n", "\r\n"] {
+        for terminated in [true, false] {
+            let text = table_at_the_end(MAX_TABLE_BYTES - 1, nl, terminated);
+            let mut document = TextDocument::new(text);
+            let mut fences = started(&mut document);
+            let lines = 0..line_count(&document);
+            assert_eq!(lookup(&mut fences, &document, lines.clone()).len(), 1);
+            let row = last_row(&document, terminated);
+            let at = document.piece_tree().line_lookup(row).0 + 3;
+            for (typed, grid) in [(1, true), (2, false)] {
+                document.insert_direct(at, "x");
+                fences.catch_up(&mut document);
+                assert!(!fences.index().needs_scan(), "classified without a rescan");
+                let tables = lookup(&mut fences, &document, lines.clone());
+                let context = format!("{nl:?}, terminated {terminated}, {typed} typed");
+                assert_eq!(tables.len(), usize::from(grid), "{context}");
+                if let Some(table) = tables.first() {
+                    assert_eq!(table.bytes(), MAX_TABLE_BYTES, "{context}");
+                }
+            }
+        }
+    }
 }

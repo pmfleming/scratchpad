@@ -83,7 +83,10 @@ impl GridRow {
             .position(|cell| cell.chars.start <= column && column <= cell.chars.end)
     }
 
-    /// Bytes of the line, its line break counted as one byte (two for CRLF).
+    /// Bytes of the line and its line break (one byte, two for CRLF). The
+    /// table takes one off for a last row that ends the document without a
+    /// line feed; edits that change that change the line count, which the
+    /// locator answers by reading the table again.
     fn bytes(&self) -> usize {
         self.text.len() + usize::from(self.crlf) + 1
     }
@@ -109,10 +112,12 @@ pub struct GridTable {
 
 impl GridTable {
     /// The table in `lines` (each without its `\n`) starting at document
-    /// line `first_line`, if those lines make a grid table.
+    /// line `first_line`, if those lines make a grid table. `terminated`:
+    /// the last line has a line feed after it (it does not end the document).
     pub(in crate::app::domain::markdown) fn from_lines(
         first_line: usize,
         lines: &[&str],
+        terminated: bool,
     ) -> Option<Self> {
         capacity_metrics::record_markdown_parse_lines(lines.len());
         if !(2..=MAX_TABLE_ROWS).contains(&lines.len()) {
@@ -125,7 +130,11 @@ impl GridTable {
         let columns = rows.first()?.cells.len();
         let table = Self {
             first_line,
-            bytes: rows.iter().map(GridRow::bytes).sum(),
+            bytes: rows
+                .iter()
+                .map(GridRow::bytes)
+                .sum::<usize>()
+                .saturating_sub(usize::from(!terminated)),
             rows,
             columns,
         };
