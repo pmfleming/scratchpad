@@ -1,3 +1,6 @@
+mod table;
+
+use super::super::table_input::{TableInput, TableOutcome};
 use super::super::{CursorRange, cursor, editing, select_all_cursor};
 use super::KeyboardInputRequest;
 use crate::app::domain::{BufferState, EditorViewState, ImePreeditState, PieceSource};
@@ -42,13 +45,23 @@ pub(super) fn handle_keyboard_events(
     view: &mut EditorViewState,
     request: KeyboardInputRequest<'_>,
 ) -> bool {
+    let mut fences = request
+        .table
+        .and_then(|context| Some((context.fences.try_borrow_mut().ok()?, context.drawn)));
+    let revision = buffer.document_revision();
+    let tables = fences
+        .as_mut()
+        .map(|(fences, drawn)| TableInput::new(fences, drawn, revision));
     handle_keyboard_events_with(
         ui,
         buffer,
         view,
-        IndentationInput {
-            style: request.indentation_style,
-            width: request.indentation_width,
+        KeyboardPass {
+            indentation: IndentationInput {
+                style: request.indentation_style,
+                width: request.indentation_width,
+            },
+            tables,
         },
         |key_event, buffer, cursor, preferred_cursor_x| {
             cursor::apply_cursor_movement(cursor::CursorMovementRequest {
@@ -68,11 +81,18 @@ pub(super) fn handle_keyboard_events(
     )
 }
 
+/// What one keyboard pass carries besides its events.
+struct KeyboardPass<'t> {
+    indentation: IndentationInput,
+    /// Table rules, with Markdown on and a grid drawn this frame.
+    tables: Option<TableInput<'t>>,
+}
+
 fn handle_keyboard_events_with(
     ui: &mut egui::Ui,
     buffer: &mut BufferState,
     view: &mut EditorViewState,
-    indentation: IndentationInput,
+    mut pass: KeyboardPass<'_>,
     mut handle_movement_event: impl FnMut(
         PressedKeyEvent,
         &mut BufferState,
@@ -83,12 +103,20 @@ fn handle_keyboard_events_with(
     let events = relevant_input_events(ui, view);
     let context = KeyboardInputContext {
         total_chars: buffer.current_file_length().chars,
-        indentation,
+        indentation: pass.indentation,
     };
     let mut changed = false;
+    let mut deferring = false;
 
     for raw in events {
-        if buffer.is_preparing_text() {
+        // Table rules never act on a grid laid out before another edit of
+        // this frame: the rest of the frame's events wait for the next one.
+        deferring = deferring
+            || pass
+                .tables
+                .as_mut()
+                .is_some_and(|tables| tables.must_defer(buffer, view));
+        if deferring || buffer.is_preparing_text() {
             view.deferred_editor_events.push(raw);
             continue;
         }
@@ -96,12 +124,18 @@ fn handle_keyboard_events_with(
             continue;
         };
         let scrubber_visibility = scrubber_visibility_for_event(&event);
-        changed |= handle_relevant_input_event(
+        let outcome = pass.tables.as_mut().map_or(TableOutcome::Plain, |tables| {
+            table::dispatch(&event, tables, buffer, view)
+        });
+        changed |= finish_event(
             ui,
             event,
-            buffer,
-            view,
-            context,
+            outcome,
+            EventTarget {
+                buffer,
+                view,
+                context,
+            },
             &mut handle_movement_event,
         );
         if let Some(show) = scrubber_visibility {
@@ -113,8 +147,49 @@ fn handle_keyboard_events_with(
             });
         }
     }
+    if deferring {
+        ui.ctx().request_repaint();
+    }
 
     changed
+}
+
+struct EventTarget<'a> {
+    buffer: &'a mut BufferState,
+    view: &'a mut EditorViewState,
+    context: KeyboardInputContext,
+}
+
+/// The plain handling of an event table rules did not take, or plain
+/// movement from the caret they left the table at.
+fn finish_event(
+    ui: &mut egui::Ui,
+    event: RelevantInputEvent,
+    outcome: TableOutcome,
+    target: EventTarget<'_>,
+    handle_movement_event: &mut impl FnMut(
+        PressedKeyEvent,
+        &mut BufferState,
+        &CursorRange,
+        Option<f32>,
+    ) -> Option<cursor::CursorMovementResult>,
+) -> bool {
+    let EventTarget {
+        buffer,
+        view,
+        context,
+    } = target;
+    match (outcome, event) {
+        (TableOutcome::Done { changed }, _) => changed,
+        (TableOutcome::PlainFrom(from), RelevantInputEvent::Key(key_event)) => {
+            let movement = handle_movement_event(key_event, buffer, &from, None);
+            apply_cursor_update(view, buffer, movement)
+        }
+        (TableOutcome::PlainFrom(_), _) => false,
+        (TableOutcome::Plain, event) => {
+            handle_relevant_input_event(ui, event, buffer, view, context, handle_movement_event)
+        }
+    }
 }
 
 fn scrubber_visibility_for_event(event: &RelevantInputEvent) -> Option<bool> {

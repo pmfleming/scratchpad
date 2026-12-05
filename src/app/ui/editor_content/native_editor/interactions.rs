@@ -29,6 +29,8 @@ pub(super) struct KeyboardInputRequest<'a> {
     pub(super) display_map: Option<&'a DisplayTextMap>,
     pub(super) indentation_style: IndentationStyle,
     pub(super) indentation_width: u8,
+    /// With Markdown on and a grid drawn: what table rules need.
+    pub(super) table: Option<super::table_input::TableContext<'a>>,
 }
 
 pub(super) fn handle_mouse_interaction(

@@ -13,6 +13,7 @@
 //!
 //! [`DocumentSnapshot`]: crate::app::domain::DocumentSnapshot
 
+mod cell_edit;
 mod document_fences;
 mod fence_edit;
 mod fence_index;
@@ -22,6 +23,7 @@ mod line;
 mod table;
 mod table_locator;
 
+pub use cell_edit::cell_content;
 pub use document_fences::{DocumentFences, FenceCatchUp};
 pub use fence_edit::{EDIT_INSERTED_BYTES, EDIT_LINE_PROBE_CHARS, EditedSpan, FenceEdit};
 pub use fence_index::{FenceEntry, FenceIndex, FenceIndexStatus, FenceLayoutKey, FenceState};

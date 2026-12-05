@@ -234,6 +234,73 @@ impl Ed {
     pub(super) fn parts(&self) -> Option<Arc<PartedLayout>> {
         self.view.layout_cache.newest_parts().cloned()
     }
+
+    /// The document's text.
+    pub(super) fn text(&self) -> String {
+        self.buffer.document().piece_tree().extract_text()
+    }
+
+    /// One frame with `events`, then one settling frame.
+    pub(super) fn send(&mut self, events: Vec<egui::Event>) -> Frame {
+        let _ = self.frame(events);
+        self.frame(Vec::new())
+    }
+
+    /// Presses each key (no modifiers), one frame each.
+    pub(super) fn press(&mut self, keys: &[egui::Key]) {
+        for key in keys {
+            let _ = self.send(vec![key_event(*key, egui::Modifiers::NONE)]);
+        }
+    }
+
+    pub(super) fn press_with(&mut self, key: egui::Key, modifiers: egui::Modifiers) {
+        let _ = self.send(vec![key_event(key, modifiers)]);
+    }
+
+    pub(super) fn caret_at(&mut self, index: usize) {
+        self.set_cursor(CursorRange::one(crate::app::domain::CharCursor::new(index)));
+    }
+
+    /// Undo steps recorded so far.
+    pub(super) fn undo_depth(&self) -> usize {
+        self.buffer.document().operation_undo_depth()
+    }
+}
+
+/// A key press.
+pub(super) fn key_event(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+/// Document char ranges of the cells (between the pipes) of line `line` of
+/// `text`, which must be a strict table row.
+pub(super) fn cells(text: &str, line: usize) -> Vec<std::ops::Range<usize>> {
+    let start: usize = text
+        .split('\n')
+        .take(line)
+        .map(|line| line.chars().count() + 1)
+        .sum();
+    let row = text.split('\n').nth(line).unwrap();
+    crate::app::domain::markdown::GridRow::parse(row)
+        .unwrap()
+        .cells()
+        .iter()
+        .map(|cell| start + cell.chars.start..start + cell.chars.end)
+        .collect()
+}
+
+/// Document char where line `line` of `text` starts.
+pub(super) fn line_start(text: &str, line: usize) -> usize {
+    text.split('\n')
+        .take(line)
+        .map(|line| line.chars().count() + 1)
+        .sum()
 }
 
 fn editor_options<'a>(

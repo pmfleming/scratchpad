@@ -28,7 +28,8 @@ pub struct GridRow {
 impl GridRow {
     /// The row in `line` (without its `\n`), if it is a strict row: a pipe
     /// first and last, with nothing around them, and at least one cell.
-    pub(super) fn parse(line: &str) -> Option<Self> {
+    #[must_use]
+    pub fn parse(line: &str) -> Option<Self> {
         let (text, crlf) = match line.strip_suffix('\r') {
             Some(text) => (text, true),
             None => (line, false),

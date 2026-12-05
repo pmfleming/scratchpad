@@ -74,6 +74,39 @@ pub(super) fn find_word_boundary_right(piece_tree: &PieceTreeLite, index: usize)
     scan_right_while(piece_tree, pos, total, CharClass::Whitespace)
 }
 
+/// [`find_word_boundary_left`] over the chars of one line, from char `index`.
+pub(super) fn word_left_in(chars: &[char], index: usize) -> usize {
+    let class_before = |pos: usize| classify(chars[pos - 1]);
+    let mut pos = index.min(chars.len());
+    while pos > 0 && class_before(pos) == CharClass::Whitespace {
+        pos -= 1;
+    }
+    if pos == 0 {
+        return 0;
+    }
+    let class = class_before(pos);
+    while pos > 0 && class_before(pos) == class {
+        pos -= 1;
+    }
+    pos
+}
+
+/// [`find_word_boundary_right`] over the chars of one line, from char `index`.
+pub(super) fn word_right_in(chars: &[char], index: usize) -> usize {
+    let mut pos = index.min(chars.len());
+    if pos >= chars.len() {
+        return chars.len();
+    }
+    let class = classify(chars[pos]);
+    while pos < chars.len() && classify(chars[pos]) == class {
+        pos += 1;
+    }
+    while pos < chars.len() && classify(chars[pos]) == CharClass::Whitespace {
+        pos += 1;
+    }
+    pos
+}
+
 /// Find the start of the word surrounding `index` (for double-click selection).
 pub(super) fn word_start(piece_tree: &PieceTreeLite, index: usize) -> usize {
     let pos = index.min(piece_tree.len_chars());
@@ -142,6 +175,32 @@ mod tests {
 
         assert_eq!(word_start(&tree, 8), 6);
         assert_eq!(word_end(&tree, 6), 9);
+    }
+
+    #[test]
+    fn line_boundaries_match_the_document_boundaries() {
+        for text in [
+            "alpha  beta",
+            "foo_bar baz",
+            "alpha..beta",
+            "naive α42 beta",
+            "| a\\|b |",
+        ] {
+            let tree = tree(text);
+            let chars: Vec<char> = text.chars().collect();
+            for index in 0..=chars.len() {
+                assert_eq!(
+                    super::word_left_in(&chars, index),
+                    find_word_boundary_left(&tree, index),
+                    "{text:?} left of {index}"
+                );
+                assert_eq!(
+                    super::word_right_in(&chars, index),
+                    find_word_boundary_right(&tree, index),
+                    "{text:?} right of {index}"
+                );
+            }
+        }
     }
 
     #[test]

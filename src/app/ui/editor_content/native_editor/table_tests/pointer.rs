@@ -160,12 +160,16 @@ fn a_double_click_selects_a_word_without_crossing_a_pipe() {
         let alpha = grid.index("alpha");
         let x = grid.left(alpha + 2);
         assert_eq!(double(&mut grid, alpha, x), alpha..alpha + 5, "a word");
-        let rule = grid.index("|---|---|---|") + 2;
+        // The delimiter row is hidden: a double click there selects in the
+        // row below (the point is in its lower half), never in the rule.
+        let rule_line = grid.index("|---|---|---|");
+        let rule = rule_line + 2;
         let x = grid.left(rule);
         let selected = double(&mut grid, rule, x);
+        let cell = alpha - 1..alpha + 6; // " alpha "
         assert!(
-            selected.start >= rule - 1 && selected.end <= rule + 2,
-            "{selected:?}"
+            cell.start <= selected.start && selected.end <= cell.end && selected.start > rule_line,
+            "ppp={scale}: {selected:?} is not in the cell below"
         );
         let empty = grid.index("|| z") + 1;
         let x = f32::midpoint(grid.right(empty - 1), grid.left(empty));

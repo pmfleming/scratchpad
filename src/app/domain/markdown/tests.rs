@@ -1,3 +1,4 @@
+mod cell_edit;
 mod edit_log;
 mod index;
 mod line;

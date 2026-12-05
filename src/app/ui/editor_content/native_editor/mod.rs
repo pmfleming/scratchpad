@@ -8,6 +8,7 @@ mod layout;
 mod markdown_off_goldens;
 mod painting;
 mod primary_selection;
+mod table_input;
 #[cfg(test)]
 mod table_tests;
 #[cfg(test)]
@@ -455,6 +456,12 @@ fn handle_focused_keyboard_input(
                 display_map: request.display_map,
                 indentation_style: request.options.indentation_style,
                 indentation_width: request.options.indentation_width,
+                table: request.options.markdown.and_then(|markdown| {
+                    Some(table_input::TableContext {
+                        fences: markdown.fences,
+                        drawn: request.tables?,
+                    })
+                }),
             },
         )
 }
