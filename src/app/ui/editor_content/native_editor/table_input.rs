@@ -249,8 +249,9 @@ impl<'a> TableInput<'a> {
 
     /// Whether the rest of this pass's events must wait for the next frame:
     /// an edit table rules did not make changed the text since the grid was
-    /// laid out, and the caret is in a pipe table the locator proves. The
-    /// next frame lays it out again first, so no rule acts on a stale grid.
+    /// laid out, and the caret is in a pipe table the locator proves, or on
+    /// a line the layout drew as a grid. The next frame lays it out again
+    /// first, so no rule acts on a stale grid.
     pub(super) fn must_defer(&mut self, buffer: &mut BufferState, view: &EditorViewState) -> bool {
         if buffer.document_revision() == self.accepted_revision {
             return false;
@@ -260,10 +261,21 @@ impl<'a> TableInput<'a> {
         };
         self.fences.catch_up(buffer.document_mut());
         let tree = buffer.document().piece_tree();
-        tree.try_line_index_at_offset(cursor.primary.index)
-            .ok()
-            .and_then(|line| self.fences.table_at_line(tree, line))
-            .is_some()
+        let Ok(line) = tree.try_line_index_at_offset(cursor.primary.index) else {
+            return false;
+        };
+        self.drawn_at(line).is_some() || self.fences.table_at_line(tree, line).is_some()
+    }
+
+    /// The header line of the drawn grid that covers document line `line`.
+    fn drawn_at(&self, line: usize) -> Option<usize> {
+        self.drawn
+            .tables
+            .iter()
+            .find(|geometry| {
+                (geometry.first_line..geometry.first_line + geometry.table_rows).contains(&line)
+            })
+            .map(|geometry| geometry.first_line)
     }
 
     /// Applies `action` if table rules govern the view's caret.
@@ -276,7 +288,12 @@ impl<'a> TableInput<'a> {
         let caret = match self.locate(buffer, view) {
             Located::Cell(caret) => caret,
             Located::Plain => return TableOutcome::Plain,
-            Located::Unavailable => return TableOutcome::Unavailable,
+            Located::Unavailable => {
+                // The drawing cannot be trusted: lay the slice out again.
+                view.layout_cache.clear();
+                view.drawn_grids = None;
+                return TableOutcome::Unavailable;
+            }
         };
         let outcome = match action {
             TableAction::Insert { text, source } => {
@@ -311,17 +328,14 @@ impl<'a> TableInput<'a> {
         let Ok(line) = tree.try_line_index_at_offset(cursor.primary.index) else {
             return Located::Unavailable;
         };
-        let Some(table) = self.fences.table_at_line(tree, line) else {
-            return Located::Plain;
+        let drawn = self.drawn_at(line);
+        let table = match self.fences.table_at_line(tree, line) {
+            Some(table) if drawn == Some(table.first_line()) => table,
+            // Drawn as a grid, but not proven now (the locator evicted the
+            // table and cannot read it again): never plain text.
+            _ if drawn.is_some() => return Located::Unavailable,
+            _ => return Located::Plain,
         };
-        let drawn = self
-            .drawn
-            .tables
-            .iter()
-            .any(|geometry| geometry.first_line == table.first_line());
-        if !drawn {
-            return Located::Plain;
-        }
         let Some(line_start) = try_line_start(tree, line) else {
             return Located::Unavailable;
         };

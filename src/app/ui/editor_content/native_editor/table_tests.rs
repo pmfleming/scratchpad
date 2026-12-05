@@ -7,6 +7,7 @@ mod command_random;
 mod commands;
 mod edits;
 mod entry;
+mod eviction;
 mod fallthrough;
 mod geometry;
 mod keys;
