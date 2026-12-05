@@ -5,7 +5,9 @@
 //! store-backed Markdown file with Markdown on and, for the overhead, the
 //! same two texts with Markdown off, and a document opening with a grid table
 //! at the caps (40×8, 80×4, 100×3) with Markdown on and off, also idle (cache
-//! hits) and cold (first display). One Criterion iteration is
+//! hits) and cold (first display), and keyboard input inside those tables
+//! (typing, typing in a column's widest cell, moving between cells, adding
+//! a row) and in a pipe block over the caps. One Criterion iteration is
 //! one frame, timed from input construction to tessellation
 //! (`scratchpad::profile::EditorFrameHarness`).
 //!
@@ -219,6 +221,29 @@ fn bench_cold(c: &mut Criterion) {
     );
 }
 
+/// Keyboard input inside the grid tables: typing in a narrow cell (on and
+/// off, and in a pipe block over the caps), typing in a column's widest
+/// cell, moving between cells, and adding a row.
+fn bench_table_input(c: &mut Criterion) {
+    let markdown_on = EditorFrameFixture::TABLES
+        .into_iter()
+        .filter(|fixture| fixture.markdown());
+    bench_fixtures(
+        c,
+        EditorFrameInteraction::TableTyping,
+        EditorFrameFixture::TABLES
+            .into_iter()
+            .chain(EditorFrameFixture::TABLE_OVER_CAP),
+    );
+    for interaction in [
+        EditorFrameInteraction::TableTypingWidest,
+        EditorFrameInteraction::TableNavigation,
+        EditorFrameInteraction::TableAddRow,
+    ] {
+        bench_fixtures(c, interaction, markdown_on.clone());
+    }
+}
+
 criterion_group!(
     benches,
     bench_scroll,
@@ -227,6 +252,7 @@ criterion_group!(
     bench_resize,
     bench_idle,
     bench_cold,
+    bench_table_input,
     write_report
 );
 criterion_main!(benches);

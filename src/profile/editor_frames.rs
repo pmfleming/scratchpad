@@ -130,6 +130,12 @@ impl EditorFrameFixture {
         Self::MarkdownTableOff(TableShape::Rows100Cols3),
     ];
 
+    /// A pipe block over the caps (plain source), Markdown on and off.
+    pub const TABLE_OVER_CAP: [Self; 2] = [
+        Self::MarkdownTable(TableShape::OverCap),
+        Self::MarkdownTableOff(TableShape::OverCap),
+    ];
+
     /// Whether the fixture switches Markdown on.
     #[must_use]
     pub fn markdown(self) -> bool {
@@ -187,6 +193,14 @@ pub enum EditorFrameInteraction {
     /// First display: before each frame (untimed) every layout, width and
     /// locator cache is emptied and egui drops its cached galleys.
     Cold,
+    /// Typing and Backspace in a table cell narrower than its column.
+    TableTyping,
+    /// Typing and Backspace at the end of a column's widest cell.
+    TableTypingWidest,
+    /// Tab, Shift+Tab, Enter and Up between table cells.
+    TableNavigation,
+    /// Tab in the last cell of a table one row short of a cap, then undo.
+    TableAddRow,
 }
 
 impl EditorFrameInteraction {
@@ -207,6 +221,10 @@ impl EditorFrameInteraction {
             Self::Resize => "editor_frame_resize",
             Self::Idle => "editor_frame_idle",
             Self::Cold => "editor_frame_cold",
+            Self::TableTyping => "editor_frame_table_typing",
+            Self::TableTypingWidest => "editor_frame_table_typing_widest",
+            Self::TableNavigation => "editor_frame_table_navigation",
+            Self::TableAddRow => "editor_frame_table_add_row",
         }
     }
 }
@@ -304,7 +322,11 @@ impl EditorFrameHarness {
         if let EditorFrameFixture::MarkdownTable(shape)
         | EditorFrameFixture::MarkdownTableOff(shape) = workload.fixture
         {
-            tables::place_caret_below(harness.app_mut(), shape);
+            if table_input::is_table_input(workload.interaction) {
+                table_input::place_caret(harness.app_mut(), shape, workload.interaction);
+            } else {
+                tables::place_caret_below(harness.app_mut(), shape);
+            }
             harness.warm_up(SETTLE_FRAMES);
         }
         harness
@@ -399,6 +421,9 @@ impl EditorFrameHarness {
                     frames.timed_input(PROFILE_SCREEN_SIZE)
                 })
             }
+            interaction => self.frames.run_event_to_tessellation_frame(|frames| {
+                table_input::input(frames, interaction, step)
+            }),
         }
     }
 
@@ -601,6 +626,7 @@ pub fn assert_no_markdown_work(
     );
 }
 
+mod table_input;
 mod tables;
 pub use tables::{TableShape, table_document};
 

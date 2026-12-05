@@ -237,3 +237,70 @@ fn table_fixtures_draw_a_grid_at_the_caps() {
         }
     }
 }
+
+/// The table input benches measure what they claim: typing in the short cell
+/// edits the table without moving a column, typing in the widest cell moves
+/// columns, navigation edits nothing, adding a row grows the table to its
+/// cap and undo shrinks it again, and the pipe block over the caps stays
+/// plain source.
+#[test]
+fn table_input_fixtures_edit_inside_the_table() {
+    use super::TableShape;
+    let _guard = crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let shape = TableShape::Rows40Cols8;
+    let fixture = EditorFrameFixture::MarkdownTable(shape);
+    let state = |harness: &EditorFrameHarness| {
+        let view = active_view(harness.app());
+        let parts = view.layout_cache.newest_parts().cloned();
+        let tab = harness.app().tab_manager.active_tab().expect("tab");
+        let buffer = tab.active_buffer();
+        (
+            buffer.document_revision(),
+            parts.map(|parts| (parts.tables[0].pipe_x.clone(), parts.tables[0].table_rows)),
+        )
+    };
+    for (interaction, edits, columns_move) in [
+        (EditorFrameInteraction::TableTyping, true, false),
+        (EditorFrameInteraction::TableTypingWidest, true, true),
+        (EditorFrameInteraction::TableNavigation, false, false),
+    ] {
+        let mut harness = small(fixture, interaction);
+        let (mut revision, first) = state(&harness);
+        let first = first.expect("a grid");
+        let mut moved = false;
+        for frame in 0..10 {
+            let _ = harness.run_frame();
+            let (next, grid) = state(&harness);
+            let grid = grid.unwrap_or_else(|| panic!("{interaction:?} {frame}: a grid"));
+            assert_eq!(next != revision, edits, "{interaction:?} frame {frame}");
+            moved |= grid.0 != first.0;
+            revision = next;
+        }
+        assert_eq!(moved, columns_move, "{interaction:?}: columns moved");
+    }
+    let (rows, _, _) = shape.dimensions();
+    let mut harness = small(fixture, EditorFrameInteraction::TableAddRow);
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        let _ = harness.run_frame();
+        seen.push(state(&harness).1.expect("a grid").1);
+    }
+    assert!(
+        seen.contains(&rows) && seen.contains(&(rows - 1)),
+        "{seen:?}"
+    );
+    assert!(seen.windows(2).all(|pair| pair[0] != pair[1]), "{seen:?}");
+    for fixture in EditorFrameFixture::TABLE_OVER_CAP {
+        let mut harness = small(fixture, EditorFrameInteraction::TableTyping);
+        let (mut revision, _) = state(&harness);
+        for _ in 0..4 {
+            let _ = harness.run_frame();
+            let (next, grid) = state(&harness);
+            assert!(grid.is_none(), "{fixture:?}: plain source");
+            assert_ne!(next, revision, "{fixture:?}: typing edits");
+            revision = next;
+        }
+    }
+}

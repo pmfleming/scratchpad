@@ -17,6 +17,9 @@ pub enum TableShape {
     Rows80Cols4,
     /// 100 rows of 3 columns, about 7.5 KiB.
     Rows100Cols3,
+    /// 120 rows of 4 columns, over the row, cell and byte caps: a pipe block
+    /// shown as plain source.
+    OverCap,
 }
 
 impl TableShape {
@@ -29,6 +32,7 @@ impl TableShape {
             Self::Rows40Cols8 => (40, 8, 14),
             Self::Rows80Cols4 => (80, 4, 22),
             Self::Rows100Cols3 => (100, 3, 24),
+            Self::OverCap => (120, 4, 18),
         }
     }
 
@@ -41,10 +45,14 @@ impl TableShape {
             (Self::Rows40Cols8, false) => "markdown_table_40x8_off",
             (Self::Rows80Cols4, false) => "markdown_table_80x4_off",
             (Self::Rows100Cols3, false) => "markdown_table_100x3_off",
+            (Self::OverCap, true) => "markdown_table_overcap",
+            (Self::OverCap, false) => "markdown_table_overcap_off",
         }
     }
 
-    /// The table: a header, a delimiter and body rows of unique cells.
+    /// The table: a header, a delimiter and body rows of unique cells, but for
+    /// the first cell of [`SHORT_ROW`] (one letter, narrower than its column)
+    /// and of [`WIDEST_ROW`] (the widest of its column).
     #[must_use]
     pub fn table(self) -> String {
         let (rows, columns, cell_chars) = self.dimensions();
@@ -52,10 +60,11 @@ impl TableShape {
         for row in 0..rows {
             table.push('|');
             for column in 0..columns {
-                let cell = if row == 1 {
-                    "-".repeat(cell_chars)
-                } else {
-                    cell_text(row, column, cell_chars)
+                let cell = match (row, column) {
+                    (1, _) => "-".repeat(cell_chars),
+                    (SHORT_ROW, 0) => " a ".to_owned(),
+                    (WIDEST_ROW, 0) => cell_text(row, column, cell_chars + 3),
+                    _ => cell_text(row, column, cell_chars),
                 };
                 let _ = write!(table, "{cell}|");
             }
@@ -70,6 +79,13 @@ impl TableShape {
         LEAD_LINES + self.dimensions().0 + 1
     }
 }
+
+/// The body row whose first cell is one letter.
+pub(super) const SHORT_ROW: usize = 2;
+/// The body row whose first cell is the widest of its column.
+pub(super) const WIDEST_ROW: usize = 3;
+/// Document line of the table's header row.
+pub(super) const TABLE_LINE: usize = LEAD_LINES;
 
 const LEAD: &str = "Notes before the table, on one line.\n\n";
 const LEAD_LINES: usize = 2;
