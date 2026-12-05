@@ -631,4 +631,8 @@ mod tables;
 pub use tables::{TableShape, table_document};
 
 #[cfg(test)]
+mod canvas_support;
+#[cfg(test)]
+mod canvas_tests;
+#[cfg(test)]
 mod tests;

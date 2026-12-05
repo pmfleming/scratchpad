@@ -58,7 +58,7 @@ pub(crate) fn render_editor_content(
                         ui.separator();
                     }
 
-                    render_editor_body(ui, buffer, view, &style)
+                    render_editor_body(ui, buffer, view, &style, content_rect.left())
                 })
                 .inner
             })
@@ -79,11 +79,14 @@ fn editor_content_margin(gutter: i8, show_line_numbers: bool) -> egui::Margin {
     }
 }
 
+/// `content_left` is the screen x of the scroll content's left edge (where
+/// the gutter starts); it moves with the sideways scroll offset.
 fn render_editor_body(
     ui: &mut egui::Ui,
     buffer: &mut BufferState,
     view: &mut EditorViewState,
     style: &EditorContentStyle<'_>,
+    content_left: f32,
 ) -> native_editor::EditorWidgetOutcome {
     let body_rect = ui.available_rect_before_wrap();
     render_editor_text_edit(
@@ -91,20 +94,24 @@ fn render_editor_body(
         buffer,
         view,
         style.text_edit,
-        body_viewport(style.viewport, ui.clip_rect(), body_rect),
+        body_viewport(style.viewport, content_left, body_rect),
     )
 }
 
+/// The text lane: the pane's width less what precedes the body in the
+/// content (the gutter and padding). It is measured from the content's own
+/// left edge, not from what is visible, so scrolling sideways (which moves
+/// the gutter out of view) never changes the lane's width, and with it the
+/// wrap width.
 fn body_viewport(
     viewport: Option<egui::Rect>,
-    clip_rect: egui::Rect,
+    content_left: f32,
     body_rect: egui::Rect,
 ) -> Option<egui::Rect> {
     viewport.map(|viewport| {
         let viewport_width = viewport.width().max(0.0);
         let viewport_height = viewport.height().max(0.0);
-        let leading_content_width =
-            (body_rect.left() - clip_rect.left()).clamp(0.0, viewport_width);
+        let leading_content_width = (body_rect.left() - content_left).clamp(0.0, viewport_width);
         let body_width = (viewport_width - leading_content_width).max(1.0);
         egui::Rect::from_min_size(viewport.min, egui::vec2(body_width, viewport_height))
     })
@@ -154,38 +161,47 @@ mod tests {
     }
 
     #[test]
-    fn body_viewport_is_the_visible_text_lane_after_the_gutter() {
+    fn body_viewport_is_the_text_lane_after_the_gutter() {
         let rect = |x: f32, y: f32, w: f32, h: f32| {
             egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h))
         };
-        // (viewport, clip rect, body rect, expected width, expected height)
-        for (viewport, clip_rect, body_rect, width, height) in [
-            // The gutter narrows the visible lane.
+        // (viewport, content left, body rect, expected width, expected height)
+        for (viewport, content_left, body_rect, width, height) in [
+            // The gutter narrows the lane.
             (
                 rect(0.0, 40.0, 900.0, 300.0),
-                rect(10.0, 40.0, 900.0, 300.0),
+                10.0,
                 rect(70.0, 40.0, 1200.0, 300.0),
                 840.0,
                 300.0,
             ),
-            // The visible viewport wins over a stale available width.
+            // The viewport wins over a stale available width.
             (
                 rect(0.0, 0.0, 600.0, 240.0),
-                rect(100.0, 0.0, 600.0, 240.0),
+                100.0,
                 rect(124.0, 0.0, 1200.0, 240.0),
                 576.0,
                 240.0,
             ),
+            // Scrolled sideways, the gutter is out of view (it starts left of
+            // the pane at x = 10) but the lane keeps its width.
+            (
+                rect(400.0, 40.0, 900.0, 300.0),
+                -390.0,
+                rect(-330.0, 40.0, 1200.0, 300.0),
+                840.0,
+                300.0,
+            ),
             // A negative transient viewport still yields a usable lane.
             (
                 egui::Rect::from_min_max(egui::pos2(10.0, 10.0), egui::pos2(8.0, 8.0)),
-                rect(0.0, 0.0, 100.0, 100.0),
+                0.0,
                 rect(24.0, 0.0, 100.0, 100.0),
                 1.0,
                 0.0,
             ),
         ] {
-            let narrowed = body_viewport(Some(viewport), clip_rect, body_rect).unwrap();
+            let narrowed = body_viewport(Some(viewport), content_left, body_rect).unwrap();
             assert_eq!(narrowed.min, viewport.min);
             assert_eq!((narrowed.width(), narrowed.height()), (width, height));
         }

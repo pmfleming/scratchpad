@@ -166,6 +166,14 @@ impl LayoutCache {
         self.entries.front().map(|entry| &entry.galley)
     }
 
+    /// The wrap width of the galley used or built most recently.
+    #[cfg(test)]
+    pub(crate) fn newest_wrap_width(&self) -> Option<f32> {
+        self.entries
+            .front()
+            .map(|entry| f32::from_bits(entry.key.wrap_width_bits))
+    }
+
     /// The parts of the galley used or built most recently.
     #[cfg(test)]
     pub(crate) fn newest_parts(&self) -> Option<&Arc<PartedLayout>> {
