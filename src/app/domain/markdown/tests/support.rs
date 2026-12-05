@@ -125,8 +125,6 @@ pub(super) fn sample_markdown(lines: usize, line_ending: &str) -> String {
 
 /// Scans record into the global Markdown counters; hold this so tests that
 /// assert those counters (the Markdown-off goldens) never see the work.
-pub(super) fn metrics_guard() -> std::sync::MutexGuard<'static, ()> {
-    crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+pub(super) fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
+    crate::app::capacity_metrics::metrics_test_guard()
 }

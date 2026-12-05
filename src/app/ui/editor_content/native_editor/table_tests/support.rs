@@ -19,10 +19,8 @@ const SCREEN: egui::Vec2 = egui::vec2(1200.0, 900.0);
 
 /// Tests that switch Markdown on record into the global Markdown counters:
 /// hold this so the Markdown-off zero-work assertions never see the work.
-pub(super) fn metrics_guard() -> std::sync::MutexGuard<'static, ()> {
-    crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+pub(super) fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
+    crate::app::capacity_metrics::metrics_test_guard()
 }
 
 pub(super) struct Ed {

@@ -365,9 +365,7 @@ fn golden_path(name: &str) -> std::path::PathBuf {
 
 #[test]
 fn markdown_off_editor_output_matches_the_recorded_goldens() {
-    let _guard = crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _guard = crate::app::capacity_metrics::metrics_test_guard();
     let before = crate::app::capacity_metrics::capacity_metrics_snapshot();
     let bless = std::env::var_os("SCRATCHPAD_BLESS_GOLDENS").is_some();
     for fixture in FIXTURES {

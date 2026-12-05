@@ -9,7 +9,7 @@ use super::canvas_support::{
     wrap_width,
 };
 use super::{EditorFrameHarness, PROSE_PARAGRAPH, TableShape};
-use crate::app::capacity_metrics::{CAPACITY_METRICS_TEST_LOCK, capacity_metrics_snapshot};
+use crate::app::capacity_metrics::capacity_metrics_snapshot;
 use crate::app::domain::markdown::{GridRow, cell_content};
 use crate::app::ui::scrolling::DisplaySnapshot;
 use eframe::egui::{self, Key, Modifiers};
@@ -23,10 +23,8 @@ const SHAPE: TableShape = TableShape::Wide40Cols8;
 const DOWN: egui::Vec2 = egui::vec2(0.0, -96.0);
 const UP: egui::Vec2 = egui::vec2(0.0, 96.0);
 
-fn metrics_lock() -> std::sync::MutexGuard<'static, ()> {
-    CAPACITY_METRICS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+fn metrics_lock() -> crate::app::capacity_metrics::MetricsTestGuard {
+    crate::app::capacity_metrics::metrics_test_guard()
 }
 
 /// Wrapped prose, the wide table at the caps, then more prose.

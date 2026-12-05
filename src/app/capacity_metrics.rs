@@ -14,8 +14,13 @@ mod tests;
 
 /// Serializes tests that record or assert on the global counters, so one
 /// test's recorded work cannot appear in another's measured interval.
+/// Take it with [`metrics_test_guard`], which also lets the Markdown
+/// recorders check that a test recording Markdown work holds it.
 #[cfg(test)]
 pub(crate) static CAPACITY_METRICS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+pub(crate) use markdown::{MetricsTestGuard, metrics_test_guard};
 
 pub use background_io::{
     BackgroundIoLane, BackgroundIoLaneMetricsSnapshot, record_background_io_lane,

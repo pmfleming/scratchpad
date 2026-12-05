@@ -6,7 +6,7 @@ use crate::app::app_state::{
     ScratchpadApp,
     test_support::{app_ui_harness, test_app},
 };
-use crate::app::capacity_metrics::{CAPACITY_METRICS_TEST_LOCK, capacity_metrics_snapshot};
+use crate::app::capacity_metrics::capacity_metrics_snapshot;
 use crate::app::domain::markdown::FenceIndexStatus;
 use crate::app::domain::{BufferState, WorkspaceTab};
 use eframe::egui;
@@ -17,10 +17,8 @@ use egui_kittest::{
 
 const TEXT: &str = "| Name | Qty |\n|---|---|\n| a | 1 |\n| b | 2 |\n\nAfter the table.\n";
 
-fn metrics_guard() -> std::sync::MutexGuard<'static, ()> {
-    CAPACITY_METRICS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
+    crate::app::capacity_metrics::metrics_test_guard()
 }
 
 /// The app with one tab holding [`TEXT`], Markdown on or off, its fence

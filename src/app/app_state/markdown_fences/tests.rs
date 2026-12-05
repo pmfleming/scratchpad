@@ -1,7 +1,7 @@
 //! The fence index driven through the app and the real analysis lane.
 use crate::app::app_state::ScratchpadApp;
 use crate::app::app_state::test_support::test_app_with_tabs;
-use crate::app::capacity_metrics::{self, CAPACITY_METRICS_TEST_LOCK};
+use crate::app::capacity_metrics;
 use crate::app::domain::markdown::{FenceChar, FenceIndexStatus, FenceState, fence_marker};
 use crate::app::domain::{BufferId, BufferState, TextDocument, WorkspaceTab};
 use crate::app::services::chunk_store::ImportContext;
@@ -288,10 +288,8 @@ fn other_analysis_requests_are_answered_while_a_scan_runs() {
 
 /// Lane scans record into the global Markdown counters; hold this so tests
 /// that assert those counters (the Markdown-off goldens) never see the work.
-fn metrics_guard() -> std::sync::MutexGuard<'static, ()> {
-    CAPACITY_METRICS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
+    crate::app::capacity_metrics::metrics_test_guard()
 }
 
 /// Drops the app (its lanes stop when their channels close) and waits until

@@ -18,10 +18,8 @@ const HEADING: egui::Color32 = egui::Color32::from_rgb(0x68, 0x9a, 0xe8);
 const TEXT: egui::Color32 = egui::Color32::WHITE;
 const SAMPLE: &str = "# Title\nprose under it\n## Sub\n```\n# not a heading\n```\n   ### three spaces\n    #### indented code\n#nospace\n~~~\n## fenced\n~~~\n###### six\n";
 
-fn metrics_guard() -> std::sync::MutexGuard<'static, ()> {
-    crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
+    crate::app::capacity_metrics::metrics_test_guard()
 }
 
 /// Runs the fence scan of `fences` on this thread; `steps` limits it.

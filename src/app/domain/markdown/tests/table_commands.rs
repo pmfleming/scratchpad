@@ -1,5 +1,6 @@
 //! Row and column commands: the exact text each leaves, where the caret
 //! goes, and when a command is available.
+use super::support::metrics_guard;
 use crate::app::domain::markdown::{
     CellIndex, CommandTarget, GridTable, MAX_TABLE_BYTES, MAX_TABLE_ROWS, TableCommand,
 };
@@ -60,6 +61,7 @@ fn run(text: &str, row: usize, column: usize, command: TableCommand) -> Option<S
 
 #[test]
 fn row_commands_at_the_table_edges() {
+    let _metrics = metrics_guard();
     for (row, column, command, expected) in [
         (
             2,
@@ -103,6 +105,7 @@ fn row_commands_at_the_table_edges() {
 
 #[test]
 fn row_commands_keep_crlf_and_an_unterminated_last_row() {
+    let _metrics = metrics_guard();
     let crlf = "| A | B |\r\n|---|---|\r\n| a1 | b1 |\r\n";
     let unterminated = "| A | B |\n|---|---|\n| a1 | b1 |\n| a2 | b2 |";
     let crlf_unterminated = "| A | B |\r\n|---|---|\r\n| a1 | b1 |";
@@ -168,6 +171,7 @@ fn row_commands_keep_crlf_and_an_unterminated_last_row() {
 
 #[test]
 fn column_commands_at_the_table_edges() {
+    let _metrics = metrics_guard();
     for (row, column, command, expected) in [
         (
             2,
@@ -207,6 +211,7 @@ fn column_commands_at_the_table_edges() {
 
 #[test]
 fn a_new_delimiter_cell_is_spaced_like_its_neighbour() {
+    let _metrics = metrics_guard();
     let spaced = "| A | B |\n| --- | :-: |\n| a | b |\n";
     let expected = "| A |  | B |\n| --- | --- | :-: |\n| a | ‸ | b |\n";
     assert_eq!(
@@ -231,6 +236,7 @@ fn a_new_delimiter_cell_is_spaced_like_its_neighbour() {
 
 #[test]
 fn commands_count_chars_past_escaped_pipes_and_non_ascii_text() {
+    let _metrics = metrics_guard();
     let text = "| Name | Nöte |\n|---|---|\n| a\\|b | 東京 |\n";
     for (row, column, command, expected) in [
         (2, 0, DeleteColumn, "| Nöte |\n|---|\n| 東京‸ |\n"),
@@ -259,6 +265,7 @@ fn commands_count_chars_past_escaped_pipes_and_non_ascii_text() {
 
 #[test]
 fn the_header_row_and_the_only_column_are_not_deleted() {
+    let _metrics = metrics_guard();
     let grid = table(TABLE);
     let header = target(&grid, TABLE, 0, 0);
     let set = TableCommand::available(&header);
@@ -303,6 +310,7 @@ fn available(text: &str, command: TableCommand) -> bool {
 
 #[test]
 fn a_command_that_would_pass_a_cap_is_not_available() {
+    let _metrics = metrics_guard();
     // Rows.
     assert!(available(&grid_text(MAX_TABLE_ROWS - 1, 1), InsertRowBelow));
     assert!(!available(&grid_text(MAX_TABLE_ROWS, 1), InsertRowBelow));
@@ -344,6 +352,7 @@ fn a_command_that_would_pass_a_cap_is_not_available() {
 /// the cap is a grid, and a row or column that brings it to the cap fits.
 #[test]
 fn the_byte_cap_of_an_unterminated_table_counts_no_last_line_break() {
+    let _metrics = metrics_guard();
     let unterminated = |bytes: usize| table_of_bytes(bytes + 1).trim_end().to_owned();
     assert_eq!(
         table(&unterminated(MAX_TABLE_BYTES)).bytes(),

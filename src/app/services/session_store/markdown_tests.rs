@@ -17,10 +17,8 @@ fn with_markdown(mut buffer: BufferState) -> BufferState {
 
 /// Switching Markdown on starts a fence scan, whose work the Markdown-off
 /// zero-work assertions of other tests must not see.
-fn metrics_guard() -> std::sync::MutexGuard<'static, ()> {
-    crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
+    crate::app::capacity_metrics::metrics_test_guard()
 }
 
 /// Drops the app and waits until its lanes are quiet.

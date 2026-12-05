@@ -125,9 +125,7 @@ fn latency_summary_uses_nearest_rank_percentiles() {
 /// interaction keeps the index complete and in step with the text.
 #[test]
 fn markdown_fixtures_colour_headings_and_keep_the_index_current() {
-    let _guard = crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _guard = crate::app::capacity_metrics::metrics_test_guard();
     let markdown_on = EditorFrameFixture::MARKDOWN
         .into_iter()
         .filter(|f| f.markdown());
@@ -170,9 +168,7 @@ fn markdown_fixtures_colour_headings_and_keep_the_index_current() {
 #[test]
 fn table_fixtures_draw_a_grid_at_the_caps() {
     use crate::app::capacity_metrics::capacity_metrics_snapshot;
-    let _guard = crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _guard = crate::app::capacity_metrics::metrics_test_guard();
     for fixture in EditorFrameFixture::TABLES {
         let (EditorFrameFixture::MarkdownTable(shape)
         | EditorFrameFixture::MarkdownTableOff(shape)) = fixture
@@ -246,9 +242,7 @@ fn table_fixtures_draw_a_grid_at_the_caps() {
 #[test]
 fn table_input_fixtures_edit_inside_the_table() {
     use super::TableShape;
-    let _guard = crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _guard = crate::app::capacity_metrics::metrics_test_guard();
     let shape = TableShape::Rows40Cols8;
     let fixture = EditorFrameFixture::MarkdownTable(shape);
     let state = |harness: &EditorFrameHarness| {
@@ -312,9 +306,7 @@ fn table_input_fixtures_edit_inside_the_table() {
 #[test]
 fn the_wide_table_fixture_widens_the_canvas_and_scrolls_sideways() {
     use super::canvas_support::Canvas;
-    let _guard = crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _guard = crate::app::capacity_metrics::metrics_test_guard();
     for fixture in EditorFrameFixture::WIDE_TABLE {
         let (EditorFrameFixture::MarkdownTable(shape)
         | EditorFrameFixture::MarkdownTableOff(shape)) = fixture
@@ -368,9 +360,7 @@ fn the_wide_table_fixture_widens_the_canvas_and_scrolls_sideways() {
 fn table_command_fixtures_apply_each_command_at_the_caps() {
     use super::{CommandFrame, TableShape};
     use crate::app::domain::markdown::TableCommand;
-    let _guard = crate::app::capacity_metrics::CAPACITY_METRICS_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _guard = crate::app::capacity_metrics::metrics_test_guard();
     // The table's rows and columns in the text, every row with the same
     // cells.
     let shape_after = |harness: &EditorFrameHarness| {

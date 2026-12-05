@@ -1,4 +1,4 @@
-use super::CAPACITY_METRICS_TEST_LOCK;
+use super::metrics_test_guard;
 use super::{
     BackgroundIoLane, CapacityMetricsSnapshot, FramePhase, capacity_metrics_snapshot,
     record_background_io_lane, record_background_io_queue_depth, record_background_io_saturation,
@@ -8,7 +8,7 @@ use std::time::Duration;
 
 #[test]
 fn snapshot_groups_background_io_lane_metrics() {
-    let _guard = CAPACITY_METRICS_TEST_LOCK.lock().unwrap();
+    let _guard = metrics_test_guard();
     reset_capacity_metrics();
     record_background_io_lane(BackgroundIoLane::Path, Duration::from_millis(2));
     record_background_io_queue_depth(BackgroundIoLane::Path, 7);
@@ -23,7 +23,7 @@ fn snapshot_groups_background_io_lane_metrics() {
 
 #[test]
 fn snapshot_groups_frame_phase_metrics() {
-    let _guard = CAPACITY_METRICS_TEST_LOCK.lock().unwrap();
+    let _guard = metrics_test_guard();
     reset_capacity_metrics();
     record_frame_phase(FramePhase::Prepare, Duration::from_millis(10));
     record_frame_phase(FramePhase::Prepare, Duration::from_millis(3));
@@ -49,7 +49,7 @@ fn histogram_overflow_does_not_clip_long_stalls() {
 
 #[test]
 fn snapshot_reports_frame_time_summary_metrics() {
-    let _guard = CAPACITY_METRICS_TEST_LOCK.lock().unwrap();
+    let _guard = metrics_test_guard();
     reset_capacity_metrics();
     record_frame(Duration::from_millis(1));
     record_frame(Duration::from_millis(3));
@@ -66,7 +66,7 @@ fn snapshot_reports_frame_time_summary_metrics() {
 
 #[test]
 fn markdown_work_counters_report_only_work_done_since_a_snapshot() {
-    let _guard = CAPACITY_METRICS_TEST_LOCK.lock().unwrap();
+    let _guard = metrics_test_guard();
     let before = capacity_metrics_snapshot();
     assert_eq!(capacity_metrics_snapshot().markdown_work_since(&before), []);
 

@@ -1,5 +1,6 @@
 //! The cell invariant: text written into a cell, deletions widened over
 //! escapes, and the check that an edit keeps every cell boundary.
+use super::support::metrics_guard;
 use crate::app::domain::markdown::{
     GridRow, cell_content, cell_text, empty_row, empty_row_caret, keeps_cells, keeps_cells_by_ends,
     widen_over_escapes,
@@ -52,6 +53,7 @@ fn deletions_take_an_escaped_pipe_whole() {
 
 #[test]
 fn an_edit_keeps_the_cells_or_is_refused() {
+    let _metrics = metrics_guard();
     let padded = row("| a\\|b | x | é |");
     let unpadded = row("|c|d|");
     // (row, column, range, text, keeps)
@@ -85,6 +87,7 @@ fn an_edit_keeps_the_cells_or_is_refused() {
 /// cell, wherever it goes.
 #[test]
 fn the_by_ends_check_agrees_with_parsing() {
+    let _metrics = metrics_guard();
     for line in ["| a\\|b | x |", "|c|d|", "|\\\\|x|", "| p\\q|"] {
         let parsed = row(line);
         for (column, cell) in parsed.cells().iter().enumerate() {
