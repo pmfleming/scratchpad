@@ -16,11 +16,22 @@
 //! layout path unchanged. So does every slice with Markdown off, a display
 //! projection (visible control characters, a replace preview), a long-line
 //! window or right-to-left reading order.
+//!
+//! A table whose first layout does not fit the frame's budget (see
+//! `budget`) is drawn as plain source, unwrapped, for that frame; the
+//! layout is then provisional (`PartedLayout::deferred`), is not cached, and
+//! asks for another frame, which lays it out again.
+mod budget;
 mod geometry;
 mod measure;
 mod pointer;
 mod rows;
 
+pub(in crate::app::ui::editor_content::native_editor) use budget::Focus;
+#[cfg(test)]
+pub(in crate::app::ui::editor_content::native_editor) use budget::{
+    COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in_frame,
+};
 pub(in crate::app::ui::editor_content::native_editor) use geometry::{
     caret_x, cell_rect, paint_grid,
 };
@@ -69,6 +80,11 @@ pub(super) struct PartedRequest<'a> {
     pub(super) highlights: GalleyHighlights<'a>,
     pub(super) wrap_width: f32,
     pub(super) tables: &'a [Arc<GridTable>],
+    /// Where the user is looking: the tables nearest it are laid out first.
+    pub(super) focus: &'a Focus,
+    pub(super) tree: &'a PieceTreeLite,
+    /// The view's last layout (its grid rows are laid out already).
+    pub(super) drawn: Option<&'a PartedLayout>,
 }
 
 enum Built {
@@ -126,10 +142,21 @@ pub(super) fn revalidate(ui: &egui::Ui, parts: &PartedLayout) -> Option<Arc<egui
 
 fn build_once(ui: &egui::Ui, options: TextEditOptions<'_>, request: &PartedRequest<'_>) -> Built {
     let style = HighlightLayoutStyle::new(ui, options, request.wrap_width);
-    let tables: Vec<(&GridTable, ColumnLayout)> = request
+    let lines = LineStarts::new(request.text);
+    let plan = budget::Plan {
+        tables: request.tables,
+        first_line: request.first_line,
+        line_count: lines.count(),
+        focus: request.focus,
+        tree: request.tree,
+        drawn: request.drawn,
+    };
+    let planned = budget::plan(ui, style.font_id, &plan);
+    let tables: Vec<(&GridTable, Option<ColumnLayout>)> = request
         .tables
         .iter()
-        .map(|table| (table.as_ref(), ColumnLayout::of(ui, table, style.font_id)))
+        .map(AsRef::as_ref)
+        .zip(planned.columns)
         .collect();
     let pixels_per_point = ui.ctx().pixels_per_point();
     let segments = StyledSegments::new(request.text, request.highlights.clone());
@@ -140,7 +167,6 @@ fn build_once(ui: &egui::Ui, options: TextEditOptions<'_>, request: &PartedReque
         style: &style,
         pixels_per_point,
     };
-    let lines = LineStarts::new(request.text);
     let (part_jobs, table_geometry) = part_jobs(&context, &lines, request.first_line, &tables);
     let galleys: Vec<Arc<egui::Galley>> = ui.fonts_mut(|fonts| {
         part_jobs
@@ -159,6 +185,11 @@ fn build_once(ui: &egui::Ui, options: TextEditOptions<'_>, request: &PartedReque
         part_jobs,
         joined_job,
         tables: place_tables(table_geometry, &galleys),
+        deferred: tables
+            .iter()
+            .filter(|(_, columns)| columns.is_none())
+            .count(),
+        row_keys: planned.row_keys,
     };
     if geometry::aligned(&parts, &galley, pixels_per_point) {
         Built::Parted(Arc::new(galley), parts)
@@ -170,13 +201,14 @@ fn build_once(ui: &egui::Ui, options: TextEditOptions<'_>, request: &PartedReque
 /// A table's geometry and the index of its part.
 type PartTable = (usize, crate::app::domain::TableGeometry);
 
-/// The jobs of the parts, in order, and each table's geometry. The line
-/// break between two parts belongs to neither.
+/// The jobs of the parts, in order, and each grid's geometry. A table with
+/// no column layout (deferred) is a part of plain source that never wraps.
+/// The line break between two parts belongs to neither.
 fn part_jobs(
     context: &PartContext<'_>,
     lines: &LineStarts,
     first_line: usize,
-    tables: &[(&GridTable, ColumnLayout)],
+    tables: &[(&GridTable, Option<ColumnLayout>)],
 ) -> (Vec<Arc<egui::text::LayoutJob>>, Vec<PartTable>) {
     let mut jobs = Vec::with_capacity(tables.len() * 2 + 1);
     let mut geometry = Vec::with_capacity(tables.len());
@@ -189,17 +221,23 @@ fn part_jobs(
         if rows.start > next_line {
             jobs.push(Arc::new(text_job(context, lines, next_line..rows.start)));
         }
+        next_line = rows.end;
+        let Some(columns) = columns else {
+            let mut job = text_job(context, lines, rows);
+            job.wrap.max_width = f32::INFINITY;
+            jobs.push(Arc::new(job));
+            continue;
+        };
         let first_row = rows.start + first_line - table.first_line();
         let part = TablePart {
             table,
             columns,
             first_row,
-            row_chars: rows.clone().map(|line| lines.char_start(line)).collect(),
+            row_chars: rows.map(|line| lines.char_start(line)).collect(),
         };
         let (job, table_geometry) = table_job(context, &part);
         geometry.push((jobs.len(), table_geometry));
         jobs.push(Arc::new(job));
-        next_line = rows.end;
     }
     if next_line < lines.count() {
         jobs.push(Arc::new(text_job(context, lines, next_line..lines.count())));

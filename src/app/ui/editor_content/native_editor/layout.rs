@@ -16,13 +16,16 @@ mod display_text;
 mod markdown;
 mod table;
 use build::{
-    SliceLayout, build_slice_layout, cached_layout, insert_layout, should_warm_nearby_slices,
+    SliceLayout, build_slice_layout, cached_layout, insert_layout, keep_layout,
+    should_warm_nearby_slices,
 };
 pub(super) use display_text::DisplayTextMap;
 use display_text::{
     compose_display_maps, display_search_highlights, display_selection_highlight,
     display_text_slice, preview_text_slice,
 };
+#[cfg(test)]
+pub(super) use table::{COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in_frame};
 pub(super) use table::{caret_x, cell_rect, hit_test, paint_grid};
 
 /// Forgets the cached widths grid columns are measured with (first-display
@@ -55,39 +58,8 @@ struct ViewportTextSlice<'a> {
     end_line: usize,
     display_column_base: usize,
     virtual_width: Option<f32>,
-}
-
-impl ViewportTextSlice<'_> {
-    /// The Markdown part of this slice's layout cache key.
-    fn markdown_key(
-        &self,
-        options: TextEditOptions<'_>,
-        pixels_per_point: f32,
-    ) -> Option<markdown::SliceKey> {
-        options.markdown?;
-        markdown::slice_key(
-            options.markdown,
-            self.start_line..self.end_line,
-            self.virtual_width.is_some(),
-            pixels_per_point,
-        )
-    }
-
-    /// Heading ranges of this slice in display chars; empty unless `key` is set.
-    fn headings(
-        &self,
-        options: TextEditOptions<'_>,
-        key: Option<&markdown::SliceKey>,
-        display_map: Option<&DisplayTextMap>,
-    ) -> Vec<std::ops::Range<usize>> {
-        markdown::display_heading_ranges(
-            options.markdown,
-            key,
-            &self.text,
-            self.start_line,
-            display_map,
-        )
-    }
+    /// Document lines of the viewport the slice was cut for.
+    visible: std::ops::Range<usize>,
 }
 
 pub(super) fn build_editor_galley(
@@ -175,10 +147,12 @@ pub(super) fn build_editor_galley(
                 },
                 wrap_width,
                 tables_eligible: !buffer.show_control_chars && display_map.is_none(),
+                view: Some(&*view),
             },
         );
-        insert_layout(view, cache_key, &built, display_slice.text.len());
-        if should_warm_nearby_slices(options, cache_was_warm, buffer) {
+        if keep_layout(ui, view, cache_key, &built, display_slice.text.len())
+            && should_warm_nearby_slices(options, cache_was_warm, buffer)
+        {
             warm_nearby_layout_slices(
                 ui,
                 buffer,
@@ -318,6 +292,7 @@ fn viewport_text_slice(
         end_line: end_line + 1,
         display_column_base,
         virtual_width,
+        visible: top_line..top_line + visible_lines,
     })
 }
 
@@ -493,6 +468,7 @@ fn warm_nearby_layout_slices(
                 },
                 wrap_width,
                 tables_eligible: true,
+                view: None,
             },
         );
         insert_layout(view, cache_key, &built, slice.text.len());

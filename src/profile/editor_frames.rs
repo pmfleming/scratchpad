@@ -104,6 +104,8 @@ pub enum EditorFrameFixture {
     /// 1,000 tabs with Markdown on and their fence indexes built, one of
     /// them active.
     IdleMarkdownTabs,
+    /// Adjacent grid tables at the caps, store-backed, Markdown on.
+    AdjacentTables,
 }
 
 impl EditorFrameFixture {
@@ -158,6 +160,7 @@ impl EditorFrameFixture {
                 | Self::MarkdownTable(_)
                 | Self::ManyTables
                 | Self::IdleMarkdownTabs
+                | Self::AdjacentTables
         )
     }
 
@@ -177,13 +180,17 @@ impl EditorFrameFixture {
             Self::MarkdownTableOff(shape) => shape.id(false),
             Self::ManyTables => "many_tables_5000",
             Self::IdleMarkdownTabs => "idle_markdown_tabs_1000",
+            Self::AdjacentTables => "adjacent_tables_40x8",
         }
     }
 
     #[must_use]
     pub fn text_backing(self) -> &'static str {
         match self {
-            Self::StoreLarge | Self::MarkdownStore | Self::MarkdownStoreOff => "store",
+            Self::StoreLarge
+            | Self::MarkdownStore
+            | Self::MarkdownStoreOff
+            | Self::AdjacentTables => "store",
             Self::Prose
             | Self::SharedViews
             | Self::ManyTabs
@@ -226,6 +233,9 @@ pub enum EditorFrameInteraction {
     /// A row or column command on a grid table, as the context menu applies
     /// it: the frame that applies it, or the frame that lays it out.
     TableCommand(TableCommand, CommandFrame),
+    /// A caret jump into tables nothing has laid out yet, then frames with
+    /// no input (`adjacent_tables`).
+    TableJump,
 }
 
 impl EditorFrameInteraction {
@@ -269,6 +279,7 @@ impl EditorFrameInteraction {
             Self::TableAddRow => "editor_frame_table_add_row",
             Self::SidewaysScroll => "editor_frame_sideways_scroll",
             Self::TableCommand(command, frame) => table_commands::group(command, frame),
+            Self::TableJump => "editor_frame_table_jump",
         }
     }
 }
@@ -300,6 +311,7 @@ impl EditorFrameWorkload {
             | EditorFrameFixture::MarkdownStoreOff => (STORE_BYTES, 1),
             EditorFrameFixture::ManyTabs => (MANY_TABS_BYTES_PER_TAB, MANY_TABS),
             EditorFrameFixture::ManyTables => (many_tables::document_bytes(), 1),
+            EditorFrameFixture::AdjacentTables => (adjacent_tables::document_bytes(), 1),
             EditorFrameFixture::IdleMarkdownTabs => (
                 idle_markdown_tabs::BYTES_PER_TAB,
                 idle_markdown_tabs::IDLE_MARKDOWN_TABS,
@@ -385,6 +397,10 @@ impl EditorFrameHarness {
         }
         if workload.fixture == EditorFrameFixture::ManyTables {
             many_tables::prepare(harness.app_mut());
+            harness.warm_up(SETTLE_FRAMES);
+        }
+        if workload.fixture == EditorFrameFixture::AdjacentTables {
+            adjacent_tables::place_caret(harness.app_mut());
             harness.warm_up(SETTLE_FRAMES);
         }
         harness
@@ -495,6 +511,9 @@ impl EditorFrameHarness {
             EditorFrameInteraction::TableCommand(command, measured) => {
                 table_commands::frame(&mut self.frames, command, measured, step)
             }
+            EditorFrameInteraction::TableJump => {
+                adjacent_tables::jump_frame(&mut self.frames, step)
+            }
             interaction => self.frames.run_event_to_tessellation_frame(|frames| {
                 table_input::input(frames, interaction, step)
             }),
@@ -553,6 +572,7 @@ fn install_fixture(app: &mut ScratchpadApp, session_root: &Path, workload: &Edit
         }
         EditorFrameFixture::ManyTables => many_tables::install(app),
         EditorFrameFixture::IdleMarkdownTabs => idle_markdown_tabs::install(app),
+        EditorFrameFixture::AdjacentTables => adjacent_tables::install(app, session_root),
     }
 }
 
@@ -639,6 +659,7 @@ fn resize_input(frames: &UiRenderFrameHarness, step: usize) -> egui::RawInput {
     ))
 }
 
+mod adjacent_tables;
 mod idle_markdown_tabs;
 mod latency;
 mod many_tables;

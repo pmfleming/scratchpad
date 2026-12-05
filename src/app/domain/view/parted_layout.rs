@@ -18,6 +18,14 @@ pub struct PartedLayout {
     pub joined_job: Arc<egui::text::LayoutJob>,
     /// The grid tables of the slice, in order.
     pub tables: Vec<TableGeometry>,
+    /// Grid tables of the slice drawn as plain source (unwrapped) because
+    /// their first layout did not fit the frame's budget. A layout with any
+    /// is provisional: it is not cached, and the next frame lays the slice
+    /// out again.
+    pub deferred: usize,
+    /// One key per grid row laid out (its text, font and scale), sorted: the
+    /// rows the next layout finds laid out already (see the table budget).
+    pub row_keys: Vec<u64>,
 }
 
 /// One grid table as laid out in a slice: the rows of the table that are in
@@ -148,6 +156,8 @@ impl PartedLayout {
             part_jobs: self.part_jobs.clone(),
             joined_job: Arc::clone(&self.joined_job),
             tables,
+            deferred: self.deferred,
+            row_keys: self.row_keys.clone(),
         }
     }
 
@@ -171,6 +181,6 @@ impl PartedLayout {
                     + table.pipe_x.len() * std::mem::size_of::<f32>()
             })
             .sum();
-        jobs + tables
+        jobs + tables + self.row_keys.len() * std::mem::size_of::<u64>()
     }
 }

@@ -12,8 +12,9 @@
 //! with 1,000 tabs that have Markdown on, and a table at the caps wider
 //! than the pane (idle, scrolling through it, sideways scrolling, typing in
 //! a cell, first display), and the row and column commands of the context
-//! menu on the tables at the caps. One Criterion iteration is
-//! one frame, timed from input construction to tessellation
+//! menu on the tables at the caps, and adjacent tables at the caps, two or
+//! three in a slice (a caret jump into them, scrolling, resizing, idle).
+//! One Criterion iteration is one frame, timed from input construction to tessellation
 //! (`scratchpad::profile::EditorFrameHarness`).
 //!
 //! Besides Criterion's estimates, every frame's time is kept and summarized
@@ -295,6 +296,24 @@ fn bench_idle_markdown_tabs(c: &mut Criterion) {
     }
 }
 
+/// Adjacent grid tables at the caps, two or three in one slice: a caret
+/// jump into tables nothing has laid out (and the frames after it), wheel
+/// scrolling through them, resizing over them, and idle frames.
+fn bench_adjacent_tables(c: &mut Criterion) {
+    for interaction in [
+        EditorFrameInteraction::TableJump,
+        EditorFrameInteraction::Scroll,
+        EditorFrameInteraction::Resize,
+        EditorFrameInteraction::Idle,
+    ] {
+        bench_fixtures(
+            c,
+            interaction,
+            std::iter::once(EditorFrameFixture::AdjacentTables),
+        );
+    }
+}
+
 criterion_group!(
     benches,
     bench_scroll,
@@ -307,6 +326,7 @@ criterion_group!(
     bench_wide_table,
     bench_table_commands,
     bench_idle_markdown_tabs,
+    bench_adjacent_tables,
     write_report
 );
 criterion_main!(benches);

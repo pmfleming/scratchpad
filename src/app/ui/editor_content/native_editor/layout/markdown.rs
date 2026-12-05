@@ -4,8 +4,8 @@
 //! classifies only on a layout cache miss. It reads nothing beyond the slice:
 //! the fence state of each line comes from the document's fence index, and a
 //! line whose state is not known to be outside a fence is never a heading.
-use super::super::types::MarkdownLayout;
-use super::DisplayTextMap;
+use super::super::types::{MarkdownLayout, TextEditOptions};
+use super::{DisplayTextMap, ViewportTextSlice};
 use crate::app::capacity_metrics;
 use crate::app::domain::MarkdownLayoutKey;
 use crate::app::domain::markdown::{FenceIndex, FenceState, MAX_TABLE_ROWS, heading_level};
@@ -40,6 +40,39 @@ pub(super) fn slice_key(
         pixels_per_point_bits: pixels_per_point.to_bits(),
         table_relief: memory_budget::relief_generation(BudgetCategory::MarkdownTables),
     })
+}
+
+impl ViewportTextSlice<'_> {
+    /// The Markdown part of this slice's layout cache key.
+    pub(super) fn markdown_key(
+        &self,
+        options: TextEditOptions<'_>,
+        pixels_per_point: f32,
+    ) -> Option<SliceKey> {
+        options.markdown?;
+        slice_key(
+            options.markdown,
+            self.start_line..self.end_line,
+            self.virtual_width.is_some(),
+            pixels_per_point,
+        )
+    }
+
+    /// Heading ranges of this slice in display chars; empty unless `key` is set.
+    pub(super) fn headings(
+        &self,
+        options: TextEditOptions<'_>,
+        key: Option<&SliceKey>,
+        display_map: Option<&DisplayTextMap>,
+    ) -> Vec<Range<usize>> {
+        display_heading_ranges(
+            options.markdown,
+            key,
+            &self.text,
+            self.start_line,
+            display_map,
+        )
+    }
 }
 
 /// Heading ranges of `text` (the raw slice, starting at line `first_line`),

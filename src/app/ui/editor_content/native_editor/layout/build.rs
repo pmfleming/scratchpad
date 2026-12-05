@@ -54,6 +54,10 @@ pub(super) struct SliceLayout<'a> {
     pub(super) wrap_width: f32,
     /// No display projection is active, so the text is the slice as written.
     pub(super) tables_eligible: bool,
+    /// The view laid out for (none when warming): grid tables nearest its
+    /// caret go first when the frame cannot lay them all out, and the rows
+    /// of its last layout are laid out already.
+    pub(super) view: Option<&'a EditorViewState>,
 }
 
 /// Lays a slice out: in parts when Markdown proves grid tables in it, else
@@ -88,6 +92,14 @@ fn parted_slice_layout(
     request: &SliceLayout<'_>,
 ) -> Option<(Arc<egui::Galley>, PartedLayout)> {
     let tables = slice_grid_tables(buffer, options, request.slice, request.tables_eligible);
+    let focus = table::Focus {
+        visible: request.slice.visible.clone(),
+        caret: request
+            .view
+            .and_then(|view| view.cursor_range)
+            .map(|cursor| cursor.primary.index),
+    };
+    let drawn = request.view.and_then(|view| view.drawn_grids.as_ref());
     table::build(
         ui,
         options,
@@ -97,6 +109,9 @@ fn parted_slice_layout(
             highlights: request.highlights.clone(),
             wrap_width: request.wrap_width,
             tables: &tables,
+            focus: &focus,
+            tree: buffer.document().piece_tree(),
+            drawn: drawn.map(|(_, parts)| parts.as_ref()),
         },
     )
 }
@@ -131,6 +146,25 @@ pub(super) fn may_warm(
     slice: &ViewportTextSlice<'_>,
 ) -> bool {
     options.markdown.is_none() || slice_grid_tables(buffer, options, slice, true).is_empty()
+}
+
+/// Caches a layout built on a miss, unless it is provisional (a grid table
+/// was left as plain source for a later frame's budget): that one is not
+/// cached, so no key can serve it as final, and another frame is requested
+/// to finish it. Whether it was cached.
+pub(super) fn keep_layout(
+    ui: &egui::Ui,
+    view: &mut EditorViewState,
+    key: LayoutCacheKey,
+    built: &SliceGalley,
+    text_bytes: usize,
+) -> bool {
+    if built.1.as_deref().is_some_and(|parts| parts.deferred > 0) {
+        ui.ctx().request_repaint();
+        return false;
+    }
+    insert_layout(view, key, built, text_bytes);
+    true
 }
 
 pub(super) fn insert_layout(

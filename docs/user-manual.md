@@ -273,6 +273,14 @@ pipes, so it is only drawn when Scratchpad can also prove the rules below keep
 every row's cells; a ragged table, one over a limit or inside fenced code is
 left as you wrote it.
 
+When several tables come into view at once (a jump into a part of the file with
+many tables, or a change of display scale), each frame draws only as many new
+grids as fit in it, the table nearest the caret, or the middle of the view,
+first. The others are shown as their text for a frame or two, one line per row
+(not wrapped, so nothing moves when they turn into grids), and become grids on
+their own. A key pressed in a table while it is shown as text edits the text, as
+in any table shown as text.
+
 A grid keeps its natural width. With word wrap on, a grid wider than the pane
 widens the editor while it is on screen (or within a couple of dozen lines of
 it): the horizontal scroll bar appears and the editor scrolls sideways, while

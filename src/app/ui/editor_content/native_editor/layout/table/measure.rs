@@ -52,6 +52,38 @@ impl ColumnLayout {
                 *widest = widest.max(width(row.cell_text(column).unwrap_or_default()));
             }
         }
+        Self::from_widest(widest, pipe_width, pixels_per_point)
+    }
+
+    /// The columns of `table` if every width they need is cached already;
+    /// otherwise how many widths are still to be measured. Reads the width
+    /// cache only.
+    pub(super) fn cached(
+        table: &GridTable,
+        font: &egui::FontId,
+        pixels_per_point: f32,
+    ) -> Result<Self, usize> {
+        let pipe_width = cached_width("|", font, pixels_per_point);
+        let mut widest = vec![0.0_f32; table.columns()];
+        let mut missing = usize::from(pipe_width.is_none());
+        for row in table.rows() {
+            for (column, widest) in widest.iter_mut().enumerate() {
+                let text = row.cell_text(column).unwrap_or_default();
+                match cached_width(text, font, pixels_per_point) {
+                    Some(width) => *widest = widest.max(width),
+                    None => missing += 1,
+                }
+            }
+        }
+        match pipe_width {
+            Some(pipe_width) if missing == 0 => {
+                Ok(Self::from_widest(widest, pipe_width, pixels_per_point))
+            }
+            _ => Err(missing),
+        }
+    }
+
+    fn from_widest(widest: Vec<f32>, pipe_width: f32, pixels_per_point: f32) -> Self {
         let mut pipe_x = Vec::with_capacity(widest.len() + 1);
         let mut left = 0.0_f32;
         pipe_x.push(left);
@@ -78,13 +110,10 @@ pub(super) fn text_width(
     font: &egui::FontId,
     pixels_per_point: f32,
 ) -> f32 {
-    if text.is_empty() {
-        return 0.0;
-    }
-    let key = width_key(text, font, pixels_per_point);
-    if let Some(width) = WIDTHS.with_borrow(|widths| widths.get(&key).copied()) {
+    if let Some(width) = cached_width(text, font, pixels_per_point) {
         return width;
     }
+    let key = width_key(text, font, pixels_per_point);
     capacity_metrics::record_markdown_cell_width_measurement();
     let mut job = egui::text::LayoutJob::single_section(
         text.to_owned(),
@@ -102,6 +131,15 @@ pub(super) fn text_width(
         .x;
     remember(key, width);
     width
+}
+
+/// The cached advance of `text` (zero for empty text), if any.
+fn cached_width(text: &str, font: &egui::FontId, pixels_per_point: f32) -> Option<f32> {
+    if text.is_empty() {
+        return Some(0.0);
+    }
+    let key = width_key(text, font, pixels_per_point);
+    WIDTHS.with_borrow(|widths| widths.get(&key).copied())
 }
 
 fn width_key(text: &str, font: &egui::FontId, pixels_per_point: f32) -> u64 {
