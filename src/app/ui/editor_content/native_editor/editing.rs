@@ -80,28 +80,40 @@ pub(super) fn apply_text_insert_with_source(
     source: PieceSource,
 ) -> CursorRange {
     let (start, end) = cursor.sorted_indices();
-    let (deleted_text, deleted_spans) = extract_spans_and_delete_range(buffer, start, end);
-
     let normalized = normalize_line_endings(text, buffer.document().preferred_line_ending_str());
-    let inserted_chars = normalized.chars().count();
+    let new_cursor = CursorRange::one(CharCursor::new(start + normalized.chars().count()));
+    apply_replacement(buffer, cursor, start..end, normalized, new_cursor, source);
+    new_cursor
+}
+
+/// Replaces document chars `range` with `text`, exactly as given (no line
+/// ending conversion), as one undo operation from `previous` to `next`. The
+/// caller pins the text it removes.
+pub(super) fn apply_replacement(
+    buffer: &mut BufferState,
+    previous: &CursorRange,
+    range: std::ops::Range<usize>,
+    text: Cow<'_, str>,
+    next: CursorRange,
+    source: PieceSource,
+) {
+    let (deleted_text, deleted_spans) =
+        extract_spans_and_delete_range(buffer, range.start, range.end);
     buffer
         .document_mut()
-        .insert_direct_with_source(start, &normalized, source);
-
-    let new_cursor = CursorRange::one(CharCursor::new(start + inserted_chars));
+        .insert_direct_with_source(range.start, &text, source);
     record_edit(
         buffer,
-        cursor,
+        previous,
         RecordedEdit {
-            new_cursor,
-            start_char: start,
+            new_cursor: next,
+            start_char: range.start,
             deleted_text,
-            inserted_text: normalized.into_owned(),
+            inserted_text: text.into_owned(),
             deleted_spans,
         },
         source,
     );
-    new_cursor
 }
 
 pub(super) fn apply_backspace(

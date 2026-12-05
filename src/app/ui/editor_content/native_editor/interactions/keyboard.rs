@@ -125,7 +125,7 @@ fn handle_keyboard_events_with(
         };
         let scrubber_visibility = scrubber_visibility_for_event(&event);
         let outcome = pass.tables.as_mut().map_or(TableOutcome::Plain, |tables| {
-            table::dispatch(&event, tables, buffer, view)
+            table::dispatch(ui, &event, tables, buffer, view)
         });
         changed |= finish_event(
             ui,
@@ -181,6 +181,7 @@ fn finish_event(
     } = target;
     match (outcome, event) {
         (TableOutcome::Done { changed }, _) => changed,
+        (TableOutcome::Cut(_), _) => true,
         (TableOutcome::PlainFrom(from), RelevantInputEvent::Key(key_event)) => {
             let movement = handle_movement_event(key_event, buffer, &from, None);
             apply_cursor_update(view, buffer, movement)

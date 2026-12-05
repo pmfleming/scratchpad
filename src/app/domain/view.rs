@@ -121,6 +121,10 @@ pub struct EditorViewState {
     /// when the buffer hasn't changed under them.
     pub latest_display_snapshot_revision: Option<u64>,
     pub layout_cache: LayoutCache,
+    /// With Markdown on: the grid tables this view last drew, and the
+    /// document revision they were laid out for. Edits made from outside the
+    /// editor (the context menu) consult it before table rules apply.
+    pub(crate) drawn_grids: Option<(u64, std::sync::Arc<PartedLayout>)>,
     pub cursor_range: Option<CursorRange>,
     /// Pixel-space horizontal goal retained across consecutive vertical cursor
     /// movements. This is view-local because the same buffer can be shown at
@@ -169,6 +173,7 @@ impl EditorViewState {
             latest_display_snapshot: None,
             latest_display_snapshot_revision: None,
             layout_cache: LayoutCache::default(),
+            drawn_grids: None,
             cursor_range: None,
             cursor_horizontal_goal: None,
             pending_cursor_range: None,

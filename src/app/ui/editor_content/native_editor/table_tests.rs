@@ -1,8 +1,11 @@
 //! Grid tables through the editor widget (Markdown on): check 4 geometry,
 //! column alignment, the caret, selection and IME against cell geometry,
-//! what stays plain source, the shared locator, and keyboard movement
-//! inside a grid.
+//! what stays plain source, the shared locator, and the keyboard and
+//! editing rules inside a grid (plan check 5).
 mod cells;
+mod edits;
+mod entry;
+mod fallthrough;
 mod geometry;
 mod keys;
 mod plain;

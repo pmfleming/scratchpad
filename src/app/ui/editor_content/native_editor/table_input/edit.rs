@@ -1,0 +1,169 @@
+//! Edits inside one cell: typed, committed and pasted text, Backspace and
+//! Delete (by character or word), and Cut. Each is checked against the cell
+//! invariant before it is applied, and refused if it would change the row's
+//! cells (see `domain::markdown::cell_edit`).
+use super::super::word_boundary::{word_left_in, word_right_in};
+use super::super::{CursorRange, editing};
+use super::{CellCaret, TableOutcome};
+use crate::app::domain::buffer::BULK_TEXT_BYTES;
+use crate::app::domain::markdown::{
+    cell_text, keeps_cells, keeps_cells_by_ends, widen_over_escapes,
+};
+use crate::app::domain::{BufferState, CharCursor, EditorViewState, PieceSource};
+use std::borrow::Cow;
+use std::ops::Range;
+
+pub(super) fn insert(
+    caret: &CellCaret,
+    text: &str,
+    source: PieceSource,
+    buffer: &mut BufferState,
+    view: &mut EditorViewState,
+) -> TableOutcome {
+    view.ime_preedit = None;
+    let range = widen_over_escapes(caret.grid_row().text(), caret.selection.clone());
+    if text.len() >= BULK_TEXT_BYTES {
+        return queue_bulk_insert(caret, range, text, source, buffer, view);
+    }
+    let written = cell_text(text);
+    if !keeps_cells(caret.grid_row(), caret.column, range.clone(), &written) {
+        return TableOutcome::Done { changed: false };
+    }
+    let start = caret.at(range.start);
+    let next = CursorRange::one(CharCursor::new(start + written.chars().count()));
+    replace(caret, range, &written, next, source, buffer, view).map_or(TableOutcome::Plain, |_| {
+        TableOutcome::Done { changed: true }
+    })
+}
+
+pub(super) fn delete(
+    caret: &CellCaret,
+    forward: bool,
+    word: bool,
+    buffer: &mut BufferState,
+    view: &mut EditorViewState,
+) -> TableOutcome {
+    let Some(range) = deletion_range(caret, forward, word) else {
+        return TableOutcome::Done { changed: false }; // at the cell's edge
+    };
+    let range = widen_over_escapes(caret.grid_row().text(), range);
+    if !keeps_cells(caret.grid_row(), caret.column, range.clone(), "") {
+        return TableOutcome::Done { changed: false };
+    }
+    let next = CursorRange::one(CharCursor {
+        index: caret.at(range.start),
+        prefer_next_row: forward,
+    });
+    replace(caret, range, "", next, PieceSource::Edit, buffer, view)
+        .map_or(TableOutcome::Plain, |_| TableOutcome::Done {
+            changed: true,
+        })
+}
+
+/// Cuts a selection inside one cell. A caret cuts nothing: plain handling.
+pub(super) fn cut(
+    caret: &CellCaret,
+    buffer: &mut BufferState,
+    view: &mut EditorViewState,
+) -> TableOutcome {
+    if caret.selection.is_empty() {
+        return TableOutcome::Plain;
+    }
+    let range = widen_over_escapes(caret.grid_row().text(), caret.selection.clone());
+    if !keeps_cells(caret.grid_row(), caret.column, range.clone(), "") {
+        return TableOutcome::Done { changed: false };
+    }
+    let next = CursorRange::one(CharCursor {
+        index: caret.at(range.start),
+        prefer_next_row: true,
+    });
+    replace(caret, range, "", next, PieceSource::Cut, buffer, view)
+        .map_or(TableOutcome::Plain, TableOutcome::Cut)
+}
+
+/// The line-local chars Backspace (or Delete, `forward`) removes: the
+/// selection, else one char or one word, never past the cell's edge.
+/// `None` at the edge.
+fn deletion_range(caret: &CellCaret, forward: bool, word: bool) -> Option<Range<usize>> {
+    if !caret.selection.is_empty() {
+        return Some(caret.selection.clone());
+    }
+    let cell = caret.cell();
+    let at = caret.caret;
+    let chars = || caret.grid_row().text().chars().collect::<Vec<char>>();
+    if forward {
+        (at < cell.end).then(|| {
+            let end = if word {
+                word_right_in(&chars(), at).min(cell.end)
+            } else {
+                at + 1
+            };
+            at..end
+        })
+    } else {
+        (at > cell.start).then(|| {
+            let start = if word {
+                word_left_in(&chars(), at).max(cell.start)
+            } else {
+                at - 1
+            };
+            start..at
+        })
+    }
+}
+
+/// Replaces line-local chars `range` of the caret's row with `text` as one
+/// undo step and moves the caret to `next`. Returns the removed text, or
+/// `None` (nothing changed) if the row could not be pinned.
+fn replace(
+    caret: &CellCaret,
+    range: Range<usize>,
+    text: &str,
+    next: CursorRange,
+    source: PieceSource,
+    buffer: &mut BufferState,
+    view: &mut EditorViewState,
+) -> Option<String> {
+    let row_chars = caret.at(0)..caret.at(caret.grid_row().char_len());
+    let tree = buffer.document().piece_tree();
+    let _pin = tree.pin_range(row_chars).ok()?;
+    let range = caret.at(range.start)..caret.at(range.end);
+    let removed = tree.extract_range_with_capacity(range.clone(), range.len());
+    editing::apply_replacement(
+        buffer,
+        &caret.cursor,
+        range,
+        Cow::Borrowed(text),
+        next,
+        source,
+    );
+    view.set_cursor_range_anchored(buffer, next);
+    Some(removed)
+}
+
+/// Text too large to convert on the UI thread is converted with `cell_text`
+/// on the preparation worker; whether it keeps the row's cells is decided
+/// here from its ends (`keeps_cells_by_ends`).
+fn queue_bulk_insert(
+    caret: &CellCaret,
+    range: Range<usize>,
+    text: &str,
+    source: PieceSource,
+    buffer: &mut BufferState,
+    view: &EditorViewState,
+) -> TableOutcome {
+    let last = text
+        .chars()
+        .next_back()
+        .map(|ch| if matches!(ch, '\n' | '\r') { ' ' } else { ch });
+    if keeps_cells_by_ends(caret.grid_row(), caret.column, range.clone(), last) {
+        buffer.queue_cell_text_preparation(
+            caret.at(range.start)..caret.at(range.end),
+            text.to_owned(),
+            caret.cursor,
+            source,
+            view.id,
+        );
+    }
+    TableOutcome::Done { changed: false }
+}

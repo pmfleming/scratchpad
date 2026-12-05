@@ -1,34 +1,66 @@
 //! Which input events table rules take (see `native_editor::table_input`).
 //! Shift with movement keys, Page Up and Down, Ctrl+Home and Ctrl+End,
-//! undo and redo, and editing keys stay plain.
+//! undo and redo, copy, select all and IME preedit stay plain.
 use super::super::super::table_input::{Motion, TableAction, TableInput, TableOutcome};
-use super::{PressedKeyEvent, RelevantInputEvent};
-use crate::app::domain::{BufferState, EditorViewState};
+use super::{PressedKeyEvent, RelevantInputEvent, history_direction};
+use crate::app::domain::{BufferState, EditorViewState, PieceSource};
 use eframe::egui;
 
-/// Applies table rules to `event` if they govern it.
+/// Applies table rules to `event` if they govern it; a cut's text goes to
+/// the clipboard here.
 pub(super) fn dispatch(
+    ui: &egui::Ui,
     event: &RelevantInputEvent,
     tables: &mut TableInput<'_>,
     buffer: &mut BufferState,
     view: &mut EditorViewState,
 ) -> TableOutcome {
-    let RelevantInputEvent::Key(key) = event else {
+    let Some(action) = table_action(event) else {
         return TableOutcome::Plain;
     };
-    match key_action(*key) {
-        Some(action) => tables.apply(action, buffer, view),
-        None => TableOutcome::Plain,
+    match tables.apply(action, buffer, view) {
+        TableOutcome::Cut(text) => {
+            ui.copy_text(text);
+            TableOutcome::Done { changed: true }
+        }
+        outcome => outcome,
     }
 }
 
-fn key_action(key: PressedKeyEvent) -> Option<TableAction> {
+fn table_action(event: &RelevantInputEvent) -> Option<TableAction<'_>> {
+    match event {
+        RelevantInputEvent::Text(text) => Some(TableAction::Insert {
+            text,
+            source: PieceSource::Edit,
+        }),
+        RelevantInputEvent::Paste(text) => Some(TableAction::Insert {
+            text,
+            source: PieceSource::Paste,
+        }),
+        RelevantInputEvent::Cut => Some(TableAction::Cut),
+        RelevantInputEvent::Key(key) => key_action(*key),
+        RelevantInputEvent::Copy | RelevantInputEvent::ImePreedit { .. } => None,
+    }
+}
+
+fn key_action(key: PressedKeyEvent) -> Option<TableAction<'static>> {
+    if history_direction(key).is_some() {
+        return None;
+    }
     let modifiers = key.modifiers;
     let word = modifiers.alt || modifiers.ctrl;
     match key.key {
         egui::Key::Enter => Some(TableAction::CellBelow),
         egui::Key::Tab if !(word || modifiers.command) => Some(TableAction::NextCell {
             backward: modifiers.shift,
+        }),
+        egui::Key::Backspace => Some(TableAction::Delete {
+            forward: false,
+            word,
+        }),
+        egui::Key::Delete => Some(TableAction::Delete {
+            forward: true,
+            word,
         }),
         _ if modifiers.shift => None,
         egui::Key::ArrowLeft => Some(TableAction::Move(Motion::Left { word })),

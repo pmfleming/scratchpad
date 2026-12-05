@@ -257,8 +257,20 @@ impl Ed {
         let _ = self.send(vec![key_event(key, modifiers)]);
     }
 
+    pub(super) fn type_text(&mut self, text: &str) {
+        let _ = self.send(vec![egui::Event::Text(text.to_owned())]);
+    }
+
     pub(super) fn caret_at(&mut self, index: usize) {
         self.set_cursor(CursorRange::one(crate::app::domain::CharCursor::new(index)));
+    }
+
+    /// Selects from `anchor` to `caret`.
+    pub(super) fn select(&mut self, anchor: usize, caret: usize) {
+        self.set_cursor(CursorRange {
+            primary: crate::app::domain::CharCursor::new(caret),
+            secondary: crate::app::domain::CharCursor::new(anchor),
+        });
     }
 
     /// Undo steps recorded so far.

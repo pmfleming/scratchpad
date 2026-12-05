@@ -36,6 +36,8 @@ use layout::{
 use painting::{
     CursorPaintOutcome, EditorFrame, consume_cursor_reveal, paint_editor, publish_ime_output,
 };
+use std::sync::Arc;
+pub use table_input::{MenuTableEdit, MenuTableOutcome, table_edit_from_menu};
 
 fn editor_focus_lock_filter() -> egui::EventFilter {
     egui::EventFilter {
@@ -209,12 +211,18 @@ fn layout_slice(
     options: TextEditOptions<'_>,
     viewport: Option<egui::Rect>,
 ) -> std::io::Result<layout::EditorGalleyContext> {
-    if let Some(markdown) = options.markdown
-        && let Ok(mut fences) = markdown.fences.try_borrow_mut()
-    {
+    let Some(markdown) = options.markdown else {
+        return build_editor_galley(ui, buffer, view, options, viewport);
+    };
+    if let Ok(mut fences) = markdown.fences.try_borrow_mut() {
         fences.catch_up(buffer.document_mut());
     }
-    build_editor_galley(ui, buffer, view, options, viewport)
+    let context = build_editor_galley(ui, buffer, view, options, viewport)?;
+    view.drawn_grids = context
+        .tables
+        .as_ref()
+        .map(|parts| (buffer.document_revision(), Arc::clone(parts)));
+    Ok(context)
 }
 
 struct PaintFrameRequest<'a> {

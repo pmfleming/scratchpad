@@ -36,6 +36,9 @@ pub(crate) struct PrepareTextRequest {
     next: Option<CursorRange>,
     source: PieceSource,
     origin_view: Option<u64>,
+    /// Text pasted into one grid-table cell: converted with
+    /// `markdown::cell_text` instead of having its line endings normalised.
+    cell_text: bool,
 }
 pub(crate) struct PreparedText {
     pub changes_document: bool,
@@ -108,14 +111,19 @@ impl PrepareTextRequest {
         record_preparation(PreparationPhase::Total, total.elapsed());
         Ok(prepared)
     }
-    /// Rewrites inserted text to the document's line endings, keeping
-    /// already-conforming strings untouched.
+    /// Rewrites inserted text to the document's line endings (text for a
+    /// table cell: to one line, pipes escaped), keeping already-conforming
+    /// strings untouched.
     fn normalize_replacements(&mut self) {
         for (_, text) in &mut self.replacements {
-            let normalized = normalize_inserted_text_line_endings(
-                text,
-                self.format.preferred_line_ending_style(),
-            );
+            let normalized = if self.cell_text {
+                crate::app::domain::markdown::cell_text(text)
+            } else {
+                normalize_inserted_text_line_endings(
+                    text,
+                    self.format.preferred_line_ending_style(),
+                )
+            };
             if matches!(normalized, std::borrow::Cow::Owned(_)) {
                 *text = normalized.into_owned();
             }
@@ -240,6 +248,7 @@ impl BufferState {
             has_non_compliant_characters: self.has_non_compliant_characters,
         };
         let request = PrepareTextRequest {
+            cell_text: false,
             base: self.document.history_token(),
             document: self.document.clone(),
             format: self.format.clone(),
@@ -268,6 +277,7 @@ impl BufferState {
             return false;
         }
         let request = PrepareTextRequest {
+            cell_text: false,
             transform: None,
             copy_metadata: None,
             base: self.document.history_token(),
@@ -339,6 +349,7 @@ impl BufferState {
             return false;
         }
         let request = PrepareTextRequest {
+            cell_text: false,
             transform: None,
             copy_metadata: None,
             base: self.document.history_token(),
@@ -354,6 +365,35 @@ impl BufferState {
         };
         self.preparation = Some(Preparation(Arc::new(Mutex::new(Some(request)))));
         true
+    }
+    /// Queues text too large for the UI thread that replaces `range` inside
+    /// one grid-table cell: the worker writes it as `markdown::cell_text`
+    /// does (line breaks to spaces, pipes escaped) before it is inserted.
+    pub(crate) fn queue_cell_text_preparation(
+        &mut self,
+        range: Range<usize>,
+        text: String,
+        previous: CursorRange,
+        source: PieceSource,
+        origin_view: u64,
+    ) -> bool {
+        let queued = self.queue_text_preparation(
+            vec![(range, text)],
+            previous,
+            None,
+            source,
+            Some(origin_view),
+        );
+        if queued && let Some(preparation) = &self.preparation {
+            let mut request = preparation
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(request) = request.as_mut() {
+                request.cell_text = true;
+            }
+        }
+        queued
     }
     pub(crate) fn take_text_preparation(&mut self) -> Option<PrepareTextRequest> {
         self.preparation

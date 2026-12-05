@@ -1,8 +1,9 @@
+use super::super::markdown_fences::MarkdownFenceIndexes;
 use super::super::{ScratchpadApp, StatusDomain};
-use crate::app::domain::CursorRevealMode;
+use crate::app::domain::{BufferState, CursorRevealMode, EditorViewState};
 use crate::app::ui::editor_content::native_editor::{
-    CharCursor, CursorRange, cut_selected_text, delete_selected_text, select_all_cursor,
-    selected_text,
+    CharCursor, CursorRange, MenuTableEdit, MenuTableOutcome, cut_selected_text,
+    delete_selected_text, select_all_cursor, selected_text, table_edit_from_menu,
 };
 
 #[cfg(test)]
@@ -145,25 +146,20 @@ pub(crate) fn insert_text_in_active_view(app: &mut ScratchpadApp, text: &str) ->
         }
         return queued;
     }
-    let inserted_chars = text.chars().count();
     let next_selection = {
+        let registry = &mut app.state.background_io.markdown_fences;
         let tab = &mut app.tab_manager.tabs.as_mut_slice()[active_tab_index];
         let Some((buffer, view)) = tab.buffer_and_view_mut(active_view_id) else {
             return false;
         };
-        let total_chars = buffer.current_file_length().chars;
-        let current_selection = view
-            .cursor_range
-            .unwrap_or_else(|| CursorRange::one(CharCursor::new(total_chars)));
-        let (start, end) = current_selection.sorted_indices();
-        let next_selection = CursorRange::one(CharCursor::new(start + inserted_chars));
-        let replacements = [(start..end, text.to_owned())];
-        if buffer
-            .replace_char_ranges_with_undo(&replacements, current_selection, next_selection)
-            .is_err()
-        {
+        let next = match menu_table_edit(registry, buffer, view, MenuTableEdit::Insert(text)) {
+            MenuTableOutcome::Plain => insert_plain_text(buffer, view, text),
+            MenuTableOutcome::Refused => None,
+            MenuTableOutcome::Applied { .. } => view.cursor_range,
+        };
+        let Some(next_selection) = next else {
             return false;
-        }
+        };
         view.set_cursor_range_anchored(buffer, next_selection);
         view.set_pending_cursor_range_anchored(buffer, next_selection);
         view.request_cursor_reveal(CursorRevealMode::KeepVisible);
@@ -175,6 +171,43 @@ pub(crate) fn insert_text_in_active_view(app: &mut ScratchpadApp, text: &str) ->
     true
 }
 
+/// Replaces the view's selection (or inserts at the end without one) with
+/// `text` as one undo step; the selection after it, or `None` if refused.
+fn insert_plain_text(
+    buffer: &mut BufferState,
+    view: &EditorViewState,
+    text: &str,
+) -> Option<CursorRange> {
+    let total_chars = buffer.current_file_length().chars;
+    let current_selection = view
+        .cursor_range
+        .unwrap_or_else(|| CursorRange::one(CharCursor::new(total_chars)));
+    let (start, end) = current_selection.sorted_indices();
+    let next_selection = CursorRange::one(CharCursor::new(start + text.chars().count()));
+    let replacements = [(start..end, text.to_owned())];
+    buffer
+        .replace_char_ranges_with_undo(&replacements, current_selection, next_selection)
+        .ok()
+        .map(|()| next_selection)
+}
+
+/// Table rules for an edit the context menu makes in a document with
+/// Markdown on (a selection inside one grid cell); `Plain` otherwise.
+fn menu_table_edit(
+    registry: &mut MarkdownFenceIndexes,
+    buffer: &mut BufferState,
+    view: &mut EditorViewState,
+    edit: MenuTableEdit<'_>,
+) -> MenuTableOutcome {
+    if !buffer.markdown {
+        return MenuTableOutcome::Plain;
+    }
+    match registry.get_mut(buffer.id) {
+        Some(fences) => table_edit_from_menu(buffer, view, fences, edit),
+        None => MenuTableOutcome::Plain,
+    }
+}
+
 fn cut_active_view_selection(
     app: &mut ScratchpadApp,
     active_tab_index: usize,
@@ -183,10 +216,16 @@ fn cut_active_view_selection(
     crate::app::ui::editor_content::native_editor::CursorRange,
     String,
 )> {
+    let registry = &mut app.state.background_io.markdown_fences;
     let tab = &mut app.tab_manager.tabs.as_mut_slice()[active_tab_index];
     let (buffer, view) = tab.buffer_and_view_mut(active_view_id)?;
     let current_selection = view.cursor_range?;
-    let (next_selection, selected_text) = cut_selected_text(buffer, current_selection)?;
+    let (next_selection, selected_text) =
+        match menu_table_edit(registry, buffer, view, MenuTableEdit::Cut) {
+            MenuTableOutcome::Applied { cut } => (view.cursor_range?, cut.unwrap_or_default()),
+            MenuTableOutcome::Refused => return None,
+            MenuTableOutcome::Plain => cut_selected_text(buffer, current_selection)?,
+        };
     view.set_cursor_range_anchored(buffer, next_selection);
     view.set_pending_cursor_range_anchored(buffer, next_selection);
     view.request_cursor_reveal(CursorRevealMode::KeepVisible);
@@ -199,10 +238,15 @@ fn delete_active_view_selection(
     active_tab_index: usize,
     active_view_id: crate::app::domain::ViewId,
 ) -> Option<crate::app::ui::editor_content::native_editor::CursorRange> {
+    let registry = &mut app.state.background_io.markdown_fences;
     let tab = &mut app.tab_manager.tabs.as_mut_slice()[active_tab_index];
     let (buffer, view) = tab.buffer_and_view_mut(active_view_id)?;
     let current_selection = view.cursor_range?;
-    let next_selection = delete_selected_text(buffer, current_selection)?;
+    let next_selection = match menu_table_edit(registry, buffer, view, MenuTableEdit::Delete) {
+        MenuTableOutcome::Applied { .. } => view.cursor_range?,
+        MenuTableOutcome::Refused => return None,
+        MenuTableOutcome::Plain => delete_selected_text(buffer, current_selection)?,
+    };
     view.set_cursor_range_anchored(buffer, next_selection);
     view.set_pending_cursor_range_anchored(buffer, next_selection);
     view.request_cursor_reveal(CursorRevealMode::KeepVisible);

@@ -73,6 +73,12 @@ impl MarkdownFenceIndexes {
         self.documents.insert(buffer_id, fences);
     }
 
+    /// The buffer's fences, for an edit made outside the editor frame (the
+    /// context menu), which catches them up before asking them anything.
+    pub(crate) fn get_mut(&mut self, buffer_id: BufferId) -> Option<&mut DocumentFences> {
+        self.documents.get_mut(&buffer_id)
+    }
+
     /// Creates the buffer's index if it has none, clears a stopped scan's
     /// failure, and resumes scanning.
     pub(crate) fn start(
@@ -192,6 +198,18 @@ impl ScratchpadApp {
             self.start_markdown_fence_index(buffer_id);
         } else {
             self.cancel_markdown_fence_index(buffer_id);
+            self.forget_drawn_grids(buffer_id);
+        }
+    }
+
+    /// Drops what the views of `buffer_id` remember of the grids they drew.
+    fn forget_drawn_grids(&mut self, buffer_id: BufferId) {
+        for tab in self.tab_manager.tabs.as_mut_slice() {
+            for view in &mut tab.layout.views {
+                if view.buffer_id == buffer_id {
+                    view.drawn_grids = None;
+                }
+            }
         }
     }
 

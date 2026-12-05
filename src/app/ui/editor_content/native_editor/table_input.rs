@@ -1,4 +1,4 @@
-//! Keyboard rules inside grid tables (Markdown on).
+//! Keyboard and editing rules inside grid tables (Markdown on).
 //!
 //! A grid hides its pipes and delimiter row, so plain-text editing inside it
 //! could delete a separator the user cannot see. Table rules are dispatched
@@ -28,21 +28,29 @@
 //!   blank cell gets a caret after its first padding space. Shift+Tab in the
 //!   first cell selects that cell's content. Enter puts the caret at the end
 //!   of the content of the cell below. Past the table's last cell, Tab and
-//!   Enter are plain for now, and so is all editing.
+//!   Enter are plain for now.
 //! - A caret placed by anything but a key or a click (undo, redo, find,
 //!   go-to) before the opening pipe, after the closing pipe or in the
 //!   delimiter row moves into the nearest cell (the delimiter row's caret to
 //!   the header row) when the next table rule acts, with no undo entry.
-//! - Several events in one frame: moving keeps the frame's drawn grid
-//!   valid, but any edit (plain typing outside the table, undo) makes it stale,
+//! - Typed and pasted text is written with `cell_text`; deletions take an
+//!   escaped pipe whole. Every edit is checked with `keeps_cells` first and
+//!   refused, with no undo entry, if the row would change its cells (a
+//!   backslash typed before a pipe, text between the two halves of an
+//!   escaped pipe). Text too large for the UI thread is converted on the
+//!   preparation worker and checked by its ends.
+//! - Several events in one frame: the edits these rules make keep the
+//!   frame's drawn grid valid (they never move a table's header line), but
+//!   any other edit (plain typing outside the table, undo) makes it stale,
 //!   and the rest of the frame's input then waits for the next frame
 //!   whenever the caret is in a pipe table ([`TableInput::must_defer`]).
+mod edit;
 mod navigation;
 mod rows;
 
 use super::CursorRange;
 use crate::app::domain::markdown::{DocumentFences, GridRow, GridTable};
-use crate::app::domain::{BufferState, CharCursor, EditorViewState, PartedLayout};
+use crate::app::domain::{BufferState, CharCursor, EditorViewState, PartedLayout, PieceSource};
 use std::cell::RefCell;
 use std::ops::Range;
 use std::sync::Arc;
@@ -55,9 +63,75 @@ pub(super) struct TableContext<'a> {
     pub(super) drawn: &'a PartedLayout,
 }
 
+/// An edit the editor's context menu makes to a view's selection.
+#[derive(Clone, Copy, Debug)]
+pub enum MenuTableEdit<'t> {
+    Cut,
+    Delete,
+    /// Inserted text (a Unicode control character).
+    Insert(&'t str),
+}
+
+/// What table rules made of a [`MenuTableEdit`].
+#[derive(Debug, PartialEq, Eq)]
+pub enum MenuTableOutcome {
+    /// Not inside a grid cell: the menu's plain edit applies.
+    Plain,
+    /// It would have changed a row's cells: nothing was changed.
+    Refused,
+    /// Applied, with the view's caret moved; a cut's text for the clipboard.
+    Applied { cut: Option<String> },
+}
+
+/// Applies `edit` under table rules when the view's selection lies inside
+/// one cell of a grid the view drew for the current text. A stale drawing
+/// (the text changed since) refuses edits inside a pipe table rather than
+/// guess.
+pub fn table_edit_from_menu(
+    buffer: &mut BufferState,
+    view: &mut EditorViewState,
+    fences: &mut DocumentFences,
+    edit: MenuTableEdit<'_>,
+) -> MenuTableOutcome {
+    let collapsed = view.cursor_range.is_none_or(|cursor| cursor.is_empty());
+    let Some((revision, parts)) = view.drawn_grids.clone() else {
+        return MenuTableOutcome::Plain;
+    };
+    let action = match edit {
+        MenuTableEdit::Cut | MenuTableEdit::Delete if collapsed => {
+            return MenuTableOutcome::Plain;
+        }
+        MenuTableEdit::Cut => TableAction::Cut,
+        MenuTableEdit::Delete => TableAction::Delete {
+            forward: true,
+            word: false,
+        },
+        MenuTableEdit::Insert(text) => TableAction::Insert {
+            text,
+            source: PieceSource::Edit,
+        },
+    };
+    let mut input = TableInput::new(fences, &parts, revision);
+    if input.must_defer(buffer, view) {
+        return MenuTableOutcome::Refused;
+    }
+    match input.apply(action, buffer, view) {
+        TableOutcome::Plain | TableOutcome::PlainFrom(_) => MenuTableOutcome::Plain,
+        TableOutcome::Done { changed: false } => MenuTableOutcome::Refused,
+        TableOutcome::Done { changed: true } => MenuTableOutcome::Applied { cut: None },
+        TableOutcome::Cut(text) => MenuTableOutcome::Applied { cut: Some(text) },
+    }
+}
+
 /// What a table rule is asked to do.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum TableAction {
+pub(super) enum TableAction<'t> {
+    /// Typed, committed or pasted text.
+    Insert {
+        text: &'t str,
+        source: PieceSource,
+    },
+    Cut,
     Move(Motion),
     /// Tab, or Shift+Tab with `backward`.
     NextCell {
@@ -65,6 +139,11 @@ pub(super) enum TableAction {
     },
     /// Enter.
     CellBelow,
+    /// Backspace, or Delete with `forward`; Ctrl or Alt for `word`.
+    Delete {
+        forward: bool,
+        word: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,8 +164,10 @@ pub(super) enum TableOutcome {
     /// The caret leaves the table: plain movement for the same key, from
     /// this caret.
     PlainFrom(CursorRange),
-    /// Handled; whether the document changed.
+    /// Handled; whether the document changed (a refused edit did not).
     Done { changed: bool },
+    /// Cut: the document changed and this text goes to the clipboard.
+    Cut(String),
 }
 
 /// Table rules for one view over one input pass.
@@ -94,7 +175,9 @@ pub(super) struct TableInput<'a> {
     fences: &'a mut DocumentFences,
     /// The tables this view's layout drew as grids.
     drawn: &'a PartedLayout,
-    /// The revision the drawn layout describes. Any edit makes it stale.
+    /// The revision the drawn layout describes, moved on by the edits table
+    /// rules make (which never move a table's header line). Any other edit
+    /// makes the drawn layout stale.
     accepted_revision: u64,
 }
 
@@ -110,6 +193,7 @@ struct CellCaret {
     selection: Range<usize>,
     /// The line-local char of the selection's primary end.
     caret: usize,
+    cursor: CursorRange,
 }
 
 impl CellCaret {
@@ -141,7 +225,7 @@ impl<'a> TableInput<'a> {
     }
 
     /// Whether the rest of this pass's events must wait for the next frame:
-    /// an edit changed the text since the grid was
+    /// an edit table rules did not make changed the text since the grid was
     /// laid out, and the caret is in a pipe table the locator proves. The
     /// next frame lays it out again first, so no rule acts on a stale grid.
     pub(super) fn must_defer(&mut self, buffer: &mut BufferState, view: &EditorViewState) -> bool {
@@ -162,7 +246,7 @@ impl<'a> TableInput<'a> {
     /// Applies `action` if table rules govern the view's caret.
     pub(super) fn apply(
         &mut self,
-        action: TableAction,
+        action: TableAction<'_>,
         buffer: &mut BufferState,
         view: &mut EditorViewState,
     ) -> TableOutcome {
@@ -170,6 +254,13 @@ impl<'a> TableInput<'a> {
             return TableOutcome::Plain;
         };
         let outcome = match action {
+            TableAction::Insert { text, source } => {
+                edit::insert(&caret, text, source, buffer, view)
+            }
+            TableAction::Cut => edit::cut(&caret, buffer, view),
+            TableAction::Delete { forward, word } => {
+                edit::delete(&caret, forward, word, buffer, view)
+            }
             TableAction::Move(motion) => {
                 let step = navigation::motion(&caret, motion, buffer.document().piece_tree());
                 navigation::take_step(step, buffer, view)
@@ -210,11 +301,14 @@ impl<'a> TableInput<'a> {
         if cursor.is_empty() {
             let (row, caret) = normalized(&table, row, local)?;
             let line_start = tree.line_info(table.first_line() + row).start_char;
-            if line_start + caret != cursor.primary.index {
-                let normalized = CursorRange::one(CharCursor::new(line_start + caret));
-                view.set_cursor_range_anchored(buffer, normalized);
+            if line_start + caret == cursor.primary.index {
+                return Some(CellCaret::collapsed(table, row, line_start, caret, cursor));
             }
-            return Some(CellCaret::collapsed(table, row, line_start, caret));
+            let normalized = CursorRange::one(CharCursor::new(line_start + caret));
+            view.set_cursor_range_anchored(buffer, normalized);
+            return Some(CellCaret::collapsed(
+                table, row, line_start, caret, normalized,
+            ));
         }
         let other = cursor.secondary.index.checked_sub(line_start)?;
         let grid_row = table.rows().get(row)?;
@@ -229,12 +323,19 @@ impl<'a> TableInput<'a> {
             line_start,
             selection: local.min(other)..local.max(other),
             caret: local,
+            cursor,
         })
     }
 }
 
 impl CellCaret {
-    fn collapsed(table: Arc<GridTable>, row: usize, line_start: usize, caret: usize) -> Self {
+    fn collapsed(
+        table: Arc<GridTable>,
+        row: usize,
+        line_start: usize,
+        caret: usize,
+        cursor: CursorRange,
+    ) -> Self {
         let column = table.rows()[row].cell_at_char(caret).unwrap_or_default();
         Self {
             table,
@@ -243,6 +344,7 @@ impl CellCaret {
             line_start,
             selection: caret..caret,
             caret,
+            cursor,
         }
     }
 }
