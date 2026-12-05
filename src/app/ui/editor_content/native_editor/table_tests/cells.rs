@@ -242,3 +242,43 @@ fn an_ime_preedit_is_clipped_to_the_cell() {
         }
     }
 }
+
+/// A selection from a wrapped paragraph row to a cell's end on a later row:
+/// the paragraph row is highlighted to its end, not to the cell end's x.
+#[test]
+fn a_selection_ending_at_a_cell_end_highlights_earlier_rows_to_their_end() {
+    let _metrics = metrics_guard();
+    let paragraph = "alpha beta gamma delta epsilon zeta eta theta iota kappa ".repeat(3);
+    let text = format!("{paragraph}\n\n| one | two |\n|---|---|\n| a | b |\n");
+    let mut ed = Ed::new(&text, true);
+    let frame = ed.settle();
+    assert!(ed.parts().is_some(), "a grid");
+    let starts = super::support::row_starts(&frame.galley);
+    assert!(
+        starts.len() > 3 && starts[1] < paragraph.len(),
+        "the paragraph wraps"
+    );
+    let cell_end = char_index(&text, "one |") + 4;
+    ed.set_cursor(CursorRange::two(6, cell_end));
+    let frame = ed.settle();
+    let fills = [true, false].map(|dark| selection_style().active_background(dark));
+    let row = &frame.galley.rows[0];
+    let top = frame.origin.y + row.min_y();
+    let first_row: Vec<egui::Rect> = frame
+        .output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if fills.contains(&rect.fill) => Some(rect.rect),
+            _ => None,
+        })
+        .filter(|rect| (rect.top() - top).abs() < 0.5)
+        .collect();
+    assert_eq!(first_row.len(), 1, "{first_row:?}");
+    let row_end = frame.origin.x + glyph_right(&frame.galley, starts[1] - 1);
+    assert!(
+        (first_row[0].right() - row_end).abs() < 0.75,
+        "{:?} should reach {row_end}",
+        first_row[0]
+    );
+}

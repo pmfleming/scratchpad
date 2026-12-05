@@ -504,10 +504,11 @@ fn selection_row_rect(
     let reaches_line_end =
         row.ends_with_newline && selection.end > row_chars.start + row_text_chars;
     let covers_whole_row = selection.start <= row_chars.start && selection.end >= row_chars.end;
+    let ends_on_row = selection.end <= row_chars.start + row_text_chars;
     let left = column_x(selection.start);
     let right = if reaches_line_end || covers_whole_row {
         context.rect.right()
-    } else if let Some(x) = context.cell_end_x(selection.end) {
+    } else if ends_on_row && let Some(x) = context.cell_end_x(selection.end) {
         // An in-cell selection ends at the last content glyph.
         row_screen_x(context.galley, context.galley_pos, 0.0, x)
     } else {
