@@ -31,7 +31,7 @@ use interactions::{
 };
 use layout::{
     allocate_editor_rect, build_editor_galley, editor_row_height, editor_viewport_height,
-    total_editor_content_height,
+    total_editor_content_height, widen_editor_rect,
 };
 use painting::{
     CursorPaintOutcome, EditorFrame, consume_cursor_reveal, paint_editor, publish_ime_output,
@@ -62,6 +62,13 @@ pub struct EditorWidgetOutcome {
 /// the next layout measures again (first-display measurement).
 pub(crate) fn forget_table_widths() {
     layout::forget_table_widths();
+}
+
+/// The id of the editor widget of view `view_id`, for tests that read its
+/// response.
+#[cfg(test)]
+pub(crate) fn editor_widget_id(view_id: crate::app::domain::ViewId) -> egui::Id {
+    layout::editor_interaction_id(view_id)
 }
 
 pub fn render_editor_text_edit(
@@ -107,7 +114,7 @@ fn render_editor_frame(
         galley_context.logical_line_base,
         viewport_height,
     );
-    let (rect, response) = allocate_editor_rect(
+    let (mut rect, response) = allocate_editor_rect(
         ui,
         &galley_context.galley,
         view.id,
@@ -150,12 +157,7 @@ fn render_editor_frame(
         },
     );
 
-    if buffer.is_preparing_text() {
-        ui.label("Preparing text…");
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(16));
-    }
-
+    show_preparing_text(ui, buffer);
     if should_rebuild_galley_after_input(
         input.changed,
         pre_active_selection.as_ref(),
@@ -166,6 +168,7 @@ fn render_editor_frame(
         galley_context.slice_chars,
     ) {
         galley_context = layout_slice(ui, buffer, view, options, viewport)?;
+        rect = widen_editor_rect(ui, rect, &galley_context, options, viewport);
         request_repaint_if_wrapped_content_height_changed(WrappedContentHeightRepaint {
             ui,
             changed: input.changed,
@@ -198,6 +201,14 @@ fn render_editor_frame(
         focused: input.focused,
         response,
     })
+}
+
+fn show_preparing_text(ui: &mut egui::Ui, buffer: &BufferState) {
+    if buffer.is_preparing_text() {
+        ui.label("Preparing text…");
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(16));
+    }
 }
 
 /// Lays out the visible slice. With Markdown on, the view's fence index is

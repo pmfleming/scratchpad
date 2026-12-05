@@ -109,6 +109,8 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- With word wrap off, moving the caret past the right edge of the pane (End, typing at the end of a long line, find next) now scrolls it into view. Before, it stopped about one line-number gutter's width past the edge with line numbers shown, and typing at the end of the longest line left the new text just out of view. With word wrap on and padding set, a sideways trackpad swipe no longer makes the text reflow for a frame.
+
 - Typing in a very large file no longer queues a whole-file encoding check for every keystroke. Each file has at most one check running; a newer edit stops the older check early, and the status bar shows the result for the latest text once typing pauses. On a 1 GiB file, background work that used to take about 12 seconds to clear after typing now finishes with one check.
 
 - Restore Windows builds by isolating native file-identity calls behind a safe helper crate while preserving the application's unsafe-code prohibition.

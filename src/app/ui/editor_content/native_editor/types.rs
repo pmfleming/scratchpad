@@ -54,6 +54,10 @@ pub struct TextEditOptions<'a> {
     pub tab_display: TabDisplayMode,
     /// `None` with Markdown off, which skips every Markdown code path.
     pub markdown: Option<MarkdownLayout<'a>>,
+    /// Where the editor starts inside the scroll content: the width of the
+    /// line-number gutter and padding before it. Scroll offsets count from
+    /// the content's edge, so caret reveals add it.
+    pub content_x_offset: f32,
 }
 
 /// Markdown display of one view for one frame.
@@ -87,6 +91,7 @@ impl<'a> TextEditOptions<'a> {
             indentation_width: 4,
             tab_display: TabDisplayMode::default(),
             markdown: None,
+            content_x_offset: 0.0,
         }
     }
 

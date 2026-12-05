@@ -2,7 +2,10 @@
 //! width does not depend on the sideways offset.
 use super::super::support::repeat_line_to_target_size;
 use super::PROSE_PARAGRAPH;
-use super::canvas_support::{canvas, harness_with, rows, settle, snapshot, wheel, wrap_width};
+use super::canvas_support::{
+    assert_caret_visible, canvas, caret, char_index, harness_with, key, place_caret, rows, settle,
+    snapshot, type_text, wheel, wrap_width,
+};
 use eframe::egui;
 
 /// With word wrap on and padding around the text, the scroll content is a
@@ -33,5 +36,70 @@ fn a_sideways_wheel_with_word_wrap_on_never_changes_the_wrap_width() {
             }
             assert_eq!(canvas(&harness).x, 0.0, "padding {padding}");
         }
+    }
+}
+
+/// Short lines, then a line far wider than the pane ending in "needle",
+/// then short lines again.
+fn long_line_text() -> String {
+    let mut text = String::new();
+    for line in 0..30 {
+        text.push_str(&format!("Short line {line}.\n"));
+    }
+    text.push_str(&"a long line of words ".repeat(60));
+    text.push_str("needle end\n");
+    for line in 0..30 {
+        text.push_str(&format!("After {line}.\n"));
+    }
+    text
+}
+
+fn long_line_harness(line_numbers: bool) -> super::EditorFrameHarness {
+    let mut harness = harness_with(&long_line_text(), false, |app| {
+        app.state.app_settings.editor.word_wrap = false;
+    });
+    let tab = harness.app_mut().tab_manager.active_tab_mut().expect("tab");
+    tab.layout.set_line_numbers_visible(line_numbers);
+    settle(&mut harness, 3);
+    let start = char_index(&harness, "a long line");
+    place_caret(&mut harness, start);
+    settle(&mut harness, 10);
+    harness
+}
+
+/// With word wrap off, revealing the caret on a line wider than the pane
+/// leaves it inside the pane, whether line numbers are shown or not: End,
+/// Home, typing at the end of the line, and find-next landing off-screen.
+#[test]
+fn the_caret_is_revealed_inside_the_pane_with_and_without_line_numbers() {
+    let none = egui::Modifiers::NONE;
+    for line_numbers in [true, false] {
+        let context = |step: &str| format!("{step}, line numbers {line_numbers}");
+        let mut harness = long_line_harness(line_numbers);
+        key(&mut harness, egui::Key::End, none);
+        settle(&mut harness, 30);
+        assert!(canvas(&harness).x > 100.0, "{}", context("End scrolls"));
+        assert_caret_visible(&harness, &context("End"));
+        type_text(&mut harness, "xyz");
+        settle(&mut harness, 30);
+        assert_caret_visible(&harness, &context("typing at the end"));
+        key(&mut harness, egui::Key::Home, none);
+        settle(&mut harness, 30);
+        assert_caret_visible(&harness, &context("Home"));
+        assert_eq!(
+            canvas(&harness).x,
+            0.0,
+            "{}",
+            context("Home shows the gutter")
+        );
+
+        let app = harness.app_mut();
+        crate::app::app_state::search_controller::open_search(app);
+        crate::app::app_state::search_controller::set_search_query(app, "needle");
+        super::super::support::wait_for_app_state_search_matches(app, 1);
+        crate::app::app_state::search_controller::select_next_search_match(app);
+        settle(&mut harness, 30);
+        assert_eq!(caret(&harness), char_index(&harness, "needle") + 6);
+        assert_caret_visible(&harness, &context("find next"));
     }
 }

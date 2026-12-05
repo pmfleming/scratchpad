@@ -98,6 +98,8 @@ struct CursorPaintContext<'a> {
     focused: bool,
     editor_rect: egui::Rect,
     cursor_rect_screen: egui::Rect,
+    /// What a reveal brings into view, in scroll-content coordinates (see
+    /// [`reveal_target`]).
     cursor_rect_content: egui::Rect,
     logical_cursor: CharCursor,
     reveal_mode: Option<CursorRevealMode>,
@@ -166,18 +168,16 @@ pub(super) fn paint_editor(ui: &mut egui::Ui, request: EditorFrame<'_>) -> Curso
         );
         let cursor_rect = galley_local_cursor_rect
             .translate(galley_screen_offset(request.galley, request.galley_pos).to_vec2());
-        // Reveal targets must be in scroll-content coordinates. The editor rect
-        // spans the full document and starts at the content origin, so subtract
-        // `rect.min` to translate the screen-space cursor rect into content space.
-        // (The slice galley is offset by `start_line * row_height` within the
-        // rect, so galley-local coords are NOT content coords.)
-        let cursor_rect_content = cursor_rect.translate(-request.rect.min.to_vec2());
         return paint_cursor_effects(CursorPaintContext {
             ui,
             focused: request.focused,
             editor_rect: request.rect,
             cursor_rect_screen: cursor_rect,
-            cursor_rect_content,
+            cursor_rect_content: reveal_target(
+                cursor_rect,
+                request.rect,
+                request.options.content_x_offset,
+            ),
             logical_cursor: cursor_range.primary,
             reveal_mode: request.cursor_reveal_mode,
             animate_transition: request.animate_cursor_transition,
@@ -739,6 +739,21 @@ fn paint_cursor_effects(context: CursorPaintContext<'_>) -> CursorPaintOutcome {
             .focused
             .then_some((context.editor_rect, context.cursor_rect_screen)),
     }
+}
+
+/// The caret's reveal target in scroll-content coordinates, from its screen
+/// rect. The editor `rect` spans the whole document, so its top is the
+/// content's top (the slice galley sits `start_line` rows down inside it,
+/// so galley-local coordinates are not content coordinates). Horizontally
+/// the editor starts `content_x_offset` into the content, after the gutter.
+/// The target runs from the caret's x inside the editor to its right edge
+/// in content coordinates: scrolling right stops with the caret inside the
+/// pane, and scrolling left leaves the gutter's width of room before the
+/// caret, so at a line's start the line numbers are in view.
+fn reveal_target(cursor_rect: egui::Rect, rect: egui::Rect, content_x_offset: f32) -> egui::Rect {
+    let mut target = cursor_rect.translate(-rect.min.to_vec2());
+    target.max.x += content_x_offset.max(0.0);
+    target
 }
 
 fn paint_cursor(ui: &egui::Ui, rect: egui::Rect, cursor_rect: egui::Rect) {

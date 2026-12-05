@@ -89,11 +89,13 @@ fn render_editor_body(
     content_left: f32,
 ) -> native_editor::EditorWidgetOutcome {
     let body_rect = ui.available_rect_before_wrap();
+    let mut text_edit = style.text_edit;
+    text_edit.content_x_offset = body_rect.left() - content_left;
     render_editor_text_edit(
         ui,
         buffer,
         view,
-        style.text_edit,
+        text_edit,
         body_viewport(style.viewport, content_left, body_rect),
     )
 }

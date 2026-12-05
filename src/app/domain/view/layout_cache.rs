@@ -166,6 +166,16 @@ impl LayoutCache {
         self.entries.front().map(|entry| &entry.galley)
     }
 
+    /// The galley of the slice starting at document char `start` that was
+    /// used or built most recently.
+    #[cfg(test)]
+    pub(crate) fn newest_at(&self, start: usize) -> Option<&Arc<egui::Galley>> {
+        self.entries
+            .iter()
+            .find(|entry| entry.key.char_range.start == start)
+            .map(|entry| &entry.galley)
+    }
+
     /// The wrap width of the galley used or built most recently.
     #[cfg(test)]
     pub(crate) fn newest_wrap_width(&self) -> Option<f32> {

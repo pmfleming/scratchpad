@@ -569,7 +569,34 @@ pub(super) fn allocate_editor_rect(
     (response.rect, response)
 }
 
-fn editor_interaction_id(view_id: ViewId) -> egui::Id {
+/// The editor rect for a layout rebuilt after input. `rect` was allocated
+/// for the layout before input; when the new one is wider (typing at the
+/// end of the widest line with word wrap off), the rect is widened and the
+/// `ui` expanded to include it, so this frame's scroll extent, and with it
+/// the caret reveal, already cover the new text.
+pub(super) fn widen_editor_rect(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    context: &EditorGalleyContext,
+    options: TextEditOptions<'_>,
+    viewport: Option<egui::Rect>,
+) -> egui::Rect {
+    let width = editor_desired_width(
+        ui,
+        &context.galley,
+        options.word_wrap,
+        viewport,
+        context.virtual_width,
+    );
+    if width <= rect.width() {
+        return rect;
+    }
+    let wider = egui::Rect::from_min_size(rect.min, egui::vec2(width, rect.height()));
+    ui.expand_to_include_rect(wider);
+    wider
+}
+
+pub(super) fn editor_interaction_id(view_id: ViewId) -> egui::Id {
     widget_ids::surface_role(("native_editor", view_id), WidgetRole::TextEdit)
 }
 

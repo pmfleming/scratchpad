@@ -5,7 +5,9 @@ use super::super::render::profile_app;
 use super::super::support::{install_profile_tab, unique_profile_session_root};
 use super::{EditorFrameHarness, EditorFrameInteraction};
 use crate::ScratchpadApp;
-use crate::app::domain::{BufferState, EditorViewState, WorkspaceTab};
+use crate::app::domain::{
+    BufferState, CharCursor, CursorRange, CursorRevealMode, EditorViewState, WorkspaceTab,
+};
 use crate::app::ui::scrolling::{DisplayRow, DisplaySnapshot};
 use eframe::egui;
 
@@ -127,4 +129,76 @@ pub(super) fn wheel(harness: &mut EditorFrameHarness, delta: egui::Vec2) {
             },
         ],
     );
+}
+
+pub(super) fn key(harness: &mut EditorFrameHarness, key: egui::Key, modifiers: egui::Modifiers) {
+    send(
+        harness,
+        vec![egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }],
+    );
+}
+
+pub(super) fn type_text(harness: &mut EditorFrameHarness, text: &str) {
+    send(harness, vec![egui::Event::Text(text.to_owned())]);
+}
+
+/// Puts the caret at document char `index` and asks for it to be revealed.
+pub(super) fn place_caret(harness: &mut EditorFrameHarness, index: usize) {
+    let tab = harness.app_mut().tab_manager.active_tab_mut().expect("tab");
+    let view_id = tab.layout.active_view_id;
+    let (buffer, view) = tab.buffer_and_view_mut(view_id).expect("view");
+    let caret = CursorRange::one(CharCursor::new(index));
+    view.set_cursor_range_anchored(buffer, caret);
+    view.set_pending_cursor_range_anchored(buffer, caret);
+    view.request_cursor_reveal(CursorRevealMode::KeepVisible);
+}
+
+pub(super) fn caret(harness: &EditorFrameHarness) -> usize {
+    view(harness).cursor_range.expect("a caret").primary.index
+}
+
+/// Screen x of the caret: the editor's rect plus the caret's galley x.
+pub(super) fn caret_screen_x(harness: &EditorFrameHarness) -> f32 {
+    let view = view(harness);
+    let id = crate::app::ui::editor_content::native_editor::editor_widget_id(view.id);
+    let rect = harness
+        .frames
+        .ctx()
+        .read_response(id)
+        .expect("a response")
+        .rect;
+    let base = view
+        .latest_display_snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.row_char_range(DisplayRow(0)))
+        .expect("snapshot")
+        .start as usize;
+    let galley = view.layout_cache.newest_at(base).expect("galley");
+    let local = egui::text::CCursor::new(caret(harness) - base);
+    rect.left() + galley.pos_from_cursor(local).center().x
+}
+
+/// Panics unless the caret is inside the visible pane.
+pub(super) fn assert_caret_visible(harness: &EditorFrameHarness, context: &str) {
+    let x = caret_screen_x(harness);
+    let pane = view(harness).scroll.metrics().viewport_rect;
+    assert!(
+        x >= pane.left() && x <= pane.right(),
+        "{context}: caret at x {x:.1}, pane {:.1}..{:.1} ({:?})",
+        pane.left(),
+        pane.right(),
+        canvas(harness)
+    );
+}
+
+/// Char index of the first `needle` in the active document.
+pub(super) fn char_index(harness: &EditorFrameHarness, needle: &str) -> usize {
+    let text = buffer(harness).text();
+    text[..text.find(needle).expect("needle")].chars().count()
 }
