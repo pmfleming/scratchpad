@@ -58,6 +58,7 @@ pub use commands::{apply_table_command, table_commands_at_caret};
 use super::CursorRange;
 use crate::app::domain::markdown::{DocumentFences, GridRow, GridTable};
 use crate::app::domain::{BufferState, CharCursor, EditorViewState, PartedLayout, PieceSource};
+use navigation::try_line_start;
 use std::cell::RefCell;
 use std::ops::Range;
 use std::sync::Arc;
@@ -124,7 +125,9 @@ pub fn table_edit_from_menu(
     }
     match input.apply(action, buffer, view) {
         TableOutcome::Plain | TableOutcome::PlainFrom(_) => MenuTableOutcome::Plain,
-        TableOutcome::Done { changed: false } => MenuTableOutcome::Refused,
+        TableOutcome::Done { changed: false } | TableOutcome::Unavailable => {
+            MenuTableOutcome::Refused
+        }
         TableOutcome::Done { changed: true } => MenuTableOutcome::Applied { cut: None },
         TableOutcome::Cut(text) => MenuTableOutcome::Applied { cut: Some(text) },
     }
@@ -175,6 +178,19 @@ pub(super) enum TableOutcome {
     Done { changed: bool },
     /// Cut: the document changed and this text goes to the clipboard.
     Cut(String),
+    /// The caret is in a drawn grid, but what the rule needs cannot be read
+    /// or proven now: nothing was changed, and the event must not reach the
+    /// plain rules either.
+    Unavailable,
+}
+
+/// Where [`TableInput::locate`] found the view's caret.
+enum Located {
+    Cell(CellCaret),
+    /// Not in a drawn grid: the plain rules apply.
+    Plain,
+    /// Text needed to place it could not be read: no rule may act.
+    Unavailable,
 }
 
 /// Table rules for one view over one input pass.
@@ -257,8 +273,10 @@ impl<'a> TableInput<'a> {
         buffer: &mut BufferState,
         view: &mut EditorViewState,
     ) -> TableOutcome {
-        let Some(caret) = self.locate(buffer, view) else {
-            return TableOutcome::Plain;
+        let caret = match self.locate(buffer, view) {
+            Located::Cell(caret) => caret,
+            Located::Plain => return TableOutcome::Plain,
+            Located::Unavailable => return TableOutcome::Unavailable,
         };
         let outcome = match action {
             TableAction::Insert { text, source } => {
@@ -281,56 +299,106 @@ impl<'a> TableInput<'a> {
 
     /// The view's caret in a cell of a drawn grid, normalised into a cell if
     /// it is collapsed outside one (see the module documentation).
-    fn locate(
-        &mut self,
-        buffer: &mut BufferState,
-        view: &mut EditorViewState,
-    ) -> Option<CellCaret> {
+    fn locate(&mut self, buffer: &mut BufferState, view: &mut EditorViewState) -> Located {
+        let Some(cursor) = view.cursor_range else {
+            return Located::Plain;
+        };
         if buffer.document_revision() != self.accepted_revision {
-            return None;
+            return Located::Plain;
         }
-        let cursor = view.cursor_range?;
         self.fences.catch_up(buffer.document_mut());
         let tree = buffer.document().piece_tree();
-        let line = tree.try_line_index_at_offset(cursor.primary.index).ok()?;
-        let table = self.fences.table_at_line(tree, line)?;
+        let Ok(line) = tree.try_line_index_at_offset(cursor.primary.index) else {
+            return Located::Unavailable;
+        };
+        let Some(table) = self.fences.table_at_line(tree, line) else {
+            return Located::Plain;
+        };
         let drawn = self
             .drawn
             .tables
             .iter()
             .any(|geometry| geometry.first_line == table.first_line());
         if !drawn {
-            return None;
+            return Located::Plain;
         }
-        let line_start = tree.line_info(line).start_char;
-        let row = line - table.first_line();
-        let local = cursor.primary.index.checked_sub(line_start)?;
-        if cursor.is_empty() {
-            let (row, caret) = normalized(&table, row, local)?;
-            let line_start = tree.line_info(table.first_line() + row).start_char;
-            if line_start + caret == cursor.primary.index {
-                return Some(CellCaret::collapsed(table, row, line_start, caret, cursor));
-            }
-            let normalized = CursorRange::one(CharCursor::new(line_start + caret));
-            view.set_cursor_range_anchored(buffer, normalized);
-            return Some(CellCaret::collapsed(
-                table, row, line_start, caret, normalized,
-            ));
-        }
-        let other = cursor.secondary.index.checked_sub(line_start)?;
-        let grid_row = table.rows().get(row)?;
-        let column = grid_row.cell_at_char(local)?;
-        if row == 1 || grid_row.cell_at_char(other) != Some(column) {
-            return None; // a selection across cells is plain text
-        }
-        Some(CellCaret {
+        let Some(line_start) = try_line_start(tree, line) else {
+            return Located::Unavailable;
+        };
+        let found = Found {
+            row: line - table.first_line(),
             table,
-            row,
-            column,
             line_start,
+            cursor,
+        };
+        if cursor.is_empty() {
+            found.collapsed(buffer, view)
+        } else {
+            found.selection()
+        }
+    }
+}
+
+/// The drawn grid table holding the view's caret, and where its row starts.
+struct Found {
+    table: Arc<GridTable>,
+    row: usize,
+    line_start: usize,
+    cursor: CursorRange,
+}
+
+impl Found {
+    /// A collapsed caret, normalised into the nearest cell.
+    fn collapsed(self, buffer: &mut BufferState, view: &mut EditorViewState) -> Located {
+        let Some(local) = self.cursor.primary.index.checked_sub(self.line_start) else {
+            return Located::Plain;
+        };
+        let Some((row, caret)) = normalized(&self.table, self.row, local) else {
+            return Located::Plain;
+        };
+        let tree = buffer.document().piece_tree();
+        let line_start = if row == self.row {
+            self.line_start
+        } else {
+            match try_line_start(tree, self.table.first_line() + row) {
+                Some(start) => start,
+                None => return Located::Unavailable,
+            }
+        };
+        let mut cursor = self.cursor;
+        if line_start + caret != cursor.primary.index {
+            cursor = CursorRange::one(CharCursor::new(line_start + caret));
+            view.set_cursor_range_anchored(buffer, cursor);
+        }
+        Located::Cell(CellCaret::collapsed(
+            self.table, row, line_start, caret, cursor,
+        ))
+    }
+
+    /// A selection inside one cell; one across cells is plain text.
+    fn selection(self) -> Located {
+        let local = self.cursor.primary.index.checked_sub(self.line_start);
+        let other = self.cursor.secondary.index.checked_sub(self.line_start);
+        let (Some(local), Some(other)) = (local, other) else {
+            return Located::Plain;
+        };
+        let Some(grid_row) = self.table.rows().get(self.row) else {
+            return Located::Plain;
+        };
+        let Some(column) = grid_row.cell_at_char(local) else {
+            return Located::Plain;
+        };
+        if self.row == 1 || grid_row.cell_at_char(other) != Some(column) {
+            return Located::Plain;
+        }
+        Located::Cell(CellCaret {
+            column,
+            table: self.table,
+            row: self.row,
+            line_start: self.line_start,
             selection: local.min(other)..local.max(other),
             caret: local,
-            cursor,
+            cursor: self.cursor,
         })
     }
 }

@@ -14,4 +14,5 @@ mod plain;
 mod pointer;
 mod random;
 mod rows;
+mod store_faults;
 mod support;

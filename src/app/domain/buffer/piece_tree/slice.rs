@@ -81,6 +81,13 @@ impl PieceTreeLite {
         Ok(self.line_index_at_offset(offset))
     }
 
+    /// [`Self::line_info`] with the text it reads pinned first: an error, not a
+    /// panic, when that text is not in memory and cannot be read.
+    pub fn try_line_info(&self, line: usize) -> io::Result<super::PieceTreeLineInfo> {
+        let _pin = self.pin_lines(line..line)?;
+        Ok(self.line_info(line))
+    }
+
     #[must_use]
     pub fn spans_for_range(&self, range_chars: Range<usize>) -> PieceTreeSlice<'_> {
         let range_chars = self.normalize_char_range(range_chars);

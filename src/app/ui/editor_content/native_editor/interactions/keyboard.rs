@@ -186,7 +186,7 @@ fn finish_event(
             let movement = handle_movement_event(key_event, buffer, &from, None);
             apply_cursor_update(view, buffer, movement)
         }
-        (TableOutcome::PlainFrom(_), _) => false,
+        (TableOutcome::PlainFrom(_) | TableOutcome::Unavailable, _) => false,
         (TableOutcome::Plain, event) => {
             handle_relevant_input_event(ui, event, buffer, view, context, handle_movement_event)
         }

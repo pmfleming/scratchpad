@@ -31,9 +31,10 @@ pub(super) fn insert(
     }
     let start = caret.at(range.start);
     let next = CursorRange::one(CharCursor::new(start + written.chars().count()));
-    replace(caret, range, &written, next, source, buffer, view).map_or(TableOutcome::Plain, |_| {
-        TableOutcome::Done { changed: true }
-    })
+    replace(caret, range, &written, next, source, buffer, view)
+        .map_or(TableOutcome::Unavailable, |_| TableOutcome::Done {
+            changed: true,
+        })
 }
 
 pub(super) fn delete(
@@ -55,7 +56,7 @@ pub(super) fn delete(
         prefer_next_row: forward,
     });
     replace(caret, range, "", next, PieceSource::Edit, buffer, view)
-        .map_or(TableOutcome::Plain, |_| TableOutcome::Done {
+        .map_or(TableOutcome::Unavailable, |_| TableOutcome::Done {
             changed: true,
         })
 }
@@ -78,7 +79,7 @@ pub(super) fn cut(
         prefer_next_row: true,
     });
     replace(caret, range, "", next, PieceSource::Cut, buffer, view)
-        .map_or(TableOutcome::Plain, TableOutcome::Cut)
+        .map_or(TableOutcome::Unavailable, TableOutcome::Cut)
 }
 
 /// The line-local chars Backspace (or Delete, `forward`) removes: the

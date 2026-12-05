@@ -38,12 +38,12 @@ pub(super) fn motion(caret: &CellCaret, motion: Motion, tree: &PieceTreeLite) ->
         Motion::Left { word } => left(caret, word, tree),
         Motion::Right { word } => right(caret, word, tree),
         Motion::Up => match row_above(caret.row) {
-            Some(row) => Step::To(same_column(caret, row, tree)),
+            Some(row) => same_column(caret, row, tree).map_or(Step::Stay, Step::To),
             None if caret.table.first_line() > 0 => Step::Plain,
             None => Step::Stay,
         },
         Motion::Down => match row_below(&caret.table, caret.row) {
-            Some(row) => Step::To(same_column(caret, row, tree)),
+            Some(row) => same_column(caret, row, tree).map_or(Step::Stay, Step::To),
             None if has_line_after(&caret.table, tree) => Step::Plain,
             None => Step::Stay,
         },
@@ -84,7 +84,7 @@ fn left(caret: &CellCaret, word: bool, tree: &PieceTreeLite) -> Step {
     match previous {
         Some((row, column)) => {
             let end = table.rows()[row].cells()[column].chars.end;
-            Step::To(caret_at(line_start(table, row, tree) + end))
+            line_start(table, row, tree).map_or(Step::Stay, |start| Step::To(caret_at(start + end)))
         }
         None if table.first_line() > 0 => Step::PlainFrom(caret_at(caret.line_start)),
         None => Step::Stay,
@@ -113,8 +113,9 @@ fn right(caret: &CellCaret, word: bool, tree: &PieceTreeLite) -> Step {
     };
     match next {
         Some((row, column)) => {
-            let start = table.rows()[row].cells()[column].chars.start;
-            Step::To(caret_at(line_start(table, row, tree) + start))
+            let cell = table.rows()[row].cells()[column].chars.start;
+            line_start(table, row, tree)
+                .map_or(Step::Stay, |start| Step::To(caret_at(start + cell)))
         }
         None if has_line_after(table, tree) => {
             Step::PlainFrom(caret_at(caret.at(caret.grid_row().char_len())))
@@ -124,14 +125,17 @@ fn right(caret: &CellCaret, word: bool, tree: &PieceTreeLite) -> Step {
 }
 
 /// The caret in the same column of row `row`, as far from the cell's start
-/// as it is now, but not past the end of the target cell's content.
-fn same_column(caret: &CellCaret, row: usize, tree: &PieceTreeLite) -> CursorRange {
+/// as it is now, but not past the end of the target cell's content. `None`
+/// if the row's line cannot be read.
+fn same_column(caret: &CellCaret, row: usize, tree: &PieceTreeLite) -> Option<CursorRange> {
     let table = &caret.table;
     let offset = caret.caret.saturating_sub(caret.cell().start);
     let target = &table.rows()[row];
     let start = target.cells()[caret.column].chars.start;
     let limit = cell_content(target, caret.column).map_or(start, |content| content.end);
-    caret_at(line_start(table, row, tree) + (start + offset).min(limit))
+    Some(caret_at(
+        line_start(table, row, tree)? + (start + offset).min(limit),
+    ))
 }
 
 /// The row above `row`, skipping the delimiter row.
@@ -154,9 +158,17 @@ pub(super) fn has_line_after(table: &GridTable, tree: &PieceTreeLite) -> bool {
     table.lines().end <= tree.metrics().newlines
 }
 
-/// Document char where row `row` of `table` starts (line metadata only).
-pub(super) fn line_start(table: &GridTable, row: usize, tree: &PieceTreeLite) -> usize {
-    tree.line_info(table.first_line() + row).start_char
+/// Document char where row `row` of `table` starts. Finding it reads the
+/// text around the line's start, which may not be in memory: `None` (the
+/// rule then does nothing) if it cannot be read.
+pub(super) fn line_start(table: &GridTable, row: usize, tree: &PieceTreeLite) -> Option<usize> {
+    try_line_start(tree, table.first_line() + row)
+}
+
+/// Document char where document line `line` starts, read with its text
+/// pinned; `None` if that text cannot be read.
+pub(super) fn try_line_start(tree: &PieceTreeLite, line: usize) -> Option<usize> {
+    tree.try_line_info(line).ok().map(|info| info.start_char)
 }
 
 pub(super) fn caret_at(index: usize) -> CursorRange {

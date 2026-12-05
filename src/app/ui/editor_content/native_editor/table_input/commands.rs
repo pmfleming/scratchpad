@@ -14,7 +14,7 @@
 //! identified, so a second command before the next frame acts on the text
 //! the first one left (proved again by the locator) instead of being
 //! refused. The next frame lays the grid out again.
-use super::navigation::has_line_after;
+use super::navigation::{has_line_after, try_line_start};
 use super::normalized;
 use crate::app::domain::buffer::TextHistoryEvent;
 use crate::app::domain::markdown::{
@@ -69,7 +69,9 @@ pub fn apply_table_command(
     let Some(edit) = command.edit(&target) else {
         return false;
     };
-    let start = tree.line_info(table.first_line()).start_char;
+    let Some(start) = try_line_start(tree, table.first_line()) else {
+        return false;
+    };
     let replacements: Vec<_> = edit
         .replacements
         .into_iter()
@@ -124,7 +126,7 @@ fn command_cell(
     let local = cursor
         .primary
         .index
-        .checked_sub(tree.line_info(line).start_char)?;
+        .checked_sub(try_line_start(tree, line)?)?;
     let (row, caret) = normalized(&table, line - table.first_line(), local)?;
     let column = table.rows()[row].cell_at_char(caret)?;
     Some((table, CellIndex { row, column }))

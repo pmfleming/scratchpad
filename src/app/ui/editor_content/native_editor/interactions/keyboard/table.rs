@@ -23,6 +23,11 @@ pub(super) fn dispatch(
             ui.copy_text(text);
             TableOutcome::Done { changed: true }
         }
+        TableOutcome::Unavailable => {
+            // Nothing changed; the next frame shows the grid as it now is.
+            ui.ctx().request_repaint();
+            TableOutcome::Done { changed: false }
+        }
         outcome => outcome,
     }
 }

@@ -1,7 +1,9 @@
 //! Tab, Shift+Tab and Enter: moving between cells, and adding a row at the
 //! end of the table (see the parent module for the rules).
 use super::super::{CursorRange, editing};
-use super::navigation::{caret_at, has_line_after, line_start, row_above, row_below};
+use super::navigation::{
+    caret_at, has_line_after, line_start, row_above, row_below, try_line_start,
+};
 use super::{CellCaret, TableOutcome};
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::domain::markdown::{
@@ -34,8 +36,11 @@ pub(super) fn next_cell(
     };
     match target {
         Some((row, column)) => {
-            let selection = content_selection(table, row, column, buffer.document().piece_tree());
-            view.set_cursor_range_anchored(buffer, selection);
+            if let Some(selection) =
+                content_selection(table, row, column, buffer.document().piece_tree())
+            {
+                view.set_cursor_range_anchored(buffer, selection);
+            }
             TableOutcome::Done { changed: false }
         }
         None => add_row(caret, 0, buffer, view),
@@ -55,25 +60,26 @@ pub(super) fn cell_below(
     };
     let tree = buffer.document().piece_tree();
     let end = cell_content(&table.rows()[row], caret.column).map_or(0, |content| content.end);
-    let cursor = caret_at(line_start(table, row, tree) + end);
-    view.set_cursor_range_anchored(buffer, cursor);
+    if let Some(start) = line_start(table, row, tree) {
+        view.set_cursor_range_anchored(buffer, caret_at(start + end));
+    }
     TableOutcome::Done { changed: false }
 }
 
 /// The content of cell `column` of row `row`, selected from its start to its
-/// end; a caret for a blank cell.
+/// end; a caret for a blank cell. `None` if the row's line cannot be read.
 fn content_selection(
     table: &GridTable,
     row: usize,
     column: usize,
     tree: &PieceTreeLite,
-) -> CursorRange {
-    let start = line_start(table, row, tree);
+) -> Option<CursorRange> {
+    let start = line_start(table, row, tree)?;
     let content = cell_content(&table.rows()[row], column).unwrap_or_default();
-    CursorRange {
+    Some(CursorRange {
         primary: CharCursor::new(start + content.end),
         secondary: CharCursor::new(start + content.start),
-    }
+    })
 }
 
 /// Adds an empty row after the table's last row, as one undo step, with the
@@ -96,7 +102,9 @@ fn add_row(
     if !fits {
         return leave_below(caret, ending, buffer, view);
     }
-    let at = end_of_table(table, tree);
+    let Some(at) = end_of_table(table, tree) else {
+        return TableOutcome::Done { changed: false };
+    };
     let next = caret_at(at + ending.chars().count() + empty_row_caret(column));
     insert_lines(caret, at, &format!("{ending}{row}"), next, buffer, view)
 }
@@ -113,17 +121,22 @@ fn leave_below(
     let table = &caret.table;
     let tree = buffer.document().piece_tree();
     if has_line_after(table, tree) {
-        let below = tree.line_info(table.lines().end).start_char;
-        view.set_cursor_range_anchored(buffer, caret_at(below));
+        if let Some(below) = try_line_start(tree, table.lines().end) {
+            view.set_cursor_range_anchored(buffer, caret_at(below));
+        }
         return TableOutcome::Done { changed: false };
     }
-    let at = end_of_table(table, tree);
+    let Some(at) = end_of_table(table, tree) else {
+        return TableOutcome::Done { changed: false };
+    };
     let next = caret_at(at + ending.chars().count());
     insert_lines(caret, at, ending, next, buffer, view)
 }
 
 /// Inserts `text` (whole lines after the table) at document char `at` as one
-/// undo step of its own, and moves the caret to `next`.
+/// undo step of its own, and moves the caret to `next`. The last row stays
+/// pinned meanwhile, so the fence index classifies the new lines without a
+/// rescan.
 fn insert_lines(
     caret: &CellCaret,
     at: usize,
@@ -132,6 +145,10 @@ fn insert_lines(
     buffer: &mut BufferState,
     view: &mut EditorViewState,
 ) -> TableOutcome {
+    let last = caret.table.lines().end - 1;
+    let Ok(_row) = buffer.document().piece_tree().pin_lines(last..last) else {
+        return TableOutcome::Done { changed: false };
+    };
     buffer.document_mut().seal_history_group();
     let applied = editing::apply_replacement(
         buffer,
@@ -166,9 +183,10 @@ fn row_ending(table: &GridTable, tree: &PieceTreeLite) -> &'static str {
     }
 }
 
-/// Document char at the end of the table's last row, before its line ending.
-fn end_of_table(table: &GridTable, tree: &PieceTreeLite) -> usize {
+/// Document char at the end of the table's last row, before its line ending;
+/// `None` if that row's line cannot be read.
+fn end_of_table(table: &GridTable, tree: &PieceTreeLite) -> Option<usize> {
     let last = table.rows().len() - 1;
     let char_len = table.rows()[last].char_len();
-    line_start(table, last, tree) + char_len
+    Some(line_start(table, last, tree)? + char_len)
 }
