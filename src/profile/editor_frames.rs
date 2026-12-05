@@ -98,6 +98,9 @@ pub enum EditorFrameFixture {
     MarkdownTable(TableShape),
     /// [`Self::MarkdownTable`]'s text with Markdown off.
     MarkdownTableOff(TableShape),
+    /// Thousands of small grid tables, every one already found by the
+    /// table locator, Markdown on.
+    ManyTables,
 }
 
 impl EditorFrameFixture {
@@ -147,7 +150,7 @@ impl EditorFrameFixture {
     pub fn markdown(self) -> bool {
         matches!(
             self,
-            Self::MarkdownProse | Self::MarkdownStore | Self::MarkdownTable(_)
+            Self::MarkdownProse | Self::MarkdownStore | Self::MarkdownTable(_) | Self::ManyTables
         )
     }
 
@@ -165,6 +168,7 @@ impl EditorFrameFixture {
             Self::MarkdownStoreOff => "markdown_store_64mib_off",
             Self::MarkdownTable(shape) => shape.id(true),
             Self::MarkdownTableOff(shape) => shape.id(false),
+            Self::ManyTables => "many_tables_5000",
         }
     }
 
@@ -178,7 +182,8 @@ impl EditorFrameFixture {
             | Self::MarkdownProse
             | Self::MarkdownProseOff
             | Self::MarkdownTable(_)
-            | Self::MarkdownTableOff(_) => "owned",
+            | Self::MarkdownTableOff(_)
+            | Self::ManyTables => "owned",
         }
     }
 }
@@ -285,6 +290,7 @@ impl EditorFrameWorkload {
             | EditorFrameFixture::MarkdownStore
             | EditorFrameFixture::MarkdownStoreOff => (STORE_BYTES, 1),
             EditorFrameFixture::ManyTabs => (MANY_TABS_BYTES_PER_TAB, MANY_TABS),
+            EditorFrameFixture::ManyTables => (many_tables::document_bytes(), 1),
         };
         Self {
             fixture,
@@ -359,6 +365,10 @@ impl EditorFrameHarness {
             } else {
                 tables::place_caret_below(harness.app_mut(), shape);
             }
+            harness.warm_up(SETTLE_FRAMES);
+        }
+        if workload.fixture == EditorFrameFixture::ManyTables {
+            many_tables::prepare(harness.app_mut());
             harness.warm_up(SETTLE_FRAMES);
         }
         harness
@@ -518,6 +528,7 @@ fn install_fixture(app: &mut ScratchpadApp, session_root: &Path, workload: &Edit
         EditorFrameFixture::MarkdownTable(shape) | EditorFrameFixture::MarkdownTableOff(shape) => {
             tables::install(app, shape, workload.fixture.markdown(), bytes);
         }
+        EditorFrameFixture::ManyTables => many_tables::install(app),
     }
 }
 
@@ -605,6 +616,7 @@ fn resize_input(frames: &UiRenderFrameHarness, step: usize) -> egui::RawInput {
 }
 
 mod latency;
+mod many_tables;
 mod table_commands;
 mod table_input;
 mod tables;

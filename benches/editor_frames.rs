@@ -7,7 +7,8 @@
 //! at the caps (40×8, 80×4, 100×3) with Markdown on and off, also idle (cache
 //! hits) and cold (first display), and keyboard input inside those tables
 //! (typing, typing in a column's widest cell, moving between cells, adding
-//! a row) and in a pipe block over the caps, and a table at the caps wider
+//! a row) and in a pipe block over the caps, and in one cell of a document
+//! with 5,000 small tables the locator already holds, and a table at the caps wider
 //! than the pane (idle, scrolling through it, sideways scrolling, typing in
 //! a cell, first display), and the row and column commands of the context
 //! menu on the tables at the caps. One Criterion iteration is
@@ -245,6 +246,12 @@ fn bench_table_input(c: &mut Criterion) {
     ] {
         bench_fixtures(c, interaction, markdown_on.clone());
     }
+    // Typing in one cell with thousands of tables already found.
+    bench_fixtures(
+        c,
+        EditorFrameInteraction::TableTyping,
+        std::iter::once(EditorFrameFixture::ManyTables),
+    );
 }
 
 /// A table at the caps wider than the pane (word wrap on widens the

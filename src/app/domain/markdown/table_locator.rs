@@ -22,6 +22,13 @@
 //! Bounds. A lookup reads the slice it is given and, only for a block that
 //! crosses the slice edge and is a grid table so far, the rest of that block
 //! (see `read`), never more than a grid table's caps.
+//!
+//! Work. A lookup, and an edit inside a row, visit only the cached tables
+//! that meet their lines, and the memory charge is a running total kept as
+//! tables come and go (see `cache`): neither grows with the number of tables
+//! cached elsewhere in the document. An edit that moves lines moves the
+//! tables after it.
+mod cache;
 mod coverage;
 mod grid;
 mod read;
@@ -34,6 +41,7 @@ use super::{FenceEdit, FenceIndex, FenceState};
 use crate::app::capacity_metrics;
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::memory_budget::{self, BudgetCategory};
+use cache::CachedTables;
 use coverage::LineCoverage;
 use grid::is_blank;
 use read::Budget;
@@ -50,19 +58,10 @@ pub struct SliceLines<'a> {
     pub first_line: usize,
 }
 
-/// A grid table with one row marked for re-reading after an edit.
-#[derive(Clone, Debug)]
-struct CachedTable {
-    table: Arc<GridTable>,
-    /// Document lines changed by single-line edits since the row was read.
-    dirty: Vec<usize>,
-}
-
 #[derive(Default)]
 pub struct TableLocator {
     coverage: LineCoverage,
-    /// Sorted by first line; never overlapping.
-    tables: Vec<CachedTable>,
+    tables: CachedTables,
     charged_bytes: usize,
 }
 
@@ -124,7 +123,9 @@ impl TableLocator {
             self.examine(&lookup, gap);
         }
         self.charge();
-        self.intersecting(&lines)
+        self.tables
+            .intersecting(&lines)
+            .iter()
             .filter(|cached| outside_fences(fences, &cached.table))
             .map(|cached| Arc::clone(&cached.table))
             .collect()
@@ -142,7 +143,7 @@ impl TableLocator {
         if line > tree.metrics().newlines {
             return None; // past the document's last line
         }
-        if self.table_holding(line).is_none() && self.coverage.gaps(line..line + 1).is_empty() {
+        if self.tables.holding(line).is_none() && self.coverage.gaps(line..line + 1).is_empty() {
             capacity_metrics::record_markdown_table_locator_call();
             return None; // examined, and in no grid table
         }
@@ -166,7 +167,8 @@ impl TableLocator {
                 ref new_lines,
             } => self.apply_lines_edit(first_line, removed_breaks, new_lines.len()),
             FenceEdit::Rescan { first_line } => {
-                self.drop_tables_touching(first_line.saturating_sub(1)..usize::MAX);
+                self.tables
+                    .drop_meeting(&(first_line.saturating_sub(1)..usize::MAX));
                 self.coverage
                     .remove(first_line.saturating_sub(MAX_TABLE_ROWS)..usize::MAX);
             }
@@ -182,16 +184,29 @@ impl TableLocator {
         self.charge();
     }
 
+    /// The grid tables it holds.
+    #[must_use]
+    pub fn cached_tables(&self) -> usize {
+        self.tables.len()
+    }
+
     /// Bytes this locator charges to the memory budget.
     #[must_use]
     pub fn charged_bytes(&self) -> usize {
         self.charged_bytes
     }
 
+    /// [`Self::charged_bytes`] counted from scratch, for tests of the
+    /// running total it is kept from.
+    #[cfg(test)]
+    pub(crate) fn recounted_bytes(&self) -> usize {
+        self.coverage.charged_bytes() + self.tables.recounted_bytes()
+    }
+
     fn apply_lines_edit(&mut self, first: usize, removed_breaks: usize, new_lines: usize) {
         if removed_breaks == 0
             && new_lines == 1
-            && let Some(cached) = self.table_holding_mut(first)
+            && let Some(cached) = self.tables.holding_mut(first)
         {
             if !cached.dirty.contains(&first) {
                 cached.dirty.push(first);
@@ -200,17 +215,13 @@ impl TableLocator {
         }
         let old_end = first + removed_breaks;
         let delta = new_lines as isize - 1 - removed_breaks as isize;
-        self.drop_tables_touching(first.saturating_sub(1)..old_end + 2);
+        self.tables
+            .drop_meeting(&(first.saturating_sub(1)..old_end + 2));
         self.coverage
             .remove(first.saturating_sub(MAX_TABLE_ROWS)..old_end + 1 + MAX_TABLE_ROWS);
         self.coverage.shift_from(old_end + 1, delta);
-        for cached in &mut self.tables {
-            if cached.table.first_line() > old_end {
-                Arc::make_mut(&mut cached.table).shift(delta);
-                for line in &mut cached.dirty {
-                    *line = line.saturating_add_signed(delta);
-                }
-            }
+        if delta != 0 {
+            self.tables.shift_after(old_end, delta);
         }
     }
 
@@ -218,21 +229,9 @@ impl TableLocator {
     /// meets. A row that no longer keeps its table a grid drops the table
     /// and what was examined around it.
     fn refresh_dirty_rows(&mut self, lookup: &Lookup<'_>, lines: &Range<usize>) {
-        let mut broken = Vec::new();
-        for cached in self
+        let broken = self
             .tables
-            .iter_mut()
-            .filter(|cached| intersects(&cached.table.lines(), lines))
-        {
-            for line in std::mem::take(&mut cached.dirty) {
-                let text = dirty_row_text(lookup, line);
-                let table = Arc::make_mut(&mut cached.table);
-                if !text.is_some_and(|text| table.replace_row(line, &text)) {
-                    broken.push(table.lines());
-                    break;
-                }
-            }
-        }
+            .refresh_dirty_rows(lines, |line| dirty_row_text(lookup, line));
         for lines in broken {
             self.forget_around(lines);
         }
@@ -250,7 +249,8 @@ impl TableLocator {
         let mut line = gap.start;
         while line < gap.end {
             if let Some(end) = self
-                .table_holding(line)
+                .tables
+                .holding(line)
                 .map(|cached| cached.table.lines().end)
             {
                 line = end;
@@ -264,7 +264,7 @@ impl TableLocator {
             if let Some(table) = locate_block(lookup, block.clone()) {
                 let lines = table.lines();
                 self.coverage.insert(lines.clone());
-                self.insert(table);
+                self.tables.insert(table);
                 line = line.max(lines.end);
             }
             line = line.max(block.end);
@@ -272,32 +272,10 @@ impl TableLocator {
         self.coverage.insert(gap);
     }
 
-    fn insert(&mut self, table: GridTable) {
-        let lines = table.lines();
-        self.tables
-            .retain(|cached| !intersects(&cached.table.lines(), &lines));
-        let at = self
-            .tables
-            .partition_point(|cached| cached.table.first_line() < lines.start);
-        self.tables.insert(
-            at,
-            CachedTable {
-                table: Arc::new(table),
-                dirty: Vec::new(),
-            },
-        );
-    }
-
-    /// Drops the tables whose lines meet `lines`.
-    fn drop_tables_touching(&mut self, lines: Range<usize>) {
-        self.tables
-            .retain(|cached| !intersects(&cached.table.lines(), &lines));
-    }
-
     /// Drops the table on `lines` and forgets what was examined as far away
     /// as another grid table could reach.
     fn forget_around(&mut self, lines: Range<usize>) {
-        self.drop_tables_touching(lines.clone());
+        self.tables.drop_meeting(&lines);
         self.coverage.remove(
             lines.start.saturating_sub(MAX_TABLE_ROWS)..lines.end.saturating_add(MAX_TABLE_ROWS),
         );
@@ -305,62 +283,28 @@ impl TableLocator {
 
     /// Under memory pressure: forgets everything but the tables of `lines`.
     fn keep_only(&mut self, lines: &Range<usize>) {
-        self.tables
-            .retain(|cached| intersects(&cached.table.lines(), lines));
+        self.tables.keep_only(lines);
         self.coverage.clear();
-        for cached in &self.tables {
+        for cached in self.tables.intersecting(lines) {
             self.coverage.insert(cached.table.lines());
         }
         self.charge();
     }
 
-    fn table_holding(&self, line: usize) -> Option<&CachedTable> {
-        let index = self
-            .tables
-            .partition_point(|cached| cached.table.first_line() <= line);
-        let cached = self.tables.get(index.checked_sub(1)?)?;
-        cached.table.lines().contains(&line).then_some(cached)
-    }
-
-    fn table_holding_mut(&mut self, line: usize) -> Option<&mut CachedTable> {
-        let index = self
-            .tables
-            .partition_point(|cached| cached.table.first_line() <= line);
-        let cached = self.tables.get_mut(index.checked_sub(1)?)?;
-        cached.table.lines().contains(&line).then_some(cached)
-    }
-
     /// The text of a cached, current row at `line`, so input need not read it.
     fn cached_row_text(&self, line: usize) -> Option<String> {
         let cached = self
-            .table_holding(line)
+            .tables
+            .holding(line)
             .filter(|cached| cached.dirty.is_empty())?;
         let row = cached.table.row_at_line(line)?;
         let ending = if row.crlf() { "\r" } else { "" };
         Some(format!("{}{ending}", row.text()))
     }
 
-    fn intersecting<'a>(
-        &'a self,
-        lines: &'a Range<usize>,
-    ) -> impl Iterator<Item = &'a CachedTable> + 'a {
-        let first = self
-            .tables
-            .partition_point(|cached| cached.table.lines().end <= lines.start);
-        self.tables
-            .iter()
-            .skip(first)
-            .take_while(|cached| cached.table.first_line() < lines.end)
-    }
-
+    /// Brings the budget's record up to the running totals: O(1).
     fn charge(&mut self) {
-        let bytes = self.coverage.charged_bytes()
-            + self.tables.capacity() * std::mem::size_of::<CachedTable>()
-            + self
-                .tables
-                .iter()
-                .map(|cached| cached.table.charged_bytes())
-                .sum::<usize>();
+        let bytes = self.coverage.charged_bytes() + self.tables.charged_bytes();
         if bytes > self.charged_bytes {
             memory_budget::record_alloc(BudgetCategory::MarkdownTables, bytes - self.charged_bytes);
         } else {
@@ -453,6 +397,20 @@ fn outside_fences(fences: &FenceIndex, table: &GridTable) -> bool {
         .all(|state| state == FenceState::Outside)
 }
 
-fn intersects(a: &Range<usize>, b: &Range<usize>) -> bool {
-    a.start < b.end && b.start < a.end
+#[cfg(test)]
+thread_local! {
+    static TABLE_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts one look at a cached table, for tests of how many a lookup or
+/// an edit visits; nothing outside tests.
+fn visit() {
+    #[cfg(test)]
+    TABLE_VISITS.with(|visits| visits.set(visits.get() + 1));
+}
+
+/// Cached tables visited on this thread since the last call.
+#[cfg(test)]
+pub(crate) fn take_table_visits() -> usize {
+    TABLE_VISITS.with(|visits| visits.replace(0))
 }
