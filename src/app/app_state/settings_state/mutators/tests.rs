@@ -460,4 +460,69 @@ mod heading_colour {
         assert_eq!(settings.theme_mode(), AppThemeMode::Light);
         assert_eq!(settings.editor_heading_color(), LIGHT);
     }
+
+    /// A settings file under the App appearance, with the stock colours of
+    /// `mode` and the heading line `heading` (or none, as before the key).
+    fn loaded(mode: &str, heading: Option<&str>) -> crate::app::app_state::ScratchpadApp {
+        use crate::app::services::settings_store::{
+            DEFAULT_EDITOR_BACKGROUND_COLOR, DEFAULT_EDITOR_TEXT_COLOR,
+            DEFAULT_EDITOR_TEXT_HIGHLIGHT_COLOR, LIGHT_EDITOR_BACKGROUND_COLOR,
+            LIGHT_EDITOR_TEXT_COLOR,
+        };
+        let (text, background) = if mode == "light" {
+            (LIGHT_EDITOR_TEXT_COLOR, LIGHT_EDITOR_BACKGROUND_COLOR)
+        } else {
+            (DEFAULT_EDITOR_TEXT_COLOR, DEFAULT_EDITOR_BACKGROUND_COLOR)
+        };
+        let heading = heading.map_or_else(String::new, |hex| {
+            format!("editor_heading_color = \"{hex}\"\n")
+        });
+        let toml = format!(
+            "[editor]\nappearance_source = \"app\"\ntheme_mode = \"{mode}\"\n\
+             editor_text_color = \"{text}\"\neditor_background_color = \"{background}\"\n\
+             editor_text_highlight_color = \"{DEFAULT_EDITOR_TEXT_HIGHLIGHT_COLOR}\"\n{heading}"
+        );
+        let settings = parse_toml_settings(&toml).unwrap();
+        let mut app = app_appearance();
+        crate::app::app_state::settings_state::apply_settings(&mut app, settings);
+        app
+    }
+
+    #[test]
+    fn a_hand_edited_heading_colour_under_a_preset_is_kept_as_custom() {
+        for mode in ["light", "dark", "auto"] {
+            let app = loaded(mode, Some("#ff0000"));
+            let settings = &app.state.app_settings;
+            assert_eq!(settings.theme_mode(), AppThemeMode::Custom, "{mode}");
+            assert_eq!(
+                settings.editor_heading_color(),
+                egui::Color32::from_rgb(0xff, 0, 0),
+                "{mode}"
+            );
+        }
+    }
+
+    /// Files from before the key (the default heading colour), and files a
+    /// preset wrote, load as their preset.
+    #[test]
+    fn a_stock_or_missing_heading_colour_keeps_the_preset() {
+        for (mode, expected) in [
+            ("light", AppThemeMode::Light),
+            ("dark", AppThemeMode::Dark),
+            ("auto", AppThemeMode::Auto),
+        ] {
+            for heading in [
+                None,
+                Some(DEFAULT_EDITOR_HEADING_COLOR),
+                Some(LIGHT_EDITOR_HEADING_COLOR),
+            ] {
+                let app = loaded(mode, heading);
+                assert_eq!(
+                    app.state.app_settings.theme_mode(),
+                    expected,
+                    "{mode} {heading:?}"
+                );
+            }
+        }
+    }
 }

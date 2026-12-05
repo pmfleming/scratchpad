@@ -457,7 +457,12 @@ pub(super) fn normalize_theme_mode(settings: &mut AppSettings) {
         &editor.editor_text_highlight_color,
         DEFAULT_EDITOR_TEXT_HIGHLIGHT_COLOR,
     );
-    if !(stock_pair && stock_highlight) {
+    // Either preset's: a file from before the key has the default (Dark)
+    // colour whatever its preset.
+    let stock_heading = [DEFAULT_EDITOR_HEADING_COLOR, LIGHT_EDITOR_HEADING_COLOR]
+        .into_iter()
+        .any(|heading| same_color(&editor.editor_heading_color, heading));
+    if !(stock_pair && stock_highlight && stock_heading) {
         settings.editor.theme_mode = AppThemeMode::Custom;
     }
 }
