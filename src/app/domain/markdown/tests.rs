@@ -3,6 +3,7 @@ mod containers;
 mod edit_faults;
 mod edit_log;
 mod index;
+mod index_recovery;
 mod line;
 mod scan;
 mod support;

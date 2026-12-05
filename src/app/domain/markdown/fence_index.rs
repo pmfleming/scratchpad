@@ -403,7 +403,7 @@ impl FenceIndex {
 
     fn rescan_from(&mut self, line: usize) {
         if line >= self.frontier {
-            self.limit_scan(line);
+            self.edit_past_frontier(line);
             return;
         }
         self.cancel_scan();
@@ -415,7 +415,7 @@ impl FenceIndex {
 
     fn replace_lines(&mut self, first: usize, removed_breaks: usize, new_lines: &[LineClass]) {
         if first >= self.frontier {
-            self.limit_scan(first);
+            self.edit_past_frontier(first);
             return;
         }
         let Some(new_last) = (first + new_lines.len()).checked_sub(1) else {
@@ -484,6 +484,20 @@ impl FenceIndex {
     fn truncate_from(&mut self, line: usize) {
         let keep = self.entries.partition_point(|entry| entry.line < line);
         self.entries.truncate(keep);
+    }
+
+    /// An edit from `line` on, at or past the frontier. One at the frontier
+    /// of a scan that stopped there (a read failure or the memory budget;
+    /// a reset is a rescan from line 0) changed the text the scan stopped
+    /// on, so it may be tried once more. Nothing else retries a stopped
+    /// scan, apart from switching Markdown on again
+    /// ([`Self::clear_failure`]), so a failure that persists costs one
+    /// attempt per change, never one per frame.
+    fn edit_past_frontier(&mut self, line: usize) {
+        if line == self.frontier {
+            self.clear_failure();
+        }
+        self.limit_scan(line);
     }
 
     /// An edit at or after `line` (current numbering), which is at or past
