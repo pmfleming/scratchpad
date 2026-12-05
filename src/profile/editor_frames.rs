@@ -374,8 +374,11 @@ impl EditorFrameHarness {
         harness
     }
 
-    /// Runs untimed frames until the active document's fence index is
-    /// complete: the first frame that draws a Markdown document starts it.
+    /// Runs untimed frames until the active document's fence index stops
+    /// scanning: complete, or stopped at its memory budget (the 64 MiB
+    /// Markdown fixture holds more fence lines than the budget allows; its
+    /// last lines stay unknown). The first frame that draws a Markdown
+    /// document starts the index.
     fn wait_for_fence_index(&mut self) {
         let started = std::time::Instant::now();
         loop {
@@ -386,7 +389,11 @@ impl EditorFrameHarness {
                 .map(|tab| tab.active_buffer().id)
                 .and_then(|id| app.markdown_fence_index(id))
                 .is_some_and(|index| {
-                    index.status() == crate::app::domain::markdown::FenceIndexStatus::Complete
+                    matches!(
+                        index.status(),
+                        crate::app::domain::markdown::FenceIndexStatus::Complete
+                            | crate::app::domain::markdown::FenceIndexStatus::OverBudget
+                    )
                 });
             if complete {
                 return;

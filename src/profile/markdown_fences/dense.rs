@@ -62,7 +62,7 @@ pub fn run_dense_fence_profile() -> DenseFenceProfile {
     );
     let index = harness.app().markdown_fence_index(buffer_id).unwrap();
     assert_eq!(index.status(), FenceIndexStatus::Complete);
-    assert_eq!(index.entries().len(), entries);
+    assert_eq!(index.entry_count(), entries);
     let mut sorted = admit.clone();
     sorted.sort_unstable();
     DenseFenceProfile {
@@ -98,5 +98,5 @@ fn admit_batches(text: &str) -> (usize, Vec<usize>, Vec<u128>) {
         }
     }
     assert_eq!(index.status(), FenceIndexStatus::Complete);
-    (index.entries().len(), sizes, admit)
+    (index.entry_count(), sizes, admit)
 }

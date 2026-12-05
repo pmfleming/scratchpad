@@ -196,8 +196,8 @@ pub fn run_markdown_fence_index_profile(document_bytes: usize) -> MarkdownFenceP
     let index = harness.app().markdown_fence_index(buffer_id).unwrap();
     assert_eq!(index.status(), FenceIndexStatus::Complete);
     assert_eq!(index.frontier(), fixture.lines);
-    assert_eq!(index.entries().len(), fixture.entries);
-    let (entries, index_bytes) = (index.entries().len(), index.charged_bytes());
+    assert_eq!(index.entry_count(), fixture.entries);
+    let (entries, index_bytes) = (index.entry_count(), index.charged_bytes());
     let budget_peak_bytes = memory_budget::snapshot().markdown_fence_index_peak_bytes;
 
     let app = harness.app_mut();
@@ -499,7 +499,7 @@ fn edit_summary(index: &FenceIndex, classify: &[u128], apply: &[u128]) -> EditCo
         sorted[rank - 1] as f64 / 1e3
     };
     EditCostMeasurement {
-        entries: index.entries().len(),
+        entries: index.entry_count(),
         samples: apply.len(),
         classify_p50_us: percentile(classify, 0.5),
         classify_max_us: percentile(classify, 1.0),
@@ -550,7 +550,7 @@ fn saturated_index() -> (usize, usize, String, EditCostMeasurement) {
         apply.push(started.elapsed().as_nanos());
     }
     (
-        index.entries().len(),
+        index.entry_count(),
         index.charged_bytes(),
         format!("{:?}", index.status()),
         edit_summary(&index, &classify, &apply),

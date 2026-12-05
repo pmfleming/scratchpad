@@ -5,12 +5,17 @@
 //! run on the background analysis lane and deliver [`FenceScanBatch`]es, and
 //! it is kept current across edits by [`FenceIndex::apply_edit`]. It never
 //! reads document text itself.
+mod entries;
+#[cfg(test)]
+pub(crate) use entries::take_rewritten_entries;
+
 use super::fence_line::LineClass;
 use super::fence_machine::FenceMachine;
 use super::fence_scan::{FenceScanControl, FenceScanJob};
 use super::{FenceChar, FenceEdit, FenceScanBatch, FenceScanStats, FenceScanStatus};
 use crate::app::domain::DocumentSnapshot;
 use crate::app::memory_budget::{self, BudgetCategory};
+use entries::FenceEntries;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -96,7 +101,7 @@ fn next_generation() -> u64 {
 }
 
 pub struct FenceIndex {
-    entries: Vec<FenceEntry>,
+    entries: FenceEntries,
     /// First line whose state is unknown.
     frontier: usize,
     status: FenceIndexStatus,
@@ -127,7 +132,7 @@ impl FenceIndex {
     pub fn with_entry_cap(entry_cap: usize) -> Self {
         let generation = next_generation();
         Self {
-            entries: Vec::new(),
+            entries: FenceEntries::default(),
             frontier: 0,
             status: FenceIndexStatus::Pending,
             generation,
@@ -145,7 +150,7 @@ impl FenceIndex {
         if line >= self.frontier {
             return FenceState::Unknown;
         }
-        let index = self.entries.partition_point(|entry| entry.line <= line);
+        let index = self.entries.partition(|entry_line| entry_line <= line);
         line_state(
             index
                 .checked_sub(1)
@@ -158,7 +163,7 @@ impl FenceIndex {
     pub fn states(&self, lines: Range<usize>) -> impl Iterator<Item = FenceState> + '_ {
         let mut next = self
             .entries
-            .partition_point(|entry| entry.line < lines.start);
+            .partition(|entry_line| entry_line < lines.start);
         lines.map(move |line| {
             while self
                 .entries
@@ -196,9 +201,20 @@ impl FenceIndex {
     }
 
     /// The fence lines above the frontier, in line order.
+    pub fn entries(&self) -> impl Iterator<Item = FenceEntry> + '_ {
+        self.entries.iter()
+    }
+
+    /// How many fence lines it holds.
     #[must_use]
-    pub fn entries(&self) -> &[FenceEntry] {
-        &self.entries
+    pub fn entry_count(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Entries it has room for, which it charges for.
+    #[must_use]
+    pub fn entry_capacity(&self) -> usize {
+        self.entries.capacity()
     }
 
     /// Changes whenever any answer of [`Self::state_at`] may have changed:
@@ -282,7 +298,7 @@ impl FenceIndex {
     /// Forgets everything: every line unknown, any scan cancelled.
     pub fn reset(&mut self) {
         self.cancel_scan();
-        self.entries = Vec::new();
+        self.entries.clear();
         self.charge();
         self.frontier = 0;
         self.status = FenceIndexStatus::Pending;
@@ -306,11 +322,11 @@ impl FenceIndex {
 
     /// State of the fence machine before `line` is read.
     fn machine_entering(&self, line: usize) -> FenceMachine {
-        let index = self.entries.partition_point(|entry| entry.line < line);
+        let index = self.entries.partition(|entry_line| entry_line < line);
         index
             .checked_sub(1)
             .and_then(|index| self.entries.get(index))
-            .map_or(FenceMachine::Outside, FenceEntry::machine_after)
+            .map_or(FenceMachine::Outside, |entry| entry.machine_after())
     }
 
     /// Applies one batch from the running scan. Returns false when the batch
@@ -386,7 +402,8 @@ impl FenceIndex {
     /// the classification of the edited lines (see [`FenceEdit`]).
     ///
     /// An edit that leaves every fence line in place only shifts the entries
-    /// after it. One that adds, removes or changes a fence line so that the
+    /// after it, lazily (`entries`: O(1) for repeated edits in one place).
+    /// One that adds, removes or changes a fence line so that the
     /// state after the edited lines differs moves the frontier back to just
     /// after them; the scan must then resume from there.
     pub fn apply_edit(&mut self, edit: &FenceEdit) {
@@ -431,11 +448,11 @@ impl FenceIndex {
             .collect();
         let unchanged_after =
             old_last < self.frontier && machine == self.machine_entering(old_last + 1);
-        let tail_start = self.entries.partition_point(|entry| entry.line <= old_last);
-        let head_end = self.entries.partition_point(|entry| entry.line < first);
+        let tail_start = self.entries.partition(|entry_line| entry_line <= old_last);
+        let head_end = self.entries.partition(|entry_line| entry_line < first);
         if unchanged_after {
             let delta = new_last as isize - old_last as isize;
-            self.shift_tail(tail_start, delta);
+            self.entries.shift_from(tail_start, delta);
             self.frontier = shifted(self.frontier, delta).unwrap_or(new_last + 1);
             if let Some(scan) = self.scan.as_mut() {
                 scan.line_offset += delta;
@@ -469,20 +486,11 @@ impl FenceIndex {
             self.status = FenceIndexStatus::OverBudget;
             return;
         }
-        self.entries.splice(from..to, replacement);
-    }
-
-    fn shift_tail(&mut self, from: usize, delta: isize) {
-        if delta == 0 {
-            return;
-        }
-        for entry in self.entries.iter_mut().skip(from) {
-            entry.line = shifted(entry.line, delta).unwrap_or(entry.line);
-        }
+        self.entries.splice(from, to, replacement);
     }
 
     fn truncate_from(&mut self, line: usize) {
-        let keep = self.entries.partition_point(|entry| entry.line < line);
+        let keep = self.entries.partition(|entry_line| entry_line < line);
         self.entries.truncate(keep);
     }
 
@@ -573,7 +581,7 @@ impl Drop for FenceIndex {
 }
 
 /// The state of `line`, given the last entry at or before it.
-fn line_state(entry: Option<&FenceEntry>, line: usize) -> FenceState {
+fn line_state(entry: Option<FenceEntry>, line: usize) -> FenceState {
     match entry {
         Some(entry) if entry.line == line => entry.own.state(),
         Some(entry) => entry.after.state(),

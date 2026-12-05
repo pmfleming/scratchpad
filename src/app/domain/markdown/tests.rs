@@ -4,6 +4,7 @@ mod edit_faults;
 mod edit_log;
 mod index;
 mod index_recovery;
+mod index_shift;
 mod line;
 mod scan;
 mod support;

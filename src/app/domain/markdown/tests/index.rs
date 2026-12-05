@@ -29,7 +29,7 @@ fn a_fence_opened_thousands_of_lines_earlier_is_inside() {
     assert_eq!(index.state_at(4_000), INSIDE_3);
     assert_eq!(index.state_at(5_002), INSIDE_3, "the closing line");
     assert_eq!(index.state_at(5_003), FenceState::Outside);
-    assert_eq!(index.entries().len(), 2);
+    assert_eq!(index.entry_count(), 2);
 }
 
 #[test]
@@ -150,7 +150,12 @@ fn cancelling_stops_the_job_and_ignores_its_batches() {
     assert!(newer.step(4096).finished);
 }
 
-fn edit(document: &mut TextDocument, start: usize, end: usize, inserted: &str) -> FenceEdit {
+pub(super) fn edit(
+    document: &mut TextDocument,
+    start: usize,
+    end: usize,
+    inserted: &str,
+) -> FenceEdit {
     let removed = document.piece_tree().extract_range(start..end);
     document.delete_char_range_direct(start..end);
     document.insert_direct(start, inserted);
@@ -164,11 +169,11 @@ fn edit(document: &mut TextDocument, start: usize, end: usize, inserted: &str) -
     )
 }
 
-fn char_offset_of_line(document: &TextDocument, line: usize) -> usize {
+pub(super) fn char_offset_of_line(document: &TextDocument, line: usize) -> usize {
     document.piece_tree().line_info(line).start_char
 }
 
-fn assert_matches_reference(index: &FenceIndex, document: &TextDocument, context: &str) {
+pub(super) fn assert_matches_reference(index: &FenceIndex, document: &TextDocument, context: &str) {
     let text = document.extract_text();
     let expected = reference_states(&text);
     let found = states(index, expected.len());
@@ -183,7 +188,7 @@ fn assert_matches_reference(index: &FenceIndex, document: &TextDocument, context
 fn an_edit_that_touches_no_fence_line_only_shifts() {
     let _metrics = metrics_guard();
     let (mut index, mut document) = scanned("# a\ntext\n```\ncode\n```\nend\n");
-    let entries = index.entries().to_vec();
+    let entries = index.entries().collect::<Vec<_>>();
     let at = char_offset_of_line(&document, 1);
     let fence_edit = edit(&mut document, at, at + 4, "two\nlines\nhere");
     assert!(matches!(
@@ -199,7 +204,7 @@ fn an_edit_that_touches_no_fence_line_only_shifts() {
     assert_eq!(index.status(), FenceIndexStatus::Complete);
     assert!(!index.needs_scan());
     let shifted: Vec<_> = entries.iter().map(|entry| entry.line + 2).collect();
-    let lines: Vec<_> = index.entries().iter().map(|entry| entry.line).collect();
+    let lines: Vec<_> = index.entries().map(|entry| entry.line).collect();
     assert_eq!(lines, shifted);
     assert_eq!(
         index.frontier(),
@@ -358,7 +363,7 @@ fn edits_without_resident_text_rescan_from_the_edit() {
     assert_eq!(rescan, FenceEdit::Rescan { first_line: 40 });
     index.apply_edit(&rescan);
     assert_eq!(index.frontier(), 40);
-    assert!(index.entries().iter().all(|entry| entry.line < 40));
+    assert!(index.entries().all(|entry| entry.line < 40));
     assert!(index.needs_scan());
 
     // A line longer than the probe on either side is not read.
@@ -401,7 +406,7 @@ fn several_replacements_rescan_from_the_first() {
 /// Text the randomised edits are made of: fence lines, and what makes their
 /// meaning depend on context (list items, block quotes, HTML, indentation,
 /// tabs, carriage returns).
-const PIECES: &[&str] = &[
+pub(super) const PIECES: &[&str] = &[
     "```", "````", "~~~", "```js", "~~~ x", "   ```", "    ```", "text", "# h", "| a |", "\n",
     "\n", "\n", "`", "~", " ", "é", "- ", "- ```", "  ```", "1. ", "2) ", "> ", "> ```", "<div>",
     "<!--", "-->", "<pre>", "\r", "\r\n", "\t", "  ", "* ",
@@ -481,7 +486,7 @@ fn the_entry_cap_stops_the_index_and_leaves_the_rest_unknown() {
     let batches = scan(&mut index, &document, 1 << 20);
     assert_eq!(batches.last().unwrap().status, FenceScanStatus::OverBudget);
     assert_eq!(index.status(), FenceIndexStatus::OverBudget);
-    assert_eq!(index.entries().len(), 3);
+    assert_eq!(index.entry_count(), 3);
     assert_eq!(index.frontier(), 6, "the fourth fence line stays unknown");
     assert_eq!(index.state_at(5), INSIDE_3);
     assert_eq!(index.state_at(6), FenceState::Unknown);
