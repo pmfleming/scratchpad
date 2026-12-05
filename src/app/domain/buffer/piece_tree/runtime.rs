@@ -36,6 +36,12 @@ impl PieceTreeRuntime {
         Arc::downgrade(&self.revision)
     }
 
+    /// Whether `revision` (from [`Self::revision`]) is the current one; no
+    /// reference count is touched.
+    pub(super) fn is_revision(&self, revision: &std::sync::Weak<()>) -> bool {
+        std::ptr::eq(revision.as_ptr(), Arc::as_ptr(&self.revision))
+    }
+
     pub(super) fn line_samples(
         &self,
         span: ByteSpan,

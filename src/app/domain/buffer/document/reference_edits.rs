@@ -102,6 +102,7 @@ impl TextDocument {
             .piece_tree()
             .pin_edit_boundaries(range.clone())
             .map_err(unreadable)?;
+        self.fence_log_before_edit();
         self.piece_tree_mut().remove_char_range(range.clone());
         self.piece_tree_mut()
             .insert_with_source(range.start, &normalized, source);

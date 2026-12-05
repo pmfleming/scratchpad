@@ -14,7 +14,10 @@
 //! Safety net: the log remembers the identity of the tree as of its last
 //! record. A text change that skipped the log (a future edit path, a tree
 //! replaced wholesale) leaves the identity different, and the drain then
-//! answers "rescan everything" instead of a wrong delta.
+//! answers "rescan everything" instead of a wrong delta. Every logged
+//! mutation compares the identity before it changes the text
+//! ([`TextDocument::fence_log_before_edit`]), so a logged edit cannot hide
+//! an unlogged change made before it.
 //!
 //! A document with Markdown off has no log; each mutation then costs one
 //! `Option` check.
@@ -35,6 +38,10 @@ const LOGGED_EDITS: usize = 256;
 const LOGGED_SHIFTING_EDITS: usize = 32;
 
 static NEXT_LOG_TOKEN: AtomicU64 = AtomicU64::new(1);
+
+/// The token of a log that missed a change: never handed out, so the next
+/// drain resets.
+const BROKEN: u64 = 0;
 
 fn next_token() -> u64 {
     NEXT_LOG_TOKEN.fetch_add(1, Ordering::Relaxed)
@@ -136,10 +143,36 @@ impl TextDocument {
         (FenceEditsTaken::Edits(edits), token)
     }
 
+    /// Called before a logged mutation changes the text. If the text changed
+    /// since the last record without being logged, the log can no longer
+    /// describe the document: it is marked so the next drain resets, and
+    /// records nothing more until then. Returns whether there is a log.
+    /// O(1); with Markdown off, one `Option` check.
+    pub(super) fn fence_log_before_edit(&mut self) -> bool {
+        let content = &mut self.content;
+        let Some(log) = content.fence_log.as_deref_mut() else {
+            return false;
+        };
+        if log.token != BROKEN && !content.piece_tree.has_snapshot_identity(&log.tree) {
+            log.token = BROKEN;
+            log.edits = Vec::new();
+            log.shifting = 0;
+            log.overflow_from = None;
+        }
+        true
+    }
+
     /// Line breaks in `range`, counted before it is removed, for the log, from
     /// text in memory only (see `FenceEdit`). `None` when there is no log.
-    pub(super) fn fence_removed_breaks(&self, range: &Range<usize>) -> Option<RemovedBreaks> {
+    /// Call it before the mutation ([`Self::fence_log_before_edit`]).
+    pub(super) fn fence_removed_breaks(&mut self, range: &Range<usize>) -> Option<RemovedBreaks> {
+        if !self.fence_log_before_edit() {
+            return None;
+        }
         let log = self.content.fence_log.as_deref()?;
+        if log.token == BROKEN {
+            return Some(RemovedBreaks::Unknown);
+        }
         if log.overflow_from.is_some() || log.edits.len() >= LOGGED_EDITS {
             return Some(RemovedBreaks::Unknown);
         }
@@ -164,7 +197,11 @@ impl TextDocument {
         inserted: FenceInserted<'_>,
     ) {
         let content = &mut self.content;
-        let Some(log) = content.fence_log.as_deref_mut() else {
+        let Some(log) = content
+            .fence_log
+            .as_deref_mut()
+            .filter(|log| log.token != BROKEN)
+        else {
             return;
         };
         let tree = &content.piece_tree;
@@ -199,7 +236,11 @@ impl TextDocument {
     /// `start_char` on is rescanned.
     pub(super) fn record_fence_rescan_from(&mut self, start_char: usize) {
         let content = &mut self.content;
-        let Some(log) = content.fence_log.as_deref_mut() else {
+        let Some(log) = content
+            .fence_log
+            .as_deref_mut()
+            .filter(|log| log.token != BROKEN)
+        else {
             return;
         };
         log.tree = content.piece_tree.snapshot_identity();

@@ -237,9 +237,11 @@ impl TextDocument {
             // Nothing to insert: do not copy a shared tree for it.
             return;
         }
+        // False unless Markdown is on.
+        let logging = self.fence_log_before_edit();
         let inserted = Arc::make_mut(&mut self.content.piece_tree)
             .insert_pinned_with_source(char_index, text, source, pin);
-        if inserted > 0 {
+        if logging && inserted > 0 {
             self.record_fence_edit(
                 char_index,
                 RemovedBreaks::Counted(0),

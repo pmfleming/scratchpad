@@ -49,6 +49,12 @@ impl PieceTreeLite {
     pub(super) fn snapshot_identity(&self) -> std::sync::Weak<()> {
         self.runtime.revision()
     }
+
+    /// Whether the tree is still the one `identity` (from
+    /// [`Self::snapshot_identity`]) was taken of. O(1).
+    pub(super) fn has_snapshot_identity(&self, identity: &std::sync::Weak<()>) -> bool {
+        self.runtime.is_revision(identity)
+    }
     pub(crate) fn intake_error(&self) -> Option<String> {
         self.storage.intake_error()
     }

@@ -164,6 +164,47 @@ fn a_change_that_skips_the_log_resets_the_index_instead_of_corrupting_it() {
     );
 }
 
+/// A logged edit after an unlogged change must not hide the change: every
+/// kind of logged mutation finds the tree is not the one the log last saw.
+#[test]
+fn a_logged_edit_after_a_change_that_skipped_the_log_still_resets() {
+    type Logged = fn(&mut TextDocument);
+    let _metrics = metrics_guard();
+    let logged: [(&str, Logged); 4] = [
+        ("insertion at the end", |document| {
+            document.insert_direct(document.piece_tree().len_chars(), "x");
+        }),
+        ("deletion at the end", |document| {
+            let end = document.piece_tree().len_chars();
+            document.delete_char_range_direct(end - 1..end);
+        }),
+        ("replacement", |document| {
+            let end = document.piece_tree().len_chars();
+            replace(document, &[(end - 1..end, "y".into())]);
+        }),
+        ("bulk replacement", |document| {
+            let end = document.piece_tree().len_chars();
+            let many: Vec<_> = (0..300)
+                .map(|step| (end - 2 * step - 1..end - 2 * step - 1, "`".to_owned()))
+                .collect();
+            replace(document, &many);
+        }),
+    ];
+    for (what, edit) in logged {
+        let mut document = TextDocument::new(sample_markdown(200, "\n"));
+        let mut fences = started(&mut document);
+        document
+            .piece_tree_mut()
+            .insert_with_source(0, "```\n", PieceSource::Edit);
+        edit(&mut document);
+        assert_eq!(
+            catch_up_and_check(&mut fences, &mut document, what),
+            FenceCatchUp::Reset,
+            "{what}"
+        );
+    }
+}
+
 #[test]
 fn a_document_without_markdown_logs_nothing() {
     let _metrics = metrics_guard();
