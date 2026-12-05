@@ -56,6 +56,9 @@ static MARKDOWN_FENCE_INDEX_BYTES: AtomicU64 = AtomicU64::new(0);
 static MARKDOWN_FENCE_INDEX_PEAK: AtomicU64 = AtomicU64::new(0);
 static MARKDOWN_TABLES_BYTES: AtomicU64 = AtomicU64::new(0);
 static MARKDOWN_TABLES_PEAK: AtomicU64 = AtomicU64::new(0);
+static LAYOUT_RELIEF: AtomicU64 = AtomicU64::new(0);
+static MARKDOWN_FENCE_INDEX_RELIEF: AtomicU64 = AtomicU64::new(0);
+static MARKDOWN_TABLES_RELIEF: AtomicU64 = AtomicU64::new(0);
 
 fn counters(category: BudgetCategory) -> (&'static AtomicU64, &'static AtomicU64, u64) {
     match category {
@@ -81,12 +84,34 @@ pub fn record_alloc(category: BudgetCategory, bytes: usize) {
 }
 
 pub fn record_free(category: BudgetCategory, bytes: usize) {
-    let (current, _peak, _cap) = counters(category);
+    let (current, _peak, cap) = counters(category);
     let bytes = bytes as u64;
     // `fetch_update` only fails when the closure returns `None`, which it never does.
-    let _ = current.try_update(Ordering::Relaxed, Ordering::Relaxed, |existing| {
-        Some(existing.saturating_sub(bytes))
-    });
+    let before = current
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |existing| {
+            Some(existing.saturating_sub(bytes))
+        })
+        .unwrap_or_else(|existing| existing);
+    if before > cap && before.saturating_sub(bytes) <= cap {
+        relief(category).fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Changes each time a free brings the category from over its cap to within
+/// it: what was refused for lack of room may now fit. A cache that kept a
+/// result degraded by the budget can key on it to be rebuilt once, when room
+/// is freed, and not on every use while the pressure lasts.
+#[must_use]
+pub fn relief_generation(category: BudgetCategory) -> u64 {
+    relief(category).load(Ordering::Relaxed)
+}
+
+fn relief(category: BudgetCategory) -> &'static AtomicU64 {
+    match category {
+        BudgetCategory::Layout => &LAYOUT_RELIEF,
+        BudgetCategory::MarkdownFenceIndex => &MARKDOWN_FENCE_INDEX_RELIEF,
+        BudgetCategory::MarkdownTables => &MARKDOWN_TABLES_RELIEF,
+    }
 }
 
 #[must_use]

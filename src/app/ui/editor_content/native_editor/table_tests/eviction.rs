@@ -125,3 +125,38 @@ fn menu_edits_and_commands_in_an_evicted_drawn_grid_are_refused() {
     }
     assert_eq!(ed.text(), text);
 }
+
+/// A slice laid out while the table budget was spent shows its table as
+/// plain source; once memory is freed below the budget the next frame shows
+/// the grid, without an edit. While the budget stays spent, the plain
+/// layout is kept: no frame lays the slice out again.
+#[test]
+fn a_table_laid_out_under_memory_pressure_becomes_a_grid_once_memory_is_freed() {
+    let _metrics = metrics_guard();
+    let text = text();
+    let mut ed = Ed::new(&text, true);
+    let pressure = Pressure::on();
+    ed.settle();
+    assert!(
+        ed.view.drawn_grids.is_none(),
+        "plain while the budget is spent"
+    );
+    let misses = crate::app::capacity_metrics::capacity_metrics_snapshot().layout_cache_miss_count;
+    for _ in 0..5 {
+        let _ = ed.frame(Vec::new());
+    }
+    let after = crate::app::capacity_metrics::capacity_metrics_snapshot().layout_cache_miss_count;
+    assert_eq!(
+        after, misses,
+        "not laid out again while the budget is spent"
+    );
+    assert!(ed.view.drawn_grids.is_none());
+    drop(pressure);
+    let _ = ed.frame(Vec::new());
+    let drawn = ed
+        .view
+        .drawn_grids
+        .as_ref()
+        .map(|(_, parts)| parts.tables.len());
+    assert_eq!(drawn, Some(1), "a grid once memory is freed");
+}

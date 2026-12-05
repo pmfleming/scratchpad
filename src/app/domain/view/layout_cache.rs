@@ -36,6 +36,10 @@ pub struct MarkdownLayoutKey {
     pub table_fences: FenceLayoutKey,
     /// Grid columns are aligned for one scale.
     pub pixels_per_point_bits: u32,
+    /// The table budget's relief generation: a slice laid out while the
+    /// budget left no room for its grid tables shows them as plain source;
+    /// it is laid out again once memory is freed, and not before.
+    pub table_relief: u64,
 }
 
 /// How Markdown is drawn in a view.

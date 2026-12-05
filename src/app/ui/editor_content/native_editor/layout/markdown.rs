@@ -9,6 +9,7 @@ use super::DisplayTextMap;
 use crate::app::capacity_metrics;
 use crate::app::domain::MarkdownLayoutKey;
 use crate::app::domain::markdown::{FenceIndex, FenceState, MAX_TABLE_ROWS, heading_level};
+use crate::app::memory_budget::{self, BudgetCategory};
 use std::ops::Range;
 
 /// The Markdown part of a layout cache key: the style, and what the fence
@@ -19,7 +20,8 @@ pub(super) type SliceKey = MarkdownLayoutKey;
 /// and for a long-line window, which starts mid-line and so cannot tell a
 /// heading from text that only looks like one. A grid table in the slice
 /// may reach [`MAX_TABLE_ROWS`] lines beyond it, and its columns are aligned
-/// for one scale, so the key covers those too.
+/// for one scale, so the key covers those too, and the table budget's
+/// relief (see [`MarkdownLayoutKey::table_relief`]).
 pub(super) fn slice_key(
     markdown: Option<MarkdownLayout<'_>>,
     lines: Range<usize>,
@@ -36,6 +38,7 @@ pub(super) fn slice_key(
         fences: index.layout_key(lines),
         table_fences: index.layout_key(reach),
         pixels_per_point_bits: pixels_per_point.to_bits(),
+        table_relief: memory_budget::relief_generation(BudgetCategory::MarkdownTables),
     })
 }
 
