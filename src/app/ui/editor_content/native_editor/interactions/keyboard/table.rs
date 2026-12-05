@@ -1,6 +1,7 @@
 //! Which input events table rules take (see `native_editor::table_input`).
 //! Shift with movement keys, Page Up and Down, Ctrl+Home and Ctrl+End,
-//! undo and redo, copy, select all and IME preedit stay plain.
+//! undo and redo, copy, select all and IME preedit stay plain. Every key
+//! that edits text has a table rule or is inert inside a cell.
 use super::super::super::table_input::{Motion, TableAction, TableInput, TableOutcome};
 use super::{PressedKeyEvent, RelevantInputEvent, history_direction};
 use crate::app::domain::{BufferState, EditorViewState, PieceSource};
@@ -56,7 +57,10 @@ fn key_action(key: PressedKeyEvent) -> Option<TableAction<'static>> {
     let word = modifiers.alt || modifiers.ctrl;
     match key.key {
         egui::Key::Enter => Some(TableAction::CellBelow),
-        egui::Key::Tab if !(word || modifiers.command) => Some(TableAction::NextCell {
+        // Plain Tab indents whatever the modifiers; inside a cell, a Tab
+        // with no table rule must not reach it.
+        egui::Key::Tab if word || modifiers.command => Some(TableAction::Inert),
+        egui::Key::Tab => Some(TableAction::NextCell {
             backward: modifiers.shift,
         }),
         egui::Key::Backspace => Some(TableAction::Delete {

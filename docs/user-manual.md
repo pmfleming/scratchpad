@@ -298,7 +298,7 @@ Inside a grid, the keyboard works cell by cell:
 | Ctrl + Left, Ctrl + Right | Move by word, stopping at the cell's edges. |
 | Home, End | The start or end of the cell's text (without its padding). |
 | Up, Down | The same column in the row above or below; past the header or the last row, out of the table. |
-| Tab, Shift + Tab | The next or previous cell, its text selected. Tab in the last cell adds a row. |
+| Tab, Shift + Tab | The next or previous cell, its text selected. Tab in the last cell adds a row. Tab with Alt, Ctrl or Cmd does nothing in a cell. |
 | Enter | The end of the text of the cell below; on the last row, adds a row. |
 | Backspace, Delete, Ctrl + Backspace, Ctrl + Delete | Delete within the cell, never past its edges. An escaped pipe (a backslash and a pipe) is deleted whole. |
 

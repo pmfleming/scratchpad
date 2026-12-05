@@ -155,6 +155,9 @@ pub(super) enum TableAction<'t> {
         forward: bool,
         word: bool,
     },
+    /// A key that edits plain text but has no table rule (Tab with Alt,
+    /// Ctrl or Command): inside a cell it does nothing.
+    Inert,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -311,6 +314,7 @@ impl<'a> TableInput<'a> {
             }
             TableAction::NextCell { backward } => rows::next_cell(&caret, backward, buffer, view),
             TableAction::CellBelow => rows::cell_below(&caret, buffer, view),
+            TableAction::Inert => TableOutcome::Done { changed: false },
         };
         // An edit inside one row leaves every drawn table where it was drawn;
         // one that adds a line (a new row, a line below the table) moves the

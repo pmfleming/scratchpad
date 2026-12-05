@@ -13,6 +13,7 @@ mod fallthrough;
 mod geometry;
 mod keys;
 mod line_shift;
+mod modified_tab;
 mod plain;
 mod pointer;
 mod random;
