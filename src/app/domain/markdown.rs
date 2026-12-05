@@ -21,11 +21,12 @@ mod fence_line;
 mod fence_scan;
 mod line;
 mod table;
+mod table_commands;
 mod table_locator;
 
 pub use cell_edit::{
-    cell_content, cell_text, empty_row, empty_row_caret, keeps_cells, keeps_cells_by_ends,
-    widen_over_escapes,
+    cell_content, cell_text, empty_row, empty_row_caret, empty_row_len, keeps_cells,
+    keeps_cells_by_ends, widen_over_escapes,
 };
 pub use document_fences::{DocumentFences, FenceCatchUp};
 pub use fence_edit::{EDIT_INSERTED_BYTES, EDIT_LINE_PROBE_CHARS, EditedSpan, FenceEdit};
@@ -37,6 +38,9 @@ pub use fence_scan::{
 };
 pub use line::{FenceChar, FenceMarker, fence_marker, heading_level};
 pub use table::{ColumnAlignment, TableCell, TableDelimiter, TableRow, table_delimiter, table_row};
+pub use table_commands::{
+    CellIndex, CommandTarget, TableCommand, TableCommandEdit, TableCommandSet,
+};
 pub use table_locator::{
     GridRow, GridTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
     SliceLines, TableLocator,

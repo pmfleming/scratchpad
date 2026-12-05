@@ -401,6 +401,43 @@ impl TextDocument {
         next_selection: CursorRange,
         source: PieceSource,
     ) -> Result<(), TextReplacementError> {
+        let line_ending = self.content.preferred_line_ending;
+        self.replace_char_ranges(
+            replacements,
+            (previous_selection, next_selection),
+            source,
+            Some(line_ending),
+        )
+    }
+
+    /// As [`Self::replace_char_ranges_with_source`], but the text goes in
+    /// exactly as given, line endings included (a grid table's row commands
+    /// keep the line ending of the rows they edit). For small edits only:
+    /// replacements large enough to be stored as references are refused.
+    pub(crate) fn replace_char_ranges_exact_with_source(
+        &mut self,
+        replacements: TextReplacements<'_>,
+        previous_selection: CursorRange,
+        next_selection: CursorRange,
+        source: PieceSource,
+    ) -> Result<(), TextReplacementError> {
+        self.replace_char_ranges(
+            replacements,
+            (previous_selection, next_selection),
+            source,
+            None,
+        )
+    }
+
+    /// Inserted line endings become `line_ending`, or stay as given with
+    /// `None`.
+    fn replace_char_ranges(
+        &mut self,
+        replacements: TextReplacements<'_>,
+        (previous_selection, next_selection): (CursorRange, CursorRange),
+        source: PieceSource,
+        line_ending: Option<LineEndingStyle>,
+    ) -> Result<(), TextReplacementError> {
         if replacements.is_empty() {
             return Ok(());
         }
@@ -414,6 +451,9 @@ impl TextDocument {
                 .iter()
                 .any(|(range, text)| range.len() >= 64 * 1024 || text.len() >= 256 * 1024)
         {
+            if line_ending.is_none() {
+                return Err(TextReplacementError::BulkRefused);
+            }
             return self.replace_references(
                 replacements,
                 previous_selection,
@@ -437,10 +477,10 @@ impl TextDocument {
                 .piece_tree
                 .extract_range_with_capacity(range.clone(), range.len());
             let deleted_spans = self.byte_spans_for_range(range.clone());
-            let normalized = normalize_inserted_text_line_endings(
-                replacement,
-                self.content.preferred_line_ending,
-            );
+            let normalized = match line_ending {
+                Some(style) => normalize_inserted_text_line_endings(replacement, style),
+                None => std::borrow::Cow::Borrowed(replacement.as_str()),
+            };
             self.delete_char_range_internal(range.clone());
             self.insert_raw_text_with_source(&normalized, range.start, source);
             operation_record.edits.push(TextDocumentEditOperation {

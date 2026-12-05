@@ -1,9 +1,11 @@
 use super::super::markdown_fences::MarkdownFenceIndexes;
 use super::super::{ScratchpadApp, StatusDomain};
+use crate::app::domain::markdown::{TableCommand, TableCommandSet};
 use crate::app::domain::{BufferState, CursorRevealMode, EditorViewState};
 use crate::app::ui::editor_content::native_editor::{
-    CharCursor, CursorRange, MenuTableEdit, MenuTableOutcome, cut_selected_text,
-    delete_selected_text, select_all_cursor, selected_text, table_edit_from_menu,
+    CharCursor, CursorRange, MenuTableEdit, MenuTableOutcome, apply_table_command,
+    cut_selected_text, delete_selected_text, select_all_cursor, selected_text,
+    table_commands_at_caret, table_edit_from_menu,
 };
 
 #[cfg(test)]
@@ -206,6 +208,54 @@ fn menu_table_edit(
         Some(fences) => table_edit_from_menu(buffer, view, fences, edit),
         None => MenuTableOutcome::Plain,
     }
+}
+
+/// The row and column commands available at the active view's caret, or
+/// `None` when it is not in a grid table (always `None` with Markdown off,
+/// which costs one flag check).
+pub(crate) fn table_commands_in_active_view(app: &mut ScratchpadApp) -> Option<TableCommandSet> {
+    let registry = &mut app.state.background_io.markdown_fences;
+    let tab = app.tab_manager.active_tab_mut()?;
+    let view_id = tab.layout.active_view_id;
+    let (buffer, view) = tab.buffer_and_view_mut(view_id)?;
+    if !buffer.markdown {
+        return None;
+    }
+    let fences = registry.get_mut(buffer.id)?;
+    table_commands_at_caret(buffer, view, fences)
+}
+
+/// Applies a row or column command to the grid table at the active view's
+/// caret, as one undo step. False, with nothing changed, if it is not
+/// available there.
+pub(crate) fn apply_table_command_in_active_view(
+    app: &mut ScratchpadApp,
+    command: TableCommand,
+) -> bool {
+    let active_tab_index = app.tab_manager.active_tab_index;
+    let next_selection = {
+        let registry = &mut app.state.background_io.markdown_fences;
+        let tab = &mut app.tab_manager.tabs.as_mut_slice()[active_tab_index];
+        let view_id = tab.layout.active_view_id;
+        let Some((buffer, view)) = tab.buffer_and_view_mut(view_id) else {
+            return false;
+        };
+        let Some(fences) = registry.get_mut(buffer.id).filter(|_| buffer.markdown) else {
+            return false;
+        };
+        if !apply_table_command(buffer, view, fences, command) {
+            return false;
+        }
+        let Some(next_selection) = view.cursor_range else {
+            return false;
+        };
+        view.set_pending_cursor_range_anchored(buffer, next_selection);
+        view.request_cursor_reveal(CursorRevealMode::KeepVisible);
+        buffer.active_selection = None;
+        next_selection
+    };
+    finish_active_view_edit(app, active_tab_index, next_selection);
+    true
 }
 
 fn cut_active_view_selection(

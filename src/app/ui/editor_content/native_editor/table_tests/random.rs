@@ -5,7 +5,7 @@ use super::support::{Ed, cells, key_event, metrics_guard};
 use crate::app::domain::markdown::GridRow;
 use eframe::egui::{self, Key, Modifiers};
 
-const TEXT: &str =
+pub(super) const TEXT: &str =
     "Notes\n\n| Name | Qty | Note |\n|:---|---:|---|\n| a\\|b | 1 | x |\n|c|  | y z |\n\nAfter\n";
 const FIRST: usize = 2;
 const COLUMNS: usize = 3;
@@ -13,10 +13,10 @@ const DELIMITER: &str = "|:---|---:|---|";
 const STEPS: usize = 160;
 
 /// A small generator, so every run makes the same sequence.
-struct Lcg(u64);
+pub(super) struct Lcg(pub(super) u64);
 
 impl Lcg {
-    fn below(&mut self, bound: usize) -> usize {
+    pub(super) fn below(&mut self, bound: usize) -> usize {
         self.0 = self
             .0
             .wrapping_mul(6_364_136_223_846_793_005)
@@ -61,7 +61,7 @@ fn table_rows(text: &str) -> Vec<&str> {
 
 /// One random event; with `edits_only`, none that can move the caret out
 /// of the table (several events in one frame), so the sequence stays inside.
-fn random_event(rng: &mut Lcg, edits_only: bool) -> egui::Event {
+pub(super) fn random_event(rng: &mut Lcg, edits_only: bool) -> egui::Event {
     match rng.below(10) {
         0..=2 => egui::Event::Text(TEXTS[rng.below(TEXTS.len())].to_owned()),
         3 => egui::Event::Paste(PASTES[rng.below(PASTES.len())].to_owned()),
@@ -93,7 +93,7 @@ fn place_in_a_cell(ed: &mut Ed, rng: &mut Lcg) {
     }
 }
 
-fn caret_in_table(ed: &Ed) -> bool {
+pub(super) fn caret_in_table(ed: &Ed) -> bool {
     let text = ed.text();
     let first = super::support::line_start(&text, FIRST);
     let rows = table_rows(&text);

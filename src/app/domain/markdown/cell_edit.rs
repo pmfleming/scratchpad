@@ -178,12 +178,18 @@ pub fn cell_content(row: &GridRow, column: usize) -> Option<Range<usize>> {
 /// caret can sit between its padding spaces.
 #[must_use]
 pub fn empty_row(columns: usize) -> String {
-    let mut row = String::with_capacity(1 + columns * 3);
+    let mut row = String::with_capacity(empty_row_len(columns));
     row.push('|');
     for _ in 0..columns {
         row.push_str("  |");
     }
     row
+}
+
+/// Bytes (and chars) of [`empty_row`]`(columns)`.
+#[must_use]
+pub fn empty_row_len(columns: usize) -> usize {
+    1 + columns * 3
 }
 
 /// The line-local char where an empty cell of [`empty_row`] puts the caret.

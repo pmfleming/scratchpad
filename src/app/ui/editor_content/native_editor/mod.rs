@@ -37,7 +37,10 @@ use painting::{
     CursorPaintOutcome, EditorFrame, consume_cursor_reveal, paint_editor, publish_ime_output,
 };
 use std::sync::Arc;
-pub use table_input::{MenuTableEdit, MenuTableOutcome, table_edit_from_menu};
+pub use table_input::{
+    MenuTableEdit, MenuTableOutcome, apply_table_command, table_commands_at_caret,
+    table_edit_from_menu,
+};
 
 fn editor_focus_lock_filter() -> egui::EventFilter {
     egui::EventFilter {

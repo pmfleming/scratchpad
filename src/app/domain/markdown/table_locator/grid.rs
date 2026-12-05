@@ -110,7 +110,10 @@ pub struct GridTable {
 impl GridTable {
     /// The table in `lines` (each without its `\n`) starting at document
     /// line `first_line`, if those lines make a grid table.
-    pub(super) fn from_lines(first_line: usize, lines: &[&str]) -> Option<Self> {
+    pub(in crate::app::domain::markdown) fn from_lines(
+        first_line: usize,
+        lines: &[&str],
+    ) -> Option<Self> {
         capacity_metrics::record_markdown_parse_lines(lines.len());
         if !(2..=MAX_TABLE_ROWS).contains(&lines.len()) {
             return None;

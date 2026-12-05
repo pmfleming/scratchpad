@@ -3,6 +3,8 @@
 //! what stays plain source, the shared locator, and the keyboard and
 //! editing rules inside a grid (plan check 5).
 mod cells;
+mod command_random;
+mod commands;
 mod edits;
 mod entry;
 mod fallthrough;

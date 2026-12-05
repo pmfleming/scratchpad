@@ -1,7 +1,7 @@
 use super::widgets::{
-    EDITOR_CONTEXT_CARET_WIDTH, EDITOR_CONTEXT_MENU_WIDTH, EDITOR_CONTEXT_ROW_HEIGHT,
-    EDITOR_UNICODE_DESCRIPTION_X, EDITOR_UNICODE_DIVIDER_X, EDITOR_UNICODE_INSERT_SUBMENU_WIDTH,
-    EDITOR_UNICODE_LABEL_X, menu_action_button, paint_context_menu_row_label, set_menu_width,
+    EDITOR_CONTEXT_MENU_WIDTH, EDITOR_CONTEXT_ROW_HEIGHT, EDITOR_UNICODE_DESCRIPTION_X,
+    EDITOR_UNICODE_DIVIDER_X, EDITOR_UNICODE_INSERT_SUBMENU_WIDTH, EDITOR_UNICODE_LABEL_X,
+    menu_action_button, set_menu_width, submenu_row,
 };
 use crate::app::app_state::{
     ScratchpadApp,
@@ -12,7 +12,7 @@ use crate::app::theme::{border, text_muted, text_primary};
 use crate::app::ui::widget_ids;
 use eframe::egui;
 use egui_phosphor::regular::{
-    ARROW_U_UP_LEFT, CARET_RIGHT, TEXT_AA, TEXT_ALIGN_JUSTIFY, TEXT_ALIGN_LEFT, TEXT_ALIGN_RIGHT,
+    ARROW_U_UP_LEFT, TEXT_AA, TEXT_ALIGN_JUSTIFY, TEXT_ALIGN_LEFT, TEXT_ALIGN_RIGHT,
 };
 
 #[derive(Clone, Copy)]
@@ -111,7 +111,7 @@ const UNICODE_CONTROL_CHARS: &[UnicodeControlChar] = &[
 ];
 
 pub(super) fn render_display_unicode_menu(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
-    unicode_submenu_row(ui, "Unicode", TEXT_AA, |ui| {
+    submenu_row(ui, "Unicode", TEXT_AA, |ui| {
         render_unicode_menu_contents(ui, app);
     });
 }
@@ -152,7 +152,7 @@ fn render_unicode_menu_contents(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
         ui.close();
     }
 
-    unicode_submenu_row(ui, "Insert control", TEXT_AA, |ui| {
+    submenu_row(ui, "Insert control", TEXT_AA, |ui| {
         render_insert_control_menu(ui, app);
     });
     menu_action_button(ui, "Reconversion", Some(ARROW_U_UP_LEFT), false);
@@ -167,45 +167,6 @@ fn render_insert_control_menu(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
             ui.close();
         }
     }
-}
-
-fn unicode_submenu_row(
-    ui: &mut egui::Ui,
-    label: &str,
-    icon: &str,
-    add_contents: impl FnOnce(&mut egui::Ui),
-) {
-    with_flat_row_visuals(ui, |ui| {
-        let button = egui::Button::new("")
-            .min_size(egui::vec2(
-                EDITOR_CONTEXT_MENU_WIDTH,
-                EDITOR_CONTEXT_ROW_HEIGHT,
-            ))
-            .stroke(egui::Stroke::NONE);
-
-        let (response, _) =
-            widget_ids::surface_widget(ui, ("editor_context.submenu", label), "submenu", |ui| {
-                egui::containers::menu::SubMenuButton::from_button(button)
-                    .config(egui::containers::menu::MenuConfig::new().style(
-                        crate::app::ui::panel_style::menu_style(ui.visuals().window_fill),
-                    ))
-                    .ui(ui, |ui| {
-                        add_contents(ui);
-                    })
-            })
-            .inner;
-
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-        let rect = response.rect;
-        paint_context_menu_row_label(ui, rect, Some(icon), label, true);
-        ui.painter().text(
-            rect.right_center() - egui::vec2(EDITOR_CONTEXT_CARET_WIDTH * 0.5, 0.0),
-            egui::Align2::CENTER_CENTER,
-            CARET_RIGHT,
-            egui_phosphor::font_id(egui::TextStyle::Button.resolve(ui.style()).size),
-            text_primary(ui),
-        );
-    });
 }
 
 fn unicode_control_char_button(ui: &mut egui::Ui, control: &UnicodeControlChar) -> bool {

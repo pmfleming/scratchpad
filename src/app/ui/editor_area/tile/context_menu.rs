@@ -1,4 +1,5 @@
 mod model;
+mod table_menu;
 mod unicode_menu;
 mod widgets;
 mod zoom;
@@ -51,6 +52,7 @@ pub(super) fn attach_editor_context_menu(
             set_menu_width(ui, EDITOR_CONTEXT_MENU_WIDTH);
             render_standard_edit_menu(ui, app);
             ui.separator();
+            table_menu::render_table_menu(ui, app);
             render_history_menu(ui, app);
             ui.separator();
             render_display_unicode_menu(ui, app);

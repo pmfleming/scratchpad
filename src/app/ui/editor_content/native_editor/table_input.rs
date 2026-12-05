@@ -48,9 +48,12 @@
 //!   any other edit (plain typing outside the table, undo) makes it stale,
 //!   and the rest of the frame's input then waits for the next frame
 //!   whenever the caret is in a pipe table ([`TableInput::must_defer`]).
+mod commands;
 mod edit;
 mod navigation;
 mod rows;
+
+pub use commands::{apply_table_command, table_commands_at_caret};
 
 use super::CursorRange;
 use crate::app::domain::markdown::{DocumentFences, GridRow, GridTable};
