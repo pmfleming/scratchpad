@@ -1,10 +1,13 @@
 //! Reads of the lines of a table block that lie beyond the visible slice.
 //!
 //! Every read is bounded before any text is read: by the rows and bytes a
-//! grid table may still take, worked out from line metadata. Text is pinned,
-//! read with fallible range reads (never line by line), and counted in the
-//! Markdown counters. A failed read, or a block that does not end within
-//! the bounds, answers `None`, which leaves the block plain source.
+//! grid table may still take, worked out from line metadata (a window of
+//! at most that many chars; a single line longer than a table may be is
+//! rejected without being read). Reads below the slice, and of one line,
+//! also stop once more bytes than a table may hold have arrived. Text is
+//! pinned, read with fallible range reads (never line by line), and counted
+//! in the Markdown counters. A failed read, or a block that does not end
+//! within the bounds, answers `None`, which leaves the block plain source.
 use super::grid::{GridRow, is_blank};
 use crate::app::capacity_metrics;
 use crate::app::domain::buffer::PieceTreeLite;
@@ -25,6 +28,12 @@ impl Budget {
     fn max_chars(self) -> usize {
         self.bytes.saturating_add(BOUNDARY_SLACK_CHARS)
     }
+
+    /// The window's own bound in bytes: at most [`Self::max_chars`] chars of
+    /// at most four bytes each.
+    fn max_window_bytes(self) -> usize {
+        self.max_chars().saturating_mul(4)
+    }
 }
 
 /// The lines of the block that continues above line `top`, in document
@@ -42,7 +51,7 @@ pub(super) fn block_above(tree: &PieceTreeLite, top: usize, budget: Budget) -> O
     } else {
         start..end
     };
-    let text = read_range(tree, window)?;
+    let text = read_range(tree, window, budget.max_window_bytes())?;
     // The window ends with the line break before `top`.
     let lines: Vec<&str> = text.strip_suffix('\n')?.split('\n').collect();
     let mut rows = Vec::new();
@@ -83,7 +92,7 @@ pub(super) fn block_below(
     } else {
         start..end
     };
-    let text = read_range(tree, window)?;
+    let text = read_block_below(tree, window, budget.max_chars())?;
     let lines: Vec<&str> = text.split('\n').collect();
     let mut rows = Vec::new();
     for (index, line) in lines.iter().enumerate() {
@@ -98,11 +107,21 @@ pub(super) fn block_below(
     (to == line_count && !clipped).then_some(rows)
 }
 
-/// Line `line`'s text without its `\n`.
-pub(super) fn line_text(tree: &PieceTreeLite, line: usize) -> Option<String> {
+/// Line `line`'s text without its `\n`, if it has at most `max_bytes`
+/// bytes. A line of more chars than that is rejected from line metadata
+/// alone, before its text is pinned or copied (a char takes at least one
+/// byte); the read stops as soon as more than `max_bytes` bytes arrive.
+pub(super) fn line_text(tree: &PieceTreeLite, line: usize, max_bytes: usize) -> Option<String> {
     let _pin = tree.pin_lines(line..line + 1).ok()?;
     let info = tree.line_info(line);
-    read_range(tree, info.start_char..info.start_char + info.char_len)
+    if info.char_len > max_bytes {
+        return None;
+    }
+    read_range(
+        tree,
+        info.start_char..info.start_char + info.char_len,
+        max_bytes,
+    )
 }
 
 /// Adds `line` to a block's rows if it can still belong to a grid table.
@@ -114,12 +133,56 @@ fn push_row(rows: &mut Vec<String>, line: &str, budget: Budget) -> Option<()> {
     Some(())
 }
 
-fn read_range(tree: &PieceTreeLite, range: Range<usize>) -> Option<String> {
+/// The text of `range`, or `None` if a read fails or it has more than
+/// `max_bytes` bytes (the read then stops there). Counts what it copied.
+fn read_range(tree: &PieceTreeLite, range: Range<usize>, max_bytes: usize) -> Option<String> {
     let _pin = tree.pin_range(range.clone()).ok()?;
-    let mut text = String::with_capacity(range.len());
+    let mut text = String::with_capacity(range.len().min(max_bytes));
+    let mut complete = true;
     for span in tree.try_spans_for_range(range) {
-        text.push_str(&span.ok()?.text);
+        match span {
+            Ok(span) if text.len() + span.text.len() <= max_bytes => text.push_str(&span.text),
+            _ => {
+                complete = false;
+                break;
+            }
+        }
     }
     capacity_metrics::record_markdown_read_beyond_slice(text.len());
-    Some(text)
+    complete.then_some(text)
+}
+
+/// The text of `window`, which starts at a block's first line below the
+/// slice, read only as far as the block can matter: once more than
+/// `max_block_bytes` bytes have arrived, the read stops there if a blank
+/// line (the block's end) is among them, and fails if not, the block's
+/// lines alone being over budget. Counts what it copied.
+fn read_block_below(
+    tree: &PieceTreeLite,
+    window: Range<usize>,
+    max_block_bytes: usize,
+) -> Option<String> {
+    let _pin = tree.pin_range(window.clone()).ok()?;
+    let mut text = String::new();
+    let mut complete = true;
+    for span in tree.try_spans_for_range(window) {
+        let Ok(span) = span else {
+            complete = false;
+            break;
+        };
+        text.push_str(&span.text);
+        if text.len() > max_block_bytes {
+            complete = holds_blank_line(&text);
+            break;
+        }
+    }
+    capacity_metrics::record_markdown_read_beyond_slice(text.len());
+    complete.then_some(text)
+}
+
+/// A complete (line-break-terminated) blank line is in `text`.
+fn holds_blank_line(text: &str) -> bool {
+    let mut lines = text.split('\n');
+    lines.next_back();
+    lines.any(is_blank)
 }

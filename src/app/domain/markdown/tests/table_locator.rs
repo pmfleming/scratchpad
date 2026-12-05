@@ -508,3 +508,66 @@ fn typing_up_to_the_byte_cap_in_the_last_row() {
         }
     }
 }
+
+/// Read beyond the slice by `lookup`, which must find no grid.
+fn bytes_read(
+    fences: &mut DocumentFences,
+    lookup: impl FnOnce(&mut DocumentFences) -> bool,
+) -> u64 {
+    let before = capacity_metrics_snapshot();
+    assert!(!lookup(fences), "an oversized row is no grid row");
+    let after = capacity_metrics_snapshot();
+    after.markdown_read_beyond_slice_bytes - before.markdown_read_beyond_slice_bytes
+}
+
+/// A row that edits made longer than a whole table may be: a lookup that
+/// reaches it never reads more of it than a table may hold, whether it is a
+/// dirty row outside the slice (single-line edits grew it to 32 KB) or the
+/// caret's line (160 KiB, not cached): that one is rejected from its
+/// length, without reading any of it.
+#[test]
+fn an_oversized_row_is_rejected_without_reading_it() {
+    let _metrics = metrics_guard();
+    let text = format!("intro\n\n{TABLE}\nafter\n");
+    for store_bound in [false, true] {
+        let mut stored = store_bound.then(|| store_document(&text));
+        let mut owned = TextDocument::new(text.clone());
+        let document = stored
+            .as_mut()
+            .map_or(&mut owned, |stored| &mut stored.document);
+        let mut fences = started(document);
+        assert_eq!(
+            lookup(&mut fences, document, 0..line_count(document)).len(),
+            1
+        );
+        let row_start = document.piece_tree().line_lookup(4).0;
+        // Each insertion lands mid-row, inside the edit log's line probes, so
+        // the row stays cached and is marked dirty.
+        for _ in 0..16 {
+            let row_chars = document.piece_tree().line_info(4).char_len;
+            document.insert_direct(row_start + row_chars / 2, &"🦀".repeat(500));
+            fences.catch_up(document);
+        }
+        assert!(document.piece_tree().line_info(4).char_len > 8_000);
+        let header = slice_text(document, 2..3);
+        let tree = document.piece_tree();
+        let slice = SliceLines {
+            text: &header,
+            first_line: 2,
+        };
+        let bytes = bytes_read(&mut fences, |fences| {
+            !fences.grid_tables(tree, slice).is_empty()
+        });
+        assert!(
+            bytes <= 2 * MAX_TABLE_BYTES as u64 + 4096,
+            "the dirty row was read: {bytes} bytes"
+        );
+        document.insert_direct(row_start + 2, &"x".repeat(160 * 1024));
+        fences.catch_up(document);
+        let tree = document.piece_tree();
+        let bytes = bytes_read(&mut fences, |fences| {
+            fences.table_at_line(tree, 4).is_some()
+        });
+        assert_eq!(bytes, 0, "the caret's line was read");
+    }
+}

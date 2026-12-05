@@ -37,6 +37,7 @@ use crate::app::memory_budget::{self, BudgetCategory};
 use coverage::LineCoverage;
 use grid::is_blank;
 use read::Budget;
+use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -147,7 +148,7 @@ impl TableLocator {
         }
         let text = match self.cached_row_text(line) {
             Some(text) => text,
-            None => read::line_text(tree, line)?,
+            None => read::line_text(tree, line, MAX_TABLE_BYTES)?,
         };
         let slice = SliceLines {
             text: &text,
@@ -224,10 +225,7 @@ impl TableLocator {
             .filter(|cached| intersects(&cached.table.lines(), lines))
         {
             for line in std::mem::take(&mut cached.dirty) {
-                let text = match lookup.slice.line(line) {
-                    Some(text) => Some(text.to_owned()),
-                    None => read::line_text(lookup.tree, line),
-                };
+                let text = dirty_row_text(lookup, line);
                 let table = Arc::make_mut(&mut cached.table);
                 if !text.is_some_and(|text| table.replace_row(line, &text)) {
                     broken.push(table.lines());
@@ -437,6 +435,16 @@ fn locate_block(lookup: &Lookup<'_>, block: Range<usize>) -> Option<GridTable> {
     let first_line = block.start - above.len();
     let terminated = first_line + lines.len() < lookup.line_count;
     GridTable::from_lines(first_line, &lines, terminated)
+}
+
+/// The text of a dirty row at `line`: from the slice, or read beyond it.
+/// `None` for a line longer than a whole table may be, which is rejected
+/// before it is read, copied or parsed.
+fn dirty_row_text<'s>(lookup: &'s Lookup<'_>, line: usize) -> Option<Cow<'s, str>> {
+    match lookup.slice.line(line) {
+        Some(text) => (text.len() <= MAX_TABLE_BYTES).then_some(Cow::Borrowed(text)),
+        None => read::line_text(lookup.tree, line, MAX_TABLE_BYTES).map(Cow::Owned),
+    }
 }
 
 fn outside_fences(fences: &FenceIndex, table: &GridTable) -> bool {
