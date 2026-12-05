@@ -636,3 +636,5 @@ mod canvas_support;
 mod canvas_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wide_table_tests;

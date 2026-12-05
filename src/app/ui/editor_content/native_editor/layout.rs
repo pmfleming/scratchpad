@@ -548,18 +548,17 @@ fn local_range(
 
 pub(super) fn allocate_editor_rect(
     ui: &mut egui::Ui,
-    galley: &egui::Galley,
+    context: &EditorGalleyContext,
     view_id: ViewId,
     options: TextEditOptions<'_>,
     total_content_height: f32,
     viewport: Option<egui::Rect>,
-    virtual_width: Option<f32>,
 ) -> (egui::Rect, egui::Response) {
     let response = widget_ids::allocate_exact_interact(
         ui,
         editor_desired_size(
             ui,
-            editor_desired_width(ui, galley, options.word_wrap, viewport, virtual_width),
+            editor_desired_width(ui, context, options.word_wrap, viewport),
             total_content_height,
         ),
         editor_interaction_id(view_id),
@@ -571,9 +570,10 @@ pub(super) fn allocate_editor_rect(
 
 /// The editor rect for a layout rebuilt after input. `rect` was allocated
 /// for the layout before input; when the new one is wider (typing at the
-/// end of the widest line with word wrap off), the rect is widened and the
-/// `ui` expanded to include it, so this frame's scroll extent, and with it
-/// the caret reveal, already cover the new text.
+/// end of the widest line with word wrap off, or in a grid table wider
+/// than the pane), the rect is widened and the `ui` expanded to include
+/// it, so this frame's scroll extent, and with it the caret reveal, already
+/// cover the new text.
 pub(super) fn widen_editor_rect(
     ui: &mut egui::Ui,
     rect: egui::Rect,
@@ -581,19 +581,28 @@ pub(super) fn widen_editor_rect(
     options: TextEditOptions<'_>,
     viewport: Option<egui::Rect>,
 ) -> egui::Rect {
-    let width = editor_desired_width(
-        ui,
-        &context.galley,
-        options.word_wrap,
-        viewport,
-        context.virtual_width,
-    );
+    let width = editor_desired_width(ui, context, options.word_wrap, viewport);
     if width <= rect.width() {
         return rect;
     }
     let wider = egui::Rect::from_min_size(rect.min, egui::vec2(width, rect.height()));
     ui.expand_to_include_rect(wider);
     wider
+}
+
+/// With word wrap on, whether the slice's grid tables make the editor
+/// wider than the pane (always false with Markdown off).
+pub(super) fn wider_than_pane(
+    ui: &egui::Ui,
+    context: &EditorGalleyContext,
+    options: TextEditOptions<'_>,
+    viewport: Option<egui::Rect>,
+) -> bool {
+    options.word_wrap
+        && context
+            .tables
+            .as_ref()
+            .is_some_and(|parts| parts.table_width() > viewport_width(ui, viewport))
 }
 
 pub(super) fn editor_interaction_id(view_id: ViewId) -> egui::Id {
@@ -655,17 +664,27 @@ fn editor_desired_size(ui: &egui::Ui, desired_width: f32, desired_height: f32) -
     egui::vec2(desired_width.max(1.0), desired_height.max(visible_height))
 }
 
-pub(super) fn editor_desired_width(
+/// The editor's width: with word wrap on the pane's, or, when a grid table
+/// in the slice is wider (it keeps its natural width), the table's, so the
+/// canvas widens while ordinary text still wraps at the pane's width; with
+/// word wrap off the slice's laid-out (or long-line window's) width.
+fn editor_desired_width(
     ui: &egui::Ui,
-    galley: &egui::Galley,
+    context: &EditorGalleyContext,
     word_wrap: bool,
     viewport: Option<egui::Rect>,
-    virtual_width: Option<f32>,
 ) -> f32 {
     if word_wrap {
-        viewport_width(ui, viewport)
+        let pane = viewport_width(ui, viewport);
+        match &context.tables {
+            Some(parts) => pane.max(parts.table_width()),
+            None => pane,
+        }
     } else {
-        virtual_width.unwrap_or(galley.rect.width()).max(1.0)
+        context
+            .virtual_width
+            .unwrap_or(context.galley.rect.width())
+            .max(1.0)
     }
 }
 

@@ -10,6 +10,7 @@ use crate::app::domain::{
 };
 use crate::app::ui::scrolling::{DisplayRow, DisplaySnapshot};
 use eframe::egui;
+use std::sync::Arc;
 
 /// A harness over one tab holding `text`, after `configure` has set up the
 /// app (settings such as word wrap and padding). With `markdown`, Markdown
@@ -19,12 +20,26 @@ pub(super) fn harness_with(
     markdown: bool,
     configure: impl FnOnce(&mut ScratchpadApp),
 ) -> EditorFrameHarness {
+    harness_with_tab(tab_with(text, markdown), markdown, configure)
+}
+
+/// A tab holding `text` in one view, with Markdown on or off.
+pub(super) fn tab_with(text: &str, markdown: bool) -> WorkspaceTab {
+    let mut buffer = BufferState::new("canvas.md".to_owned(), text.to_owned(), None);
+    buffer.markdown = markdown;
+    WorkspaceTab::new(buffer)
+}
+
+/// [`harness_with`] over a prepared tab (several views, for example).
+pub(super) fn harness_with_tab(
+    tab: WorkspaceTab,
+    markdown: bool,
+    configure: impl FnOnce(&mut ScratchpadApp),
+) -> EditorFrameHarness {
     let session_root = unique_profile_session_root("editor-canvas");
     let mut app = profile_app(&session_root);
     configure(&mut app);
-    let mut buffer = BufferState::new("canvas.md".to_owned(), text.to_owned(), None);
-    buffer.markdown = markdown;
-    install_profile_tab(&mut app, WorkspaceTab::new(buffer), |_| ());
+    install_profile_tab(&mut app, tab, |_| ());
     let mut harness = EditorFrameHarness::from_app(app, session_root, EditorFrameInteraction::Idle);
     if markdown {
         harness.wait_for_fence_index();
@@ -46,26 +61,38 @@ pub(super) fn buffer(harness: &EditorFrameHarness) -> &BufferState {
     tab.buffer_for_view(view(harness).id).expect("buffer")
 }
 
-/// The scroll state of the active view after the last frame.
+/// The scroll state of a view after the last frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Canvas {
     /// Width of the scroll content (the gutter, the editor and padding).
     pub(super) width: f32,
     /// Width of the visible pane.
     pub(super) viewport: f32,
+    /// Height of the visible pane (less a horizontal scrollbar).
+    pub(super) height: f32,
     pub(super) x: f32,
     pub(super) y: f32,
 }
 
-pub(super) fn canvas(harness: &EditorFrameHarness) -> Canvas {
-    let view = view(harness);
-    let offset = view.editor_pixel_offset_resolved(buffer(harness));
-    Canvas {
-        width: view.scroll.extent().max_line_width,
-        viewport: view.scroll.metrics().viewport_rect.width(),
-        x: view.scroll.horizontal_px(),
-        y: offset.y,
+impl Canvas {
+    pub(super) fn of(view: &EditorViewState, buffer: &BufferState) -> Self {
+        Self {
+            width: view.scroll.extent().max_line_width,
+            viewport: view.scroll.metrics().viewport_rect.width(),
+            height: view.scroll.metrics().viewport_rect.height(),
+            x: view.scroll.horizontal_px(),
+            y: view.editor_pixel_offset_resolved(buffer).y,
+        }
     }
+
+    pub(super) fn is_pane_width(self) -> bool {
+        (self.width - self.viewport).abs() < 0.5
+    }
+}
+
+/// The active view's canvas.
+pub(super) fn canvas(harness: &EditorFrameHarness) -> Canvas {
+    Canvas::of(view(harness), buffer(harness))
 }
 
 /// The wrap width of the layout drawn last.
@@ -163,16 +190,9 @@ pub(super) fn caret(harness: &EditorFrameHarness) -> usize {
     view(harness).cursor_range.expect("a caret").primary.index
 }
 
-/// Screen x of the caret: the editor's rect plus the caret's galley x.
-pub(super) fn caret_screen_x(harness: &EditorFrameHarness) -> f32 {
+/// The galley the active view drew last, and the document char it starts at.
+pub(super) fn drawn_galley(harness: &EditorFrameHarness) -> (Arc<egui::Galley>, usize) {
     let view = view(harness);
-    let id = crate::app::ui::editor_content::native_editor::editor_widget_id(view.id);
-    let rect = harness
-        .frames
-        .ctx()
-        .read_response(id)
-        .expect("a response")
-        .rect;
     let base = view
         .latest_display_snapshot
         .as_ref()
@@ -180,6 +200,19 @@ pub(super) fn caret_screen_x(harness: &EditorFrameHarness) -> f32 {
         .expect("snapshot")
         .start as usize;
     let galley = view.layout_cache.newest_at(base).expect("galley");
+    (Arc::clone(galley), base)
+}
+
+/// Screen x of the caret: the editor's rect plus the caret's galley x.
+pub(super) fn caret_screen_x(harness: &EditorFrameHarness) -> f32 {
+    let id = crate::app::ui::editor_content::native_editor::editor_widget_id(view(harness).id);
+    let rect = harness
+        .frames
+        .ctx()
+        .read_response(id)
+        .expect("a response")
+        .rect;
+    let (galley, base) = drawn_galley(harness);
     let local = egui::text::CCursor::new(caret(harness) - base);
     rect.left() + galley.pos_from_cursor(local).center().x
 }

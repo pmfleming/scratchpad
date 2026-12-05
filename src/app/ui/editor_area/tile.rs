@@ -5,6 +5,7 @@ mod decisions;
 mod scroll_frame;
 mod scroll_input;
 mod style;
+mod wide_canvas;
 #[cfg(test)]
 mod zoom_tests;
 
@@ -20,6 +21,7 @@ use self::scroll_input::{
     local_scroll_source, resolve_editor_scroll_offset_override, scrollbar_policy_from_egui,
 };
 use self::style::{editor_content_style, editor_font_id};
+use self::wide_canvas::WrappedCanvas;
 use crate::app::app_state::{ScratchpadApp, workspace::accessors as workspace_accessors};
 use crate::app::domain::markdown::DocumentFences;
 use crate::app::domain::{
@@ -302,7 +304,8 @@ fn show_editor_scroll_area(
     let frame = prepare_editor_scroll_frame(ui, tab, request.view_id, &request.content_style);
     let previous_snapshot = frame.previous_snapshot;
     let word_wrap = request.content_style.text_edit.word_wrap;
-    let scrollbar_x = if word_wrap {
+    let canvas = frame.canvas;
+    let scrollbar_x = if word_wrap && !canvas.scrolls_sideways {
         scrolling::ScrollbarPolicy::Hidden
     } else {
         scrollbar_policy_from_egui(request.scroll_bar_visibility)
@@ -316,7 +319,7 @@ fn show_editor_scroll_area(
         .scrollbar_x(scrollbar_x)
         .scrollbar_y(scrollbar_policy_from_egui(request.scroll_bar_visibility))
         .reserve_vertical_gutter(word_wrap)
-        .min_content_size(egui::vec2(0.0, frame.virtual_content_height))
+        .min_content_size(egui::vec2(canvas.kept_width, frame.virtual_content_height))
         // Match the no-overscroll clamp applied in `resolve_editor_scroll_offset_override`.
         // Otherwise the scrollbar's track is sized for one extra viewport-height of
         // overscroll while the offset is clamped to `content - viewport`, so the thumb
@@ -339,7 +342,7 @@ fn show_editor_scroll_area(
     let content_size = editor_scroll_content_size(
         output.content_size,
         frame.virtual_content_height,
-        word_wrap.then_some(output.inner_rect.width()),
+        word_wrap.then(|| canvas.width_for(&output)),
     );
     if selection_drag_active(
         ui,
@@ -348,6 +351,8 @@ fn show_editor_scroll_area(
     ) {
         suppress_selection_drag_reveals(tab, request.view_id);
     }
+    let pane = output.inner_rect.width();
+    wide_canvas::record(tab, request.view_id, word_wrap, content_size.x, pane);
     finish_editor_scroll_frame(ui, tab, request.view_id, &frame, &output, content_size);
     apply_selection_edge_autoscroll_intent(
         ui,
@@ -367,6 +372,7 @@ struct EditorScrollFrame<'a> {
     layout_requested_scroll_offset: Option<egui::Vec2>,
     row_height: f32,
     virtual_content_height: f32,
+    canvas: WrappedCanvas,
 }
 
 fn prepare_editor_scroll_frame<'a>(
@@ -386,7 +392,11 @@ fn prepare_editor_scroll_frame<'a>(
         layout_resize_scroll_offset(ui, tab, view_id, scroll_id, content_style);
     let scroll_offset = layout_requested_scroll_offset
         .unwrap_or_else(|| resolved_scroll_offset_for_view(tab, view_id, previous_snapshot));
-    let scroll_offset = if content_style.text_edit.word_wrap {
+    let canvas = tab
+        .layout
+        .view(view_id)
+        .map_or_default(|view| WrappedCanvas::for_view(view, content_style));
+    let scroll_offset = if content_style.text_edit.word_wrap && !canvas.scrolls_sideways {
         egui::vec2(0.0, scroll_offset.y)
     } else {
         scroll_offset
@@ -407,6 +417,7 @@ fn prepare_editor_scroll_frame<'a>(
         layout_requested_scroll_offset,
         row_height,
         virtual_content_height,
+        canvas,
     }
 }
 
@@ -572,6 +583,7 @@ fn missing_editor_content_outcome() -> EditorContentOutcome {
         changed: false,
         focused: false,
         interaction_response: None,
+        wider_than_pane: false,
     }
 }
 

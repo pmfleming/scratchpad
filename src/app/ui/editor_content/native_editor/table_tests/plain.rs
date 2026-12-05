@@ -40,15 +40,16 @@ fn slices_that_cannot_show_a_grid_stay_plain_source() {
     ed.settle();
     assert!(ed.parts().is_some(), "the control case is a grid");
 
-    let mut narrow = Ed::new(&text(), true);
-    narrow.viewport.x = 150.0;
-    assert_plain("wider than the pane", &mut narrow);
-
-    let mut unwrapped = Ed::new(&text(), true);
-    unwrapped.viewport.x = 150.0;
-    unwrapped.word_wrap = false;
-    unwrapped.settle();
-    assert!(unwrapped.parts().is_some(), "word wrap off: any width fits");
+    // A table wider than the pane keeps its natural width (the canvas
+    // widens), with word wrap on or off.
+    for word_wrap in [true, false] {
+        let mut narrow = Ed::new(&text(), true);
+        narrow.viewport.x = 150.0;
+        narrow.word_wrap = word_wrap;
+        narrow.settle();
+        let parts = narrow.parts().expect("a grid wider than the pane");
+        assert!(parts.table_width() > 150.0, "word wrap {word_wrap}");
+    }
 
     let mut right_to_left = Ed::new(&text(), true);
     right_to_left.right_to_left = true;

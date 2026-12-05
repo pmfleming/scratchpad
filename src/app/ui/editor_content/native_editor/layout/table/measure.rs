@@ -65,11 +65,6 @@ impl ColumnLayout {
         }
         Self { pipe_x, pipe_width }
     }
-
-    /// From the opening pipe's left edge to the closing pipe's right edge.
-    pub(super) fn width(&self) -> f32 {
-        self.pipe_x.last().copied().unwrap_or_default() + self.pipe_width
-    }
 }
 
 fn snap_up(x: f32, pixels_per_point: f32) -> f32 {

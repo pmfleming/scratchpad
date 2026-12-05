@@ -8,7 +8,11 @@
 //! The table's text stays as written and unprojected; only its colours and
 //! the gaps before its pipes differ from plain text.
 //!
-//! A slice with no grid table, or whose tables do not fit, takes the plain
+//! A table keeps its natural width: with word wrap on, one wider than the
+//! pane widens the editor's canvas (see `PartedLayout::table_width`) while
+//! the text parts keep wrapping at the pane's width.
+//!
+//! A slice with no grid table takes the plain
 //! layout path unchanged. So does every slice with Markdown off, a display
 //! projection (visible control characters, a replace preview), a long-line
 //! window or right-to-left reading order.
@@ -56,13 +60,6 @@ pub(super) fn grid_tables(
     fences.grid_tables(tree, SliceLines { text, first_line })
 }
 
-/// Phase 4a shows a table as a grid only when it fits the pane: a wider one
-/// stays plain source (Phase 5 widens the canvas instead). With word wrap
-/// off the wrap width is infinite and every table fits.
-pub(super) fn table_fits_pane(table_width: f32, wrap_width: f32) -> bool {
-    table_width <= wrap_width
-}
-
 /// A slice to lay out in parts.
 pub(super) struct PartedRequest<'a> {
     /// The slice's text: whole lines, the last without its line break.
@@ -76,14 +73,12 @@ pub(super) struct PartedRequest<'a> {
 
 enum Built {
     Parted(Arc<egui::Galley>, PartedLayout),
-    /// No grid table fits: lay the slice out as plain text.
-    NoTable,
     /// The galley's pipes are not where the measured widths put them.
     Misaligned,
 }
 
-/// Lays the slice out in parts. `None` when no table fits, or when the
-/// columns do not line up even with freshly measured widths; the caller
+/// Lays the slice out in parts. `None` when it holds no grid table, or when
+/// the columns do not line up even with freshly measured widths; the caller
 /// then lays the slice out as plain text.
 pub(super) fn build(
     ui: &egui::Ui,
@@ -99,12 +94,12 @@ pub(super) fn build(
             measure::forget_widths();
             build_once(ui, options, request)
         }
-        built => built,
+        built @ Built::Parted(..) => built,
     };
     capacity_metrics::record_layout_job(request.text.len(), started_at.elapsed());
     match built {
         Built::Parted(galley, parts) => Some((galley, parts)),
-        Built::NoTable | Built::Misaligned => None,
+        Built::Misaligned => None,
     }
 }
 
@@ -131,15 +126,11 @@ pub(super) fn revalidate(ui: &egui::Ui, parts: &PartedLayout) -> Option<Arc<egui
 
 fn build_once(ui: &egui::Ui, options: TextEditOptions<'_>, request: &PartedRequest<'_>) -> Built {
     let style = HighlightLayoutStyle::new(ui, options, request.wrap_width);
-    let fitting: Vec<(&GridTable, ColumnLayout)> = request
+    let tables: Vec<(&GridTable, ColumnLayout)> = request
         .tables
         .iter()
         .map(|table| (table.as_ref(), ColumnLayout::of(ui, table, style.font_id)))
-        .filter(|(_, columns)| table_fits_pane(columns.width(), request.wrap_width))
         .collect();
-    if fitting.is_empty() {
-        return Built::NoTable;
-    }
     let pixels_per_point = ui.ctx().pixels_per_point();
     let segments = StyledSegments::new(request.text, request.highlights.clone());
     let context = PartContext {
@@ -150,7 +141,7 @@ fn build_once(ui: &egui::Ui, options: TextEditOptions<'_>, request: &PartedReque
         pixels_per_point,
     };
     let lines = LineStarts::new(request.text);
-    let (part_jobs, tables) = part_jobs(&context, &lines, request.first_line, &fitting);
+    let (part_jobs, table_geometry) = part_jobs(&context, &lines, request.first_line, &tables);
     let galleys: Vec<Arc<egui::Galley>> = ui.fonts_mut(|fonts| {
         part_jobs
             .iter()
@@ -167,7 +158,7 @@ fn build_once(ui: &egui::Ui, options: TextEditOptions<'_>, request: &PartedReque
     let parts = PartedLayout {
         part_jobs,
         joined_job,
-        tables: place_tables(tables, &galleys),
+        tables: place_tables(table_geometry, &galleys),
     };
     if geometry::aligned(&parts, &galley, pixels_per_point) {
         Built::Parted(Arc::new(galley), parts)

@@ -31,7 +31,7 @@ use interactions::{
 };
 use layout::{
     allocate_editor_rect, build_editor_galley, editor_row_height, editor_viewport_height,
-    total_editor_content_height, widen_editor_rect,
+    total_editor_content_height, widen_editor_rect, wider_than_pane,
 };
 use painting::{
     CursorPaintOutcome, EditorFrame, consume_cursor_reveal, paint_editor, publish_ime_output,
@@ -52,6 +52,9 @@ pub struct EditorWidgetOutcome {
     pub changed: bool,
     pub focused: bool,
     pub response: egui::Response,
+    /// With word wrap on, a grid table in the slice made the editor wider
+    /// than the pane.
+    pub wider_than_pane: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -116,12 +119,11 @@ fn render_editor_frame(
     );
     let (mut rect, response) = allocate_editor_rect(
         ui,
-        &galley_context.galley,
+        &galley_context,
         view.id,
         options,
         total_content_height,
         viewport,
-        galley_context.virtual_width,
     );
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
@@ -200,6 +202,7 @@ fn render_editor_frame(
         changed: input.changed,
         focused: input.focused,
         response,
+        wider_than_pane: wider_than_pane(ui, &galley_context, options, viewport),
     })
 }
 
@@ -627,5 +630,6 @@ fn render_storage_fault(ui: &mut egui::Ui, cause: &str) -> EditorWidgetOutcome {
         changed: false,
         focused: false,
         response,
+        wider_than_pane: false,
     }
 }

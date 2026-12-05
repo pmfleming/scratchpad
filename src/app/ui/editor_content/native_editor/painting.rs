@@ -103,6 +103,9 @@ struct CursorPaintContext<'a> {
     cursor_rect_content: egui::Rect,
     logical_cursor: CharCursor,
     reveal_mode: Option<CursorRevealMode>,
+    /// Word wrap is on: only a wide grid table scrolls sideways, and a
+    /// reveal that fits at the line start returns the view there.
+    word_wrap: bool,
     animate_transition: bool,
     force_snap: bool,
     animation: &'a mut CaretAnimationState,
@@ -180,6 +183,7 @@ pub(super) fn paint_editor(ui: &mut egui::Ui, request: EditorFrame<'_>) -> Curso
             ),
             logical_cursor: cursor_range.primary,
             reveal_mode: request.cursor_reveal_mode,
+            word_wrap: request.options.word_wrap,
             animate_transition: request.animate_cursor_transition,
             force_snap: request.snap_cursor_animation || request.ime_preedit.is_some(),
             animation: request.caret_animation,
@@ -729,7 +733,11 @@ fn paint_cursor_effects(context: CursorPaintContext<'_>) -> CursorPaintOutcome {
         ScrollIntent::Reveal {
             rect: reveal_rect,
             align_y,
-            align_x: Some(ScrollAlign::NearestWithMargin(0.0)),
+            align_x: Some(if context.word_wrap {
+                ScrollAlign::NearestOrStart(0.0)
+            } else {
+                ScrollAlign::NearestWithMargin(0.0)
+            }),
         }
     });
     CursorPaintOutcome {
@@ -831,6 +839,7 @@ mod tests {
                     ),
                     logical_cursor: super::CharCursor::new(100),
                     reveal_mode: Some(super::CursorRevealMode::Center),
+                    word_wrap: false,
                     animate_transition: false,
                     force_snap: true,
                     animation: &mut animation,

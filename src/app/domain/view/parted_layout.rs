@@ -114,6 +114,15 @@ impl PartedLayout {
             .find(|table| table.row_of_char(index).is_some())
     }
 
+    /// Width of the widest table's rows (galley-local, from x = 0).
+    #[must_use]
+    pub fn table_width(&self) -> f32 {
+        self.tables
+            .iter()
+            .map(TableGeometry::width)
+            .fold(0.0, f32::max)
+    }
+
     /// Bytes this layout holds besides its galley, for the layout budget.
     #[must_use]
     pub fn approximate_bytes(&self) -> usize {

@@ -17,6 +17,10 @@ pub enum TableShape {
     Rows80Cols4,
     /// 100 rows of 3 columns, about 7.5 KiB.
     Rows100Cols3,
+    /// 40 rows of 8 columns (320 cells) of long cells, about 7.9 KiB: at the
+    /// caps and wider than the bench pane, so with word wrap on it widens
+    /// the canvas.
+    Wide40Cols8,
     /// 120 rows of 4 columns, over the row, cell and byte caps: a pipe block
     /// shown as plain source.
     OverCap,
@@ -32,6 +36,7 @@ impl TableShape {
             Self::Rows40Cols8 => (40, 8, 14),
             Self::Rows80Cols4 => (80, 4, 22),
             Self::Rows100Cols3 => (100, 3, 24),
+            Self::Wide40Cols8 => (40, 8, 24),
             Self::OverCap => (120, 4, 18),
         }
     }
@@ -45,6 +50,8 @@ impl TableShape {
             (Self::Rows40Cols8, false) => "markdown_table_40x8_off",
             (Self::Rows80Cols4, false) => "markdown_table_80x4_off",
             (Self::Rows100Cols3, false) => "markdown_table_100x3_off",
+            (Self::Wide40Cols8, true) => "markdown_table_wide_40x8",
+            (Self::Wide40Cols8, false) => "markdown_table_wide_40x8_off",
             (Self::OverCap, true) => "markdown_table_overcap",
             (Self::OverCap, false) => "markdown_table_overcap_off",
         }

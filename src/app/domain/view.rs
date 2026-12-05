@@ -134,6 +134,11 @@ pub struct EditorViewState {
     /// Per-view scroll state. Single source of truth for scroll position,
     /// reveal requests, and viewport metrics.
     pub scroll: ScrollManager,
+    /// With word wrap on, the last frame's canvas was wider than the pane
+    /// (a wide grid table, or kept while scrolled sideways): the tile keeps
+    /// the sideways offset and shows the horizontal scrollbar. Frame state,
+    /// not persisted.
+    pub(crate) wrapped_canvas_wide: bool,
     /// Queued scroll intents to be applied on the next render frame.
     pub pending_intents: Vec<ScrollIntent>,
     /// Pending cursor-reveal mode. Resolved into a `ScrollIntent::Reveal` by
@@ -178,6 +183,7 @@ impl EditorViewState {
             cursor_horizontal_goal: None,
             pending_cursor_range: None,
             scroll: ScrollManager::new(),
+            wrapped_canvas_wide: false,
             pending_intents: Vec::new(),
             pending_cursor_reveal: None,
             ime_preedit: None,

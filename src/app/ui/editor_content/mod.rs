@@ -18,6 +18,8 @@ pub(crate) struct EditorContentOutcome {
     pub(crate) changed: bool,
     pub(crate) focused: bool,
     pub(crate) interaction_response: Option<egui::Response>,
+    /// With word wrap on, a grid table made the editor wider than the pane.
+    pub(crate) wider_than_pane: bool,
 }
 
 pub(crate) struct EditorContentStyle<'a> {
@@ -125,6 +127,7 @@ impl From<native_editor::EditorWidgetOutcome> for EditorContentOutcome {
             changed: outcome.changed,
             focused: outcome.focused,
             interaction_response: Some(outcome.response),
+            wider_than_pane: outcome.wider_than_pane,
         }
     }
 }

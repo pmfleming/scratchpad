@@ -162,6 +162,33 @@ fn parted_layouts_keep_check_4_geometry_at_every_scale() {
     assert_eq!(checked, 84);
 }
 
+/// A grid table wider than the pane (word wrap on) keeps its natural width
+/// and the same geometry, on owned and store-bound buffers.
+#[test]
+fn wide_tables_keep_check_4_geometry_at_every_scale() {
+    let _metrics = metrics_guard();
+    for (name, text) in fixtures() {
+        for stored in [false, true] {
+            for scale in SCALES {
+                for width in [120.0, 170.0] {
+                    let label = format!("{name} stored={stored} ppp={scale} width={width}");
+                    let mut ed = if stored {
+                        Ed::stored(&text, true)
+                    } else {
+                        Ed::new(&text, true)
+                    };
+                    ed.ctx.set_pixels_per_point(scale);
+                    ed.viewport.x = width;
+                    let frame = ed.settle();
+                    let parts = ed.parts().unwrap_or_else(|| panic!("{label}: no grid"));
+                    assert!(parts.table_width() > width, "{label}: wider than the pane");
+                    assert_check_4(&label, &text, &ed, &frame);
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn check_4_holds_on_a_store_bound_buffer() {
     let _metrics = metrics_guard();
