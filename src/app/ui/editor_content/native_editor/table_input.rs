@@ -14,16 +14,19 @@
 //! - The source is shown as written, padding included, so every position
 //!   between a cell's pipes is a caret stop. Left and Right step through
 //!   them and, at a cell's edge, into the neighbouring cell's edge in reading
-//!   order (skipping the delimiter row); at the table's first or last cell
-//!   they leave the table as plain movement would from the row's edge (at
-//!   the document's edge they stay). Word movement and word deletion stop at
+//!   order (skipping the delimiter row); at the table's first cell Left goes
+//!   to the end of the line above the table (before its line ending), at
+//!   its last cell Right to the start of the line below it (at the
+//!   document's edge they stay). Word movement and word deletion stop at
 //!   the cell's edges.
 //! - Home and End go to the start and end of the cell's content (its text
 //!   without padding). Ctrl+Home, Ctrl+End, Page Up and Page Down are plain.
 //! - Up and Down keep the caret's offset from the cell's start, at most the
 //!   end of the target cell's content. Past the header or the last row they
-//!   are plain movement, which leaves the table; at the document's edge they
-//!   stay, as plain movement does on the first and last line.
+//!   leave the table to the line above or below it (below the delimiter
+//!   row of a header-only table), keeping the caret's offset from the row's
+//!   start, at most the end of that line's content; at the document's edge
+//!   they stay, as plain movement does on the first and last line.
 //! - Tab and Shift+Tab select the content of the next or previous cell; a
 //!   blank cell gets a caret after its first padding space. Shift+Tab in the
 //!   first cell selects that cell's content. Enter puts the caret at the end
@@ -125,7 +128,7 @@ pub fn table_edit_from_menu(
         return MenuTableOutcome::Refused;
     }
     match input.apply(action, buffer, view) {
-        TableOutcome::Plain | TableOutcome::PlainFrom(_) => MenuTableOutcome::Plain,
+        TableOutcome::Plain => MenuTableOutcome::Plain,
         TableOutcome::Done { changed: false } | TableOutcome::Unavailable => {
             MenuTableOutcome::Refused
         }
@@ -175,9 +178,6 @@ pub(super) enum Motion {
 pub(super) enum TableOutcome {
     /// Not a table rule: the plain handling applies.
     Plain,
-    /// The caret leaves the table: plain movement for the same key, from
-    /// this caret.
-    PlainFrom(CursorRange),
     /// Handled; whether the document changed (a refused edit did not).
     Done { changed: bool },
     /// Cut: the document changed and this text goes to the clipboard.

@@ -9,6 +9,7 @@ mod containers;
 mod edits;
 mod entry;
 mod eviction;
+mod exits;
 mod fallthrough;
 mod geometry;
 mod keys;

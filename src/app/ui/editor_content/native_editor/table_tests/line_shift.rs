@@ -18,7 +18,7 @@ fn table_at(text: &str, first: usize) -> Vec<&str> {
 }
 
 /// Tab in the first table's last cell adds a row (the second table moves
-/// down a line); Down, Down, Left and Backspace arrive in the same frame.
+/// down a line); Down, Down, Right and Backspace arrive in the same frame.
 /// The grid they would act on is stale, so they wait for the next frame,
 /// which lays it out again; the second table keeps its cells and its
 /// delimiter row.
@@ -34,7 +34,7 @@ fn keys_after_a_row_is_added_wait_for_the_moved_tables_to_be_drawn() {
         key(Key::Tab),
         key(Key::ArrowDown),
         key(Key::ArrowDown),
-        key(Key::ArrowLeft),
+        key(Key::ArrowRight),
         key(Key::Backspace),
     ]);
     let added = "| a | b |\n|---|---|\n| c | d |\n|  |  |\n\n| e | f |\n|---|---|\n| g | h |\n";

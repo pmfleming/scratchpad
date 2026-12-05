@@ -6,15 +6,19 @@ use super::{CellCaret, Motion, TableOutcome};
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::domain::markdown::{GridTable, cell_content};
 use crate::app::domain::{BufferState, CharCursor, EditorViewState};
+use std::ops::Range;
 
 /// Where a table rule moves the caret.
 pub(super) enum Step {
     To(CursorRange),
-    /// Leaves the table: plain movement for the same key from this caret.
-    PlainFrom(CursorRange),
-    /// Leaves the table: plain movement from the caret as it is.
-    Plain,
     Stay,
+}
+
+impl From<Option<CursorRange>> for Step {
+    /// `None` (the target could not be read, or there is none): stay.
+    fn from(target: Option<CursorRange>) -> Self {
+        target.map_or(Self::Stay, Self::To)
+    }
 }
 
 pub(super) fn take_step(
@@ -22,15 +26,10 @@ pub(super) fn take_step(
     buffer: &mut BufferState,
     view: &mut EditorViewState,
 ) -> TableOutcome {
-    match step {
-        Step::To(cursor) => {
-            view.set_cursor_range_anchored(buffer, cursor);
-            TableOutcome::Done { changed: false }
-        }
-        Step::PlainFrom(cursor) => TableOutcome::PlainFrom(cursor),
-        Step::Plain => TableOutcome::Plain,
-        Step::Stay => TableOutcome::Done { changed: false },
+    if let Step::To(cursor) = step {
+        view.set_cursor_range_anchored(buffer, cursor);
     }
+    TableOutcome::Done { changed: false }
 }
 
 pub(super) fn motion(caret: &CellCaret, motion: Motion, tree: &PieceTreeLite) -> Step {
@@ -38,14 +37,16 @@ pub(super) fn motion(caret: &CellCaret, motion: Motion, tree: &PieceTreeLite) ->
         Motion::Left { word } => left(caret, word, tree),
         Motion::Right { word } => right(caret, word, tree),
         Motion::Up => match row_above(caret.row) {
-            Some(row) => same_column(caret, row, tree).map_or(Step::Stay, Step::To),
-            None if caret.table.first_line() > 0 => Step::Plain,
-            None => Step::Stay,
+            Some(row) => same_column(caret, row, tree).into(),
+            None => line_above(&caret.table)
+                .and_then(|line| column_in_line(caret, line, tree))
+                .into(),
         },
         Motion::Down => match row_below(&caret.table, caret.row) {
-            Some(row) => same_column(caret, row, tree).map_or(Step::Stay, Step::To),
-            None if has_line_after(&caret.table, tree) => Step::Plain,
-            None => Step::Stay,
+            Some(row) => same_column(caret, row, tree).into(),
+            None => line_below(&caret.table, tree)
+                .and_then(|line| column_in_line(caret, line, tree))
+                .into(),
         },
         Motion::Home | Motion::End => {
             let Some(content) = cell_content(caret.grid_row(), caret.column) else {
@@ -84,10 +85,14 @@ fn left(caret: &CellCaret, word: bool, tree: &PieceTreeLite) -> Step {
     match previous {
         Some((row, column)) => {
             let end = table.rows()[row].cells()[column].chars.end;
-            line_start(table, row, tree).map_or(Step::Stay, |start| Step::To(caret_at(start + end)))
+            line_start(table, row, tree)
+                .map(|start| caret_at(start + end))
+                .into()
         }
-        None if table.first_line() > 0 => Step::PlainFrom(caret_at(caret.line_start)),
-        None => Step::Stay,
+        None => line_above(table)
+            .and_then(|line| try_line_content(tree, line))
+            .map(|content| caret_at(content.end))
+            .into(),
     }
 }
 
@@ -115,13 +120,50 @@ fn right(caret: &CellCaret, word: bool, tree: &PieceTreeLite) -> Step {
         Some((row, column)) => {
             let cell = table.rows()[row].cells()[column].chars.start;
             line_start(table, row, tree)
-                .map_or(Step::Stay, |start| Step::To(caret_at(start + cell)))
+                .map(|start| caret_at(start + cell))
+                .into()
         }
-        None if has_line_after(table, tree) => {
-            Step::PlainFrom(caret_at(caret.at(caret.grid_row().char_len())))
-        }
-        None => Step::Stay,
+        None => line_below(table, tree)
+            .and_then(|line| try_line_start(tree, line))
+            .map(caret_at)
+            .into(),
     }
+}
+
+/// The document line before the table's header, if there is one.
+fn line_above(table: &GridTable) -> Option<usize> {
+    table.first_line().checked_sub(1)
+}
+
+/// The document line after the table's last row (the delimiter row of a
+/// header-only table), if there is one.
+fn line_below(table: &GridTable, tree: &PieceTreeLite) -> Option<usize> {
+    has_line_after(table, tree).then_some(table.lines().end)
+}
+
+/// The caret on document line `line` (outside the table) as far from the
+/// line's start as it is from its row's start, at most at the end of the
+/// line's content (before its line ending). `None` if the line cannot be
+/// read.
+fn column_in_line(caret: &CellCaret, line: usize, tree: &PieceTreeLite) -> Option<CursorRange> {
+    let content = try_line_content(tree, line)?;
+    Some(caret_at((content.start + caret.caret).min(content.end)))
+}
+
+/// Document chars of line `line`'s content: from its start to before its
+/// line ending (LF or CRLF). `None` if that text cannot be read.
+fn try_line_content(tree: &PieceTreeLite, line: usize) -> Option<Range<usize>> {
+    let info = tree.try_line_info(line).ok()?;
+    let start = info.start_char;
+    let end = start + info.char_len;
+    let mut tail = String::new();
+    for span in tree.try_spans_for_range(end.saturating_sub(2).max(start)..end) {
+        tail.push_str(&span.ok()?.text);
+    }
+    // As plain End finds a line's content end.
+    let content = tail.strip_suffix('\n').unwrap_or(&tail);
+    let content = content.strip_suffix('\r').unwrap_or(content);
+    Some(start..end - (tail.len() - content.len()))
 }
 
 /// The caret in the same column of row `row`, as far from the cell's start

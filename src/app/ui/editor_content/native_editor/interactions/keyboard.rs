@@ -160,8 +160,7 @@ struct EventTarget<'a> {
     context: KeyboardInputContext,
 }
 
-/// The plain handling of an event table rules did not take, or plain
-/// movement from the caret they left the table at.
+/// The plain handling of an event table rules did not take.
 fn finish_event(
     ui: &mut egui::Ui,
     event: RelevantInputEvent,
@@ -182,11 +181,7 @@ fn finish_event(
     match (outcome, event) {
         (TableOutcome::Done { changed }, _) => changed,
         (TableOutcome::Cut(_), _) => true,
-        (TableOutcome::PlainFrom(from), RelevantInputEvent::Key(key_event)) => {
-            let movement = handle_movement_event(key_event, buffer, &from, None);
-            apply_cursor_update(view, buffer, movement)
-        }
-        (TableOutcome::PlainFrom(_) | TableOutcome::Unavailable, _) => false,
+        (TableOutcome::Unavailable, _) => false,
         (TableOutcome::Plain, event) => {
             handle_relevant_input_event(ui, event, buffer, view, context, handle_movement_event)
         }

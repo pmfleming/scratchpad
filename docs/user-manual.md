@@ -294,10 +294,10 @@ Inside a grid, the keyboard works cell by cell:
 | Keys | In a grid |
 | --- | --- |
 | Typing, IME, paste | Edits the cell. A typed pipe is written with a backslash before it; pasted line breaks become spaces. |
-| Left, Right | Move through the cell, padding spaces included; at its edge, into the next or previous cell (across rows, skipping the delimiter row), and out of the table at its first or last cell. |
+| Left, Right | Move through the cell, padding spaces included; at its edge, into the next or previous cell (across rows, skipping the delimiter row), and out of the table at its first or last cell, to the end of the line above or the start of the line below. |
 | Ctrl + Left, Ctrl + Right | Move by word, stopping at the cell's edges. |
 | Home, End | The start or end of the cell's text (without its padding). |
-| Up, Down | The same column in the row above or below; past the header or the last row, out of the table. |
+| Up, Down | The same column in the row above or below; past the header or the last row, out of the table to the line above or below it. |
 | Tab, Shift + Tab | The next or previous cell, its text selected. Tab in the last cell adds a row. Tab with Alt, Ctrl or Cmd does nothing in a cell. |
 | Enter | The end of the text of the cell below; on the last row, adds a row. |
 | Backspace, Delete, Ctrl + Backspace, Ctrl + Delete | Delete within the cell, never past its edges. An escaped pipe (a backslash and a pipe) is deleted whole. |
