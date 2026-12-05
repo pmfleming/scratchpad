@@ -302,8 +302,14 @@ impl ScratchpadApp {
                     request_id, buffer_id, revision, result,
                 );
             }
-            BackgroundIoResult::MarkdownFencesScanned { buffer_id, batch } => {
+            BackgroundIoResult::MarkdownFencesScanned {
+                buffer_id,
+                batch,
+                outstanding,
+            } => {
                 self.apply_markdown_fence_batch(buffer_id, *batch);
+                // The lane may step its scans again once enough are applied.
+                drop(outstanding);
             }
         }
     }

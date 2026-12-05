@@ -82,6 +82,9 @@ pub(crate) enum BackgroundIoResult {
     MarkdownFencesScanned {
         buffer_id: u64,
         batch: Box<crate::app::domain::markdown::FenceScanBatch>,
+        /// Counts the batch against the lane's outstanding entries until
+        /// it is dropped, applied or not.
+        outstanding: OutstandingFenceBatch,
     },
 }
 
@@ -108,5 +111,31 @@ impl LoadedPathResult {
             disk_state: None,
             result: Err(error.to_string()),
         }
+    }
+}
+
+/// A fence scan batch on its way to the UI thread: its entries count
+/// against the analysis lane's limit on outstanding entries (the lane runs
+/// no scan step while that limit is reached) until this is dropped, which
+/// happens once the batch has been applied or ignored.
+pub(crate) struct OutstandingFenceBatch {
+    counter: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    entries: usize,
+}
+
+impl OutstandingFenceBatch {
+    pub(crate) fn new(
+        counter: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        entries: usize,
+    ) -> Self {
+        counter.fetch_add(entries, std::sync::atomic::Ordering::AcqRel);
+        Self { counter, entries }
+    }
+}
+
+impl Drop for OutstandingFenceBatch {
+    fn drop(&mut self) {
+        self.counter
+            .fetch_sub(self.entries, std::sync::atomic::Ordering::AcqRel);
     }
 }

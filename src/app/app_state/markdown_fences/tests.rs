@@ -515,3 +515,37 @@ fn switching_markdown_on_while_text_is_prepared_rescans_the_installed_text() {
         assert_matches(&app, id, &text);
     }
 }
+
+/// Every line a fence line: each scan step publishes a full batch, faster
+/// than a busy UI may apply them. Once two full batches wait, the lane runs
+/// no scan step (it would still serve other requests) until they are
+/// applied; then the scan carries on to the end.
+#[test]
+fn the_lane_runs_no_scan_step_while_its_batches_wait_for_the_ui() {
+    let _guard = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    let text = "```\n".repeat(400_000);
+    let (mut app, id) = app_with_buffer(
+        root.path(),
+        BufferState::new("dense.md".into(), text.clone(), None),
+    );
+    let mut lane = held_lane(&mut app);
+    assert!(app.start_markdown_fence_index(id));
+    let mut waiting = lane.turn();
+    waiting.extend(lane.turn());
+    assert_eq!(waiting.len(), 2, "two full batches");
+    assert!(lane.turn().is_empty(), "no scan step while they wait");
+    assert_eq!(lane.scans(), 1, "the scan is kept, not dropped");
+    for result in waiting {
+        app.apply_background_io_result(result);
+    }
+    while lane.scans() > 0 {
+        let results = lane.turn();
+        assert!(!results.is_empty(), "every turn steps once the UI keeps up");
+        for result in results {
+            app.apply_background_io_result(result);
+        }
+    }
+    assert_eq!(status(&app, id), Some(FenceIndexStatus::Complete));
+    assert_matches(&app, id, &text);
+}

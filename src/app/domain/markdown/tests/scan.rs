@@ -4,7 +4,8 @@ use super::support::{
 };
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::{
-    FenceIndex, FenceIndexStatus, FenceLineScanner, FenceScanStatus, line_class,
+    BATCH_MAX_ENTRIES, FENCE_SCAN_STEP_BYTES, FenceIndex, FenceIndexStatus, FenceLineScanner,
+    FenceScanStatus, line_class,
 };
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 use std::ops::ControlFlow;
@@ -103,4 +104,32 @@ fn store_bound_scan_matches_owned_scan_and_reads_from_the_store() {
         .read_count()
         - reads_before;
     assert!(reads > 0, "the scan must read through the store");
+}
+
+/// Every line a fence line: a 1 MiB step finds an entry per four bytes, but
+/// stops at the line that fills a batch and publishes it, and the next step
+/// resumes at the next line. The index ends exactly as a reference
+/// classification says, whatever the line endings or the text's end.
+#[test]
+fn a_dense_step_stops_at_the_batch_limit_and_resumes_at_the_next_line() {
+    let _metrics = metrics_guard();
+    for text in [
+        "```\n".repeat(300_000),
+        "```\r\n".repeat(200_000) + "```",
+        "~~~\n".repeat(BATCH_MAX_ENTRIES) + "after\n",
+    ] {
+        for stored in [false, true] {
+            let mut store = stored.then(|| store_document(&text));
+            let owned = TextDocument::new(text.clone());
+            let document = store.as_mut().map_or(&owned, |store| &store.document);
+            let mut index = FenceIndex::new();
+            let batches = scan(&mut index, document, FENCE_SCAN_STEP_BYTES);
+            let largest = batches.iter().map(|batch| batch.entries.len()).max();
+            assert!(largest <= Some(BATCH_MAX_ENTRIES), "{largest:?}");
+            let expected = reference_states(&text);
+            assert_eq!(index.status(), FenceIndexStatus::Complete);
+            assert_eq!(index.frontier(), expected.len());
+            assert_eq!(states(&index, expected.len()), expected);
+        }
+    }
 }

@@ -6,8 +6,8 @@ pub use editor_frames::{
     FrameLatencySummary, TableShape, assert_no_markdown_work, table_document,
 };
 pub use markdown_fences::{
-    EditCostMeasurement, FenceBuildMeasurement, MarkdownFenceProfile,
-    run_markdown_fence_index_profile,
+    DenseFenceProfile, EditCostMeasurement, FenceBuildMeasurement, MarkdownFenceProfile,
+    run_dense_fence_profile, run_markdown_fence_index_profile,
 };
 pub mod fixtures;
 pub mod outcomes;

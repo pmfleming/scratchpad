@@ -35,6 +35,7 @@ pub use fence_edit::{EDIT_INSERTED_BYTES, EDIT_LINE_PROBE_CHARS, EditedSpan, Fen
 pub use fence_index::{FenceEntry, FenceIndex, FenceIndexStatus, FenceLayoutKey, FenceState};
 pub(crate) use fence_line::FenceLineScanner;
 pub use fence_line::LineClass;
+pub(crate) use fence_scan::BATCH_MAX_ENTRIES;
 pub use fence_scan::{
     FENCE_SCAN_PUBLISH_INTERVAL, FENCE_SCAN_STEP_BYTES, FenceScanBatch, FenceScanJob,
     FenceScanStats, FenceScanStatus, FenceScanStep,

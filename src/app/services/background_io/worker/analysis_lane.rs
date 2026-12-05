@@ -1,20 +1,37 @@
 use super::{LaneEndpoints, LaneOutcome};
 use crate::app::capacity_metrics::{self, BackgroundIoLane};
 use crate::app::domain::buffer::BufferLength;
-use crate::app::domain::markdown::{FENCE_SCAN_STEP_BYTES, FenceScanJob};
+use crate::app::domain::markdown::{BATCH_MAX_ENTRIES, FENCE_SCAN_STEP_BYTES, FenceScanJob};
 use crate::app::domain::{DocumentSnapshot, TextArtifactSummary, TextFormatMetadata};
-use crate::app::services::background_io::types::{BackgroundIoRequest, BackgroundIoResult};
+use crate::app::services::background_io::types::{
+    BackgroundIoRequest, BackgroundIoResult, OutstandingFenceBatch,
+};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::TryRecvError;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// Most fence entries the lane lets wait in batches the UI thread has not
+/// applied yet, across all scans. While that many wait, the lane runs no
+/// scan step (and serves other requests): a scan cannot queue batches
+/// faster than the UI admits them. A step publishes at most
+/// [`BATCH_MAX_ENTRIES`], so the batches waiting never hold more than this
+/// plus one batch (three batches, 4.5 MiB).
+const MAX_OUTSTANDING_FENCE_ENTRIES: usize = 2 * BATCH_MAX_ENTRIES;
+
+/// How long the lane waits for a request before looking again whether the
+/// UI thread has taken its batches.
+const THROTTLED_WAIT: Duration = Duration::from_millis(1);
 
 /// The analysis lane serves its requests in order. Markdown fence scans are
 /// long-running jobs: the lane keeps them and alternates, running one bounded
 /// step of one job (round-robin) after each request, and steps back to back
 /// while no request waits. A request therefore waits at most one step for a
-/// scan, and a scan keeps progressing however many requests arrive.
+/// scan, and a scan keeps progressing however many requests arrive, unless
+/// the UI thread falls behind applying its batches (see
+/// [`MAX_OUTSTANDING_FENCE_ENTRIES`]).
 pub(in crate::app::services::background_io) fn spawn_analysis_lane(endpoints: LaneEndpoints) {
     thread::spawn(move || run_analysis_lane(endpoints));
 }
@@ -33,6 +50,12 @@ fn run_analysis_lane(
             match request_rx.recv() {
                 Ok(request) => Some(request),
                 Err(_) => return,
+            }
+        } else if scans.throttled() {
+            match request_rx.recv_timeout(THROTTLED_WAIT) {
+                Ok(request) => Some(request),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
             }
         } else {
             match request_rx.try_recv() {
@@ -93,10 +116,12 @@ fn serve_request(
     !send_failed
 }
 
-/// Fence scans waiting for their next step, in round-robin order.
+/// Fence scans waiting for their next step, in round-robin order, and the
+/// entries of their batches the UI thread has not applied yet.
 #[derive(Default)]
 struct FenceScans {
     jobs: VecDeque<(u64, Box<FenceScanJob>)>,
+    outstanding: Arc<AtomicUsize>,
 }
 
 impl FenceScans {
@@ -108,9 +133,17 @@ impl FenceScans {
         self.jobs.push_back((buffer_id, job));
     }
 
+    /// Too many entries wait for the UI thread: no step runs.
+    fn throttled(&self) -> bool {
+        self.outstanding.load(Ordering::Acquire) >= MAX_OUTSTANDING_FENCE_ENTRIES
+    }
+
     /// One step of the front job, which goes to the back unless it ended;
-    /// the batch it published, if any.
+    /// the batch it published, if any. Nothing while throttled.
     fn step(&mut self) -> Option<BackgroundIoResult> {
+        if self.throttled() {
+            return None;
+        }
         let (buffer_id, mut job) = self.jobs.pop_front()?;
         let started_at = Instant::now();
         let step = job.step(FENCE_SCAN_STEP_BYTES);
@@ -124,6 +157,10 @@ impl FenceScans {
         step.batch
             .map(|batch| BackgroundIoResult::MarkdownFencesScanned {
                 buffer_id,
+                outstanding: OutstandingFenceBatch::new(
+                    Arc::clone(&self.outstanding),
+                    batch.entries.len(),
+                ),
                 batch: Box::new(batch),
             })
     }

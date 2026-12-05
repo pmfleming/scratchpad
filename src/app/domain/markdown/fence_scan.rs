@@ -6,7 +6,8 @@
 //! lane can serve other requests, notice a cancellation, or honour a stop line
 //! between steps. Results are published as [`FenceScanBatch`]es: after the
 //! first step, so the top of the document is known at once, then at most every
-//! [`FENCE_SCAN_PUBLISH_INTERVAL`], and when the job ends.
+//! [`FENCE_SCAN_PUBLISH_INTERVAL`], whenever a batch holds
+//! [`BATCH_MAX_ENTRIES`] entries, and when the job ends.
 //!
 //! [`FenceIndex`]: super::FenceIndex
 use super::FenceEntry;
@@ -30,9 +31,11 @@ pub const FENCE_SCAN_STEP_BYTES: usize = 1024 * 1024;
 /// one frame.
 pub const FENCE_SCAN_PUBLISH_INTERVAL: Duration = Duration::from_millis(50);
 
-/// Most entries in one batch; a pathological document (every line a fence)
-/// publishes early rather than buffering without bound.
-const BATCH_MAX_ENTRIES: usize = 64 * 1024;
+/// Most entries in one batch. A step stops at the line that fills it and
+/// publishes it (the next step resumes at the next line), so a pathological
+/// document (every line a fence) never buffers more, and the UI thread
+/// admits at most this many entries at a time.
+pub(crate) const BATCH_MAX_ENTRIES: usize = 64 * 1024;
 
 /// Shared between the index (UI thread) and its running job.
 #[derive(Debug)]
@@ -160,6 +163,9 @@ pub struct FenceScanJob {
 enum StepEnd {
     Budget,
     EndOfText,
+    /// The pending batch reached [`BATCH_MAX_ENTRIES`]: publish it now; the
+    /// next step resumes at the start of the next line.
+    Full,
     Stop(FenceScanStatus),
 }
 
@@ -216,6 +222,10 @@ impl FenceScanJob {
         capacity_metrics::record_markdown_read_beyond_slice(bytes);
         match end {
             StepEnd::Budget => self.maybe_publish(),
+            StepEnd::Full => FenceScanStep {
+                batch: Some(self.take_batch(FenceScanStatus::Running)),
+                finished: false,
+            },
             StepEnd::EndOfText => self.finish(FenceScanStatus::Complete),
             StepEnd::Stop(status) => self.finish(status),
         }
@@ -250,7 +260,7 @@ impl FenceScanJob {
             bytes += span.text.len();
             let position = span.char_start + span.char_len;
             if let Some(end) = self.scan_text(span.text.as_bytes(), stop_line) {
-                return (StepEnd::Stop(end), bytes);
+                return (self.halt(end), bytes);
             }
             if bytes >= step_bytes && position < end_char {
                 self.position = Some(position);
@@ -261,8 +271,19 @@ impl FenceScanJob {
         let last = self.scanner.finish_line();
         match self.complete_line(&last, stop_line) {
             ControlFlow::Continue(()) => (StepEnd::EndOfText, bytes),
-            ControlFlow::Break(status) => (StepEnd::Stop(status), bytes),
+            ControlFlow::Break(end) => (self.halt(end), bytes),
         }
+    }
+
+    /// The step stopped inside the text. A full batch stopped right after a
+    /// line break: the next step starts afresh at the next line, its start
+    /// found from line metadata ([`Self::resolve_start`]).
+    fn halt(&mut self, end: StepEnd) -> StepEnd {
+        if matches!(end, StepEnd::Full) {
+            self.position = None;
+            self.scanner = FenceLineScanner::default();
+        }
+        end
     }
 
     /// Char offset where the first line starts; `None` past the end.
@@ -280,15 +301,15 @@ impl FenceScanJob {
         Ok(Some(start))
     }
 
-    /// Classifies `text`, completing lines as `\n`s pass. Returns the reason
-    /// to stop, if the stop line or the entry allowance is reached.
-    fn scan_text(&mut self, text: &[u8], stop_line: usize) -> Option<FenceScanStatus> {
+    /// Classifies `text`, completing lines as `\n`s pass. Returns why it
+    /// stopped early: the stop line, the entry allowance, or a full batch.
+    fn scan_text(&mut self, text: &[u8], stop_line: usize) -> Option<StepEnd> {
         let mut scanner = self.scanner;
         let mut stopped = None;
         let flow = scanner.feed(text, |class| match self.complete_line(&class, stop_line) {
             ControlFlow::Continue(()) => ControlFlow::Continue(()),
-            ControlFlow::Break(status) => {
-                stopped = Some(status);
+            ControlFlow::Break(end) => {
+                stopped = Some(end);
                 ControlFlow::Break(())
             }
         });
@@ -296,35 +317,33 @@ impl FenceScanJob {
         if flow.is_break() { stopped } else { None }
     }
 
-    fn complete_line(
-        &mut self,
-        class: &LineClass,
-        stop_line: usize,
-    ) -> ControlFlow<FenceScanStatus> {
+    fn complete_line(&mut self, class: &LineClass, stop_line: usize) -> ControlFlow<StepEnd> {
         let line = self.next_line;
         if line >= stop_line {
-            return ControlFlow::Break(FenceScanStatus::Stopped);
+            return ControlFlow::Break(StepEnd::Stop(FenceScanStatus::Stopped));
         }
         let mut machine = self.machine;
         if let Some(entry) = machine.entry_for_line(line, class) {
             if self.allowance == 0 {
                 // This line stays unknown, so the index never holds a fence
                 // opening without the state that follows from it.
-                return ControlFlow::Break(FenceScanStatus::OverBudget);
+                return ControlFlow::Break(StepEnd::Stop(FenceScanStatus::OverBudget));
             }
             self.allowance -= 1;
             self.pending.push(entry);
         }
         self.machine = machine;
         self.next_line = line + 1;
+        if self.pending.len() >= BATCH_MAX_ENTRIES {
+            return ControlFlow::Break(StepEnd::Full);
+        }
         ControlFlow::Continue(())
     }
 
     fn maybe_publish(&mut self) -> FenceScanStep {
         let due = self
             .last_publish
-            .is_none_or(|at| at.elapsed() >= FENCE_SCAN_PUBLISH_INTERVAL)
-            || self.pending.len() >= BATCH_MAX_ENTRIES;
+            .is_none_or(|at| at.elapsed() >= FENCE_SCAN_PUBLISH_INTERVAL);
         FenceScanStep {
             batch: due.then(|| self.take_batch(FenceScanStatus::Running)),
             finished: false,

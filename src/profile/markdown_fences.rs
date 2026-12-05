@@ -1,6 +1,9 @@
 //! Measures the Markdown fence index on a large store-backed file: the
 //! background build on the analysis lane, its steps, its memory, the cost of
 //! applying an edit, and editor frames while the build runs.
+mod dense;
+pub use dense::{DenseFenceProfile, run_dense_fence_profile};
+
 use super::editor_frames::{EditorFrameHarness, EditorFrameInteraction, FrameLatencySummary};
 use super::render::{profile_app, store_backed_buffer_from_path};
 use super::support::{install_profile_tab, unique_profile_session_root};
