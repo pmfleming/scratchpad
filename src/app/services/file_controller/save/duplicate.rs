@@ -1,17 +1,12 @@
+use super::SavePathPurpose;
 use super::{FileController, ScratchpadApp, StatusDomain};
 use crate::app::domain::{BufferState, WorkspaceTab};
 use std::path::PathBuf;
 
 impl FileController {
+    /// Opens the save dialog for the copy; the copy is made when it answers.
     pub(crate) fn save_conflict_as_copy(app: &mut ScratchpadApp, index: usize) -> bool {
-        let Some(tab) = app.tab_manager.tabs.as_slice().get(index) else {
-            return false;
-        };
-        let name = super::default_save_as_file_name(&tab.active_buffer().name);
-        let Some(path) = crate::app::platform_file::pick_save_as_path(&name) else {
-            return false;
-        };
-        Self::save_copy_to_path(app, index, path)
+        Self::request_save_path(app, index, SavePathPurpose::SaveCopy)
     }
 
     pub(super) fn save_copy_to_path(app: &mut ScratchpadApp, index: usize, path: PathBuf) -> bool {

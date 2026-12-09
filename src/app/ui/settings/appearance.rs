@@ -59,6 +59,8 @@ pub(super) fn render_workspace(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
         app.state.app_settings.recent_files_enabled(),
         |value| settings::set_recent_files_enabled(app, value),
     );
+    group_heading(ui, "Saving files");
+    super::opening::render_saving(ui, app);
 }
 
 fn hide_delay_row(ui: &mut egui::Ui, app: &mut ScratchpadApp) {

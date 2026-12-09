@@ -127,7 +127,14 @@ fn render_preview(
             .add_enabled(!saving, egui::Button::new("Save recovered copy…"))
             .clicked()
         {
-            state.save = Some(start_export(ui.ctx(), preview));
+            let folders = app.state.app_settings.workspace.save_dialog_folders(
+                preview
+                    .item
+                    .path
+                    .as_deref()
+                    .and_then(std::path::Path::parent),
+            );
+            state.save = Some(start_export(ui.ctx(), preview, folders));
         }
         if ui
             .add_enabled(
@@ -173,7 +180,11 @@ fn preview_notes(ui: &mut egui::Ui, preview: &RecoveryPreview) {
 }
 
 /// Asks for a new file name off the UI thread and writes the recovered copy there.
-fn start_export(ctx: &egui::Context, preview: &Arc<RecoveryPreview>) -> SaveResult {
+fn start_export(
+    ctx: &egui::Context,
+    preview: &Arc<RecoveryPreview>,
+    folders: Vec<PathBuf>,
+) -> SaveResult {
     let result: SaveResult = Arc::default();
     let output = result.clone();
     let preview = preview.clone();
@@ -181,7 +192,7 @@ fn start_export(ctx: &egui::Context, preview: &Arc<RecoveryPreview>) -> SaveResu
     let spawned = std::thread::Builder::new()
         .name("recovery-export".into())
         .spawn(move || {
-            let outcome = export_copy(&preview);
+            let outcome = export_copy(&preview, &folders);
             *output.lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome);
             ctx.request_repaint();
         });
@@ -191,9 +202,9 @@ fn start_export(ctx: &egui::Context, preview: &Arc<RecoveryPreview>) -> SaveResu
     result
 }
 
-fn export_copy(preview: &RecoveryPreview) -> Result<Option<PathBuf>, String> {
+fn export_copy(preview: &RecoveryPreview, folders: &[PathBuf]) -> Result<Option<PathBuf>, String> {
     let name = format!("{}.recovered.txt", preview.item.name);
-    let Some(path) = crate::app::platform_file::pick_save_as_path(&name) else {
+    let Some(path) = crate::app::platform_file::pick_save_as_path(&name, folders) else {
         return Ok(None);
     };
     preview.save_copy(&path).map_err(|e| {

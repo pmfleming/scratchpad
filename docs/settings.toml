@@ -33,6 +33,7 @@ tab_list_width = 184.0
 auto_hide_tab_list = false
 tab_list_auto_hide_delay_seconds = 3.0
 recent_files_enabled = true
+save_folder_mode = "last_used" # last_used, save_folder; save_folder = "..." sets the folder (default: Documents)
 
 [ui]
 status_bar_visible = true

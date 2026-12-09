@@ -203,18 +203,10 @@ fn tab_path_entries(
     tab.buffers()
         .filter_map(|buffer| {
             let key = buffer.path_key.clone()?;
-            let view_id = first_view_for_buffer(tab, buffer.id)?;
+            let view_id = tab.first_view_for_buffer(buffer.id)?;
             Some((key, (buffer.id, tab_index, view_id)))
         })
         .collect()
-}
-
-fn first_view_for_buffer(tab: &WorkspaceTab, buffer_id: BufferId) -> Option<ViewId> {
-    tab.layout
-        .views()
-        .iter()
-        .find(|view| view.buffer_id == buffer_id)
-        .map(|view| view.id)
 }
 
 fn reordered_tab_index(tab_index: usize, from_index: usize, to_index: usize) -> usize {

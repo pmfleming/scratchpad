@@ -6,7 +6,7 @@ use super::{
 };
 use crate::app::{
     app_state::settings_controller as settings,
-    services::settings_store::{FileOpenDisposition, StartupSessionBehavior},
+    services::settings_store::{FileOpenDisposition, SaveFolderMode, StartupSessionBehavior},
 };
 
 pub(super) fn render_opening(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
@@ -110,5 +110,49 @@ pub(super) fn reset_confirmation(ctx: &egui::Context, app: &mut ScratchpadApp) {
         });
     if close || response.should_close() {
         ctx.data_mut(|data| data.insert_temp(id, false));
+    }
+}
+
+/// Where the Save As dialog opens for a document without a file. Files that
+/// already have one open in their own folder.
+pub(super) fn render_saving(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
+    let mut mode = app.state.app_settings.workspace.save_folder_mode;
+    if segmented_row(
+        ui,
+        "Save new files to",
+        &mut mode,
+        &[
+            (SaveFolderMode::LastUsed, "Last used folder"),
+            (SaveFolderMode::SaveFolder, "Save folder"),
+        ],
+    ) {
+        settings::set_save_folder_mode(app, mode);
+    }
+    let folder = app
+        .state
+        .app_settings
+        .workspace
+        .save_folder
+        .as_deref()
+        .map_or_else(
+            || "Documents (default)".to_owned(),
+            |f| f.display().to_string(),
+        );
+    let help = match mode {
+        SaveFolderMode::LastUsed => format!("{folder} · Until you first save elsewhere"),
+        SaveFolderMode::SaveFolder => folder,
+    };
+    if action_row(ui, "Save folder", "Choose…", Some(&help)) {
+        settings::choose_save_folder(app);
+    }
+    if app.state.app_settings.workspace.save_folder.is_some()
+        && action_row(
+            ui,
+            "Reset save folder",
+            "Reset",
+            Some("Use the Documents folder"),
+        )
+    {
+        settings::set_save_folder(app, None);
     }
 }

@@ -5,10 +5,6 @@ use crate::app::domain::BufferState;
 use crate::app::platform_file::{self, OpenFileDialogKind};
 use eframe::egui;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::TryRecvError;
-use std::time::Duration;
-
-const OPEN_FILE_DIALOG_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 pub(in crate::app::services::file_controller) struct DeferredBufferRefresh {
     pub(in crate::app::services::file_controller) buffer_id: u64,
@@ -159,22 +155,11 @@ impl FileController {
     }
 
     pub(crate) fn poll_open_file_dialog(app: &mut ScratchpadApp, ctx: &egui::Context) {
-        let result = match app
-            .state
-            .pending_open_file_dialog
-            .as_ref()
-            .map(|pending| pending.rx.try_recv())
-        {
-            Some(Ok(paths)) => paths,
-            Some(Err(TryRecvError::Disconnected)) => None,
-            Some(Err(TryRecvError::Empty)) => {
-                ctx.request_repaint_after(OPEN_FILE_DIALOG_POLL_INTERVAL);
-                return;
-            }
-            None => return,
-        };
-
-        let Some(pending) = app.state.pending_open_file_dialog.take() else {
+        let Some((pending, result)) = platform_file::take_closed_dialog(
+            &mut app.state.pending_open_file_dialog,
+            |p| &p.rx,
+            ctx,
+        ) else {
             return;
         };
 

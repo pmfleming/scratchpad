@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 
 mod model;
 mod recently_closed;
+mod save_folder;
 mod shortcut_reference;
 pub use recently_closed::RecentlyClosedFile;
+pub use save_folder::SaveFolderMode;
 
 pub use model::{
     AppSettings, AppThemeMode, DEFAULT_EDITOR_BACKGROUND_COLOR, DEFAULT_EDITOR_HEADING_COLOR,

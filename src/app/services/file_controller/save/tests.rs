@@ -1,6 +1,9 @@
 use super::{FileController, FileService, PathBuf, ScratchpadApp, default_save_as_file_name};
+use super::{SaveDialogState, SavePathPurpose};
 use crate::app::app_state::test_support::{test_app, wait_for_background_io};
 use crate::app::domain::{BufferFreshness, BufferState, PendingAction, TabManager, WorkspaceTab};
+use eframe::egui;
+use std::sync::mpsc::Sender;
 
 mod observation;
 mod reload;
@@ -378,4 +381,142 @@ fn save_with_encoding_can_add_and_remove_a_utf8_byte_order_mark() {
             expected.starts_with(b"\xEF\xBB\xBF")
         );
     }
+}
+
+// The save dialog runs on its own thread; these tests stand in for it by
+// sending its answer through the channel the UI polls.
+fn dirty_untitled(text: &str) -> WorkspaceTab {
+    let mut buffer = BufferState::new("draft".to_owned(), text.to_owned(), None);
+    buffer.is_dirty = true;
+    WorkspaceTab::new(buffer)
+}
+
+fn dirty_saved(directory: &std::path::Path, name: &str, text: &str) -> WorkspaceTab {
+    let path = directory.join(name);
+    std::fs::write(&path, "on disk").unwrap();
+    let mut buffer = saved_buffer(name, text, path);
+    buffer.is_dirty = true;
+    WorkspaceTab::new(buffer)
+}
+
+/// Puts a save dialog for tab `index` in place, as `request_save_path` would.
+fn open_dialog(app: &mut ScratchpadApp, index: usize) -> Sender<Option<PathBuf>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.state.pending_save_dialog = Some(SaveDialogState {
+        rx,
+        buffer_id: app.tab_manager.tabs.as_slice()[index].active_buffer().id,
+        purpose: SavePathPurpose::SaveAs {
+            format_override: None,
+        },
+        prompt: app.tab_manager.pending_action,
+    });
+    tx
+}
+
+fn poll(app: &mut ScratchpadApp) {
+    FileController::poll_save_dialog(app, &egui::Context::default());
+}
+
+fn view_of(app: &ScratchpadApp, index: usize) -> crate::app::domain::ViewId {
+    app.tab_manager.tabs.as_slice()[index].layout.active_view_id
+}
+
+#[test]
+fn chosen_path_saves_remembers_the_folder_and_closes_the_prompted_tab() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = app_with_tabs(
+        directory.path(),
+        vec![dirty_untitled("draft text"), dirty_untitled("other")],
+    );
+    app.tab_manager.pending_action = Some(PendingAction::CloseTab(0));
+    let tx = open_dialog(&mut app, 0);
+
+    poll(&mut app);
+    assert!(app.state.pending_save_dialog.is_some(), "still open");
+    assert_eq!(app.tab_manager.tabs.as_slice().len(), 2);
+
+    let target = directory.path().join("chosen.txt");
+    tx.send(Some(target.clone())).unwrap();
+    poll(&mut app);
+    wait_for_background_io(&mut app);
+
+    assert!(app.state.pending_save_dialog.is_none());
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "draft text");
+    assert_eq!(app.tab_manager.pending_action, None);
+    assert_eq!(app.tab_manager.tabs.as_slice().len(), 1);
+    assert_eq!(
+        app.state.app_settings.workspace.last_save_folder.as_deref(),
+        Some(directory.path())
+    );
+}
+
+#[test]
+fn a_prompt_dismissed_while_the_dialog_was_open_is_not_acted_on() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = app_with_tabs(
+        directory.path(),
+        vec![dirty_untitled("draft text"), dirty_untitled("other")],
+    );
+    app.tab_manager.pending_action = Some(PendingAction::CloseTab(0));
+    let tx = open_dialog(&mut app, 0);
+    app.tab_manager.pending_action = None;
+
+    let target = directory.path().join("kept.txt");
+    tx.send(Some(target.clone())).unwrap();
+    poll(&mut app);
+    wait_for_background_io(&mut app);
+
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "draft text");
+    assert_eq!(app.tab_manager.tabs.as_slice().len(), 2);
+    let saved = app.tab_manager.tabs.as_slice()[0].active_buffer();
+    assert_eq!(saved.path.as_deref(), Some(target.as_path()));
+    assert!(!saved.is_dirty);
+}
+
+#[test]
+fn cancelling_keeps_the_prompt_and_the_document_unsaved() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = app_with_tabs(directory.path(), vec![dirty_untitled("draft text")]);
+    app.tab_manager.pending_action = Some(PendingAction::CloseTab(0));
+    let tx = open_dialog(&mut app, 0);
+
+    tx.send(None).unwrap();
+    poll(&mut app);
+
+    assert_eq!(
+        app.tab_manager.pending_action,
+        Some(PendingAction::CloseTab(0))
+    );
+    let buffer = app.tab_manager.tabs.as_slice()[0].active_buffer();
+    assert!(buffer.is_dirty && buffer.path.is_none());
+    assert_eq!(app.state.app_settings.workspace.last_save_folder, None);
+}
+
+#[test]
+fn save_all_waits_for_the_dialog_then_saves_the_rest_even_after_cancel() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = app_with_tabs(
+        directory.path(),
+        vec![
+            dirty_untitled("draft text"),
+            dirty_saved(directory.path(), "later.txt", "later text"),
+        ],
+    );
+    // A dialog already open for the untitled tab stands in for the one Save
+    // All would open; Save All must stop there instead of blocking.
+    let tx = open_dialog(&mut app, 0);
+    crate::app::app_state::workspace_controller::save_all_files(&mut app);
+    wait_for_background_io(&mut app);
+    let later = directory.path().join("later.txt");
+    assert_eq!(std::fs::read_to_string(&later).unwrap(), "on disk");
+    assert!(app.state.pending_save_dialog.is_some());
+    assert_eq!(app.state.save_all_remaining, vec![view_of(&app, 1)]);
+
+    tx.send(None).unwrap();
+    poll(&mut app);
+    wait_for_background_io(&mut app);
+
+    assert_eq!(std::fs::read_to_string(&later).unwrap(), "later text");
+    assert!(app.state.save_all_remaining.is_empty());
+    assert!(app.tab_manager.tabs.as_slice()[0].active_buffer().is_dirty);
 }

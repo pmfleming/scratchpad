@@ -6,8 +6,10 @@ use super::{
 use crate::app::app_state::{AppSurface, workspace::accessors as workspace_accessors};
 use crate::app::domain::TextHistoryBudget;
 use crate::app::fonts::EditorFontPreset;
+use crate::app::services::settings_store::SaveFolderMode;
 use eframe::egui;
 use model::{SettingEffects, replace_if_changed};
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 mod model;
@@ -244,6 +246,65 @@ pub(crate) fn set_recent_files_enabled(app: &mut ScratchpadApp, enabled: bool) {
         enabled,
     );
     apply_setting_effects(app, changed, SettingEffects::PERSIST_ONLY);
+}
+
+pub(crate) fn set_save_folder_mode(app: &mut ScratchpadApp, mode: SaveFolderMode) {
+    let changed = replace_if_changed(&mut app.state.app_settings.workspace.save_folder_mode, mode);
+    apply_setting_effects(app, changed, SettingEffects::PERSIST_ONLY);
+}
+
+/// `None` resets the save folder to the OS Documents folder.
+pub(crate) fn set_save_folder(app: &mut ScratchpadApp, folder: Option<PathBuf>) {
+    let changed = replace_if_changed(&mut app.state.app_settings.workspace.save_folder, folder);
+    apply_setting_effects(app, changed, SettingEffects::PERSIST_ONLY);
+}
+
+/// Records the folder of a path chosen in a save dialog, for "Last used folder".
+pub(crate) fn remember_save_folder(app: &mut ScratchpadApp, saved_path: &Path) {
+    let Some(folder) = saved_path
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty())
+    else {
+        return;
+    };
+    let workspace = &mut app.state.app_settings.workspace;
+    if workspace.last_save_folder.as_deref() == Some(folder) {
+        return;
+    }
+    workspace.last_save_folder = Some(folder.to_path_buf());
+    apply_setting_effects(app, true, SettingEffects::PERSIST_ONLY);
+}
+
+/// Opens a folder picker for the save folder on its own thread.
+pub(crate) fn choose_save_folder(app: &mut ScratchpadApp) {
+    if app.state.pending_save_folder_dialog.is_some() {
+        return;
+    }
+    let start = app.state.app_settings.workspace.save_folder.clone();
+    match crate::app::platform_file::spawn_pick_folder(
+        "Choose Save Folder - Scratchpad",
+        start.into_iter().collect(),
+    ) {
+        Ok(rx) => app.state.pending_save_folder_dialog = Some(rx),
+        Err(error) => app.state.status.set_error_status_with_detail(
+            crate::app::app_state::StatusDomain::File,
+            "Could not open the folder dialog.",
+            error.to_string(),
+        ),
+    }
+}
+
+pub(crate) fn poll_save_folder_dialog(app: &mut ScratchpadApp, ctx: &egui::Context) {
+    let Some((_, answer)) = crate::app::platform_file::take_closed_dialog(
+        &mut app.state.pending_save_folder_dialog,
+        |rx| rx,
+        ctx,
+    ) else {
+        return;
+    };
+    if let Some(folder) = answer {
+        set_save_folder(app, Some(folder));
+    }
 }
 
 pub(crate) fn set_status_bar_visible(app: &mut ScratchpadApp, visible: bool) {

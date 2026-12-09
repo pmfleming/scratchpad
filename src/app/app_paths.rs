@@ -66,6 +66,46 @@ fn platform_session_root(_env: &mut impl FnMut(&str) -> Option<OsString>) -> Opt
     None
 }
 
+/// The user's Documents folder when it exists. Reads the disk, so call it off
+/// the UI thread.
+#[must_use]
+pub fn documents_folder() -> Option<PathBuf> {
+    platform_documents_folder(&mut |name| std::env::var_os(name)).filter(|folder| folder.is_dir())
+}
+
+#[cfg(target_os = "windows")]
+fn platform_documents_folder(env: &mut impl FnMut(&str) -> Option<OsString>) -> Option<PathBuf> {
+    env_path(env, "USERPROFILE").map(|home| home.join("Documents"))
+}
+
+/// Follows `XDG_DOCUMENTS_DIR` in `user-dirs.dirs`, which desktops localise
+/// (for example `~/Dokumente`), and falls back to `~/Documents`.
+#[cfg(not(target_os = "windows"))]
+fn platform_documents_folder(env: &mut impl FnMut(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let home = env_path(env, "HOME")?;
+    let config = env_path(env, "XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+    std::fs::read_to_string(config.join("user-dirs.dirs"))
+        .ok()
+        .and_then(|dirs| xdg_documents_dir(&dirs, &home))
+        .or_else(|| Some(home.join("Documents")))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn xdg_documents_dir(user_dirs: &str, home: &std::path::Path) -> Option<PathBuf> {
+    let value = user_dirs
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("XDG_DOCUMENTS_DIR="))
+        .next_back()?
+        .trim()
+        .trim_matches('"');
+    let path = match value.strip_prefix("$HOME") {
+        Some(rest) => home.join(rest.trim_start_matches('/')),
+        None => PathBuf::from(value),
+    };
+    // A Documents entry equal to $HOME means the desktop disabled the folder.
+    (path.is_absolute() && path != home).then_some(path)
+}
+
 fn env_path(env: &mut impl FnMut(&str) -> Option<OsString>, name: &str) -> Option<PathBuf> {
     env(name)
         .filter(|value| !value.is_empty())
@@ -74,10 +114,33 @@ fn env_path(env: &mut impl FnMut(&str) -> Option<OsString>, name: &str) -> Optio
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::{session_root_from_env, settings_root_from_env};
+    use super::{session_root_from_env, settings_root_from_env, xdg_documents_dir};
     use std::collections::HashMap;
     use std::ffi::OsString;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn documents_folder_follows_user_dirs_and_rejects_home() {
+        let home = Path::new("/home/me");
+        let dirs =
+            "# comment\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DOCUMENTS_DIR=\"$HOME/Dokumente\"\n";
+        assert_eq!(
+            xdg_documents_dir(dirs, home),
+            Some(PathBuf::from("/home/me/Dokumente"))
+        );
+        assert_eq!(
+            xdg_documents_dir("XDG_DOCUMENTS_DIR=\"/srv/docs\"", home),
+            Some(PathBuf::from("/srv/docs"))
+        );
+        assert_eq!(
+            xdg_documents_dir("XDG_DOCUMENTS_DIR=\"$HOME/\"", home),
+            None
+        );
+        assert_eq!(
+            xdg_documents_dir("XDG_MUSIC_DIR=\"$HOME/Music\"", home),
+            None
+        );
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

@@ -11,6 +11,8 @@ use crate::app::domain::{
 use crate::app::services::file_service::FileService;
 use std::path::{Path, PathBuf};
 
+mod dialog;
+pub(crate) use dialog::SaveDialogState;
 mod disk_state;
 mod duplicate;
 mod observation;
@@ -25,6 +27,14 @@ struct SaveWriteRequest {
     revision: crate::app::domain::buffer::DocumentRevision,
     snapshot: DocumentSnapshot,
     format: TextFormatMetadata,
+}
+
+/// What a path chosen in the save dialog is for.
+pub(crate) enum SavePathPurpose {
+    SaveAs {
+        format_override: Option<TextFormatMetadata>,
+    },
+    SaveCopy,
 }
 
 struct ActiveBufferPath {
@@ -101,7 +111,7 @@ impl FileController {
         if let Some(path) = Self::buffer_path(app, index) {
             Self::save_existing_path(app, index, path, Some(format))
         } else {
-            Self::save_new_path(app, index, "Save with encoding", Some(format))
+            Self::save_new_path(app, index, Some(format))
         }
     }
 
@@ -112,7 +122,7 @@ impl FileController {
             return false;
         }
 
-        Self::save_new_path(app, index, "Save As", None)
+        Self::save_new_path(app, index, None)
     }
 
     pub(crate) fn save_conflict_overwrite(app: &mut ScratchpadApp, index: usize) -> bool {
@@ -180,22 +190,14 @@ impl FileController {
         true
     }
 
+    /// Opens the save dialog; the save queues when it answers, so this
+    /// returns `false`.
     fn save_new_path(
         app: &mut ScratchpadApp,
         index: usize,
-        _action_name: &str,
         format_override: Option<TextFormatMetadata>,
     ) -> bool {
-        let file_name =
-            default_save_as_file_name(&app.tab_manager.tabs.as_slice()[index].active_buffer().name);
-        if let Some(path) = crate::app::platform_file::pick_save_as_path(&file_name) {
-            Self::save_buffer_to_path(app, index, path, true, format_override)
-        } else {
-            app.state
-                .status
-                .set_info_status_in_domain(StatusDomain::File, "Save cancelled.");
-            false
-        }
+        Self::request_save_path(app, index, SavePathPurpose::SaveAs { format_override })
     }
 
     fn buffer_path(app: &ScratchpadApp, index: usize) -> Option<PathBuf> {

@@ -1,7 +1,7 @@
 //! Prompts for closing modified files and saving over disk changes.
 use super::common::{Choice, Confirm, show_confirm};
 use crate::app::app_state::ScratchpadApp;
-use crate::app::commands::{AppCommand, FileCommand, WorkspaceCommand};
+use crate::app::commands::{AppCommand, FileCommand};
 use crate::app::domain::{BufferFreshness, DocumentSnapshot, PendingAction, ViewId};
 use crate::app::theme;
 use crate::app::ui::recovery as query;
@@ -367,6 +367,8 @@ fn show_missing(
     crate::app::commands::handle_command(app, AppCommand::File(command));
 }
 
+// An untitled document returns `false` here and opens the save dialog; the
+// prompt closes once that dialog's save queues (see `poll_save_dialog`).
 fn save_and_close_pending_tab(app: &mut ScratchpadApp, index: usize) {
     if crate::app::app_state::workspace_controller::save_file_at(app, index) {
         close_pending_tab(app, index);
@@ -384,18 +386,11 @@ fn save_and_close_pending_view(app: &mut ScratchpadApp, tab_index: usize, view_i
 }
 
 fn close_pending_tab(app: &mut ScratchpadApp, index: usize) {
-    clear_pending_action(app);
-    crate::app::commands::handle_command(
-        app,
-        AppCommand::Workspace(WorkspaceCommand::CloseTab { index }),
-    );
+    crate::app::commands::finish_prompt(app, PendingAction::CloseTab(index));
 }
 
 fn close_pending_view(app: &mut ScratchpadApp, tab_index: usize, view_id: ViewId) {
-    clear_pending_action(app);
-    if activate_pending_view(app, tab_index, view_id) {
-        crate::app::commands::perform_close_view(app, view_id);
-    }
+    crate::app::commands::finish_prompt(app, PendingAction::CloseView { tab_index, view_id });
 }
 
 fn activate_pending_view(app: &mut ScratchpadApp, tab_index: usize, view_id: ViewId) -> bool {

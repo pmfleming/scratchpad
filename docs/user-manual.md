@@ -165,6 +165,12 @@ Save commands:
 Untitled files open Save As. If a new file name has no extension, Scratchpad
 suggests `.txt`.
 
+Save As opens in Settings > Workspace > Saving files: **Last used folder** (the
+folder of your last Save As) or **Save folder** (always the same folder; Choose…
+to change it, Reset to go back to Documents). Files that already exist open Save
+As in their own folder. Scratchpad keeps working while the save dialog is open;
+the save happens when you choose a path.
+
 Before saving, Scratchpad refreshes the file's disk state. If the file changed
 outside Scratchpad, the save-conflict dialog lets you overwrite, reload from
 disk, save a copy, or cancel. If the file is missing, you can recreate it or

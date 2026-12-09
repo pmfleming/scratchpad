@@ -156,6 +156,11 @@ pub struct ScratchpadAppState {
     pub(crate) pending_open_file_paths: HashSet<CanonicalPathKey>,
     pub(crate) cancelled_loading_previews: HashSet<std::path::PathBuf>,
     pub(crate) pending_open_file_dialog: Option<OpenFileDialogState>,
+    pub(crate) pending_save_dialog: Option<crate::app::services::file_controller::SaveDialogState>,
+    /// Views Save All has yet to save; it resumes when the save dialog closes.
+    pub(crate) save_all_remaining: Vec<crate::app::domain::ViewId>,
+    /// The Settings folder picker for the save folder.
+    pub(crate) pending_save_folder_dialog: Option<std::sync::mpsc::Receiver<Option<PathBuf>>>,
     pub(crate) recently_closed_files: VecDeque<RecentlyClosedFile>,
     pub(crate) workspace_reflow_axis: SplitAxis,
     pub(crate) settings_preview_quote_index: usize,

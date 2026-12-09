@@ -377,3 +377,44 @@ fn removed_buffer_ids(before: Vec<BufferId>, after: &[BufferId]) -> Vec<BufferId
         .filter(|buffer_id| !after.contains(buffer_id))
         .collect()
 }
+
+/// Clears `prompt` and does the close it asked for. A save conflict only
+/// clears; its resolution already ran.
+pub(crate) fn finish_prompt(app: &mut ScratchpadApp, prompt: PendingAction) {
+    workspace_accessors::set_pending_action(app, None);
+    match prompt {
+        PendingAction::CloseTab(index) => {
+            super::handle_command(
+                app,
+                AppCommand::Workspace(WorkspaceCommand::CloseTab { index }),
+            );
+        }
+        PendingAction::CloseView { tab_index, view_id } => {
+            if activate_pending_view_command(app, tab_index, view_id) {
+                perform_close_view(app, view_id);
+            }
+        }
+        PendingAction::SaveConflict { .. } => {}
+    }
+}
+
+/// After a save dialog closes: remembers the chosen folder, finishes the prompt
+/// whose save queued if it is still on screen, and resumes a waiting Save All.
+pub(crate) fn finish_save_dialog(
+    app: &mut ScratchpadApp,
+    chosen: Option<&std::path::Path>,
+    answered_prompt: Option<PendingAction>,
+) {
+    if let Some(path) = chosen {
+        settings_controller::remember_save_folder(app, path);
+    }
+    if let Some(prompt) =
+        answered_prompt.filter(|prompt| workspace_accessors::pending_action(app) == Some(*prompt))
+    {
+        finish_prompt(app, prompt);
+    }
+    let remaining = std::mem::take(&mut app.state.save_all_remaining);
+    if !remaining.is_empty() {
+        workspace_controller::save_views(app, remaining);
+    }
+}

@@ -60,6 +60,30 @@ pub(crate) fn save_file(app: &mut ScratchpadApp) {
 }
 
 pub(crate) fn save_all_files(app: &mut ScratchpadApp) {
+    let targets = save_all_targets(app);
+    save_targets(app, targets);
+}
+
+/// Continues Save All after a save dialog with the `views` it had not reached.
+/// Views closed or saved meanwhile drop out.
+pub(crate) fn save_views(app: &mut ScratchpadApp, views: Vec<ViewId>) {
+    let targets = views
+        .into_iter()
+        .filter_map(|view_id| {
+            let tabs = app.tab_manager.tabs.as_slice();
+            let tab_index = tabs
+                .iter()
+                .position(|tab| tab.layout.contains_view(view_id))?;
+            tabs[tab_index]
+                .buffer_for_view(view_id)
+                .is_some_and(|buffer| buffer.is_dirty)
+                .then_some((tab_index, view_id))
+        })
+        .collect();
+    save_targets(app, targets);
+}
+
+fn save_targets(app: &mut ScratchpadApp, targets: Vec<(usize, ViewId)>) {
     let active_tab_index = app.tab_manager.active_tab_index;
     let active_view_ids = app
         .tab_manager
@@ -68,7 +92,6 @@ pub(crate) fn save_all_files(app: &mut ScratchpadApp) {
         .iter()
         .map(|tab| tab.layout.active_view_id)
         .collect::<Vec<_>>();
-    let targets = save_all_targets(app);
     let had_targets = !targets.is_empty();
     let queued_count = save_targets_until_prompt(app, targets);
 
@@ -97,11 +120,13 @@ pub(crate) fn save_all_files(app: &mut ScratchpadApp) {
     workspace_accessors::request_session_persist(app);
 }
 
-/// Saves each target view in turn, stopping when a save needs a prompt.
+/// Saves each target view in turn, stopping when a save needs a prompt or a
+/// save dialog; the dialog resumes the rest when it closes.
 /// Returns how many saves were queued.
 fn save_targets_until_prompt(app: &mut ScratchpadApp, targets: Vec<(usize, ViewId)>) -> usize {
     let mut queued_count = 0;
-    for (tab_index, view_id) in targets {
+    let mut targets = targets.into_iter();
+    while let Some((tab_index, view_id)) = targets.next() {
         app.tab_manager.set_active_tab_index_clamped(tab_index);
         if let Some(tab) = app.tab_manager.tabs.as_mut_slice().get_mut(tab_index) {
             tab.activate_view(view_id);
@@ -110,6 +135,20 @@ fn save_targets_until_prompt(app: &mut ScratchpadApp, targets: Vec<(usize, ViewI
             queued_count += 1;
         }
         if workspace_accessors::pending_action(app).is_some() {
+            break;
+        }
+        let waits_for_dialog = app
+            .tab_manager
+            .tabs
+            .as_slice()
+            .get(tab_index)
+            .is_some_and(|tab| {
+                FileController::is_choosing_save_path_for(app, tab.active_buffer().id)
+            });
+        if waits_for_dialog {
+            app.state
+                .save_all_remaining
+                .extend(targets.map(|(_, view_id)| view_id));
             break;
         }
     }

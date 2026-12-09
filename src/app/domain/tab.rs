@@ -101,6 +101,27 @@ impl WorkspaceTab {
         self.sync_active_buffer_to_active_view()
     }
 
+    /// Makes a view of `buffer_id` active unless that buffer already is;
+    /// `false` when no view in this tab shows it.
+    pub fn activate_buffer(&mut self, buffer_id: BufferId) -> bool {
+        if self.active_buffer().id != buffer_id {
+            let Some(view_id) = self.first_view_for_buffer(buffer_id) else {
+                return false;
+            };
+            self.activate_view(view_id);
+        }
+        self.active_buffer().id == buffer_id
+    }
+
+    #[must_use]
+    pub fn first_view_for_buffer(&self, buffer_id: BufferId) -> Option<ViewId> {
+        self.layout
+            .views()
+            .iter()
+            .find(|view| view.buffer_id == buffer_id)
+            .map(|view| view.id)
+    }
+
     fn push_buffer_if_missing(&mut self, buffer: BufferState) {
         self.buffers.push_if_missing(buffer);
     }

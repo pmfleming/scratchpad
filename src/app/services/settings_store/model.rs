@@ -1,4 +1,5 @@
 use super::RecentlyClosedFile;
+use super::SaveFolderMode;
 use crate::app::color_contrast::parse_hex_color;
 use crate::app::domain::TextHistoryBudget;
 use crate::app::fonts::{EditorFontPreset, EditorFontSource};
@@ -6,6 +7,7 @@ use crate::app::platform::PlatformProfile;
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 pub const DEFAULT_FONT_SIZE: f32 = 14.0;
 pub const DEFAULT_WORD_WRAP: bool = true;
@@ -317,6 +319,13 @@ pub struct WorkspaceSettings {
     #[serde(default = "default_recent_files_enabled")]
     pub recent_files_enabled: bool,
     #[serde(default)]
+    pub save_folder_mode: SaveFolderMode,
+    /// `None` means the OS Documents folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_folder: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_save_folder: Option<PathBuf>,
+    #[serde(default)]
     pub recently_closed_files: Vec<RecentlyClosedFile>,
 }
 
@@ -334,6 +343,9 @@ impl Default for WorkspaceSettings {
             auto_hide_tab_list: default_auto_hide_tab_list(),
             tab_list_auto_hide_delay_seconds: default_tab_list_auto_hide_delay_seconds(),
             recent_files_enabled: default_recent_files_enabled(),
+            save_folder_mode: SaveFolderMode::default(),
+            save_folder: None,
+            last_save_folder: None,
             recently_closed_files: Vec::new(),
         }
     }

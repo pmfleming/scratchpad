@@ -12,7 +12,9 @@ mod tab_transfer;
 pub(crate) mod workspace;
 
 pub(crate) use dispatch::handle_command;
-pub(crate) use workspace::{activate_pending_view_command, perform_close_view};
+#[cfg(test)]
+pub(crate) use workspace::perform_close_view;
+pub(crate) use workspace::{activate_pending_view_command, finish_prompt, finish_save_dialog};
 
 pub enum AppCommand {
     Workspace(WorkspaceCommand),

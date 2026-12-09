@@ -62,6 +62,8 @@ pub(super) fn update_logic(app: &mut ScratchpadApp, ctx: &egui::Context) {
     app.tab_manager.evict_inactive_tab_state();
     app.poll_file_watcher(ctx);
     FileController::poll_open_file_dialog(app, ctx);
+    FileController::poll_save_dialog(app, ctx);
+    crate::app::app_state::settings_controller::poll_save_folder_dialog(app, ctx);
     let background_poll_started_at = Instant::now();
     app.poll_background_io(ctx);
     app.maintain_markdown_fence_indexes();

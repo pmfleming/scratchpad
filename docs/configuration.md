@@ -107,6 +107,8 @@ tab_list_width = 184.0
 auto_hide_tab_list = false
 tab_list_auto_hide_delay_seconds = 3.0
 recent_files_enabled = true
+save_folder_mode = "last_used"   # last_used, save_folder
+# save_folder = "/home/me/Notes" # omit for the OS Documents folder
 ```
 
 `new_tab_placement` also decides where the Settings tab appears when it is
@@ -116,6 +118,14 @@ Scratchpad also writes `recently_closed_files` in this table. It is runtime
 history rather than a setting normally managed by hand. Entries contain `path`
 and `closed_at_unix_seconds`; older path-only entries are still accepted and
 appear after timestamped entries in Recently Closed.
+
+`save_folder_mode` picks where Save As opens for a document that has no file
+yet: `last_used` opens in the folder of the last Save As (and in `save_folder`
+until there is one); `save_folder` always opens in `save_folder`. Without
+`save_folder`, both use the OS Documents folder (`XDG_DOCUMENTS_DIR` on Linux,
+`%USERPROFILE%\Documents` on Windows). A document that already has a file opens
+Save As in that file's folder. Scratchpad writes `last_save_folder` here after
+each Save As; like `recently_closed_files` it is history, not a setting.
 
 ### UI state
 
