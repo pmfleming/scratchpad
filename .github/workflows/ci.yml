@@ -19,13 +19,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions-rust-lang/setup-rust-toolchain@v1
-      - name: Install workflow validators
+      - name: Install shellcheck
         uses: taiki-e/install-action@v2
         with:
-          tool: actionlint,shellcheck
+          tool: shellcheck
+      # install-action has no actionlint; this is actionlint's own installer.
+      - name: Install actionlint
+        id: actionlint
+        run: bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
       - name: Validate workflow and target-check script
         run: |
-          actionlint
+          "${{ steps.actionlint.outputs.executable }}"
           shellcheck scripts/check-targets.sh
       - name: Check xtask formatting
         run: cargo fmt --manifest-path xtask/Cargo.toml --check
@@ -303,6 +307,10 @@ jobs:
       - name: Install cross-check targets
         run: |
           sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+          # turso_sdk_kit's build script runs a bare `windres` for the GNU
+          # target; the cross toolchain only installs it with a prefix.
+          windres="$(command -v x86_64-w64-mingw32-windres)"
+          sudo ln -sf "$windres" /usr/local/bin/windres
           rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
 
       - name: Run cross-target checks
