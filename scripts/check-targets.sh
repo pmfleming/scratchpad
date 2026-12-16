@@ -21,7 +21,7 @@ target_is_available() {
   fi
 
   if command -v rustup >/dev/null 2>&1; then
-    rustup target list --installed | grep -Fxq "$target"
+    grep -Fxq "$target" < <(rustup target list --installed)
     return $?
   fi
 
