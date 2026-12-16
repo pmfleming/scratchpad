@@ -2,7 +2,9 @@
 //! real egui events through `render_editor_text_edit`, as the goldens do.
 use super::super::{CursorRange, EditorHighlightStyle, MarkdownLayout, TextEditOptions};
 use crate::app::domain::markdown::{DocumentFences, FenceIndexStatus};
-use crate::app::domain::{BufferState, EditorViewState, MarkdownStyle, PartedLayout, TextDocument};
+use crate::app::domain::{
+    BufferState, EditorViewState, LineEndingStyle, MarkdownStyle, PartedLayout, TextDocument,
+};
 use crate::app::services::chunk_store::ImportContext;
 use crate::app::services::session_store::SessionStore;
 use crate::app::ui::scrolling::DisplaySnapshot;
@@ -65,7 +67,10 @@ impl Ed {
             store: Some(store.clone()),
             ..Default::default()
         };
-        let (document, _) = TextDocument::import_utf8_file(&path, 0, &context).unwrap();
+        let (mut document, _) = TextDocument::import_utf8_file(&path, 0, &context).unwrap();
+        // An imported document starts on the platform's line ending; the
+        // tests count offsets in `\n` text on every platform.
+        document.set_preferred_line_ending(LineEndingStyle::Lf);
         session.flush_text_chunks().unwrap();
         store.set_limits(0, 0);
         let mut buffer = BufferState::new("table.md".into(), String::new(), Some(path));

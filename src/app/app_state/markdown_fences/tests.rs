@@ -5,7 +5,7 @@ use crate::app::app_state::ScratchpadApp;
 use crate::app::app_state::test_support::test_app_with_tabs;
 use crate::app::capacity_metrics;
 use crate::app::domain::markdown::{FenceChar, FenceIndexStatus, FenceState, fence_marker};
-use crate::app::domain::{BufferId, BufferState, TextDocument, WorkspaceTab};
+use crate::app::domain::{BufferId, BufferState, LineEndingStyle, TextDocument, WorkspaceTab};
 use crate::app::services::background_io::AnalysisLaneForTest;
 use crate::app::services::chunk_store::ImportContext;
 use crate::app::services::session_store::SessionStore;
@@ -445,7 +445,7 @@ fn markdown_app(store_bound: bool, text: &str) -> (ScratchpadApp, BufferId, temp
         let path = root.path().join("doc.md");
         std::fs::write(&path, text).unwrap();
         let store = app.state.persistence.session_store.chunk_store_handle();
-        let (document, _) = TextDocument::import_utf8_file(
+        let (mut document, _) = TextDocument::import_utf8_file(
             &path,
             0,
             &ImportContext {
@@ -454,6 +454,9 @@ fn markdown_app(store_bound: bool, text: &str) -> (ScratchpadApp, BufferId, temp
             },
         )
         .unwrap();
+        // An imported document starts on the platform's line ending; the
+        // tests paste and expect `\n` on every platform.
+        document.set_preferred_line_ending(LineEndingStyle::Lf);
         *buffer_mut(&mut app, id).document_mut() = document;
     }
     (app, id, root)

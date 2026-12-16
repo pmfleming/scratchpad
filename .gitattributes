@@ -1,0 +1,4 @@
+# The Markdown-off goldens are compiled in with `include_str!` and compared
+# byte for byte with records written with `\n`, so a Windows checkout must not
+# convert them to CRLF.
+src/app/ui/editor_content/native_editor/goldens/** text eol=lf
