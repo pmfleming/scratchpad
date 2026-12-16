@@ -104,6 +104,9 @@ fn a_disk_change_shows_the_first_changed_lines() {
         std::thread::sleep(std::time::Duration::from_millis(10));
         harness.run_steps(1);
     }
+    // The panel grows on the frame the diff arrives and its buttons move on
+    // the next: a click aimed before that misses "Compare".
+    harness.run_steps(2);
     harness.get_by_label("Ln 2");
     harness.get_by_label("- two");
     harness.get_by_label("+ TWO");
