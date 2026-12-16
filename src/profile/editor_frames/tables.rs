@@ -61,8 +61,8 @@ impl TableShape {
     }
 
     /// The table: a header, a delimiter and body rows of unique cells, but for
-    /// the first cell of [`SHORT_ROW`] (one letter, narrower than its column)
-    /// and of [`WIDEST_ROW`] (the widest of its column).
+    /// the first cell of `SHORT_ROW` (one letter, narrower than its column)
+    /// and of `WIDEST_ROW` (the widest of its column).
     #[must_use]
     pub fn table(self) -> String {
         let (rows, columns, cell_chars) = self.dimensions();
