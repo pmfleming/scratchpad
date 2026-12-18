@@ -165,26 +165,12 @@ impl TextDocument {
         if edit.inserted_text.is_empty() {
             return None;
         }
-        let mut start = edit.start_char;
-        for later in &record.edits[index + 1..] {
-            if later.start_char <= start {
-                start = start
-                    .checked_sub(later.deleted_text.chars().count())?
-                    .checked_add(later.inserted_text.chars().count())?;
-            }
-        }
+        let start = start_after_later_edits(edit.start_char, &record.edits[index + 1..])?;
         // The inserted text is in memory; a failed read (none expected) just
         // stores a copy of it instead of a reference.
         let end = start.checked_add(edit.inserted_text.chars().count())?;
         let spans = self.piece_tree().reference_spans(start..end).ok()?;
-        let mut merged = *spans.first()?;
-        for span in &spans[1..] {
-            if span.buffer != merged.buffer || span.start_byte != merged.byte_end() {
-                return None;
-            }
-            merged.byte_len += span.byte_len;
-            merged.char_len += span.char_len;
-        }
+        let merged = contiguous_span(&spans)?;
         (merged.byte_len == edit.inserted_text.len() as u64).then_some(merged)
     }
 
@@ -330,4 +316,29 @@ pub(super) fn bounded_record(
         .map(|e| e.deleted_text.len().saturating_add(e.inserted_text.len()))
         .fold(0usize, usize::saturating_add);
     (bytes <= super::super::state::BULK_TEXT_BYTES).then_some(record)
+}
+
+/// Where an edit made at `start` stands once the `later` edits of its record
+/// at or before it have shifted it.
+fn start_after_later_edits(mut start: usize, later: &[TextDocumentEditOperation]) -> Option<usize> {
+    for later in later {
+        if later.start_char <= start {
+            start = start
+                .checked_sub(later.deleted_text.chars().count())?
+                .checked_add(later.inserted_text.chars().count())?;
+        }
+    }
+    Some(start)
+}
+
+/// `spans` as one span, when each continues the one before in its buffer.
+fn contiguous_span(spans: &[ByteSpan]) -> Option<ByteSpan> {
+    let (&first, rest) = spans.split_first()?;
+    rest.iter().try_fold(first, |mut merged, span| {
+        (span.buffer == merged.buffer && span.start_byte == merged.byte_end()).then(|| {
+            merged.byte_len += span.byte_len;
+            merged.char_len += span.char_len;
+            merged
+        })
+    })
 }
