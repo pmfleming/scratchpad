@@ -74,34 +74,52 @@ fn keyboard(
     if total == 0 || !ui.memory(|m| m.has_focus(list_focus_id())) {
         return;
     }
-    let consume = |modifiers, key| ui.input_mut(|i| i.consume_key(modifiers, key));
     let active = state.active_match_index.filter(|&i| i < total);
-    let last = total - 1;
-    if consume(egui::Modifiers::NONE, egui::Key::ArrowDown) {
-        actions.preview_match_index = Some(active.map_or(0, |i| (i + 1).min(last)));
+    move_keys(ui, active, total - 1, actions);
+    if replacing
+        && let Some(index) = active
+        && let Some(whole_file) = space_key(ui)
+    {
+        toggle_inclusion(app, &state.result_groups, index, whole_file);
     }
-    if consume(egui::Modifiers::NONE, egui::Key::ArrowUp) {
-        match active {
-            Some(i) if i > 0 => actions.preview_match_index = Some(i - 1),
-            _ => actions.focus_find = true,
+}
+
+fn move_keys(ui: &egui::Ui, active: Option<usize>, last: usize, actions: &mut SearchStripActions) {
+    let consume = |key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+    for key in [
+        egui::Key::ArrowDown,
+        egui::Key::ArrowUp,
+        egui::Key::Home,
+        egui::Key::End,
+    ] {
+        if consume(key) {
+            match moved(key, active, last) {
+                Some(index) => actions.preview_match_index = Some(index),
+                None => actions.focus_find = true,
+            }
         }
     }
-    if consume(egui::Modifiers::NONE, egui::Key::Home) {
-        actions.preview_match_index = Some(0);
-    }
-    if consume(egui::Modifiers::NONE, egui::Key::End) {
-        actions.preview_match_index = Some(last);
-    }
-    if consume(egui::Modifiers::NONE, egui::Key::Enter) {
+    if consume(egui::Key::Enter) {
         actions.selected_match_index = Some(active.unwrap_or(0));
     }
-    if replacing && let Some(index) = active {
-        // Shift first: an unmodified shortcut also matches Shift.
-        let whole_file = consume(egui::Modifiers::SHIFT, egui::Key::Space);
-        if whole_file || consume(egui::Modifiers::NONE, egui::Key::Space) {
-            toggle_inclusion(app, &state.result_groups, index, whole_file);
-        }
+}
+
+/// The match a navigation key previews, or None when ↑ leaves the first match for Find.
+fn moved(key: egui::Key, active: Option<usize>, last: usize) -> Option<usize> {
+    match key {
+        egui::Key::ArrowDown => Some(active.map_or(0, |i| (i + 1).min(last))),
+        egui::Key::ArrowUp => active.and_then(|i| i.checked_sub(1)),
+        egui::Key::Home => Some(0),
+        _ => Some(last),
     }
+}
+
+/// Whether Space was pressed, and with Shift, for the whole file. Shift is read
+/// first because an unmodified shortcut also matches Shift.
+fn space_key(ui: &egui::Ui) -> Option<bool> {
+    let consume = |modifiers| ui.input_mut(|i| i.consume_key(modifiers, egui::Key::Space));
+    let whole_file = consume(egui::Modifiers::SHIFT);
+    (whole_file || consume(egui::Modifiers::NONE)).then_some(whole_file)
 }
 
 fn toggle_inclusion(
@@ -276,61 +294,52 @@ fn paint_row(
         theme::RailDot::Hollow
     };
     theme::rail(ui, rect, rect.left() + RAIL_X, rect.top() + DOT_Y, dot);
-    let title_left = if row.replacing {
-        theme::text(
-            ui,
-            egui::Rect::from_min_size(rect.min + egui::vec2(ICON_X, 0.0), egui::vec2(20.0, 25.0)),
-            egui_phosphor::SWAP,
-            14.0,
-            if row.included {
-                theme::tab_selected_accent(ui)
-            } else {
-                theme::text_muted(ui)
-            },
-        );
-        TITLE_X
-    } else {
-        ICON_X
-    };
+    let title_left = paint_icon(ui, row);
     let meta_left = rect.right() - META_WIDTH;
-    theme::text_right(
-        ui,
-        egui::Rect::from_min_max(
-            egui::pos2(meta_left, rect.top()),
-            egui::pos2(rect.right() - 8.0, rect.top() + 25.0),
-        ),
-        &format!("Ln {}", entry.line_number),
-        SUBTITLE_SIZE,
-        theme::text_muted(ui),
+    let meta = egui::Rect::from_min_max(
+        egui::pos2(meta_left, rect.top()),
+        egui::pos2(rect.right() - 8.0, rect.top() + 25.0),
     );
+    let line = format!("Ln {}", entry.line_number);
+    theme::text_right(ui, meta, &line, SUBTITLE_SIZE, theme::text_muted(ui));
     let job = if row.replacing {
         replacement_title(ui, app, entry.match_index, row.included)
     } else {
         hit_title(ui, app, entry)
     };
-    paint_job(
-        ui,
-        egui::Rect::from_min_max(
-            rect.min + egui::vec2(title_left, 2.0),
-            egui::pos2(meta_left - 6.0, rect.top() + 23.0),
-        ),
-        job,
+    let title = egui::Rect::from_min_max(
+        rect.min + egui::vec2(title_left, 2.0),
+        egui::pos2(meta_left - 6.0, rect.top() + 23.0),
     );
+    paint_job(ui, title, job);
     let subtitle = if row.replacing && !row.included {
         format!("Excluded · {file}")
     } else {
         file.to_owned()
     };
-    theme::text_end(
-        ui,
-        egui::Rect::from_min_max(
-            rect.min + egui::vec2(title_left, 22.0),
-            egui::pos2(rect.right() - 8.0, rect.bottom() - 2.0),
-        ),
-        &subtitle,
-        SUBTITLE_SIZE,
-        theme::text_muted(ui),
+    let place = egui::Rect::from_min_max(
+        rect.min + egui::vec2(title_left, 22.0),
+        egui::pos2(rect.right() - 8.0, rect.bottom() - 2.0),
     );
+    theme::text_end(ui, place, &subtitle, SUBTITLE_SIZE, theme::text_muted(ui));
+}
+
+/// The inclusion icon while reviewing a replacement; returns where the title starts.
+fn paint_icon(ui: &egui::Ui, row: &RowLook) -> f32 {
+    if !row.replacing {
+        return ICON_X;
+    }
+    let color = if row.included {
+        theme::tab_selected_accent(ui)
+    } else {
+        theme::text_muted(ui)
+    };
+    let icon = egui::Rect::from_min_size(
+        row.rect.min + egui::vec2(ICON_X, 0.0),
+        egui::vec2(20.0, 25.0),
+    );
+    theme::text(ui, icon, egui_phosphor::SWAP, 14.0, color);
+    TITLE_X
 }
 
 /// The rail dot's hit area; returns true when clicked.

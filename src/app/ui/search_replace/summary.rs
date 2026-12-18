@@ -31,69 +31,68 @@ pub(super) fn show(
                 text_muted(ui)
             };
             navigation(ui, state, actions, color);
+            let text = egui::RichText::new(status_text(app, state, limited, updating));
+            let label = egui::Label::new(text.size(STATUS_TEXT_SIZE).color(color)).truncate();
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                let label = egui::Label::new(
-                    egui::RichText::new(status_text(app, state, limited, updating))
-                        .size(STATUS_TEXT_SIZE)
-                        .color(color),
-                )
-                .truncate();
-                if updating {
-                    ui.add(label)
-                        .on_hover_text("Replace is available when the search finishes.");
-                } else if limited {
-                    actions.settings_requested |= ui
-                        .add(label.sense(egui::Sense::click()))
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(
-                            "Search result limit reached. Click to change the limit in Settings → Search.",
-                        )
-                        .clicked();
-                } else {
-                    ui.add(label);
-                }
+                status_label(ui, label, (limited, updating), actions);
             });
         });
     });
     if updating {
-        let fraction = if state.progress.target_count > 0 {
-            state.progress.scanned_targets as f32 / state.progress.target_count as f32
-        } else {
-            0.0
-        };
-        ui.add(
-            egui::ProgressBar::new(fraction)
-                .desired_height(3.0)
-                .corner_radius(0)
-                .animate(true),
-        );
+        progress_bar(ui, state);
     } else if let SearchStatus::Error(message) = &state.progress.status
         && !limited
     {
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new(icons::WARNING)
-                    .font(egui_phosphor::font_id(STATUS_TEXT_SIZE + 2.0))
-                    .color(ui.visuals().warn_fg_color),
-            );
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(message)
-                        .size(STATUS_TEXT_SIZE)
-                        .color(ui.visuals().warn_fg_color),
-                )
-                .wrap(),
-            );
-            actions.settings_requested |= ui
-                .add(
-                    egui::Button::new(
-                        egui::RichText::new("Search settings").size(STATUS_TEXT_SIZE),
-                    )
-                    .frame(false),
-                )
-                .clicked();
-        });
+        ui.horizontal(|ui| error_line(ui, message, actions));
     }
+}
+
+/// While searching, the status explains why Replace waits; at the result limit it
+/// opens Search settings.
+fn status_label(
+    ui: &mut egui::Ui,
+    label: egui::Label,
+    (limited, updating): (bool, bool),
+    actions: &mut SearchStripActions,
+) {
+    if updating {
+        ui.add(label)
+            .on_hover_text("Replace is available when the search finishes.");
+    } else if limited {
+        actions.settings_requested |= ui
+            .add(label.sense(egui::Sense::click()))
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(
+                "Search result limit reached. Click to change the limit in Settings → Search.",
+            )
+            .clicked();
+    } else {
+        ui.add(label);
+    }
+}
+
+fn progress_bar(ui: &mut egui::Ui, state: &SearchStripState) {
+    let progress = &state.progress;
+    let fraction = if progress.target_count > 0 {
+        progress.scanned_targets as f32 / progress.target_count as f32
+    } else {
+        0.0
+    };
+    let bar = egui::ProgressBar::new(fraction).desired_height(3.0);
+    ui.add(bar.corner_radius(0).animate(true));
+}
+
+fn error_line(ui: &mut egui::Ui, message: &str, actions: &mut SearchStripActions) {
+    let warn = ui.visuals().warn_fg_color;
+    let icon =
+        egui::RichText::new(icons::WARNING).font(egui_phosphor::font_id(STATUS_TEXT_SIZE + 2.0));
+    ui.label(icon.color(warn));
+    let text = egui::RichText::new(message)
+        .size(STATUS_TEXT_SIZE)
+        .color(warn);
+    ui.add(egui::Label::new(text).wrap());
+    let settings = egui::RichText::new("Search settings").size(STATUS_TEXT_SIZE);
+    actions.settings_requested |= ui.add(egui::Button::new(settings).frame(false)).clicked();
 }
 
 fn navigation(

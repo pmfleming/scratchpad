@@ -1,5 +1,5 @@
 use super::super::state::{SearchStripActions, SearchStripState};
-use super::{group_for, hit_span, list_focus_id, row_count, show_search_results};
+use super::{group_for, hit_span, list_focus_id, moved, row_count, show_search_results};
 use crate::app::app_state::{ScratchpadApp, SearchResultGroup, test_support::ui_harness};
 use crate::app::commands::{AppCommand, SearchCommand};
 use crate::app::ui::search_replace::accessibility_tests::searched_app;
@@ -119,4 +119,16 @@ fn space_toggles_the_active_match_and_shift_space_its_file() {
     harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Space);
     harness.run_steps(2);
     assert_eq!(harness.state().state.search_state.replace.excluded.len(), 4);
+}
+
+#[test]
+fn up_on_the_first_match_returns_to_find_and_other_keys_stay_in_the_list() {
+    use egui::Key::{ArrowDown, ArrowUp, End, Home};
+    assert_eq!(moved(ArrowUp, Some(0), 4), None);
+    assert_eq!(moved(ArrowUp, None, 4), None);
+    assert_eq!(moved(ArrowUp, Some(3), 4), Some(2));
+    assert_eq!(moved(ArrowDown, None, 4), Some(0));
+    assert_eq!(moved(ArrowDown, Some(4), 4), Some(4));
+    assert_eq!(moved(Home, Some(3), 4), Some(0));
+    assert_eq!(moved(End, None, 4), Some(4));
 }
