@@ -6,7 +6,11 @@ fingerprint_inputs = ["fonts", "src/assets", "assets", "scripts/check-targets.sh
 
 [rust]
 identity_resolution = "auto"
-identity_timeout_seconds = 60
+identity_timeout_seconds = 180
+# rust-analyzer builds the build scripts and procedural macros of the
+# dependencies (rustix in the Linux file watcher needs them) to resolve
+# identities in `rqlens enforce` and `measure --heavy` only.
+identity_build_macros = "heavy"
 
 [verification]
 timeout_seconds = 1200
