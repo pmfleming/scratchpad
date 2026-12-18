@@ -376,27 +376,23 @@ mod tests {
     }
 
     #[test]
-    fn shift_scroll_maps_to_font_size_delta() {
-        let delta =
-            font_size_delta_from_shift_scroll(egui::Modifiers::SHIFT, egui::vec2(0.0, 48.0));
+    fn only_shift_scroll_changes_the_font_size() {
+        for (case, modifiers, expected) in [
+            (
+                "Shift maps to a font size delta",
+                egui::Modifiers::SHIFT,
+                1.0,
+            ),
+            ("a plain scroll keeps the size", egui::Modifiers::NONE, 0.0),
+            (
+                "Ctrl+Shift stays reserved for zoom handling",
+                egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+                0.0,
+            ),
+        ] {
+            let delta = font_size_delta_from_shift_scroll(modifiers, egui::vec2(0.0, 48.0));
 
-        assert_eq!(delta, 1.0);
-    }
-
-    #[test]
-    fn plain_scroll_does_not_change_font_size() {
-        let delta = font_size_delta_from_shift_scroll(egui::Modifiers::NONE, egui::vec2(0.0, 48.0));
-
-        assert_eq!(delta, 0.0);
-    }
-
-    #[test]
-    fn ctrl_shift_scroll_stays_reserved_for_zoom_handling() {
-        let delta = font_size_delta_from_shift_scroll(
-            egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
-            egui::vec2(0.0, 48.0),
-        );
-
-        assert_eq!(delta, 0.0);
+            assert_eq!(delta, expected, "{case}");
+        }
     }
 }
