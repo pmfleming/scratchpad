@@ -141,48 +141,53 @@ fn scratchpad_window_icon() -> Option<egui::IconData> {
     eframe::icon_data::from_png_bytes(png_bytes).ok()
 }
 
-fn best_png_from_ico(ico: &[u8]) -> Option<&[u8]> {
-    const ICO_HEADER_LEN: usize = 6;
-    const ICO_DIRECTORY_ENTRY_LEN: usize = 16;
-    const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+const ICO_HEADER_LEN: usize = 6;
+const ICO_DIRECTORY_ENTRY_LEN: usize = 16;
+const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
+/// The largest PNG image in an icon file; None if the file is malformed or
+/// holds no PNG image.
+fn best_png_from_ico(ico: &[u8]) -> Option<&[u8]> {
+    let mut best_image: Option<(u32, &[u8])> = None;
+    for index in 0..ico_image_count(ico)? {
+        if let Some((area, image)) = ico_png_entry(ico, index)?
+            && best_image.is_none_or(|(best_area, _)| area > best_area)
+        {
+            best_image = Some((area, image));
+        }
+    }
+    best_image.map(|(_, image)| image)
+}
+
+/// The image count of an icon header whose whole directory is in `ico`.
+fn ico_image_count(ico: &[u8]) -> Option<usize> {
     if ico.len() < ICO_HEADER_LEN
         || u16::from_le_bytes([ico[0], ico[1]]) != 0
         || u16::from_le_bytes([ico[2], ico[3]]) != 1
     {
         return None;
     }
-
     let image_count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
     let directory_len =
         ICO_HEADER_LEN.checked_add(image_count.checked_mul(ICO_DIRECTORY_ENTRY_LEN)?)?;
-    if ico.len() < directory_len {
-        return None;
-    }
+    (ico.len() >= directory_len).then_some(image_count)
+}
 
-    let mut best_image: Option<(u32, &[u8])> = None;
-    for index in 0..image_count {
-        let entry_start = ICO_HEADER_LEN + index * ICO_DIRECTORY_ENTRY_LEN;
-        let entry = &ico[entry_start..entry_start + ICO_DIRECTORY_ENTRY_LEN];
-        let width = if entry[0] == 0 { 256 } else { entry[0] as u32 };
-        let height = if entry[1] == 0 { 256 } else { entry[1] as u32 };
-        let image_size = u32::from_le_bytes([entry[8], entry[9], entry[10], entry[11]]) as usize;
-        let image_offset =
-            u32::from_le_bytes([entry[12], entry[13], entry[14], entry[15]]) as usize;
-        let image_end = image_offset.checked_add(image_size)?;
-        let image = ico.get(image_offset..image_end)?;
+/// Directory entry `index`'s pixel area and image, or `Some(None)` when the
+/// image is not a PNG; None when the image lies outside `ico`.
+fn ico_png_entry(ico: &[u8], index: usize) -> Option<Option<(u32, &[u8])>> {
+    let entry_start = ICO_HEADER_LEN + index * ICO_DIRECTORY_ENTRY_LEN;
+    let entry = &ico[entry_start..entry_start + ICO_DIRECTORY_ENTRY_LEN];
+    let image_size = u32::from_le_bytes([entry[8], entry[9], entry[10], entry[11]]) as usize;
+    let image_offset = u32::from_le_bytes([entry[12], entry[13], entry[14], entry[15]]) as usize;
+    let image = ico.get(image_offset..image_offset.checked_add(image_size)?)?;
+    let area = ico_dimension(entry[0]) * ico_dimension(entry[1]);
+    Some(image.starts_with(PNG_SIGNATURE).then_some((area, image)))
+}
 
-        if !image.starts_with(PNG_SIGNATURE) {
-            continue;
-        }
-
-        let area = width * height;
-        if best_image.is_none_or(|(best_area, _)| area > best_area) {
-            best_image = Some((area, image));
-        }
-    }
-
-    best_image.map(|(_, image)| image)
+/// An icon directory's width or height byte; 0 means 256 pixels.
+fn ico_dimension(byte: u8) -> u32 {
+    if byte == 0 { 256 } else { u32::from(byte) }
 }
 
 #[cfg(test)]
@@ -233,5 +238,56 @@ mod tests {
         for value in ["glow", "GLOW", "Glow"] {
             assert_eq!(renderer_from_override(Some(value)), eframe::Renderer::Glow);
         }
+    }
+
+    /// An icon file with one directory entry per `(width byte, height
+    /// byte, image)`, the images stored after the directory in order.
+    fn icon_file(entries: &[(u8, u8, &[u8])]) -> Vec<u8> {
+        let mut file = vec![0, 0, 1, 0];
+        file.extend((entries.len() as u16).to_le_bytes());
+        let mut offset = 6 + 16 * entries.len();
+        for (width, height, image) in entries {
+            file.extend([*width, *height, 0, 0, 1, 0, 32, 0]);
+            file.extend((image.len() as u32).to_le_bytes());
+            file.extend((offset as u32).to_le_bytes());
+            offset += image.len();
+        }
+        for (_, _, image) in entries {
+            file.extend_from_slice(image);
+        }
+        file
+    }
+
+    #[test]
+    fn the_largest_png_image_of_an_icon_is_chosen() {
+        let small: &[u8] = b"\x89PNG\r\n\x1a\nsmall";
+        let large: &[u8] = b"\x89PNG\r\n\x1a\nlarge";
+        let bitmap: &[u8] = b"BM bitmap";
+        // A zero size byte means 256 pixels; bitmaps are never chosen.
+        let file = icon_file(&[(32, 32, small), (0, 0, large), (255, 255, bitmap)]);
+        assert_eq!(super::best_png_from_ico(&file), Some(large));
+        let file = icon_file(&[(48, 48, large), (16, 16, small)]);
+        assert_eq!(super::best_png_from_ico(&file), Some(large));
+        assert_eq!(
+            super::best_png_from_ico(&icon_file(&[(16, 16, bitmap)])),
+            None
+        );
+        let bundled = super::best_png_from_ico(include_bytes!("assets/Scratchpad.ico"));
+        assert!(bundled.is_some_and(|png| png.starts_with(super::PNG_SIGNATURE)));
+    }
+
+    #[test]
+    fn a_malformed_icon_has_no_image() {
+        let png: &[u8] = b"\x89PNG\r\n\x1a\npng";
+        let valid = icon_file(&[(16, 16, png)]);
+        assert!(super::best_png_from_ico(&valid).is_some());
+        assert_eq!(super::best_png_from_ico(&valid[..5]), None);
+        let mut not_an_icon = valid.clone();
+        not_an_icon[2] = 2;
+        assert_eq!(super::best_png_from_ico(&not_an_icon), None);
+        // The directory runs past the end of the file.
+        assert_eq!(super::best_png_from_ico(&valid[..12]), None);
+        // The image runs past the end of the file.
+        assert_eq!(super::best_png_from_ico(&valid[..valid.len() - 1]), None);
     }
 }
