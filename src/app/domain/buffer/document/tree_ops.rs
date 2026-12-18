@@ -7,80 +7,6 @@ use super::{
 };
 
 impl TextDocument {
-    pub(crate) fn history_step_target(&self, undo: bool) -> Option<u64> {
-        if undo {
-            self.history.tree.parent(self.history.tree.now())
-        } else {
-            self.history.tree.redo_target()
-        }
-    }
-    pub(crate) fn history_needs_preparation(&self, target: u64) -> bool {
-        let Some(transition) = self.history.tree.navigation(target) else {
-            return false;
-        };
-        if transition.undo.len() + transition.redo.len() > 256 {
-            return true;
-        }
-        let mut cost = 0usize;
-        transition
-            .undo
-            .iter()
-            .chain(&transition.redo)
-            .filter_map(|id| {
-                let index = self
-                    .history
-                    .entries
-                    .binary_search_by_key(id, |e| e.id)
-                    .ok()?;
-                Some(&self.history.entries[index])
-            })
-            .any(|entry| {
-                cost = cost.saturating_add(entry.byte_cost());
-                replay_span_count(entry) > 256 || cost >= 256 * 1024
-            })
-    }
-
-    #[must_use]
-    pub fn history_now(&self) -> u64 {
-        self.history.tree.now()
-    }
-    #[must_use]
-    pub fn history_tip(&self) -> u64 {
-        self.history.tree.tip()
-    }
-    #[must_use]
-    pub fn history_route(&self) -> &[u64] {
-        self.history.tree.route()
-    }
-    pub(crate) fn history_structure_key(&self) -> (u64, usize, u64) {
-        (
-            self.identity,
-            self.history.entries.len(),
-            self.history.entries.last().map_or(0, |entry| entry.id),
-        )
-    }
-    pub(crate) fn is_on_history_route(&self, node: u64) -> bool {
-        self.history.tree.is_on_route(node)
-    }
-
-    pub(crate) fn is_history_node_applied(&self, node: u64) -> bool {
-        self.history.tree.is_applied(node)
-    }
-
-    pub fn seal_history_group(&mut self) {
-        self.history.latest_update_at = None;
-    }
-
-    #[must_use]
-    pub fn last_edit(&self) -> (u64, u64) {
-        self.history
-            .entries
-            .iter()
-            .rev()
-            .find(|e| e.summary != "Initial contents")
-            .map_or((0, 0), |e| (e.edited_at, e.global_seq))
-    }
-
     pub(super) fn record_initial_content(&mut self) {
         let mut start = 0;
         let edits: PieceHistoryEdits = self
@@ -133,70 +59,7 @@ impl TextDocument {
         }
     }
 
-    /// Replay into copy-on-write content and publish the position only on success.
-    /// The history tree and all branch payloads remain untouched during validation.
-    pub(crate) fn navigate_history(
-        &mut self,
-        target: u64,
-    ) -> Result<CursorRange, TextHistoryApplyError> {
-        let transition = self
-            .history
-            .tree
-            .navigation(target)
-            .ok_or(TextHistoryApplyError::OutOfBounds)?;
-        if target == self.history.tree.now() {
-            return Ok(self
-                .history
-                .entries
-                .binary_search_by_key(&target, |e| e.id)
-                .ok()
-                .map_or(CursorRange::default(), |index| {
-                    self.history.entries[index].next_selection
-                }));
-        }
-        let original = self.content.clone();
-        let mut selection = CursorRange::default();
-        let mut latest_record = None;
-        let result = (|| {
-            for (id, direction) in transition
-                .undo
-                .iter()
-                .map(|id| (*id, OperationDirection::Undo))
-                .chain(
-                    transition
-                        .redo
-                        .iter()
-                        .map(|id| (*id, OperationDirection::Redo)),
-                )
-            {
-                let (next, record) = self.replay_history_node(id, direction)?;
-                selection = next;
-                latest_record = record;
-            }
-            Ok(())
-        })();
-        if let Err(error) = result {
-            self.content = original;
-            return Err(error);
-        }
-        for &id in &transition.undo {
-            if let Ok(index) = self.history.entries.binary_search_by_key(&id, |e| e.id) {
-                self.history.entries[index].flags.undone = true;
-            }
-        }
-        for &id in &transition.redo {
-            if let Ok(index) = self.history.entries.binary_search_by_key(&id, |e| e.id) {
-                self.history.entries[index].flags.undone = false;
-            }
-        }
-        self.history.tree.commit(transition);
-        self.history.latest_operation_record = latest_record;
-        self.seal_history_group();
-        self.advance_history_revision();
-        Ok(selection)
-    }
-
-    fn replay_history_node(
+    pub(super) fn replay_history_node(
         &mut self,
         id: u64,
         direction: OperationDirection,
@@ -282,24 +145,6 @@ impl TextDocument {
     }
 
     #[cfg(test)]
-    pub(crate) fn replace_exact_with_history(&mut self, text: &str) {
-        self.replace_exact_with_history_source(text, PieceSource::Load);
-    }
-
-    /// The loaded state becomes installed after its Opened observation. Updating
-    /// only ordering metadata keeps the stable node identity and its read timestamp.
-    pub(crate) fn order_external_edit_after_open(&mut self, node: u64) {
-        let Some(index) = self.history.entries.len().checked_sub(1) else {
-            return;
-        };
-        let entry = &mut self.history.entries[index];
-        if entry.id == node && entry.source == PieceSource::External {
-            entry.global_seq = next_text_history_global_seq();
-            self.advance_history_revision();
-        }
-    }
-
-    #[cfg(test)]
     pub(crate) fn replace_exact_with_history_source(
         &mut self,
         text: &str,
@@ -341,7 +186,7 @@ impl TextDocument {
 }
 
 /// Stored spans an entry's replay must visit.
-fn replay_span_count(entry: &PieceHistoryEntry) -> usize {
+pub(super) fn replay_span_count(entry: &PieceHistoryEntry) -> usize {
     entry.edits.iter().fold(0usize, |spans, edit| {
         spans.saturating_add(match edit {
             PieceHistoryEdit::Inserted { .. } => 1,

@@ -7,10 +7,13 @@ pub(crate) use fence_log::{FenceEditsTaken, FenceLogWatch};
 pub(crate) use history_ops::HistorySnapshot;
 #[cfg(test)]
 pub(crate) use replace::fault_injection;
+use replace::validate_replacements;
 mod tree_ops;
+use tree_ops::replay_span_count;
 
 use super::PersistentVector;
 use super::history::{OperationDirection, TextDocumentEditOperation, TextHistoryApplyError};
+use super::next_text_history_global_seq;
 use super::{
     ByteSpan, DocumentSnapshot, LineEndingStyle, PersistedHistoryEntry, PieceHistoryEdit,
     PieceHistoryEntry, PieceSource, PieceTreeLite, TextDocumentOperationRecord, TextHistoryBudget,
@@ -18,6 +21,7 @@ use super::{
 };
 use crate::app::capacity_metrics;
 use crate::app::domain::{CursorRange, buffer::OperationRecord};
+use std::borrow::Cow;
 use std::io;
 use std::ops::Range;
 use std::path::Path;
@@ -456,5 +460,273 @@ impl TextDocument {
             entry.global_seq = operation;
         }
         self.history.latest_update_at = None;
+    }
+}
+
+impl TextDocument {
+    pub(crate) fn replace_char_ranges_with_undo(
+        &mut self,
+        replacements: TextReplacements<'_>,
+        previous_selection: CursorRange,
+        next_selection: CursorRange,
+    ) -> Result<(), TextReplacementError> {
+        self.replace_char_ranges_with_source(
+            replacements,
+            previous_selection,
+            next_selection,
+            PieceSource::SearchReplace,
+        )
+    }
+
+    pub(crate) fn replace_char_ranges_with_source(
+        &mut self,
+        replacements: TextReplacements<'_>,
+        previous_selection: CursorRange,
+        next_selection: CursorRange,
+        source: PieceSource,
+    ) -> Result<(), TextReplacementError> {
+        let line_ending = self.content.preferred_line_ending;
+        self.replace_char_ranges(
+            replacements,
+            (previous_selection, next_selection),
+            source,
+            Some(line_ending),
+        )
+    }
+
+    /// As [`Self::replace_char_ranges_with_source`], but the text goes in
+    /// exactly as given, line endings included (a grid table's row commands
+    /// keep the line ending of the rows they edit). For small edits only:
+    /// replacements large enough to be stored as references are refused.
+    pub(crate) fn replace_char_ranges_exact_with_source(
+        &mut self,
+        replacements: TextReplacements<'_>,
+        previous_selection: CursorRange,
+        next_selection: CursorRange,
+        source: PieceSource,
+    ) -> Result<(), TextReplacementError> {
+        self.replace_char_ranges(
+            replacements,
+            (previous_selection, next_selection),
+            source,
+            None,
+        )
+    }
+
+    /// Replaces each of `edits` (char ranges in descending order, which do not
+    /// overlap) with its text exactly as given, and records them as one undo
+    /// operation from `previous` to `next`. All of it happens, or nothing does
+    /// and `false` is returned (the text cannot be read).
+    pub(crate) fn replace_ranges_exact_with_undo(
+        &mut self,
+        edits: &mut [(Range<usize>, Cow<'_, str>)],
+        (previous, next): (CursorRange, CursorRange),
+        source: PieceSource,
+    ) -> bool {
+        if self.piece_tree().read_fault().is_some() {
+            return false;
+        }
+        let Ok(pin) = self.pin_ranges(edits.iter().map(|(range, _)| range.clone())) else {
+            return false;
+        };
+        let mut record = TextDocumentOperationRecord {
+            previous_selection: previous,
+            next_selection: next,
+            edits: Vec::with_capacity(edits.len()),
+        };
+        for (range, text) in edits {
+            let edit = self.replace_pinned(range.clone(), std::mem::take(text), source, &pin);
+            record.edits.push(edit);
+        }
+        self.record_applied_operation(record, source);
+        true
+    }
+
+    pub(crate) fn validate_char_replacements(
+        &self,
+        replacements: TextReplacements<'_>,
+    ) -> Result<(), TextReplacementError> {
+        validate_replacements(replacements, self.content.piece_tree.len_chars())
+    }
+
+    /// Insert text directly via piece tree.
+    pub fn insert_direct(&mut self, char_index: usize, text: &str) {
+        self.insert_raw_text_with_source(text, char_index, PieceSource::Edit);
+    }
+
+    pub fn insert_direct_with_source(
+        &mut self,
+        char_index: usize,
+        text: &str,
+        source: PieceSource,
+    ) {
+        self.insert_raw_text_with_source(text, char_index, source);
+    }
+
+    /// Delete a char range directly via piece tree.
+    pub fn delete_char_range_direct(&mut self, char_range: Range<usize>) {
+        self.delete_char_range_internal(char_range);
+    }
+}
+
+impl TextDocument {
+    pub(crate) fn history_step_target(&self, undo: bool) -> Option<u64> {
+        if undo {
+            self.history.tree.parent(self.history.tree.now())
+        } else {
+            self.history.tree.redo_target()
+        }
+    }
+
+    pub(crate) fn history_needs_preparation(&self, target: u64) -> bool {
+        let Some(transition) = self.history.tree.navigation(target) else {
+            return false;
+        };
+        if transition.undo.len() + transition.redo.len() > 256 {
+            return true;
+        }
+        let mut cost = 0usize;
+        transition
+            .undo
+            .iter()
+            .chain(&transition.redo)
+            .filter_map(|id| {
+                let index = self
+                    .history
+                    .entries
+                    .binary_search_by_key(id, |e| e.id)
+                    .ok()?;
+                Some(&self.history.entries[index])
+            })
+            .any(|entry| {
+                cost = cost.saturating_add(entry.byte_cost());
+                replay_span_count(entry) > 256 || cost >= 256 * 1024
+            })
+    }
+
+    #[must_use]
+    pub fn history_now(&self) -> u64 {
+        self.history.tree.now()
+    }
+
+    #[must_use]
+    pub fn history_tip(&self) -> u64 {
+        self.history.tree.tip()
+    }
+
+    #[must_use]
+    pub fn history_route(&self) -> &[u64] {
+        self.history.tree.route()
+    }
+
+    pub(crate) fn history_structure_key(&self) -> (u64, usize, u64) {
+        (
+            self.identity,
+            self.history.entries.len(),
+            self.history.entries.last().map_or(0, |entry| entry.id),
+        )
+    }
+
+    pub(crate) fn is_on_history_route(&self, node: u64) -> bool {
+        self.history.tree.is_on_route(node)
+    }
+
+    pub(crate) fn is_history_node_applied(&self, node: u64) -> bool {
+        self.history.tree.is_applied(node)
+    }
+
+    pub fn seal_history_group(&mut self) {
+        self.history.latest_update_at = None;
+    }
+
+    #[must_use]
+    pub fn last_edit(&self) -> (u64, u64) {
+        self.history
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.summary != "Initial contents")
+            .map_or((0, 0), |e| (e.edited_at, e.global_seq))
+    }
+
+    /// Replay into copy-on-write content and publish the position only on success.
+    /// The history tree and all branch payloads remain untouched during validation.
+    pub(crate) fn navigate_history(
+        &mut self,
+        target: u64,
+    ) -> Result<CursorRange, TextHistoryApplyError> {
+        let transition = self
+            .history
+            .tree
+            .navigation(target)
+            .ok_or(TextHistoryApplyError::OutOfBounds)?;
+        if target == self.history.tree.now() {
+            return Ok(self
+                .history
+                .entries
+                .binary_search_by_key(&target, |e| e.id)
+                .ok()
+                .map_or(CursorRange::default(), |index| {
+                    self.history.entries[index].next_selection
+                }));
+        }
+        let original = self.content.clone();
+        let mut selection = CursorRange::default();
+        let mut latest_record = None;
+        let result = (|| {
+            for (id, direction) in transition
+                .undo
+                .iter()
+                .map(|id| (*id, OperationDirection::Undo))
+                .chain(
+                    transition
+                        .redo
+                        .iter()
+                        .map(|id| (*id, OperationDirection::Redo)),
+                )
+            {
+                let (next, record) = self.replay_history_node(id, direction)?;
+                selection = next;
+                latest_record = record;
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            self.content = original;
+            return Err(error);
+        }
+        for &id in &transition.undo {
+            if let Ok(index) = self.history.entries.binary_search_by_key(&id, |e| e.id) {
+                self.history.entries[index].flags.undone = true;
+            }
+        }
+        for &id in &transition.redo {
+            if let Ok(index) = self.history.entries.binary_search_by_key(&id, |e| e.id) {
+                self.history.entries[index].flags.undone = false;
+            }
+        }
+        self.history.tree.commit(transition);
+        self.history.latest_operation_record = latest_record;
+        self.seal_history_group();
+        self.advance_history_revision();
+        Ok(selection)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn replace_exact_with_history(&mut self, text: &str) {
+        self.replace_exact_with_history_source(text, PieceSource::Load);
+    }
+
+    /// The loaded state becomes installed after its Opened observation. Updating
+    /// only ordering metadata keeps the stable node identity and its read timestamp.
+    pub(crate) fn order_external_edit_after_open(&mut self, node: u64) {
+        let Some(index) = self.history.entries.len().checked_sub(1) else {
+            return;
+        };
+        let entry = &mut self.history.entries[index];
+        if entry.id == node && entry.source == PieceSource::External {
+            entry.global_seq = next_text_history_global_seq();
+            self.advance_history_revision();
+        }
     }
 }

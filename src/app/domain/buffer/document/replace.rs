@@ -20,58 +20,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 impl TextDocument {
-    pub(crate) fn replace_char_ranges_with_undo(
-        &mut self,
-        replacements: TextReplacements<'_>,
-        previous_selection: CursorRange,
-        next_selection: CursorRange,
-    ) -> Result<(), TextReplacementError> {
-        self.replace_char_ranges_with_source(
-            replacements,
-            previous_selection,
-            next_selection,
-            PieceSource::SearchReplace,
-        )
-    }
-
-    pub(crate) fn replace_char_ranges_with_source(
-        &mut self,
-        replacements: TextReplacements<'_>,
-        previous_selection: CursorRange,
-        next_selection: CursorRange,
-        source: PieceSource,
-    ) -> Result<(), TextReplacementError> {
-        let line_ending = self.content.preferred_line_ending;
-        self.replace_char_ranges(
-            replacements,
-            (previous_selection, next_selection),
-            source,
-            Some(line_ending),
-        )
-    }
-
-    /// As [`Self::replace_char_ranges_with_source`], but the text goes in
-    /// exactly as given, line endings included (a grid table's row commands
-    /// keep the line ending of the rows they edit). For small edits only:
-    /// replacements large enough to be stored as references are refused.
-    pub(crate) fn replace_char_ranges_exact_with_source(
-        &mut self,
-        replacements: TextReplacements<'_>,
-        previous_selection: CursorRange,
-        next_selection: CursorRange,
-        source: PieceSource,
-    ) -> Result<(), TextReplacementError> {
-        self.replace_char_ranges(
-            replacements,
-            (previous_selection, next_selection),
-            source,
-            None,
-        )
-    }
-
     /// Inserted line endings become `line_ending`, or stay as given with
     /// `None`.
-    fn replace_char_ranges(
+    pub(super) fn replace_char_ranges(
         &mut self,
         replacements: TextReplacements<'_>,
         (previous_selection, next_selection): (CursorRange, CursorRange),
@@ -121,44 +72,11 @@ impl TextDocument {
         Ok(())
     }
 
-    /// Replaces each of `edits` (char ranges in descending order, which do not
-    /// overlap) with its text exactly as given, and records them as one undo
-    /// operation from `previous` to `next`. All of it happens, or nothing does
-    /// and `false` is returned (the text cannot be read).
-    pub(crate) fn replace_ranges_exact_with_undo(
-        &mut self,
-        edits: &mut [(Range<usize>, Cow<'_, str>)],
-        (previous, next): (CursorRange, CursorRange),
-        source: PieceSource,
-    ) -> bool {
-        if self.piece_tree().read_fault().is_some() {
-            return false;
-        }
-        let Ok(pin) = self.pin_ranges(edits.iter().map(|(range, _)| range.clone())) else {
-            return false;
-        };
-        let mut record = TextDocumentOperationRecord {
-            previous_selection: previous,
-            next_selection: next,
-            edits: Vec::with_capacity(edits.len()),
-        };
-        for (range, text) in edits {
-            let edit = self.replace_pinned(range.clone(), std::mem::take(text), source, &pin);
-            record.edits.push(edit);
-        }
-        self.record_applied_operation(record, source);
-        true
-    }
-
-    pub(crate) fn validate_char_replacements(
-        &self,
-        replacements: TextReplacements<'_>,
-    ) -> Result<(), TextReplacementError> {
-        validate_replacements(replacements, self.content.piece_tree.len_chars())
-    }
-
     /// One pin over the text at every range.
-    fn pin_ranges(&self, ranges: impl Iterator<Item = Range<usize>>) -> io::Result<TextPin> {
+    pub(super) fn pin_ranges(
+        &self,
+        ranges: impl Iterator<Item = Range<usize>>,
+    ) -> io::Result<TextPin> {
         let mut pin = TextPin::default();
         for range in ranges {
             pin.extend(self.piece_tree().pin_range(range)?);
@@ -169,7 +87,7 @@ impl TextDocument {
     /// Replaces `range` with `text`, under `pin`, which holds the text at
     /// the range (both its ends). Cannot fail. Returns the edit for the undo
     /// record.
-    fn replace_pinned(
+    pub(super) fn replace_pinned(
         &mut self,
         range: Range<usize>,
         text: Cow<'_, str>,
@@ -196,25 +114,6 @@ impl TextDocument {
     }
 
     // --- Native editor direct mutation API ---
-
-    /// Insert text directly via piece tree.
-    pub fn insert_direct(&mut self, char_index: usize, text: &str) {
-        self.insert_raw_text_with_source(text, char_index, PieceSource::Edit);
-    }
-
-    pub fn insert_direct_with_source(
-        &mut self,
-        char_index: usize,
-        text: &str,
-        source: PieceSource,
-    ) {
-        self.insert_raw_text_with_source(text, char_index, source);
-    }
-
-    /// Delete a char range directly via piece tree.
-    pub fn delete_char_range_direct(&mut self, char_range: Range<usize>) {
-        self.delete_char_range_internal(char_range);
-    }
 
     pub(super) fn insert_raw_text_with_source(
         &mut self,
