@@ -67,7 +67,7 @@ pub(super) fn collect(
         .filter(|buffer| !history_only || has_history(buffer))
         .map(|b| {
             File::new(
-                crate::app::text_history::buffer_label(b),
+                b.path_or_name(),
                 Some(b.id),
                 None,
                 b.document().last_edit(),
@@ -392,8 +392,7 @@ pub(super) fn picker(
         .iter()
         .find_map(|tab| state.selected.and_then(|id| tab.buffer_by_id(id)));
     let button = selector(ui, buffer);
-    let button = button
-        .on_hover_text(buffer.map_or_else(String::new, crate::app::text_history::buffer_label));
+    let button = button.on_hover_text(buffer.map_or_else(String::new, BufferState::path_or_name));
     let was_open = egui::Popup::is_id_open(ui.ctx(), picker_id());
     if was_open && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
     {

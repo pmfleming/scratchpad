@@ -77,7 +77,7 @@ fn handle_pending_close_tab(ctx: &egui::Context, app: &mut ScratchpadApp, index:
         Some(tab) if !tab.buffers.buffer.is_dirty => close_pending_tab(app, index),
         Some(tab) => {
             let buffer = &tab.buffers.buffer;
-            let path = path_label(buffer);
+            let path = buffer.path_or_name();
             let untitled = buffer.path.is_none();
             match ask_unsaved(ctx, app, &path, untitled) {
                 Some(UnsavedChoice::Save) => save_and_close_pending_tab(app, index),
@@ -107,7 +107,7 @@ fn handle_pending_close_view(
         None => clear_pending_action(app),
         Some(buffer) if !buffer.is_dirty => close_pending_view(app, tab_index, view_id),
         Some(buffer) => {
-            let path = path_label(buffer);
+            let path = buffer.path_or_name();
             let untitled = buffer.path.is_none();
             match ask_unsaved(ctx, app, &path, untitled) {
                 Some(UnsavedChoice::Save) => save_and_close_pending_view(app, tab_index, view_id),
@@ -117,13 +117,6 @@ fn handle_pending_close_view(
             }
         }
     }
-}
-
-fn path_label(buffer: &crate::app::domain::BufferState) -> String {
-    buffer
-        .path
-        .as_ref()
-        .map_or_else(|| buffer.name.clone(), |path| path.display().to_string())
 }
 
 fn ask_unsaved(
@@ -412,7 +405,7 @@ fn disk_prompt(app: &ScratchpadApp, tab_index: usize, view_id: ViewId) -> Option
         BufferFreshness::InSync | BufferFreshness::AutoReloaded => None,
         freshness => Some(DiskPrompt {
             path: buffer.path.clone(),
-            path_label: path_label(buffer),
+            path_label: buffer.path_or_name(),
             freshness,
             encoding: buffer.format.encoding_name.clone(),
             snapshot: buffer.document_snapshot(),

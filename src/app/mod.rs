@@ -40,7 +40,6 @@ pub(crate) mod shortcut_tooltips;
 pub mod shortcuts;
 pub mod startup;
 pub(crate) mod system_appearance;
-pub(crate) mod text_history;
 pub mod theme;
 pub mod ui;
 pub mod utils;

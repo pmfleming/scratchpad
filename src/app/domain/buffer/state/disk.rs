@@ -79,22 +79,14 @@ impl BufferState {
 
     #[must_use]
     pub fn disk_status_message(&self) -> Option<String> {
-        let path_label = self
-            .path
-            .as_ref()
-            .map_or_else(|| self.name.clone(), |path| path.display().to_string());
-
-        match self.freshness {
-            BufferFreshness::InSync => None,
-            BufferFreshness::AutoReloaded => Some(format!(
-                "{path_label} was reloaded after it changed on disk."
-            )),
-            BufferFreshness::StaleOnDisk => Some(format!("{path_label} changed on disk.")),
-            BufferFreshness::ConflictOnDisk => Some(format!(
-                "{path_label} changed on disk. Your tab has unsaved edits."
-            )),
-            BufferFreshness::MissingOnDisk => Some(format!("{path_label} is missing on disk.")),
-        }
+        let state = match self.freshness {
+            BufferFreshness::InSync => return None,
+            BufferFreshness::AutoReloaded => "was reloaded after it changed on disk.",
+            BufferFreshness::StaleOnDisk => "changed on disk.",
+            BufferFreshness::ConflictOnDisk => "changed on disk. Your tab has unsaved edits.",
+            BufferFreshness::MissingOnDisk => "is missing on disk.",
+        };
+        Some(format!("{} {state}", self.path_or_name()))
     }
 
     fn set_disk_state(&mut self, disk_state: Option<DiskFileState>, freshness: BufferFreshness) {

@@ -90,7 +90,7 @@ pub(super) fn caption(ui: &mut egui::Ui, buffer: &BufferState) {
         egui::Sense::hover(),
         "history-file-label",
     )
-    .on_hover_text(crate::app::text_history::buffer_label(buffer));
+    .on_hover_text(buffer.path_or_name());
     let label_rect = egui::Rect::from_min_max(
         egui::pos2(caption.right() - position_width, caption.top()),
         caption.max,

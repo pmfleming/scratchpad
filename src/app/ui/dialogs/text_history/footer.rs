@@ -35,7 +35,7 @@ pub(super) fn validate(app: &ScratchpadApp, state: &mut HistoryUi) {
 }
 
 pub(super) fn forget_button(ui: &mut egui::Ui, buffer: &BufferState, state: &mut HistoryUi) {
-    let label = crate::app::text_history::buffer_label(buffer);
+    let label = buffer.path_or_name();
     let muted = theme::text_muted(ui);
     let danger = theme::diff_del(ui);
     let button = widget_ids::scope(ui, ("history.forget", buffer.id), |ui| {
@@ -98,7 +98,7 @@ fn forget_confirmation(
     buffer: &BufferState,
     state: &mut HistoryUi,
 ) -> Option<u64> {
-    let label = crate::app::text_history::buffer_label(buffer);
+    let label = buffer.path_or_name();
     ui.add(
         egui::Label::new(
             egui::RichText::new(format!("Forget history for {}?", buffer.name)).strong(),

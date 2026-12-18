@@ -39,12 +39,9 @@ pub(crate) fn toggle_active_buffer_control_chars(app: &mut ScratchpadApp) {
 }
 
 pub(crate) fn active_buffer_transaction_label(app: &ScratchpadApp) -> Option<String> {
-    app.tab_manager.active_tab().map(|tab| {
-        tab.active_buffer().path.as_ref().map_or_else(
-            || tab.active_buffer().name.clone(),
-            |path| path.display().to_string(),
-        )
-    })
+    app.tab_manager
+        .active_tab()
+        .map(|tab| tab.active_buffer().path_or_name())
 }
 
 pub(crate) fn active_buffer_can_undo_text_operation(app: &ScratchpadApp) -> bool {

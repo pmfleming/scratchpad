@@ -552,6 +552,14 @@ impl BufferState {
         self.name.clone()
     }
 
+    /// The buffer's path as shown to the user, or its name when it has none.
+    #[must_use]
+    pub(crate) fn path_or_name(&self) -> String {
+        self.path
+            .as_ref()
+            .map_or_else(|| self.name.clone(), |path| path.display().to_string())
+    }
+
     #[must_use]
     pub fn overflow_context_label(&self) -> Option<String> {
         self.path.as_ref().map(|path| path.display().to_string())
