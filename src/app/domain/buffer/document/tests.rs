@@ -15,7 +15,7 @@ mod navigation_contract;
 mod replay_model;
 use helpers::{
     assert_history_byte_usage_consistent, cursor, delete_edit, entry_record, history_record,
-    insert_edit, insert_edit_with_cursor, insert_isolated_edit,
+    insert_edit, insert_isolated_edit,
 };
 
 macro_rules! empty_document {
@@ -46,21 +46,6 @@ macro_rules! assert_entry_inserted_text {
             entry_record($document, $index).edits[0].inserted_text,
             $text
         );
-    };
-}
-
-macro_rules! assert_single_entry_insert {
-    ($document:expr, $text:expr) => {
-        assert_eq!($document.extract_text(), $text);
-        assert_eq!($document.operation_undo_depth(), 1);
-        assert_entry_inserted_text!($document, 0, $text);
-    };
-}
-
-macro_rules! assert_undo_restores_text {
-    ($document:expr, $expected:expr) => {
-        $document.undo_last_operation();
-        assert_eq!($document.extract_text(), $expected);
     };
 }
 
@@ -103,130 +88,76 @@ fn large_edit_preserves_undo_redo_payload_access() {
     assert_eq!(document.piece_tree().len_chars(), 4 + inserted_chars);
 }
 
+/// One keystroke script per row: how typing, deleting, pauses and caret
+/// jumps group into undo entries. In a script `←` is backspace, `→` forward
+/// delete, `…` a pause past the soft-divider threshold, `#` a closed
+/// coalescing window (as after an unrelated edit) and `@n` a caret jump to
+/// `n`; anything else is typed (a mistype is dropped, a burst through a
+/// soft divider stays whole, a hard divider or newline seals). Entries are
+/// joined by `·`, each its inserted text or `start-deleted+inserted`; the
+/// last column is the text after one undo.
 #[test]
-fn adjacent_typing_coalesces_into_one_undo_entry() {
-    let mut document = empty_document!();
-
-    insert_sequence!(&mut document, "abc");
-
-    assert_single_entry_insert!(&document, "abc");
-    assert_undo_restores_text!(&mut document, "");
-}
-
-#[test]
-fn backspace_inside_typing_burst_shrinks_the_insert_entry() {
-    let mut document = empty_document!();
-
-    insert_sequence!(&mut document, "abc");
-    delete_edit(&mut document, 2..3, 3, 2);
-    insert_edit(&mut document, 2, "d");
-
-    assert_single_entry_insert!(&document, "abd");
-    assert_undo_restores_text!(&mut document, "");
-}
-
-#[test]
-fn mistype_delete_retype_drops_the_transient_mistype() {
-    let mut document = empty_document!();
-
-    insert_edit(&mut document, 0, "x");
-    delete_edit(&mut document, 0..1, 1, 0);
-    insert_edit(&mut document, 0, "y");
-
-    assert_single_entry_insert!(&document, "y");
-    assert_undo_restores_text!(&mut document, "");
-}
-
-#[test]
-fn removed_transient_edit_does_not_reopen_previous_coalescing_window() {
-    let mut document = empty_document!();
-
-    insert_edit(&mut document, 0, "a");
-    document.history.latest_update_at = None;
-    insert_edit(&mut document, 1, "x");
-    delete_edit(&mut document, 1..2, 2, 1);
-    insert_edit(&mut document, 1, "y");
-
-    assert_eq!(document.extract_text(), "ay");
-    assert_eq!(document.operation_undo_depth(), 2);
-    assert_entry_inserted_text!(&document, 0, "a");
-    assert_entry_inserted_text!(&document, 1, "y");
-}
-
-#[test]
-fn adjacent_backspaces_coalesce_into_one_delete_entry() {
-    let mut document = TextDocument::new("abcd".to_owned());
-
-    delete_edit(&mut document, 3..4, 4, 3);
-    delete_edit(&mut document, 2..3, 3, 2);
-    delete_edit(&mut document, 1..2, 2, 1);
-
-    assert_eq!(document.extract_text(), "a");
-    assert_eq!(document.operation_undo_depth(), 2);
-    let record = entry_record(&document, 1);
-    assert_eq!(record.edits[0].start_char, 1);
-    assert_eq!(record.edits[0].deleted_text, "bcd");
-
-    document.undo_last_operation();
-    assert_eq!(document.extract_text(), "abcd");
-}
-
-#[test]
-fn long_typing_burst_stays_one_entry() {
-    let mut document = empty_document!();
+fn keystrokes_group_into_undo_entries() {
     let phrase = "highlighting should be consistent";
-
-    insert_sequence!(&mut document, phrase);
-
-    assert_single_entry_insert!(&document, phrase);
-}
-
-#[test]
-fn hard_divider_seals_the_entry() {
-    let mut document = empty_document!();
-
-    insert_sequence!(&mut document, "Hi.Bye");
-
-    assert_eq!(document.extract_text(), "Hi.Bye");
-    assert_eq!(document.operation_undo_depth(), 2);
-    assert_entry_inserted_text!(&document, 0, "Hi.");
-    assert_entry_inserted_text!(&document, 1, "Bye");
-}
-
-#[test]
-fn newline_seals_the_entry() {
-    let mut document = empty_document!();
-
-    insert_edit(&mut document, 0, "a");
-    insert_edit(&mut document, 1, "\n");
-    insert_edit(&mut document, 2, "b");
-
-    assert_eq!(document.extract_text(), "a\nb");
-    assert_eq!(document.operation_undo_depth(), 2);
-}
-
-#[test]
-fn soft_divider_does_not_seal_inside_a_continuous_burst() {
-    let mut document = empty_document!();
-
-    insert_sequence!(&mut document, "Hi, you");
-
-    assert_single_entry_insert!(&document, "Hi, you");
-}
-
-#[test]
-fn soft_divider_seals_after_a_pause() {
-    let mut document = empty_document!();
-
-    insert_sequence!(&mut document, "Hi,");
-    // Simulate the user pausing past the soft-divider seal threshold.
-    document.history.latest_update_at =
-        Instant::now().checked_sub(TEXT_HISTORY_SOFT_DIVIDER_PAUSE + Duration::from_millis(50));
-    insert_edit(&mut document, 3, " ");
-
-    assert_eq!(document.extract_text(), "Hi, ");
-    assert_eq!(document.operation_undo_depth(), 2);
-    assert_entry_inserted_text!(&document, 0, "Hi,");
+    for (initial, script, text, entries, undone) in [
+        ("", "abc", "abc", "abc", ""),
+        ("", phrase, phrase, phrase, ""),
+        ("", "abc←d", "abd", "abd", ""),
+        ("", "x←y", "y", "y", ""),
+        ("", "a#x←y", "ay", "a·y", "a"),
+        ("abcd", "@4←←←", "a", "1-bcd+", "abcd"),
+        ("", "Hi.Bye", "Hi.Bye", "Hi.·Bye", "Hi."),
+        ("", "a\nb", "a\nb", "a\n·b", "a\n"),
+        ("", "Hi, you", "Hi, you", "Hi, you", ""),
+        ("", "Hi,… ", "Hi, ", "Hi,· ", "Hi,"),
+        ("", "well-known", "well-known", "well-known", ""),
+        ("", "well-…k", "well-k", "well-·k", "well-"),
+        ("", "a@0b", "ba", "a·b", "a"),
+        ("a.b", "@3←←←", "", "2-b+·1-.+·0-a+", "a"),
+        ("a.b", "→→→", "", "0-a+·0-.+·0-b+", "b"),
+    ] {
+        let label = format!("{initial:?} {script:?}");
+        let mut document = TextDocument::new(initial.to_owned());
+        let mut caret = 0;
+        let mut keys = script.chars();
+        while let Some(key) = keys.next() {
+            match key {
+                '←' => {
+                    delete_edit(&mut document, caret - 1..caret, caret, caret - 1);
+                    caret -= 1;
+                }
+                '→' => delete_edit(&mut document, caret..caret + 1, caret, caret),
+                '…' => {
+                    document.history.latest_update_at = Instant::now()
+                        .checked_sub(TEXT_HISTORY_SOFT_DIVIDER_PAUSE + Duration::from_millis(50));
+                }
+                '#' => document.history.latest_update_at = None,
+                '@' => caret = keys.next().unwrap().to_digit(10).unwrap() as usize,
+                typed => {
+                    insert_edit(&mut document, caret, &typed.to_string());
+                    caret += 1;
+                }
+            }
+        }
+        assert_eq!(document.extract_text(), text, "{label}");
+        let entries: Vec<_> = entries.split('·').collect();
+        let first = usize::from(!initial.is_empty());
+        assert_eq!(
+            document.operation_undo_depth(),
+            first + entries.len(),
+            "{label}"
+        );
+        for (index, expected) in entries.into_iter().enumerate() {
+            let edit = &entry_record(&document, first + index).edits[0];
+            let recorded = match edit.deleted_text.as_str() {
+                "" => edit.inserted_text.clone(),
+                deleted => format!("{}-{deleted}+{}", edit.start_char, edit.inserted_text),
+            };
+            assert_eq!(recorded, expected, "{label}: entry {index}");
+        }
+        document.undo_last_operation();
+        assert_eq!(document.extract_text(), undone, "{label}: one undo");
+    }
 }
 
 #[test]
@@ -266,35 +197,6 @@ fn prefer_next_row_flip_does_not_split_a_typing_burst() {
     assert_eq!(document.extract_text(), "ab");
     assert_eq!(document.operation_undo_depth(), 1);
     assert_eq!(history_record(&document).edits[0].inserted_text, "ab");
-}
-
-#[test]
-fn dash_is_a_soft_divider() {
-    let mut document = empty_document!();
-
-    // A continuous burst through the dash stays in one entry.
-    insert_sequence!(&mut document, "well-known");
-    assert_eq!(document.operation_undo_depth(), 1);
-    assert_entry_inserted_text!(&document, 0, "well-known");
-
-    // A burst that ends on a dash, then a pause, seals the entry.
-    let mut other = empty_document!();
-    insert_sequence!(&mut other, "well-");
-    other.history.latest_update_at =
-        Instant::now().checked_sub(TEXT_HISTORY_SOFT_DIVIDER_PAUSE + Duration::from_millis(50));
-    insert_edit(&mut other, 5, "k");
-    assert_eq!(other.operation_undo_depth(), 2);
-}
-
-#[test]
-fn cursor_jump_starts_a_new_undo_entry() {
-    let mut document = TextDocument::new(String::new());
-
-    insert_edit(&mut document, 0, "a");
-    insert_edit_with_cursor(&mut document, 0, "b", 0, 1);
-
-    assert_eq!(document.extract_text(), "ba");
-    assert_eq!(document.operation_undo_depth(), 2);
 }
 
 #[test]
@@ -523,33 +425,6 @@ fn cached_history_byte_usage_tracks_history_mutations() {
 
     restored.clear_operation_history();
     assert_history_byte_usage_consistent(&restored);
-}
-
-#[test]
-fn deleting_across_hard_dividers_starts_new_entries() {
-    // (direction, three single-char deletions as (range, cursor before, cursor after),
-    // deleted text of each resulting entry)
-    let backspace = [(2..3, 3, 2), (1..2, 2, 1), (0..1, 1, 0)];
-    let forward_delete = [(0..1, 0, 0), (0..1, 0, 0), (0..1, 0, 0)];
-    for (direction, deletions, entries) in [
-        ("backspace", backspace, ["b", ".", "a"]),
-        ("forward delete", forward_delete, ["a", ".", "b"]),
-    ] {
-        let mut document = TextDocument::new("a.b".to_owned());
-        for (range, previous, next) in deletions {
-            delete_edit(&mut document, range, previous, next);
-        }
-
-        assert_eq!(document.extract_text(), "", "{direction}");
-        assert_eq!(document.operation_undo_depth(), 4, "{direction}");
-        for (index, deleted) in entries.into_iter().enumerate() {
-            assert_eq!(
-                entry_record(&document, index + 1).edits[0].deleted_text,
-                deleted,
-                "{direction}"
-            );
-        }
-    }
 }
 
 #[test]
