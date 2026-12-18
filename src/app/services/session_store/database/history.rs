@@ -1,6 +1,8 @@
 //! Typed history and logical spans. Derived navigation flags are never stored.
 use super::history_rows::HistoryRows;
-use super::rows::{byte_span, checked_boolean, document_row, group_by_id, signed, unsigned};
+use super::rows::{
+    CheckedRow, byte_span, checked_boolean, document_row, group_by_id, signed, unsigned,
+};
 use super::{Database, error, invalid, quarantine::damaged};
 #[cfg(test)]
 use crate::app::domain::PersistedHistoryEntry;
@@ -344,37 +346,44 @@ fn push_edit_spans(
     Ok(())
 }
 
-fn decode_history_row(r: &turso::Row) -> io::Result<(PieceHistoryEntry, Option<Vec<u8>>)> {
-    let num = |i| unsigned(r.get::<i64>(i).map_err(error)?);
-    let flag = |i| -> io::Result<bool> { checked_boolean(num(i)?, "invalid history boolean") };
-    let selection = |base| -> io::Result<CursorRange> {
-        Ok(CursorRange {
-            primary: CharCursor {
-                index: usize::try_from(num(base)?).map_err(invalid)?,
-                prefer_next_row: flag(base + 1)?,
-            },
-            secondary: CharCursor {
-                index: usize::try_from(num(base + 2)?).map_err(invalid)?,
-                prefer_next_row: flag(base + 3)?,
-            },
-        })
-    };
+pub(super) fn decode_history_row(
+    r: &turso::Row,
+) -> io::Result<(PieceHistoryEntry, Option<Vec<u8>>)> {
+    let mut c = CheckedRow::new(r);
     let entry = PieceHistoryEntry {
-        id: num(0)?,
-        parent_id: num(1)?,
-        edited_at: num(2)?,
-        global_seq: num(3)?,
-        source: super::document_rows::parse_enum(r.get::<String>(4).map_err(error)?)?,
-        summary: r.get(5).map_err(error)?,
+        id: c.unsigned(0),
+        parent_id: c.unsigned(1),
+        edited_at: c.unsigned(2),
+        global_seq: c.unsigned(3),
+        source: c.read(|row| super::document_rows::parse_enum(row.get(4)?)),
+        summary: c.get(5),
         flags: PieceHistoryFlags {
-            replayable: flag(6)?,
+            replayable: history_flag(&mut c, 6),
             undone: false,
         },
-        previous_selection: selection(7)?,
-        next_selection: selection(11)?,
+        previous_selection: read_selection(&mut c, 7),
+        next_selection: read_selection(&mut c, 11),
         edits: PieceHistoryEdits::new(),
     };
-    Ok((entry, r.get::<Option<Vec<u8>>>(15).map_err(error)?))
+    let packed = c.get::<Option<Vec<u8>>>(15);
+    c.finish((entry, packed))
+}
+/// A selection stored as `primary, primary_next, secondary, secondary_next` from `base`.
+fn read_selection(c: &mut CheckedRow, base: usize) -> CursorRange {
+    CursorRange {
+        primary: CharCursor {
+            index: c.read(|row| usize::try_from(row.unsigned(base)?).map_err(invalid)),
+            prefer_next_row: history_flag(c, base + 1),
+        },
+        secondary: CharCursor {
+            index: c.read(|row| usize::try_from(row.unsigned(base + 2)?).map_err(invalid)),
+            prefer_next_row: history_flag(c, base + 3),
+        },
+    }
+}
+/// An unsigned history column that must be 0 or 1.
+fn history_flag(c: &mut CheckedRow, index: usize) -> bool {
+    c.read(|row| checked_boolean(row.unsigned(index)?, "invalid history boolean"))
 }
 impl Database {
     pub(super) async fn prime_history_caches(&mut self, ids: &[String]) -> io::Result<()> {

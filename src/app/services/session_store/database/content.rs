@@ -1,5 +1,5 @@
 //! Reference manifests. Body reads/encoding finish before BEGIN IMMEDIATE.
-use super::{Database, error, invalid, quarantine::damaged};
+use super::{Database, error, invalid, quarantine::damaged, rows::CheckedRow};
 use crate::app::domain::DocumentSnapshot;
 use crate::app::domain::buffer::{PieceBuffer, PieceTreeLite, StorageBlock};
 use crate::app::services::{
@@ -391,44 +391,53 @@ fn invalid_piece_part(
         || hash.as_bytes().as_slice() != digest)
 }
 
+/// Decodes `buffer,position,start_byte,chunk id,digest,byte_len,char_len,
+/// newline_count,is_ascii,ends_with_lf` from `offset`, reading the chunk id
+/// last as before, and only then restores the chunk handle.
 pub(super) fn decode_storage_block(
     r: &turso::Row,
     offset: usize,
     store: &crate::app::services::chunk_store::ChunkStoreHandle,
     owner: u64,
 ) -> io::Result<(i64, StorageBlock)> {
-    let buffer = match r.get::<i64>(offset).map_err(error)? {
-        0 => PieceBuffer::Original,
-        1 => PieceBuffer::Add,
-        _ => return Err(invalid("invalid storage buffer")),
-    };
-    let position = r.get::<i64>(offset + 1).map_err(error)?;
-    let start = usize::try_from(r.get::<i64>(offset + 2).map_err(error)?).map_err(invalid)?;
+    let mut c = CheckedRow::new(r);
+    let add = c.read(|row| match row.get::<i64>(offset)? {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(invalid("invalid storage buffer")),
+    });
+    let position = c.get::<i64>(offset + 1);
+    let start = c.index(offset + 2);
     let metadata = Metadata {
-        digest: r
-            .get::<Vec<u8>>(offset + 4)
-            .map_err(error)?
-            .try_into()
-            .map_err(|_| invalid("invalid chunk digest"))?,
-        byte_len: usize::try_from(r.get::<i64>(offset + 5).map_err(error)?).map_err(invalid)?,
-        char_len: super::document_rows::unsigned(r.get(offset + 6).map_err(error)?)?,
-        newline_count: super::document_rows::unsigned(r.get(offset + 7).map_err(error)?)?,
-        is_ascii: super::document_rows::boolean(r.get::<i64>(offset + 8).map_err(error)?)?,
-        ends_with_lf: super::document_rows::boolean(r.get::<i64>(offset + 9).map_err(error)?)?,
+        digest: c.read(|row| {
+            row.get::<Vec<u8>>(offset + 4)?
+                .try_into()
+                .map_err(|_| invalid("invalid chunk digest"))
+        }),
+        byte_len: c.index(offset + 5),
+        char_len: c.unsigned(offset + 6),
+        newline_count: c.unsigned(offset + 7),
+        is_ascii: c.boolean(offset + 8),
+        ends_with_lf: c.boolean(offset + 9),
+    };
+    let id = c.get::<i64>(offset + 3);
+    let (add, position, start, metadata, id) = c.finish((add, position, start, metadata, id))?;
+    let buffer = if add {
+        PieceBuffer::Add
+    } else {
+        PieceBuffer::Original
+    };
+    let reference = ChunkReference {
+        id,
+        metadata,
+        epoch: store.epoch(),
     };
     Ok((
         position,
         StorageBlock {
             buffer,
             start,
-            chunk: store.restored(
-                ChunkReference {
-                    id: r.get(offset + 3).map_err(error)?,
-                    metadata,
-                    epoch: store.epoch(),
-                },
-                owner,
-            ),
+            chunk: store.restored(reference, owner),
         },
     ))
 }

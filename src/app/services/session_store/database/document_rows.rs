@@ -1,5 +1,5 @@
 //! Typed document metadata. No text bodies or serialized document payloads.
-use super::{Database, error, invalid, rows::MetadataRow};
+use super::{Database, invalid, rows::CheckedRow};
 use crate::app::domain::buffer::BufferTextMetadata;
 use crate::app::domain::{LineEndingCounts, TextFormatMetadata};
 use crate::app::services::session_store::model::SessionBuffer;
@@ -126,40 +126,43 @@ impl DocumentRow {
             markdown: b.markdown,
         })
     }
+    /// Reads the `COLUMNS` in order; the analysis group (28-33) also reads
+    /// `line_count` (22) and `preferred_line_ending` (16).
     pub fn read(row: &turso::Row) -> io::Result<Self> {
-        let checked = MetadataRow(row);
-        Ok(Self {
-            id: row.get(0).map_err(error)?,
-            buffer_id: checked.unsigned(1)?,
-            name: row.get(2).map_err(error)?,
-            path: row.get(3).map_err(error)?,
-            path_key: row.get(4).map_err(error)?,
-            search_text: row.get(5).map_err(error)?,
-            is_dirty: checked.boolean(6)?,
-            text_is_empty: checked.boolean(7)?,
-            has_recorded_edits: checked.boolean(8)?,
-            is_settings_file: checked.boolean(9)?,
-            show_control_chars: checked.boolean(10)?,
-            right_to_left: checked.boolean(11)?,
-            encoding_name: row.get(12).map_err(error)?,
-            has_bom: checked.boolean(13)?,
-            encoding_source: row.get(14).map_err(error)?,
-            line_endings: row.get(15).map_err(error)?,
-            preferred_line_ending: row.get(16).map_err(error)?,
-            lf_count: checked.unsigned(17)?,
-            crlf_count: checked.unsigned(18)?,
-            cr_count: checked.unsigned(19)?,
-            is_ascii_subset: checked.boolean(20)?,
-            has_decoding_warnings: checked.boolean(21)?,
-            line_count: checked.unsigned(22)?,
-            disk_modified_millis: checked.optional_unsigned(23)?,
-            disk_len: checked.optional_unsigned(24)?,
-            disk_content_digest: row.get(25).map_err(error)?,
-            observed_digest: row.get(26).map_err(error)?,
-            observed_missing: checked.boolean(27)?,
-            analysis: read_analysis(row)?,
-            markdown: checked.boolean(34)?,
-        })
+        let mut c = CheckedRow::new(row);
+        let value = Self {
+            id: c.get(0),
+            buffer_id: c.unsigned(1),
+            name: c.get(2),
+            path: c.get(3),
+            path_key: c.get(4),
+            search_text: c.get(5),
+            is_dirty: c.boolean(6),
+            text_is_empty: c.boolean(7),
+            has_recorded_edits: c.boolean(8),
+            is_settings_file: c.boolean(9),
+            show_control_chars: c.boolean(10),
+            right_to_left: c.boolean(11),
+            encoding_name: c.get(12),
+            has_bom: c.boolean(13),
+            encoding_source: c.get(14),
+            line_endings: c.get(15),
+            preferred_line_ending: c.get(16),
+            lf_count: c.unsigned(17),
+            crlf_count: c.unsigned(18),
+            cr_count: c.unsigned(19),
+            is_ascii_subset: c.boolean(20),
+            has_decoding_warnings: c.boolean(21),
+            line_count: c.unsigned(22),
+            disk_modified_millis: c.optional_unsigned(23),
+            disk_len: c.optional_unsigned(24),
+            disk_content_digest: c.get(25),
+            observed_digest: c.get(26),
+            observed_missing: c.boolean(27),
+            analysis: read_analysis(&mut c),
+            markdown: c.boolean(34),
+        };
+        c.finish(value)
     }
     pub fn into_buffer(self) -> io::Result<SessionBuffer> {
         Ok(SessionBuffer {
@@ -239,7 +242,7 @@ impl Database {
         .ok_or_else(|| invalid("workspace references a missing document"))
     }
 }
-pub(super) use super::rows::{boolean, signed, unsigned};
+pub(super) use super::rows::{signed, unsigned};
 pub(super) fn enum_name(value: impl serde::Serialize) -> io::Result<String> {
     match serde_json::to_value(value).map_err(invalid)? {
         serde_json::Value::String(name) => Ok(name),
@@ -258,28 +261,32 @@ fn artifact_flags(metadata: &BufferTextMetadata) -> i64 {
         | (i64::from(a.has_unicode_format_controls) << 3)
         | (i64::from(metadata.has_non_compliant_characters) << 4)
 }
-fn read_analysis(row: &turso::Row) -> io::Result<BufferTextMetadata> {
-    let flags = row.get::<i64>(28).map_err(error)?;
-    if !(0..32).contains(&flags) {
-        return Err(invalid("invalid artifact flags"));
-    }
-    let checked = MetadataRow(row);
-    Ok(BufferTextMetadata {
-        line_count: checked.index(22)?,
-        preferred_line_ending: parse_enum(row.get(16).map_err(error)?)?,
+/// The analysis columns: artifact flags (28) first, then line count (22),
+/// preferred line ending (16) and the control counts (29-33).
+fn read_analysis(c: &mut CheckedRow) -> BufferTextMetadata {
+    let flags = c.read(|row| {
+        let flags = row.get::<i64>(28)?;
+        if !(0..32).contains(&flags) {
+            return Err(invalid("invalid artifact flags"));
+        }
+        Ok(flags)
+    });
+    BufferTextMetadata {
+        line_count: c.index(22),
+        preferred_line_ending: c.read(|row| parse_enum(row.get(16)?)),
         has_non_compliant_characters: flags & 16 != 0,
         artifact_summary: crate::app::domain::TextArtifactSummary {
             has_ansi_sequences: flags & 1 != 0,
             has_carriage_returns: flags & 2 != 0,
             has_backspaces: flags & 4 != 0,
             has_unicode_format_controls: flags & 8 != 0,
-            other_control_count: checked.index(29)?,
-            ansi_sequence_count: checked.optional_index(30)?,
-            backspace_count: checked.optional_index(31)?,
-            unicode_format_control_count: checked.optional_index(32)?,
-            other_control_count_exact: checked.optional_index(33)?,
+            other_control_count: c.index(29),
+            ansi_sequence_count: c.optional_index(30),
+            backspace_count: c.optional_index(31),
+            unicode_format_control_count: c.optional_index(32),
+            other_control_count_exact: c.optional_index(33),
         },
-    })
+    }
 }
 
 impl DocumentRow {

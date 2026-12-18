@@ -3,9 +3,13 @@ use super::{error, invalid, quarantine::damaged};
 use crate::app::domain::buffer::{ByteSpan, PieceBuffer};
 use std::{collections::HashMap, io};
 
+#[derive(Clone, Copy)]
 pub(super) struct MetadataRow<'a>(pub(super) &'a turso::Row);
 
 impl MetadataRow<'_> {
+    pub fn get<T: turso::core::types::FromValue>(&self, index: usize) -> io::Result<T> {
+        self.0.get(index).map_err(error)
+    }
     pub fn unsigned(&self, index: usize) -> io::Result<u64> {
         unsigned(self.0.get(index).map_err(error)?)
     }
@@ -34,6 +38,59 @@ impl MetadataRow<'_> {
     }
     pub fn optional_unsigned(&self, index: usize) -> io::Result<Option<u64>> {
         self.optional(index, unsigned)
+    }
+}
+
+/// Reads a row's columns by explicit index, in the order the decoder lists
+/// them, keeping the first error: once a read fails, later reads are skipped
+/// and return defaults, and `finish` reports that first error. A decoder thus
+/// reports the same error as one `?` per column would.
+pub(super) struct CheckedRow<'a> {
+    row: MetadataRow<'a>,
+    failure: Option<io::Error>,
+}
+
+impl<'a> CheckedRow<'a> {
+    pub fn new(row: &'a turso::Row) -> Self {
+        Self {
+            row: MetadataRow(row),
+            failure: None,
+        }
+    }
+    /// Decodes one value unless an earlier read failed.
+    pub fn read<T: Default>(&mut self, decode: impl FnOnce(MetadataRow<'a>) -> io::Result<T>) -> T {
+        if self.failure.is_some() {
+            return T::default();
+        }
+        decode(self.row).unwrap_or_else(|cause| {
+            self.failure = Some(cause);
+            T::default()
+        })
+    }
+    pub fn get<T: turso::core::types::FromValue + Default>(&mut self, index: usize) -> T {
+        self.read(|row| row.get(index))
+    }
+    pub fn unsigned(&mut self, index: usize) -> u64 {
+        self.read(|row| row.unsigned(index))
+    }
+    pub fn index(&mut self, index: usize) -> usize {
+        self.read(|row| row.index(index))
+    }
+    pub fn boolean(&mut self, index: usize) -> bool {
+        self.read(|row| row.boolean(index))
+    }
+    pub fn optional_unsigned(&mut self, index: usize) -> Option<u64> {
+        self.read(|row| row.optional_unsigned(index))
+    }
+    pub fn optional_index(&mut self, index: usize) -> Option<usize> {
+        self.read(|row| row.optional_index(index))
+    }
+    /// The decoded value, or the first error.
+    pub fn finish<T>(self, value: T) -> io::Result<T> {
+        match self.failure {
+            Some(cause) => Err(cause),
+            None => Ok(value),
+        }
     }
 }
 
@@ -90,4 +147,149 @@ pub(super) fn document_row<T>(
     let id = r.get::<String>(id_column).map_err(error)?;
     let row = decode(r).map_err(|e| damaged(&id, e))?;
     Ok((id, row))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{
+        Database, content::decode_storage_block, document_rows::DocumentRow,
+        history::decode_history_row, test_fixture::database,
+    };
+    use futures_lite::future::block_on;
+    use std::io::{self, ErrorKind};
+
+    /// A valid `documents` row as SQL literals, in `COLUMNS` order.
+    const DOCUMENT: [&str; 35] = [
+        "'a'",
+        "1",
+        "'a'",
+        "NULL",
+        "NULL",
+        "'a'",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "'UTF-8'",
+        "0",
+        "'default'",
+        "'lf'",
+        "'lf'",
+        "0",
+        "0",
+        "0",
+        "1",
+        "0",
+        "1",
+        "NULL",
+        "NULL",
+        "NULL",
+        "NULL",
+        "0",
+        "0",
+        "0",
+        "NULL",
+        "NULL",
+        "NULL",
+        "NULL",
+        "0",
+    ];
+    /// A valid history row: seq through packed_spans.
+    const HISTORY: [&str; 16] = [
+        "1", "0", "0", "1", "'edit'", "'a'", "1", "0", "0", "0", "0", "0", "0", "0", "0", "NULL",
+    ];
+    /// A valid storage block: buffer through ends_with_lf.
+    const BLOCK: [&str; 10] = ["0", "0", "0", "1", "zeroblob(32)", "1", "1", "0", "1", "0"];
+    const RANGE: &str = "too small to fit in target type";
+
+    async fn read<T>(
+        db: &Database,
+        row: &[&str],
+        changes: &[(usize, &'static str)],
+        decode: impl FnMut(&turso::Row) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let mut row = row.to_vec();
+        for &(index, value) in changes {
+            row[index] = value;
+        }
+        let sql = format!("SELECT {}", row.join(","));
+        db.query_collect(&sql, (), decode)
+            .await
+            .map(|mut rows| rows.pop().unwrap())
+    }
+
+    /// Each case corrupts columns and names the reported error: a conversion
+    /// failure from the engine (`None`) or the decoder's own message.
+    fn assert_first_error<T>(result: io::Result<T>, expected: Option<&str>, case: &str) {
+        let Err(cause) = result else {
+            panic!("{case}: decoded a corrupt row");
+        };
+        match expected {
+            None => assert_eq!(cause.kind(), ErrorKind::Other, "{case}: {cause}"),
+            Some(message) => {
+                assert_eq!(cause.kind(), ErrorKind::InvalidData, "{case}: {cause}");
+                assert!(cause.to_string().contains(message), "{case}: {cause}");
+            }
+        }
+    }
+
+    #[test]
+    fn checked_rows_report_the_first_wrong_column_in_each_position_class() {
+        block_on(async {
+            let (_root, db) = database().await;
+            assert!(read(&db, &DOCUMENT, &[], DocumentRow::read).await.is_ok());
+            for (changes, expected) in [
+                (&[(0, "1")][..], None),
+                (&[(3, "1")], None),
+                (&[(1, "-1")], Some(RANGE)),
+                (&[(6, "2")], Some("invalid metadata boolean")),
+                (&[(23, "-1")], Some(RANGE)),
+                (&[(16, "'bogus'")], Some("unknown variant")),
+                (&[(28, "32")], Some("invalid artifact flags")),
+                (&[(30, "-1")], Some(RANGE)),
+                (&[(6, "2"), (1, "-1")], Some(RANGE)),
+                // The analysis group reads its flags before the line ending.
+                (
+                    &[(16, "'bogus'"), (28, "32")],
+                    Some("invalid artifact flags"),
+                ),
+                (&[(34, "2"), (30, "-1")], Some(RANGE)),
+            ] {
+                let result = read(&db, &DOCUMENT, changes, DocumentRow::read).await;
+                assert_first_error(result, expected, &format!("document {changes:?}"));
+            }
+
+            assert!(read(&db, &HISTORY, &[], decode_history_row).await.is_ok());
+            for (changes, expected) in [
+                (&[(5, "1")][..], None),
+                (&[(0, "-1")], Some(RANGE)),
+                (&[(4, "'bogus'")], Some("unknown variant")),
+                (&[(6, "2")], Some("invalid history boolean")),
+                (&[(8, "-1")], Some(RANGE)),
+                (&[(6, "2"), (1, "-1")], Some(RANGE)),
+            ] {
+                let result = read(&db, &HISTORY, changes, decode_history_row).await;
+                assert_first_error(result, expected, &format!("history {changes:?}"));
+            }
+
+            let store = db.chunk_store().unwrap();
+            let block = |r: &turso::Row| decode_storage_block(r, 0, &store, 1);
+            assert!(read(&db, &BLOCK, &[], block).await.is_ok());
+            for (changes, expected) in [
+                (&[(3, "'x'")][..], None),
+                (&[(0, "2")], Some("invalid storage buffer")),
+                (&[(2, "-1")], Some(RANGE)),
+                (&[(4, "zeroblob(31)")], Some("invalid chunk digest")),
+                (&[(8, "2")], Some("invalid metadata boolean")),
+                (&[(9, "2"), (0, "2")], Some("invalid storage buffer")),
+                // The chunk id is read after the metrics.
+                (&[(3, "'x'"), (8, "2")], Some("invalid metadata boolean")),
+            ] {
+                let result = read(&db, &BLOCK, changes, block).await;
+                assert_first_error(result, expected, &format!("block {changes:?}"));
+            }
+        });
+    }
 }
