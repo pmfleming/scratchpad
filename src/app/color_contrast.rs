@@ -228,22 +228,19 @@ mod tests {
     use eframe::egui::Color32;
 
     #[test]
-    fn optimal_text_color_keeps_bright_highlights_readable_without_plain_black() {
-        let background = Color32::from_rgb(255, 243, 109);
-        let text = optimal_text_color(background);
+    fn optimal_text_color_keeps_highlights_readable_without_plain_black_or_white() {
+        for (case, background) in [
+            ("bright highlight", Color32::from_rgb(255, 243, 109)),
+            ("dark highlight", Color32::from_rgb(21, 24, 29)),
+        ] {
+            let text = optimal_text_color(background);
 
-        assert_ne!(text, Color32::BLACK);
-        assert_ne!(text, Color32::WHITE);
-        assert!(contrast_ratio(background, text) >= WCAG_AA_CONTRAST);
-    }
-
-    #[test]
-    fn optimal_text_color_keeps_dark_highlights_readable_without_plain_white() {
-        let background = Color32::from_rgb(21, 24, 29);
-        let text = optimal_text_color(background);
-
-        assert_ne!(text, Color32::BLACK);
-        assert_ne!(text, Color32::WHITE);
-        assert!(contrast_ratio(background, text) >= WCAG_AA_CONTRAST);
+            assert_ne!(text, Color32::BLACK, "{case}");
+            assert_ne!(text, Color32::WHITE, "{case}");
+            assert!(
+                contrast_ratio(background, text) >= WCAG_AA_CONTRAST,
+                "{case}"
+            );
+        }
     }
 }
