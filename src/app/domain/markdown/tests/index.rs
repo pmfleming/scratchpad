@@ -174,10 +174,14 @@ pub(super) fn char_offset_of_line(document: &TextDocument, line: usize) -> usize
 }
 
 pub(super) fn assert_matches_reference(index: &FenceIndex, document: &TextDocument, context: &str) {
-    let text = document.extract_text();
-    let expected = reference_states(&text);
+    assert_matches_states(index, &reference_states(&document.extract_text()), context);
+}
+
+/// [`assert_matches_reference`] against the reference states of the
+/// document's current text, classified once by the caller.
+pub(super) fn assert_matches_states(index: &FenceIndex, expected: &[FenceState], context: &str) {
     let found = states(index, expected.len());
-    for (line, (found, expected)) in found.iter().zip(&expected).enumerate() {
+    for (line, (found, expected)) in found.iter().zip(expected).enumerate() {
         if *found != FenceState::Unknown {
             assert_eq!(found, expected, "{context}: line {line}");
         }

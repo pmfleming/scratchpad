@@ -3,8 +3,10 @@
 //! nothing, and the index still answers exactly as a full rescan would,
 //! whether the edit site moves, scans deliver batches meanwhile, or edits
 //! are undone and redone.
-use super::index::{PIECES, assert_matches_reference, char_offset_of_line, edit};
-use super::support::{metrics_guard, scan};
+use super::index::{
+    PIECES, assert_matches_reference, assert_matches_states, char_offset_of_line, edit,
+};
+use super::support::{metrics_guard, reference_states, scan};
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::fence_index::{STORED_ENTRY_BYTES, take_rewritten_entries};
 use crate::app::domain::markdown::{FenceIndex, FenceIndexStatus};
@@ -68,7 +70,10 @@ fn moving_edit_sites_and_batches_in_flight_match_a_reference() {
                 let undo = at + inserted.chars().count();
                 index.apply_edit(&edit(&mut document, at, undo, ""));
             }
-            assert_matches_reference(&index, &document, &context);
+            // A batch changes the index, not the text: one reference serves
+            // both checks.
+            let expected = reference_states(&document.extract_text());
+            assert_matches_states(&index, &expected, &context);
             if index.needs_scan() {
                 job = Some(index.begin_scan(seed * 1000 + step, document.snapshot()));
             }
@@ -81,7 +86,7 @@ fn moving_edit_sites_and_batches_in_flight_match_a_reference() {
                     job = None;
                 }
             }
-            assert_matches_reference(&index, &document, &context);
+            assert_matches_states(&index, &expected, &context);
             assert_eq!(
                 index.charged_bytes(),
                 index.entry_capacity() * STORED_ENTRY_BYTES,
