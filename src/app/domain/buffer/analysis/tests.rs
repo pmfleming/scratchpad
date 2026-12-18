@@ -1,6 +1,6 @@
 use super::{
-    BufferLength, PieceTreeLite, TextFormatMetadata, display_line_count_from_piece_tree,
-    try_analyze_piece_tree_text,
+    BufferLength, EncodingSource, PieceTreeLite, TextArtifactSummary, TextFormatMetadata,
+    display_line_count_from_piece_tree, try_analyze_piece_tree_text,
 };
 use crate::app::domain::PieceSource;
 
@@ -88,4 +88,60 @@ fn replacement_metadata_matches_materialized_unicode_and_boundary_edits() {
             .is_err()
         );
     }
+}
+
+fn heuristic(text: &str, encoding: &str, decoding_warnings: bool) -> TextFormatMetadata {
+    TextFormatMetadata::detected(
+        text,
+        encoding.to_owned(),
+        false,
+        EncodingSource::Heuristic,
+        decoding_warnings,
+    )
+}
+
+#[test]
+fn encoding_label_names_known_windows_ansi_encoding() {
+    let format = heuristic("plain", "windows-1252", false);
+
+    assert_eq!(format.encoding_label(), "Windows-1252 (ANSI)");
+}
+
+#[test]
+fn format_warning_text_combines_format_warnings() {
+    let format = heuristic("a\r\nb\n", "UTF-8", true);
+
+    assert_eq!(
+        format.format_warning_text(),
+        Some("Mixed line endings detected; Decoding substitutions present".to_owned())
+    );
+}
+
+#[test]
+fn status_text_lists_only_detected_control_kinds() {
+    let mut summary = TextArtifactSummary::default();
+    summary.mark_ansi_sequence();
+    summary.mark_other_control();
+
+    assert_eq!(
+        summary.status_text(),
+        Some("Control characters detected: ANSI, CTL".to_owned())
+    );
+}
+
+#[test]
+fn evidence_delta_preserves_uncertain_previous_evidence() {
+    let mut summary = TextArtifactSummary {
+        has_ansi_sequences: true,
+        ansi_sequence_count: None,
+        ..TextArtifactSummary::default()
+    };
+
+    summary.apply_non_line_ending_evidence_delta(
+        &TextArtifactSummary::default(),
+        &TextArtifactSummary::default(),
+    );
+
+    assert!(summary.has_ansi_sequences);
+    assert!(summary.has_uncertain_non_line_ending_evidence());
 }
