@@ -52,9 +52,7 @@ impl ScratchpadApp {
         result: Result<Box<PreparedText>, String>,
     ) {
         if self
-            .take_pending_action(request_id, PendingActionKind::PrepareText, |action| {
-                matches!(action, PendingBackgroundAction::PrepareText).then_some(())
-            })
+            .take_pending_action(request_id, PendingActionKind::PrepareText)
             .is_none()
         {
             return;

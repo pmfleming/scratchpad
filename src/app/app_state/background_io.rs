@@ -26,11 +26,9 @@ mod queue;
 
 impl ScratchpadApp {
     fn apply_retained_reopened_result(&mut self, request_id: u64, result: RestoredTabResult) {
-        let Some(action) = self.take_pending_action(
-            request_id,
-            PendingActionKind::ReopenRetained,
-            PendingBackgroundAction::into_retained_open,
-        ) else {
+        let Some(PendingBackgroundAction::ReopenRetained(action)) =
+            self.take_pending_action(request_id, PendingActionKind::ReopenRetained)
+        else {
             return;
         };
         if action.expected_epoch != self.state.persistence.session_store.history_epoch() {
@@ -200,22 +198,24 @@ impl ScratchpadApp {
             && self.state.persistence.close_queue.is_empty()
     }
 
-    fn take_pending_action<T>(
+    /// Remove the pending action for `request_id` when it is of the `expected`
+    /// kind; a pending action of another kind is removed and recorded as a mismatch.
+    fn take_pending_action(
         &mut self,
         request_id: u64,
         expected: PendingActionKind,
-        extract: fn(PendingBackgroundAction) -> Option<T>,
-    ) -> Option<T> {
+    ) -> Option<PendingBackgroundAction> {
         let action = self
             .state
             .background_io
             .remove_pending_background_action(request_id)?;
         let actual = action.kind();
-        let extracted = extract(action);
-        if extracted.is_none() {
+        if actual == expected {
+            Some(action)
+        } else {
             record_background_result_mismatch(request_id, expected, Some(actual));
+            None
         }
-        extracted
     }
 
     pub(super) fn apply_background_io_result(&mut self, result: BackgroundIoResult) {
@@ -401,11 +401,9 @@ impl ScratchpadApp {
         digest: Option<String>,
         result: Result<(), String>,
     ) {
-        let Some(action) = self.take_pending_action(
-            request_id,
-            PendingActionKind::SavePath,
-            PendingBackgroundAction::into_save_path,
-        ) else {
+        let Some(PendingBackgroundAction::SavePath(action)) =
+            self.take_pending_action(request_id, PendingActionKind::SavePath)
+        else {
             return;
         };
         FileController::apply_async_save_result(self, action, path, disk_state, digest, result);
@@ -416,11 +414,10 @@ impl ScratchpadApp {
         request_id: u64,
         results: Vec<LoadedPathResult>,
     ) {
-        let Some(action) = self
+        let Some(PendingBackgroundAction::OpenTabs(action)) = self
             .state
             .background_io
             .pending_background_action_mut(request_id)
-            .and_then(PendingBackgroundAction::as_open_tabs_mut)
         else {
             return;
         };
@@ -429,11 +426,10 @@ impl ScratchpadApp {
         for loaded in results {
             FileController::process_open_tab_result(self, &mut summary, loaded);
         }
-        if let Some(action) = self
+        if let Some(PendingBackgroundAction::OpenTabs(action)) = self
             .state
             .background_io
             .pending_background_action_mut(request_id)
-            .and_then(PendingBackgroundAction::as_open_tabs_mut)
         {
             action.accumulator = summary;
         }
@@ -444,11 +440,9 @@ impl ScratchpadApp {
         request_id: u64,
         result: Result<Option<RestoredSession>, String>,
     ) {
-        let Some(action) = self.take_pending_action(
-            request_id,
-            PendingActionKind::StartupRestore,
-            PendingBackgroundAction::into_startup_restore,
-        ) else {
+        let Some(PendingBackgroundAction::StartupRestore(action)) =
+            self.take_pending_action(request_id, PendingActionKind::StartupRestore)
+        else {
             return;
         };
         self.apply_runtime_startup_restore_result(action, result);
@@ -461,11 +455,10 @@ impl ScratchpadApp {
         active_surface: crate::app::services::session_store::SessionActiveSurface,
     ) {
         {
-            let Some(_) = self
+            let Some(PendingBackgroundAction::StartupRestore(_)) = self
                 .state
                 .background_io
                 .pending_background_action_mut(request_id)
-                .and_then(PendingBackgroundAction::as_startup_restore_mut)
             else {
                 return;
             };
@@ -485,11 +478,10 @@ impl ScratchpadApp {
         tab: WorkspaceTab,
     ) {
         let first_streamed_tab = {
-            let Some(action) = self
+            let Some(PendingBackgroundAction::StartupRestore(action)) = self
                 .state
                 .background_io
                 .pending_background_action_mut(request_id)
-                .and_then(PendingBackgroundAction::as_startup_restore_mut)
             else {
                 return;
             };
@@ -522,11 +514,9 @@ impl ScratchpadApp {
         _tab_index: usize,
         result: RestoredTabResult,
     ) {
-        let Some(action) = self.take_pending_action(
-            request_id,
-            PendingActionKind::HydrateSessionTab,
-            PendingBackgroundAction::into_session_hydration,
-        ) else {
+        let Some(PendingBackgroundAction::HydrateSessionTab(action)) =
+            self.take_pending_action(request_id, PendingActionKind::HydrateSessionTab)
+        else {
             return;
         };
         let Some((tab, restore_status)) = self.restored_tab_or_report(result) else {
@@ -543,11 +533,9 @@ impl ScratchpadApp {
     }
 
     fn apply_session_persisted_result(&mut self, request_id: u64, result: Result<(), String>) {
-        let Some(action) = self.take_pending_action(
-            request_id,
-            PendingActionKind::PersistSession,
-            PendingBackgroundAction::into_session_persist,
-        ) else {
+        let Some(PendingBackgroundAction::PersistSession(action)) =
+            self.take_pending_action(request_id, PendingActionKind::PersistSession)
+        else {
             return;
         };
         if action.close.is_some() {
@@ -596,11 +584,9 @@ impl ScratchpadApp {
             String,
         >,
     ) {
-        let Some(_action) = self.take_pending_action(
-            request_id,
-            PendingActionKind::RefreshTextMetadata,
-            PendingBackgroundAction::into_text_metadata,
-        ) else {
+        let Some(PendingBackgroundAction::RefreshTextMetadata(_)) =
+            self.take_pending_action(request_id, PendingActionKind::RefreshTextMetadata)
+        else {
             return;
         };
         if let Ok((_length, _line_count, artifact_summary, format)) = result
@@ -617,11 +603,9 @@ impl ScratchpadApp {
         revision: u64,
         result: Result<Option<bool>, String>,
     ) {
-        let Some(_action) = self.take_pending_action(
-            request_id,
-            PendingActionKind::RefreshEncodingCompliance,
-            PendingBackgroundAction::into_encoding_compliance,
-        ) else {
+        let Some(PendingBackgroundAction::RefreshEncodingCompliance(_)) =
+            self.take_pending_action(request_id, PendingActionKind::RefreshEncodingCompliance)
+        else {
             return;
         };
         // A superseded check (`Ok(None)`) leaves the buffer stale, so the

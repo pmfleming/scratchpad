@@ -162,19 +162,6 @@ pub(crate) enum PendingActionKind {
     RefreshEncodingCompliance,
 }
 
-macro_rules! pending_action_extractors {
-    ($($method:ident, $variant:ident, $ty:ty;)+) => {
-        $(
-            pub(crate) fn $method(self) -> Option<$ty> {
-                match self {
-                    Self::$variant(action) => Some(action),
-                    _ => None,
-                }
-            }
-        )+
-    };
-}
-
 impl PendingBackgroundAction {
     pub(crate) fn kind(&self) -> PendingActionKind {
         match self {
@@ -190,30 +177,6 @@ impl PendingBackgroundAction {
             Self::PersistSession(_) => PendingActionKind::PersistSession,
             Self::RefreshTextMetadata(_) => PendingActionKind::RefreshTextMetadata,
             Self::RefreshEncodingCompliance(_) => PendingActionKind::RefreshEncodingCompliance,
-        }
-    }
-
-    pending_action_extractors! {
-        into_retained_open, ReopenRetained, PendingRetainedOpenAction;
-        into_save_path, SavePath, PendingSavePathAction;
-        into_startup_restore, StartupRestore, PendingStartupRestoreAction;
-        into_session_hydration, HydrateSessionTab, PendingSessionHydrationAction;
-        into_session_persist, PersistSession, PendingSessionPersistAction;
-        into_text_metadata, RefreshTextMetadata, PendingTextMetadataAction;
-        into_encoding_compliance, RefreshEncodingCompliance, PendingEncodingComplianceAction;
-    }
-
-    pub(crate) fn as_open_tabs_mut(&mut self) -> Option<&mut PendingOpenTabsAction> {
-        match self {
-            Self::OpenTabs(action) => Some(action),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn as_startup_restore_mut(&mut self) -> Option<&mut PendingStartupRestoreAction> {
-        match self {
-            Self::StartupRestore(action) => Some(action),
-            _ => None,
         }
     }
 }
