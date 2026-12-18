@@ -340,25 +340,30 @@ async fn read(
                 .await?,
         );
     }
-    let result = async {
-        let mut rows = cached.as_mut().unwrap().query([id]).await?;
-        let row = rows.next().await?.ok_or_else(|| {
-            turso::Error::ConversionFailure("missing immutable text chunk".into())
-        })?;
-        let body = row.get::<Vec<u8>>(0)?;
-        if rows.next().await?.is_some() {
-            return Err(turso::Error::ConversionFailure(
-                "duplicate immutable text chunk".into(),
-            ));
-        }
-        Ok(body)
-    }
-    .await;
+    let result = query_body(cached.as_mut().unwrap(), id).await;
     // Failed queries can retain a cursor or Busy state. Recreate the VM on retry.
     if result.is_err() {
         *cached = None;
     }
-    let body = result?;
+    verified_text(result?, metadata).map(Arc::new)
+}
+/// The one stored body of chunk `id`.
+async fn query_body(statement: &mut turso::Statement, id: i64) -> Result<Vec<u8>, turso::Error> {
+    let mut rows = statement.query([id]).await?;
+    let row = rows
+        .next()
+        .await?
+        .ok_or_else(|| turso::Error::ConversionFailure("missing immutable text chunk".into()))?;
+    let body = row.get::<Vec<u8>>(0)?;
+    if rows.next().await?.is_some() {
+        return Err(turso::Error::ConversionFailure(
+            "duplicate immutable text chunk".into(),
+        ));
+    }
+    Ok(body)
+}
+/// `body` as text, when its digest and every metric match `metadata`.
+fn verified_text(body: Vec<u8>, metadata: &Metadata) -> Result<String, turso::Error> {
     if body.len() != metadata.byte_len || blake3::hash(&body).as_bytes() != &metadata.digest {
         return Err(turso::Error::ConversionFailure(
             "immutable text chunk length/digest mismatch".into(),
@@ -375,5 +380,5 @@ async fn read(
             "immutable text metrics mismatch".into(),
         ));
     }
-    Ok(Arc::new(text))
+    Ok(text)
 }
