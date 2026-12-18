@@ -13,7 +13,8 @@ use crate::app::commands::{
     AppCommand, DialogCommand, EditCommand, SearchCommand, WorkspaceCommand,
 };
 use crate::app::shortcut_tooltips;
-use crate::app::ui::{panel_style, tile_header::TileAction, widget_ids};
+use crate::app::theme;
+use crate::app::ui::{tile_header::TileAction, widget_ids};
 use eframe::egui;
 use egui_phosphor::{
     ARROW_CLOCKWISE, ARROW_COUNTER_CLOCKWISE, ARROW_LINE_UP, ARROWS_COUNTER_CLOCKWISE,
@@ -44,7 +45,7 @@ pub(super) fn attach_editor_context_menu(
         request.view_id,
     );
     egui::Popup::context_menu(tile_response)
-        .style(panel_style::menu_style(
+        .style(theme::menu_style(
             app.state.app_settings.editor_background_color(),
         ))
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -290,7 +291,7 @@ fn split_menu_row(ui: &mut egui::Ui, actions: &mut Vec<TileAction>) {
         ui,
         egui::vec2(EDITOR_CONTEXT_MENU_WIDTH, EDITOR_CONTEXT_ROW_HEIGHT),
     );
-    panel_style::paint_menu_row(ui, rect, Some(ARROWS_SPLIT), "Split", None, true);
+    theme::paint_menu_row(ui, rect, Some(ARROWS_SPLIT), "Split", None, true);
     widget_ids::rect_scope_with_layout(
         ui,
         rect.shrink2(egui::vec2(6.0, 1.0)),
@@ -301,7 +302,7 @@ fn split_menu_row(ui: &mut egui::Ui, actions: &mut Vec<TileAction>) {
             for item in SPLIT_MENU_ITEMS.iter().rev() {
                 let hint = shortcut_tooltip_for_menu_label(ui.ctx(), item.label)
                     .unwrap_or_else(|| item.label.to_owned());
-                if panel_style::icon_button_with_hint(
+                if theme::icon_button_with_hint(
                     ui,
                     ("editor_context.split", item.label),
                     item.icon,

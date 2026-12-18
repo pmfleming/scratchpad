@@ -21,14 +21,7 @@ pub(super) fn render_tab_list_actions(ui: &mut egui::Ui, app: &mut ScratchpadApp
             ui,
             egui::vec2(WIDTH - CARET_WIDTH, ROW_HEIGHT),
         );
-        crate::app::ui::panel_style::paint_menu_row(
-            ui,
-            rect,
-            Some(PUSH_PIN),
-            "Tab list",
-            None,
-            true,
-        );
+        crate::app::theme::paint_menu_row(ui, rect, Some(PUSH_PIN), "Tab list", None, true);
         let mut choice = auto_hide;
         crate::app::ui::widget_ids::rect_scope_with_layout(
             ui,

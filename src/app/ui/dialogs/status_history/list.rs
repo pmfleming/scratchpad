@@ -3,7 +3,7 @@ use super::Actions;
 use super::model::{self, StatusRow};
 use crate::app::app_state::StatusSeverity;
 use crate::app::theme;
-use crate::app::ui::{panel_style, widget_ids};
+use crate::app::ui::widget_ids;
 use eframe::egui;
 
 pub(super) const ROW_HEIGHT: f32 = 44.0;
@@ -72,7 +72,7 @@ pub(super) fn show(ui: &mut egui::Ui, view: &ListView<'_>, actions: &mut Actions
             output.inner_rect.center_top() + egui::vec2(0.0, output.inner_rect.height() * 0.3),
             egui::Align2::CENTER_CENTER,
             view.empty,
-            panel_style::font(ui, TITLE_SIZE),
+            theme::font(ui, TITLE_SIZE),
             theme::text_muted(ui),
         );
     }
@@ -120,7 +120,7 @@ fn list_focus(ui: &egui::Ui, view: &ListView<'_>, rect: egui::Rect) {
         focus.request_focus();
     }
     if focus.has_focus() {
-        panel_style::lock_navigation_focus(ui.ctx(), focus_id());
+        theme::lock_navigation_focus(ui.ctx(), focus_id());
     }
 }
 
@@ -187,14 +187,14 @@ fn show_row(ui: &mut egui::Ui, row: &StatusRow, selected: bool, new_from: u64) -
         );
     }
     let dot = if selected {
-        panel_style::RailDot::Current
+        theme::RailDot::Current
     } else if new {
-        panel_style::RailDot::Filled
+        theme::RailDot::Filled
     } else {
-        panel_style::RailDot::Hollow
+        theme::RailDot::Hollow
     };
-    panel_style::rail(ui, rect, rect.left() + RAIL_X, rect.top() + DOT_Y, dot);
-    panel_style::text(
+    theme::rail(ui, rect, rect.left() + RAIL_X, rect.top() + DOT_Y, dot);
+    theme::text(
         ui,
         egui::Rect::from_min_size(rect.min + egui::vec2(ICON_X, 0.0), egui::vec2(20.0, 25.0)),
         severity_icon(row.severity),
@@ -204,15 +204,15 @@ fn show_row(ui: &mut egui::Ui, row: &StatusRow, selected: bool, new_from: u64) -
     let meta_left = rect.right() - META_WIDTH;
     let mut meta_right = rect.right() - 8.0;
     if new {
-        let width = panel_style::badge_width(ui, "NEW");
+        let width = theme::badge_width(ui, "NEW");
         let tag = egui::Rect::from_center_size(
             egui::pos2(meta_right - width * 0.5, rect.top() + 12.5),
             egui::vec2(width, 15.0),
         );
-        panel_style::badge(ui, tag, "NEW");
+        theme::badge(ui, tag, "NEW");
         meta_right = tag.left() - 6.0;
     }
-    panel_style::text_right(
+    theme::text_right(
         ui,
         egui::Rect::from_min_max(
             egui::pos2(meta_left, rect.top()),
@@ -222,7 +222,7 @@ fn show_row(ui: &mut egui::Ui, row: &StatusRow, selected: bool, new_from: u64) -
         SUBTITLE_SIZE,
         theme::text_muted(ui),
     );
-    panel_style::text(
+    theme::text(
         ui,
         egui::Rect::from_min_max(
             rect.min + egui::vec2(TITLE_X, 2.0),
@@ -232,7 +232,7 @@ fn show_row(ui: &mut egui::Ui, row: &StatusRow, selected: bool, new_from: u64) -
         TITLE_SIZE,
         theme::text_primary(ui),
     );
-    panel_style::text(
+    theme::text(
         ui,
         egui::Rect::from_min_max(
             rect.min + egui::vec2(TITLE_X, 25.0),

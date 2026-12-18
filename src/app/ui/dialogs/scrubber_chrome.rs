@@ -2,7 +2,7 @@
 //! scrubbers.
 use crate::app::{
     theme,
-    ui::{callout, panel_style, widget_ids},
+    ui::{callout, widget_ids},
 };
 use eframe::egui;
 use std::ops::RangeInclusive;
@@ -17,7 +17,7 @@ pub(super) fn show_card(
 ) {
     let screen = ctx.content_rect();
     let width = (screen.width() - 24.0).clamp(160.0, 480.0);
-    let frame = panel_style::window_frame(ctx, fill);
+    let frame = theme::window_frame(ctx, fill);
     widget_ids::area(area_key)
         .accessible_name(name)
         .role(egui::Role::Dialog)
@@ -30,7 +30,7 @@ pub(super) fn show_card(
             (screen.bottom() - 150.0).max(screen.top()),
         ))
         .show(ctx, |ui| {
-            panel_style::apply(ui);
+            theme::apply(ui);
             let inner = frame.show(ui, |ui| {
                 let content_width = (width - 24.0).max(1.0);
                 ui.set_width(content_width);
@@ -67,9 +67,7 @@ pub(super) fn transport<S, T, R>(
         let track_width = (ui.available_width() - 104.0).max(20.0);
         let mut steps = |ui: &mut egui::Ui, state: &mut S, steps: [Step<T>; 2]| {
             for step in steps {
-                if panel_style::icon_button(ui, step.key, step.icon, step.label, step.enabled)
-                    .clicked()
-                {
+                if theme::icon_button(ui, step.key, step.icon, step.label, step.enabled).clicked() {
                     apply(state, step.target);
                 }
             }

@@ -5,7 +5,7 @@ use crate::app::{
     app_state::{ScratchpadApp, SearchStatus, search_state::SEARCH_RESULT_LIMIT_MESSAGE},
     shortcut_tooltips, theme,
     theme::text_muted,
-    ui::panel_style::window,
+    theme::window,
 };
 use eframe::egui;
 

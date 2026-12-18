@@ -2,11 +2,12 @@ use crate::app::chrome::{MenuRow, menu_row_button, with_flat_row_visuals};
 use crate::app::services::settings_store::{TabListPosition, TabOrderDirection, TabOrderMode};
 use crate::app::shortcut_keymap::ShortcutAction;
 use crate::app::shortcut_tooltips;
+use crate::app::theme;
 use crate::app::theme::{
     action_bg, action_hover_bg, border, tab_active_bg, tab_selected_accent, tab_selected_bg,
     text_primary,
 };
-use crate::app::ui::{panel_style, visuals::with_visual_overrides, widget_ids};
+use crate::app::ui::{visuals::with_visual_overrides, widget_ids};
 use eframe::egui;
 use egui_phosphor::{
     ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT, ARROW_UP, CARET_RIGHT, SORT_ASCENDING, SORT_DESCENDING,
@@ -78,7 +79,7 @@ pub(super) fn selectable_menu_button(
         if selected {
             paint_selected_row(ui, response.rect);
         }
-        panel_style::paint_menu_row(ui, response.rect, None, label, None, true);
+        theme::paint_menu_row(ui, response.rect, None, label, None, true);
         response.clicked()
     })
 }
@@ -223,7 +224,7 @@ pub(super) fn submenu_button_sized(
                 .config(
                     egui::containers::menu::MenuConfig::new()
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                        .style(panel_style::menu_style(ui.visuals().window_fill)),
+                        .style(theme::menu_style(ui.visuals().window_fill)),
                 )
                 .ui(ui, |ui| {
                     ui.set_min_width(width);

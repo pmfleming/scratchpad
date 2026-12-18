@@ -136,7 +136,7 @@ fn show_overflow_popup(
 
     let active_drag_sources = tab_drag::active_drag_sources_for_context(ctx);
     let viewport = ctx.content_rect();
-    let frame = crate::app::ui::panel_style::window_frame(
+    let frame = crate::app::theme::window_frame(
         ctx,
         request.app.state.app_settings.editor_background_color(),
     )
@@ -160,7 +160,7 @@ fn show_overflow_popup(
         .pivot(request.pivot)
         .show(ctx, |ui| {
             frame.show(ui, |ui| {
-                crate::app::ui::panel_style::apply(ui);
+                crate::app::theme::apply(ui);
                 // The key hints don't wrap, so size the list to them; otherwise
                 // they widen the frame and leave a gap right of the rows.
                 let popup_width = base_popup_width

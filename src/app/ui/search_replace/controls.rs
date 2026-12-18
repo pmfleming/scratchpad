@@ -2,7 +2,7 @@ use super::state::{SearchStripActions, SearchStripState};
 mod shortcuts;
 use crate::app::app_state::{SearchFocusTarget, SearchStatus};
 use crate::app::services::search::SearchMode;
-use crate::app::ui::panel_style;
+use crate::app::theme;
 use eframe::egui;
 use egui_phosphor as icons;
 use shortcuts::{TextInputKind, consume_search_strip_shortcuts, consume_text_input_keys};
@@ -79,7 +79,7 @@ fn replace_caret(ui: &mut egui::Ui, state: &mut SearchStripState) -> egui::Respo
     } else {
         (icons::CARET_RIGHT, "Show replace")
     };
-    let response = panel_style::icon_button(ui, "search.replace_toggle", icon, label, true);
+    let response = theme::icon_button(ui, "search.replace_toggle", icon, label, true);
     if response.clicked() {
         state.replace_open = !state.replace_open;
     }
@@ -231,7 +231,7 @@ fn recent_menu(
     recent: &[crate::app::app_state::search_state::recent::RecentSearch],
     actions: &mut SearchStripActions,
 ) {
-    let button = panel_style::icon_button_with_hint(
+    let button = theme::icon_button_with_hint(
         ui,
         "search.recent",
         icons::CLOCK_COUNTER_CLOCKWISE,

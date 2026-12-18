@@ -74,7 +74,7 @@ fn attach_tab_context_menu_impl(
 
     let menu_state = TabContextMenuState::new(app, slot_index);
     let menu_style =
-        crate::app::ui::panel_style::menu_style(app.state.app_settings.editor_background_color());
+        crate::app::theme::menu_style(app.state.app_settings.editor_background_color());
     let pending_menu = app
         .state
         .dialogs

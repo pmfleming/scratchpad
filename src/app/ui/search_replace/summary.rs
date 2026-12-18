@@ -6,9 +6,8 @@ use crate::app::{
         ScratchpadApp, SearchFreshness, SearchScopeOrigin, SearchStatus,
         search_state::SEARCH_RESULT_LIMIT_MESSAGE,
     },
-    shortcut_tooltips,
+    shortcut_tooltips, theme,
     theme::text_muted,
-    ui::panel_style,
 };
 use eframe::egui;
 use egui_phosphor as icons;
@@ -104,7 +103,7 @@ fn navigation(
     color: egui::Color32,
 ) {
     let enabled = state.replace_availability.allows_actions();
-    actions.next_requested |= panel_style::icon_button_with_hint(
+    actions.next_requested |= theme::icon_button_with_hint(
         ui,
         "search.next",
         icons::ARROW_DOWN,
@@ -113,7 +112,7 @@ fn navigation(
         enabled,
     )
     .clicked();
-    actions.previous_requested |= panel_style::icon_button_with_hint(
+    actions.previous_requested |= theme::icon_button_with_hint(
         ui,
         "search.previous",
         icons::ARROW_UP,

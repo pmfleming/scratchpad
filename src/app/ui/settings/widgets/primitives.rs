@@ -120,7 +120,7 @@ pub(in crate::app::ui::settings) fn color_button(
     });
     let base = (**ui.style()).clone();
     let fill = ui.visuals().panel_fill;
-    let flat = crate::app::ui::panel_style::menu_style(fill);
+    let flat = crate::app::theme::menu_style(fill);
     egui::Popup::menu(&response)
         .style(egui::style::StyleModifier::new(move |style| {
             *style = base.clone();

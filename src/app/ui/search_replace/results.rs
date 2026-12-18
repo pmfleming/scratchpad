@@ -6,7 +6,7 @@ use crate::app::app_state::{
 };
 use crate::app::fonts::EDITOR_FONT_FAMILY;
 use crate::app::theme;
-use crate::app::ui::{panel_style, widget_ids};
+use crate::app::ui::widget_ids;
 use eframe::egui;
 
 pub(super) const ROW_HEIGHT: f32 = 44.0;
@@ -189,7 +189,7 @@ pub(super) fn show_search_results(
     focus.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListBox, true, "Search results"));
     state.sync_focus(&focus, SearchFocusTarget::Results);
     if focus.has_focus() {
-        panel_style::lock_navigation_focus(ui.ctx(), list_focus_id());
+        theme::lock_navigation_focus(ui.ctx(), list_focus_id());
     }
 }
 
@@ -279,15 +279,15 @@ fn paint_row(
 ) {
     let rect = row.rect;
     let dot = if row.active {
-        panel_style::RailDot::Current
+        theme::RailDot::Current
     } else if !row.replacing || row.included {
-        panel_style::RailDot::Filled
+        theme::RailDot::Filled
     } else {
-        panel_style::RailDot::Hollow
+        theme::RailDot::Hollow
     };
-    panel_style::rail(ui, rect, rect.left() + RAIL_X, rect.top() + DOT_Y, dot);
+    theme::rail(ui, rect, rect.left() + RAIL_X, rect.top() + DOT_Y, dot);
     let title_left = if row.replacing {
-        panel_style::text(
+        theme::text(
             ui,
             egui::Rect::from_min_size(rect.min + egui::vec2(ICON_X, 0.0), egui::vec2(20.0, 25.0)),
             egui_phosphor::SWAP,
@@ -303,7 +303,7 @@ fn paint_row(
         ICON_X
     };
     let meta_left = rect.right() - META_WIDTH;
-    panel_style::text_right(
+    theme::text_right(
         ui,
         egui::Rect::from_min_max(
             egui::pos2(meta_left, rect.top()),
@@ -331,7 +331,7 @@ fn paint_row(
     } else {
         file.to_owned()
     };
-    panel_style::text_end(
+    theme::text_end(
         ui,
         egui::Rect::from_min_max(
             rect.min + egui::vec2(title_left, 22.0),

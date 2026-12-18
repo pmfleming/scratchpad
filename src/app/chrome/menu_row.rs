@@ -1,4 +1,5 @@
-use crate::app::ui::{panel_style, visuals::with_visual_overrides, widget_ids};
+use crate::app::theme;
+use crate::app::ui::{visuals::with_visual_overrides, widget_ids};
 use eframe::egui;
 use std::hash::Hash;
 
@@ -35,7 +36,7 @@ pub fn menu_row_button(
         );
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, row.enabled, row.label));
-        panel_style::paint_menu_row(
+        theme::paint_menu_row(
             ui,
             response.rect,
             row.icon,
@@ -56,5 +57,5 @@ pub fn with_flat_row_visuals<R>(
     ui: &mut egui::Ui,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    with_visual_overrides(ui, panel_style::flat_rows, add_contents)
+    with_visual_overrides(ui, theme::flat_rows, add_contents)
 }

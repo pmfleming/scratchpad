@@ -1,7 +1,8 @@
 use super::model::{menu_keys, shortcut_tooltip_for_menu_label};
 use crate::app::chrome::{MenuRow, menu_row_button, with_flat_row_visuals};
+use crate::app::theme;
 use crate::app::theme::text_primary;
-use crate::app::ui::{panel_style, widget_ids};
+use crate::app::ui::widget_ids;
 use eframe::egui;
 use egui_phosphor::CARET_RIGHT;
 
@@ -57,7 +58,7 @@ pub(super) fn paint_context_menu_row_label(
     enabled: bool,
 ) {
     let keys = menu_keys(ui.ctx(), label);
-    panel_style::paint_menu_row(ui, rect, icon, label, keys.as_deref(), enabled);
+    theme::paint_menu_row(ui, rect, icon, label, keys.as_deref(), enabled);
 }
 
 /// A menu row that opens `add_contents` as a submenu, with a caret at its
@@ -81,7 +82,7 @@ pub(super) fn submenu_row(
                 egui::containers::menu::SubMenuButton::from_button(button)
                     .config(
                         egui::containers::menu::MenuConfig::new()
-                            .style(panel_style::menu_style(ui.visuals().window_fill)),
+                            .style(theme::menu_style(ui.visuals().window_fill)),
                     )
                     .ui(ui, |ui| {
                         add_contents(ui);

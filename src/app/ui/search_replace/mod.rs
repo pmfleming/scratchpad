@@ -10,7 +10,9 @@ use crate::app::app_state::{
     ScratchpadApp, SearchFocusTarget, search_runtime, search_state::SearchState,
 };
 use crate::app::commands::{AppCommand, EditCommand, SearchCommand};
-use crate::app::ui::{panel_style, panel_style::window, widget_ids};
+use crate::app::theme;
+use crate::app::theme::window;
+use crate::app::ui::widget_ids;
 use eframe::egui;
 use state::{SearchStripActions, SearchStripState};
 
@@ -29,7 +31,7 @@ pub(crate) fn show_search_strip(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
     let ctx = ui.ctx().clone();
     let layer = widget_ids::area_layer_id(egui::Order::Foreground, "search_window");
     let outside = window::OutsideClick::before_show(&ctx, app, layer);
-    let frame = panel_style::window_frame(&ctx, app.state.app_settings.editor_background_color());
+    let frame = theme::window_frame(&ctx, app.state.app_settings.editor_background_color());
     // Window sizes include the frame, so add its margin to the header content width.
     let min_size = egui::vec2(
         header::WIDTH.get(&ctx) + frame.total_margin().sum().x,

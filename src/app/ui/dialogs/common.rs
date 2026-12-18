@@ -1,7 +1,7 @@
 //! The centred confirm panel shared by file prompts, in History's panel style:
 //! a title, the file line, optional content, then key hints and the actions.
 use crate::app::theme;
-use crate::app::ui::{callout, panel_style, settings, widget_ids};
+use crate::app::ui::{callout, settings, widget_ids};
 use eframe::egui;
 
 const HINT_SIZE: f32 = 11.0;
@@ -59,7 +59,7 @@ pub(super) fn show_confirm<T: Copy>(
     header: impl FnOnce(&mut egui::Ui),
     body: impl FnOnce(&mut egui::Ui),
 ) -> Option<T> {
-    let frame = panel_style::window_frame(ctx, fill);
+    let frame = theme::window_frame(ctx, fill);
     let layer = widget_ids::area_layer_id(egui::Order::Foreground, confirm.id);
     let mut chosen = None;
     let response = egui::Window::new(confirm.title)
@@ -76,7 +76,7 @@ pub(super) fn show_confirm<T: Copy>(
                 ui.set_width(confirm.width);
                 settings::apply_dialog_typography(ui);
                 callout::apply_spacing(ui);
-                panel_style::apply(ui);
+                theme::apply(ui);
                 ui.visuals_mut().panel_fill = frame.fill;
                 ui.horizontal(|ui| {
                     ui.label(
@@ -117,7 +117,7 @@ pub(super) fn show_confirm<T: Copy>(
 
 fn path_line(ui: &mut egui::Ui, path: &str) {
     let rect = widget_ids::allocate_exact_rect(ui, egui::vec2(ui.available_width(), 18.0));
-    panel_style::text_end(ui, rect, path, PATH_SIZE, theme::text_muted(ui));
+    theme::text_end(ui, rect, path, PATH_SIZE, theme::text_muted(ui));
     let response = widget_ids::interact(
         ui,
         rect,
@@ -132,8 +132,7 @@ fn path_line(ui: &mut egui::Ui, path: &str) {
 fn action_button<T>(ui: &mut egui::Ui, choice: &Choice<T>) -> egui::Response {
     let text = egui::RichText::new(&choice.label);
     let button = if choice.accent {
-        egui::Button::new(text.color(panel_style::on_accent(ui)))
-            .fill(theme::tab_selected_accent(ui))
+        egui::Button::new(text.color(theme::on_accent(ui))).fill(theme::tab_selected_accent(ui))
     } else if choice.quiet {
         egui::Button::new(text).frame(false)
     } else {

@@ -4,11 +4,12 @@ use crate::app::commands::{AppCommand, FileCommand};
 use crate::app::domain::EncodingSource;
 use crate::app::services::file_service::{COMMON_TEXT_ENCODINGS, EncodingOption, FileService};
 use crate::app::theme;
-use crate::app::ui::{panel_style, panel_style::window, widget_ids};
+use crate::app::theme::window;
+use crate::app::ui::widget_ids;
 use eframe::egui;
 
 const ENCODING_PANEL_WIDTH: f32 = 400.0;
-const ROW_HEIGHT: f32 = panel_style::ROW_HEIGHT;
+const ROW_HEIGHT: f32 = theme::ROW_HEIGHT;
 const LIST_MAX_HEIGHT: f32 = 12.0 * ROW_HEIGHT;
 const NOTE_SIZE: f32 = 12.0;
 const HINT_SIZE: f32 = 11.0;
@@ -87,7 +88,7 @@ pub(crate) fn show_encoding_window(ctx: &egui::Context, app: &mut ScratchpadApp)
     let mut actions = Actions::default();
     let layer = widget_ids::area_layer_id(egui::Order::Foreground, "encoding_window");
     let outside = window::OutsideClick::before_show(ctx, app, layer);
-    let frame = panel_style::window_frame(ctx, app.state.app_settings.editor_background_color());
+    let frame = theme::window_frame(ctx, app.state.app_settings.editor_background_color());
     let outer_width = ENCODING_PANEL_WIDTH + frame.total_margin().sum().x;
     let response = egui::Window::new("Encoding")
         .id(layer.id)
@@ -147,7 +148,7 @@ fn file_line(ui: &mut egui::Ui, facts: &FileFacts) {
     };
     let text = format!("{} · {} ({source})", facts.name, facts.label);
     let rect = widget_ids::allocate_exact_rect(ui, egui::vec2(ui.available_width(), 18.0));
-    panel_style::text_end(ui, rect, &text, NOTE_SIZE, theme::text_muted(ui));
+    theme::text_end(ui, rect, &text, NOTE_SIZE, theme::text_muted(ui));
     let response = widget_ids::interact(
         ui,
         rect,
@@ -212,7 +213,7 @@ fn list(ui: &mut egui::Ui, app: &mut ScratchpadApp, facts: &FileFacts, actions: 
         focus.request_focus();
     }
     if focus.has_focus() {
-        panel_style::lock_navigation_focus(ui.ctx(), list_focus_id());
+        theme::lock_navigation_focus(ui.ctx(), list_focus_id());
     }
 }
 
@@ -279,16 +280,16 @@ fn row(
     let inner = rect.shrink2(egui::vec2(10.0, 0.0));
     let mut right = inner.right();
     if current {
-        let width = panel_style::badge_width(ui, CURRENT);
+        let width = theme::badge_width(ui, CURRENT);
         let tag = egui::Rect::from_center_size(
             egui::pos2(right - width * 0.5, inner.center().y),
             egui::vec2(width, 17.0),
         );
-        panel_style::badge(ui, tag, CURRENT);
+        theme::badge(ui, tag, CURRENT);
         right = tag.left() - 8.0;
     }
     let region_width = 140.0_f32.min((right - inner.left()) * 0.5);
-    panel_style::text_right(
+    theme::text_right(
         ui,
         egui::Rect::from_min_max(
             egui::pos2(right - region_width, inner.top()),
@@ -298,7 +299,7 @@ fn row(
         HINT_SIZE,
         theme::text_muted(ui),
     );
-    panel_style::text(
+    theme::text(
         ui,
         egui::Rect::from_min_max(
             inner.min,

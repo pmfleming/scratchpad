@@ -2,7 +2,7 @@
 use super::state::{SearchStripActions, SearchStripState};
 use crate::app::app_state::SearchScope;
 use crate::app::shortcut_tooltips;
-use crate::app::ui::panel_style::window;
+use crate::app::theme::window;
 use eframe::egui;
 
 /// The narrowest window content that shows the title and every scope on one row.

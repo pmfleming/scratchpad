@@ -1,7 +1,7 @@
 //! The selected message in full, with copy, measured like Search's footer.
 use super::Actions;
 use super::model::{self, StatusRow};
-use crate::app::{theme, ui::panel_style::window};
+use crate::app::{theme, theme::window};
 use eframe::egui;
 
 const TEXT_SIZE: f32 = 13.0;

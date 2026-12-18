@@ -16,7 +16,7 @@ use crate::app::{
         view::{MAX_ZOOM_FACTOR, MIN_ZOOM_FACTOR},
     },
     theme,
-    ui::{panel_style, widget_ids},
+    ui::widget_ids,
 };
 use eframe::egui;
 use egui_phosphor as icons;
@@ -112,7 +112,7 @@ pub(crate) fn show(ctx: &egui::Context, app: &mut ScratchpadApp) {
         ctx.request_repaint();
     }
     if ctx.memory(|m| m.has_focus(focus_id())) {
-        panel_style::lock_navigation_focus(ctx, focus_id());
+        theme::lock_navigation_focus(ctx, focus_id());
     }
 }
 
@@ -121,7 +121,7 @@ fn header(ui: &mut egui::Ui, factor: f32) -> bool {
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new("Zoom").size(14.0).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let reset = panel_style::icon_button(
+            let reset = theme::icon_button(
                 ui,
                 "reset",
                 icons::ARROW_COUNTER_CLOCKWISE,
@@ -135,13 +135,13 @@ fn header(ui: &mut egui::Ui, factor: f32) -> bool {
                 .painter()
                 .layout_no_wrap(
                     percent.clone(),
-                    panel_style::font(ui, 13.0),
+                    theme::font(ui, 13.0),
                     theme::text_primary(ui),
                 )
                 .size()
                 .x;
             let rect = widget_ids::allocate_exact_rect(ui, egui::vec2(width, 20.0));
-            panel_style::text(ui, rect, &percent, 13.0, theme::text_primary(ui));
+            theme::text(ui, rect, &percent, 13.0, theme::text_primary(ui));
             reset
         })
         .inner
