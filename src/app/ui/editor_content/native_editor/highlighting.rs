@@ -381,52 +381,6 @@ fn search_highlight_kind(search_highlights: &SearchHighlightState, index: usize)
     }
 }
 
-#[cfg(test)]
-fn highlight_kind_for_segment(
-    highlights: &[TextHighlightRange],
-    segment_start: usize,
-) -> Option<HighlightKind> {
-    let mut best: Option<HighlightKind> = None;
-    for highlight in highlights {
-        if !highlight.range.contains(&segment_start) {
-            continue;
-        }
-        match promote_highlight_kind(best, highlight.kind) {
-            HighlightPromotion::Done(kind) => return Some(kind),
-            HighlightPromotion::Continue(kind) => best = kind,
-        }
-    }
-    best
-}
-
-#[cfg(test)]
-enum HighlightPromotion {
-    Done(HighlightKind),
-    Continue(Option<HighlightKind>),
-}
-
-#[cfg(test)]
-fn promote_highlight_kind(
-    current: Option<HighlightKind>,
-    candidate: HighlightKind,
-) -> HighlightPromotion {
-    match candidate {
-        HighlightKind::Selection => HighlightPromotion::Done(HighlightKind::Selection),
-        HighlightKind::SearchActive => {
-            HighlightPromotion::Continue(Some(HighlightKind::SearchActive))
-        }
-        HighlightKind::SearchPassive if matches!(current, None | Some(HighlightKind::Heading)) => {
-            HighlightPromotion::Continue(Some(HighlightKind::SearchPassive))
-        }
-        HighlightKind::Heading if current.is_none() => {
-            HighlightPromotion::Continue(Some(HighlightKind::Heading))
-        }
-        HighlightKind::SearchPassive | HighlightKind::Heading => {
-            HighlightPromotion::Continue(current)
-        }
-    }
-}
-
 fn append_job_segment(
     job: &mut egui::text::LayoutJob,
     text: &str,
@@ -484,10 +438,52 @@ impl CharByteMap {
 
 #[cfg(test)]
 mod sweep_tests {
-    use super::{
-        CharByteMap, HighlightKind, TextHighlightRange, highlight_kind_for_segment,
-        visit_highlight_segments,
-    };
+    use super::{CharByteMap, HighlightKind, TextHighlightRange, visit_highlight_segments};
+
+    fn highlight_kind_for_segment(
+        highlights: &[TextHighlightRange],
+        segment_start: usize,
+    ) -> Option<HighlightKind> {
+        let mut best: Option<HighlightKind> = None;
+        for highlight in highlights {
+            if !highlight.range.contains(&segment_start) {
+                continue;
+            }
+            match promote_highlight_kind(best, highlight.kind) {
+                HighlightPromotion::Done(kind) => return Some(kind),
+                HighlightPromotion::Continue(kind) => best = kind,
+            }
+        }
+        best
+    }
+
+    enum HighlightPromotion {
+        Done(HighlightKind),
+        Continue(Option<HighlightKind>),
+    }
+
+    fn promote_highlight_kind(
+        current: Option<HighlightKind>,
+        candidate: HighlightKind,
+    ) -> HighlightPromotion {
+        match candidate {
+            HighlightKind::Selection => HighlightPromotion::Done(HighlightKind::Selection),
+            HighlightKind::SearchActive => {
+                HighlightPromotion::Continue(Some(HighlightKind::SearchActive))
+            }
+            HighlightKind::SearchPassive
+                if matches!(current, None | Some(HighlightKind::Heading)) =>
+            {
+                HighlightPromotion::Continue(Some(HighlightKind::SearchPassive))
+            }
+            HighlightKind::Heading if current.is_none() => {
+                HighlightPromotion::Continue(Some(HighlightKind::Heading))
+            }
+            HighlightKind::SearchPassive | HighlightKind::Heading => {
+                HighlightPromotion::Continue(current)
+            }
+        }
+    }
 
     #[test]
     fn sweep_matches_priority_for_overlapping_unsorted_ranges() {
