@@ -181,7 +181,6 @@ impl FileController {
     pub(super) fn handle_external_paths<F>(
         app: &mut ScratchpadApp,
         paths: Vec<PathBuf>,
-        _log_prefix: &str,
         open_action: F,
     ) where
         F: FnOnce(&mut ScratchpadApp, Vec<PathBuf>),

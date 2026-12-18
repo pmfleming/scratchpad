@@ -28,27 +28,6 @@ const LARGE_FILE_FIRST_VISIBLE_BYTES: usize = 192 * 1024;
 #[cfg(test)]
 const LARGE_FILE_FIRST_VISIBLE_BYTES: usize = 8;
 
-macro_rules! external_open_methods {
-    ($($vis:vis fn $name:ident => ($log_prefix:literal, $open_action:path);)+) => {
-        $(
-            $vis fn $name(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
-                Self::handle_external_paths(app, paths, $log_prefix, $open_action);
-            }
-        )+
-    };
-}
-
-macro_rules! blocking_open_methods {
-    ($($vis:vis fn $name:ident => $open_action:path;)+) => {
-        $(
-            $vis fn $name(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
-                $open_action(app, paths);
-                app.wait_for_background_io_idle();
-            }
-        )+
-    };
-}
-
 pub(crate) enum OpenPathOutcome {
     Opened { artifact_warning: Option<String> },
     AlreadyOpen,
@@ -110,38 +89,34 @@ impl FileController {
         );
     }
 
-    external_open_methods! {
-        pub fn open_paths_async => (
-            "Background open requested for",
-            Self::open_selected_paths_async
+    pub fn open_paths_async(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
+        Self::handle_external_paths(app, paths, Self::open_selected_paths_async);
+    }
+
+    pub fn open_external_paths(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
+        Self::handle_external_paths(app, paths, Self::open_selected_paths_background_blocking);
+    }
+
+    pub fn open_external_paths_async(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
+        Self::handle_external_paths(app, paths, Self::open_selected_paths_async);
+    }
+
+    pub fn open_external_paths_here(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
+        Self::handle_external_paths(
+            app,
+            paths,
+            Self::open_selected_paths_here_background_blocking,
         );
-        pub fn open_external_paths => (
-            "Startup open requested for",
-            Self::open_selected_paths_background_blocking
-        );
-        pub fn open_external_paths_async => (
-            "Background open requested for",
-            Self::open_selected_paths_async
-        );
-        pub fn open_external_paths_here => (
-            "Startup workspace-open requested for",
-            Self::open_selected_paths_here_background_blocking
-        );
-        pub fn open_external_paths_here_async => (
-            "Background workspace-open requested for",
-            Self::open_selected_paths_here_async
-        );
+    }
+
+    pub fn open_external_paths_here_async(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
+        Self::handle_external_paths(app, paths, Self::open_selected_paths_here_async);
     }
 
     /// Blocking open used by tests that need the files installed on return.
     #[cfg(test)]
     pub(crate) fn open_paths(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
-        Self::handle_external_paths(
-            app,
-            paths,
-            "Open requested for",
-            Self::open_selected_paths_background_blocking,
-        );
+        Self::handle_external_paths(app, paths, Self::open_selected_paths_background_blocking);
     }
 
     pub fn open_external_paths_into_tab(
@@ -201,9 +176,17 @@ impl FileController {
         open_paths(app, paths);
     }
 
-    blocking_open_methods! {
-        fn open_selected_paths_background_blocking => Self::open_selected_paths_async;
-        pub(super) fn open_selected_paths_here_background_blocking => Self::open_selected_paths_here_async;
+    fn open_selected_paths_background_blocking(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
+        Self::open_selected_paths_async(app, paths);
+        app.wait_for_background_io_idle();
+    }
+
+    pub(super) fn open_selected_paths_here_background_blocking(
+        app: &mut ScratchpadApp,
+        paths: Vec<PathBuf>,
+    ) {
+        Self::open_selected_paths_here_async(app, paths);
+        app.wait_for_background_io_idle();
     }
 
     pub(super) fn open_selected_paths_async(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
