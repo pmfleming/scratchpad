@@ -36,17 +36,18 @@ impl Database {
                     LEFT JOIN totals ON totals.temp_id=d.document_id)
              FROM archives",
             (),
-            |row| Ok(StoredUsage {
-                session_metadata: row.get::<i64>(0).map_err(error)? as u64,
-                undo: row.get::<i64>(1).map_err(error)? as u64,
-                archive_metadata: row.get::<i64>(2).map_err(error)? as u64,
-                archives: row.get::<i64>(4).map_err(error)? as usize,
-                archive_referenced_bytes: row.get::<i64>(6).map_err(error)? as u64,
-                ..StoredUsage::default()
-            }),
+            read_usage,
         ).await?.pop().ok_or_else(|| super::invalid("missing usage result"))?;
         usage.reusable_pages = self.integer("PRAGMA freelist_count").await? as u64
             * self.integer("PRAGMA page_size").await? as u64;
+        self.add_chunk_totals(&mut usage).await?;
+        usage.live_text += self
+            .integer("SELECT coalesce(sum(length(body)),0) FROM document_tail")
+            .await? as u64;
+        Ok(usage)
+    }
+    /// Adds referenced chunk bytes to live text and the rest to unreferenced text.
+    async fn add_chunk_totals(&self, usage: &mut StoredUsage) -> io::Result<()> {
         // Deduplicate roots before joining so shared chunks count once. Return
         // four aggregates instead of sending every blob through the worker.
         for (kind, bytes) in self
@@ -70,9 +71,18 @@ impl Database {
                 _ => usage.unreferenced_text = bytes,
             }
         }
-        usage.live_text += self
-            .integer("SELECT coalesce(sum(length(body)),0) FROM document_tail")
-            .await? as u64;
-        Ok(usage)
+        Ok(())
     }
+}
+
+/// The aggregate usage row; text totals are added separately.
+fn read_usage(row: &turso::Row) -> io::Result<StoredUsage> {
+    Ok(StoredUsage {
+        session_metadata: row.get::<i64>(0).map_err(error)? as u64,
+        undo: row.get::<i64>(1).map_err(error)? as u64,
+        archive_metadata: row.get::<i64>(2).map_err(error)? as u64,
+        archives: row.get::<i64>(4).map_err(error)? as usize,
+        archive_referenced_bytes: row.get::<i64>(6).map_err(error)? as u64,
+        ..StoredUsage::default()
+    })
 }

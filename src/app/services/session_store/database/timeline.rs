@@ -32,11 +32,7 @@ impl Database {
              AND h.global_seq<=?1 AND (?7=1 OR h.global_seq<?1 OR (h.global_seq=?1 AND (h.temp_id<?2 OR (h.temp_id=?2 AND h.seq<?3))))
              ORDER BY h.global_seq DESC,h.temp_id DESC,h.seq DESC LIMIT ?6",
             params![sequence,cursor.document.as_str(),node,loaded,search.to_lowercase(),(TIMELINE_PAGE_SIZE+1) as i64,i64::from(first)],
-            |row| {
-                let source: String = row.get(4).map_err(error)?;
-                let source = serde_json::from_value(serde_json::Value::String(source)).map_err(invalid)?;
-                Ok(TimelineRow {cursor:TimelineCursor {sequence:row.get::<i64>(0).map_err(error)? as u64,document:row.get(1).map_err(error)?,node:row.get::<i64>(2).map_err(error)? as u64},timestamp:row.get::<i64>(3).map_err(error)? as u64,kind:TimelineKind::Edit(source),summary:row.get(5).map_err(error)?,name:row.get(6).map_err(error)?,path:row.get::<Option<String>>(7).map_err(error)?.as_deref().map(crate::app::path_identity::encoding::decode).transpose()?.map(|p| p.to_string_lossy().into_owned()),preview:None})
-            },
+            edit_row,
         ).await?;
         // The engine's UNION plan sorts every full source. Limit each source
         // independently, then merge at most a few pages of metadata here.
@@ -50,6 +46,11 @@ impl Database {
                 activity_row,
             ).await?);
         }
+        self.finish_page(rows).await
+    }
+    /// The newest page of the merged rows, with previews, and the cursor of
+    /// the next older page when there is one.
+    async fn finish_page(&self, mut rows: Vec<TimelineRow>) -> io::Result<TimelinePage> {
         rows.sort_by(|a, b| b.cursor.cmp(&a.cursor));
         let more = rows.len() > TIMELINE_PAGE_SIZE;
         let mut rows: Vec<_> = rows.into_iter().take(TIMELINE_PAGE_SIZE).collect();
@@ -61,6 +62,31 @@ impl Database {
             .flatten();
         Ok(TimelinePage { rows, older })
     }
+}
+
+/// A timeline row for a recorded edit.
+fn edit_row(row: &turso::Row) -> io::Result<TimelineRow> {
+    let source: String = row.get(4).map_err(error)?;
+    let source = serde_json::from_value(serde_json::Value::String(source)).map_err(invalid)?;
+    Ok(TimelineRow {
+        cursor: TimelineCursor {
+            sequence: row.get::<i64>(0).map_err(error)? as u64,
+            document: row.get(1).map_err(error)?,
+            node: row.get::<i64>(2).map_err(error)? as u64,
+        },
+        timestamp: row.get::<i64>(3).map_err(error)? as u64,
+        kind: TimelineKind::Edit(source),
+        summary: row.get(5).map_err(error)?,
+        name: row.get(6).map_err(error)?,
+        path: row
+            .get::<Option<String>>(7)
+            .map_err(error)?
+            .as_deref()
+            .map(crate::app::path_identity::encoding::decode)
+            .transpose()?
+            .map(|p| p.to_string_lossy().into_owned()),
+        preview: None,
+    })
 }
 
 /// A timeline row for a recorded activity or replace-all operation.
