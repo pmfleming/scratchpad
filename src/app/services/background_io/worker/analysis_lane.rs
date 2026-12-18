@@ -9,7 +9,7 @@ use crate::app::services::background_io::types::{
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
+use std::sync::mpsc::{Receiver, RecvError, RecvTimeoutError, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -45,31 +45,37 @@ fn run_analysis_lane(
 ) {
     let mut scans = FenceScans::default();
     let mut send = |result| result_tx.send(result).is_ok();
-    loop {
-        let request = if scans.is_empty() {
-            match request_rx.recv() {
-                Ok(request) => Some(request),
-                Err(_) => return,
-            }
-        } else if scans.throttled() {
-            match request_rx.recv_timeout(THROTTLED_WAIT) {
-                Ok(request) => Some(request),
-                Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => return,
-            }
-        } else {
-            match request_rx.try_recv() {
-                Ok(request) => Some(request),
-                Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => return,
-            }
-        };
+    while let Ok(request) = receive(&request_rx, &scans) {
         if request.is_some() {
             lane_depths.decrement(BackgroundIoLane::Analysis);
         }
         if !turn(request, &mut scans, &mut send) {
             return;
         }
+    }
+}
+
+/// The next request, if one waits: with no scan the lane blocks for one,
+/// while scans are throttled it waits [`THROTTLED_WAIT`], otherwise it only
+/// looks. An error once every sender is gone.
+fn receive(
+    request_rx: &Receiver<BackgroundIoRequest>,
+    scans: &FenceScans,
+) -> Result<Option<BackgroundIoRequest>, RecvError> {
+    if scans.is_empty() {
+        return request_rx.recv().map(Some);
+    }
+    if scans.throttled() {
+        return match request_rx.recv_timeout(THROTTLED_WAIT) {
+            Ok(request) => Ok(Some(request)),
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+            Err(RecvTimeoutError::Disconnected) => Err(RecvError),
+        };
+    }
+    match request_rx.try_recv() {
+        Ok(request) => Ok(Some(request)),
+        Err(TryRecvError::Empty) => Ok(None),
+        Err(TryRecvError::Disconnected) => Err(RecvError),
     }
 }
 
