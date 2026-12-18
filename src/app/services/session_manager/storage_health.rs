@@ -157,30 +157,49 @@ fn count_ram_and_attention(
         .sum::<usize>();
     let mut new_refusal = std::mem::take(&mut persistence.storage.new_refusal);
     for tab in app.tab_manager.tabs.as_mut_slice() {
-        for buffer in tab.buffers_mut() {
-            if let Some(store) = store {
-                let _ = buffer.document_mut().bind_store(store.clone());
-            }
-            tails = tails.saturating_add(buffer.document().piece_tree().ram_tail_bytes());
-            if let Some(cause) = buffer.storage_refusal.take() {
-                new_refusal = true;
-                persistence.storage.refusal =
-                    Some((Some((buffer.id, buffer.storage_revision())), cause));
-            }
-            buffer.update_storage_attention(kind != HEALTHY);
-        }
-        for view in tab.layout.views() {
-            let deferred = view.deferred_editor_events.iter().map(deferred_text_bytes);
-            tails = tails.saturating_add(deferred.sum());
-        }
+        let refusal = &mut persistence.storage.refusal;
+        let (bytes, refused) = count_tab(tab, store, kind != HEALTHY, refusal);
+        tails = tails.saturating_add(bytes);
+        new_refusal |= refused;
     }
-    if let Some((owner, _)) = &persistence.storage.refusal {
-        let unchanged = refusal_owner_unchanged(app.tab_manager.tabs.as_slice(), owner.as_ref());
-        if !unchanged || kind == HEALTHY || (kind != previous && !new_refusal) {
-            app.state.persistence.storage.refusal = None;
-        }
+    let tabs = app.tab_manager.tabs.as_slice();
+    let refusal = &mut persistence.storage.refusal;
+    if refusal.as_ref().is_some_and(|(owner, _)| {
+        !refusal_owner_unchanged(tabs, owner.as_ref())
+            || kind == HEALTHY
+            || (kind != previous && !new_refusal)
+    }) {
+        *refusal = None;
     }
     tails
+}
+
+/// One tab's share of [`count_ram_and_attention`]: its RAM-only bytes,
+/// including deferred editor input, and whether a buffer raised a refusal
+/// (the last one raised is kept in `refusal`).
+fn count_tab(
+    tab: &mut WorkspaceTab,
+    store: Option<&ChunkStoreHandle>,
+    attention: bool,
+    refusal: &mut Option<Refusal>,
+) -> (usize, bool) {
+    let (mut tails, mut refused) = (0usize, false);
+    for buffer in tab.buffers_mut() {
+        if let Some(store) = store {
+            let _ = buffer.document_mut().bind_store(store.clone());
+        }
+        tails = tails.saturating_add(buffer.document().piece_tree().ram_tail_bytes());
+        if let Some(cause) = buffer.storage_refusal.take() {
+            refused = true;
+            *refusal = Some((Some((buffer.id, buffer.storage_revision())), cause));
+        }
+        buffer.update_storage_attention(attention);
+    }
+    for view in tab.layout.views() {
+        let deferred = view.deferred_editor_events.iter().map(deferred_text_bytes);
+        tails = tails.saturating_add(deferred.sum());
+    }
+    (tails, refused)
 }
 
 fn deferred_text_bytes(event: &Event) -> usize {
