@@ -149,13 +149,6 @@ pub(crate) fn set_search_whole_word(app: &mut ScratchpadApp, enabled: bool) {
     }
 }
 
-pub(crate) fn focus_search_result_file_at(app: &mut ScratchpadApp, index: usize) -> bool {
-    let Some(search_match) = app.state.search_state.results.matches.get(index).cloned() else {
-        return false;
-    };
-    focus_search_match(app, search_match)
-}
-
 pub(crate) fn activate_search_match_at(app: &mut ScratchpadApp, index: usize) -> bool {
     activate_search_match(app, index)
 }

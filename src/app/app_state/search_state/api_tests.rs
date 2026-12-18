@@ -185,17 +185,7 @@ fn active_buffer_search_counts_matches() {
         .layout
         .active_view_id();
     for (command, expected) in [
-        (
-            SearchCommand::FocusSearchResultFile { match_index: 1 },
-            true,
-        ),
         (SearchCommand::ActivateSearchMatch { match_index: 0 }, true),
-        (
-            SearchCommand::FocusSearchResultFile {
-                match_index: usize::MAX,
-            },
-            false,
-        ),
         (
             SearchCommand::ActivateSearchMatch {
                 match_index: usize::MAX,

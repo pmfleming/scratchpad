@@ -1,9 +1,9 @@
 use super::SearchCommand;
 use crate::app::app_state::search_controller::{
-    activate_search_match_at, close_search, focus_search_result_file_at, open_search,
-    open_search_and_replace, select_next_search_match, select_previous_search_match,
-    set_search_match_case, set_search_mode, set_search_query, set_search_replace_open,
-    set_search_replacement, set_search_scope, set_search_whole_word, toggle_search,
+    activate_search_match_at, close_search, open_search, open_search_and_replace,
+    select_next_search_match, select_previous_search_match, set_search_match_case, set_search_mode,
+    set_search_query, set_search_replace_open, set_search_replacement, set_search_scope,
+    set_search_whole_word, toggle_search,
 };
 use crate::app::app_state::{ScratchpadApp, workspace};
 
@@ -22,9 +22,6 @@ pub(super) fn handle_search_command(app: &mut ScratchpadApp, command: SearchComm
         SearchCommand::SetSearchMode { mode } => set_search_mode(app, mode),
         SearchCommand::SetSearchMatchCase { enabled } => set_search_match_case(app, enabled),
         SearchCommand::SetSearchWholeWord { enabled } => set_search_whole_word(app, enabled),
-        SearchCommand::FocusSearchResultFile { match_index } => {
-            return focus_search_result(app, match_index, focus_search_result_file_at);
-        }
         SearchCommand::ActivateSearchMatch { match_index } => {
             return focus_search_result(app, match_index, activate_search_match_at);
         }

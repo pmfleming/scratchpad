@@ -91,7 +91,6 @@ pub enum SearchCommand {
     SetSearchMode { mode: SearchMode },
     SetSearchMatchCase { enabled: bool },
     SetSearchWholeWord { enabled: bool },
-    FocusSearchResultFile { match_index: usize },
     ActivateSearchMatch { match_index: usize },
     NextSearchMatch,
     PreviousSearchMatch,
