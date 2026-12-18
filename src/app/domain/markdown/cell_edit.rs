@@ -8,6 +8,7 @@
 //! uses, and accepts the edit only if the row keeps every cell boundary
 //! (those after the edit moved by its length). An edit that fails is refused
 //! before it is applied, never applied and repaired.
+use super::table::TableCell;
 use super::table_locator::GridRow;
 use crate::app::capacity_metrics;
 use std::borrow::Cow;
@@ -109,21 +110,27 @@ pub(crate) fn keeps_cells(row: &GridRow, column: usize, range: Range<usize>, tex
             .iter()
             .zip(parsed.cells())
             .enumerate()
-            .all(|(index, (old, new))| match index.cmp(&column) {
-                Ordering::Less => old == new,
-                Ordering::Equal => {
-                    new.chars.start == old.chars.start
-                        && new.bytes.start == old.bytes.start
-                        && moved(old.chars.end, new.chars.end, shift.chars)
-                        && moved(old.bytes.end, new.bytes.end, shift.bytes)
-                }
-                Ordering::Greater => {
-                    moved(old.chars.start, new.chars.start, shift.chars)
-                        && moved(old.chars.end, new.chars.end, shift.chars)
-                        && moved(old.bytes.start, new.bytes.start, shift.bytes)
-                        && moved(old.bytes.end, new.bytes.end, shift.bytes)
-                }
-            })
+            .all(|(index, (old, new))| cell_kept(index.cmp(&column), old, new, &shift))
+}
+
+/// Whether cell `old` became `new` as it must, lying before (`Less`), at or
+/// after the edited cell: unchanged, its end moved by `shift`, or moved whole.
+fn cell_kept(place: Ordering, old: &TableCell, new: &TableCell, shift: &Shift) -> bool {
+    match place {
+        Ordering::Less => old == new,
+        Ordering::Equal => {
+            new.chars.start == old.chars.start
+                && new.bytes.start == old.bytes.start
+                && moved(old.chars.end, new.chars.end, shift.chars)
+                && moved(old.bytes.end, new.bytes.end, shift.bytes)
+        }
+        Ordering::Greater => {
+            moved(old.chars.start, new.chars.start, shift.chars)
+                && moved(old.chars.end, new.chars.end, shift.chars)
+                && moved(old.bytes.start, new.bytes.start, shift.bytes)
+                && moved(old.bytes.end, new.bytes.end, shift.bytes)
+        }
+    }
 }
 
 /// Whether inserting `text`, already passed through [`cell_text`], in place
