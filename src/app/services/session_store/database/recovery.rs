@@ -95,6 +95,20 @@ impl Database {
         if tree.len_bytes() != recovered.text.len() {
             return Err(invalid("piece metrics disagree with text"));
         }
+        let (now, tip) = self.read_history_cursor(id).await?;
+        let entries = self.read_reference_entries(id).await?;
+        TextDocument::from_references(
+            tree,
+            entries.clone(),
+            u64::try_from(now).map_err(invalid)?,
+            u64::try_from(tip).map_err(invalid)?,
+        )?;
+        verify_history_spans(&recovered, &entries)?;
+        verify_replay(&recovered, &entries, now as u64)?;
+        Ok(recovered.text.len() as i64)
+    }
+    /// The stored `(now, tip)` history positions, unconverted.
+    async fn read_history_cursor(&self, id: &str) -> io::Result<(i64, i64)> {
         let positions = self
             .query_collect(
                 "SELECT now_id,tip_id FROM document_history WHERE temp_id=?",
@@ -107,20 +121,10 @@ impl Database {
                 },
             )
             .await?;
-        let (now, tip) = positions
+        positions
             .first()
             .copied()
-            .ok_or_else(|| invalid("history position missing"))?;
-        let entries = self.read_reference_entries(id).await?;
-        TextDocument::from_references(
-            tree,
-            entries.clone(),
-            u64::try_from(now).map_err(invalid)?,
-            u64::try_from(tip).map_err(invalid)?,
-        )?;
-        verify_history_spans(&recovered, &entries)?;
-        verify_replay(&recovered, &entries, now as u64)?;
-        Ok(recovered.text.len() as i64)
+            .ok_or_else(|| invalid("history position missing"))
     }
 
     async fn repair_length(&mut self, id: &str) -> io::Result<bool> {

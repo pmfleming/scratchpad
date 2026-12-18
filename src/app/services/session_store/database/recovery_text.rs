@@ -193,59 +193,27 @@ impl Database {
     }
 
     async fn recovery_segments(&self, id: &str, result: &mut RecoveredText) -> io::Result<()> {
-        let blocks = self.query_collect("SELECT t.buffer,t.start_byte,c.digest,c.byte_len,c.char_len,c.newline_count,c.is_ascii,c.ends_with_lf,b.body FROM document_text t LEFT JOIN chunks c ON c.id=t.chunk_id LEFT JOIN chunk_bodies b ON b.chunk_id=c.id WHERE t.temp_id=? ORDER BY t.buffer,t.start_byte", [id], |r| {
-            Ok((r.get::<i64>(0).map_err(error)?, r.get::<i64>(1).map_err(error)?, r.get::<Option<Vec<u8>>>(2).map_err(error)?, (3..8).map(|i| r.get::<Option<i64>>(i).map_err(error)).collect::<io::Result<Vec<_>>>()?, r.get::<Option<Vec<u8>>>(8).map_err(error)?))
-        }).await?;
-        for (side, start, digest, metrics, body) in blocks {
-            let (Some(digest), Some(body)) = (digest, body) else {
-                continue;
-            };
-            let Ok(text) = String::from_utf8(body) else {
-                continue;
-            };
-            let expected = [
-                text.len(),
-                text.chars().count(),
-                text.bytes().filter(|b| *b == b'\n').count(),
-                usize::from(text.is_ascii()),
-                usize::from(text.ends_with('\n')),
-            ];
-            if blake3::hash(text.as_bytes()).as_bytes().as_slice() != digest
-                || metrics
-                    .iter()
-                    .zip(expected)
-                    .any(|(a, b)| *a != Some(b as i64))
-            {
-                continue;
+        self.recovery_blocks(id, result).await?;
+        self.recovery_tails(id, result).await?;
+        normalize_segments(&mut result.segments);
+        Ok(())
+    }
+    /// Adds the verified text of each stored block to its buffer's segments.
+    async fn recovery_blocks(&self, id: &str, result: &mut RecoveredText) -> io::Result<()> {
+        let blocks = self.query_collect("SELECT t.buffer,t.start_byte,c.digest,c.byte_len,c.char_len,c.newline_count,c.is_ascii,c.ends_with_lf,b.body FROM document_text t LEFT JOIN chunks c ON c.id=t.chunk_id LEFT JOIN chunk_bodies b ON b.chunk_id=c.id WHERE t.temp_id=? ORDER BY t.buffer,t.start_byte", [id], read_recovery_block).await?;
+        for block in blocks {
+            if let Some((side, start, text)) = verified_block(block)? {
+                result.segments[side].push((start, text));
             }
-            let side = usize::try_from(side).map_err(invalid)?;
-            if side > 1 {
-                return Err(invalid("invalid storage buffer"));
-            }
-            result.segments[side].push((usize::try_from(start).map_err(invalid)?, text));
         }
+        Ok(())
+    }
+    /// Adds the verified text of each stored tail segment to the add buffer's segments.
+    async fn recovery_tails(&self, id: &str, result: &mut RecoveredText) -> io::Result<()> {
         let tails = self.query_collect("SELECT start_byte,offset,body,digest FROM document_tail WHERE temp_id=? ORDER BY offset", [id], |r| Ok((r.get::<i64>(0).map_err(error)?,r.get::<i64>(1).map_err(error)?,r.get::<Vec<u8>>(2).map_err(error)?,r.get::<Vec<u8>>(3).map_err(error)?))).await?;
-        for (start, offset, body, digest) in tails {
-            if blake3::hash(&body).as_bytes().as_slice() != digest {
-                continue;
-            }
-            let Ok(text) = String::from_utf8(body) else {
-                continue;
-            };
-            let address = start
-                .checked_add(offset)
-                .and_then(|v| usize::try_from(v).ok())
-                .ok_or_else(|| invalid("invalid tail address"))?;
-            result.segments[1].push((address, text));
-        }
-        for segments in &mut result.segments {
-            segments.sort_by_key(|(start, _)| *start);
-            if segments
-                .windows(2)
-                .any(|w| w[0].0.saturating_add(w[0].1.len()) > w[1].0)
-            {
-                // Overlapping addresses cannot be disambiguated safely.
-                segments.clear();
+        for tail in tails {
+            if let Some(segment) = verified_tail(tail)? {
+                result.segments[1].push(segment);
             }
         }
         Ok(())
@@ -282,9 +250,144 @@ impl Database {
     }
 }
 
+/// A block's stored metrics: byte_len, char_len, newline_count, is_ascii and
+/// ends_with_lf, each missing when its chunk row is.
+type BlockMetrics = [Option<i64>; 5];
+/// A stored block: buffer, start byte, chunk digest, metrics and body.
+type RecoveryBlock = (i64, i64, Option<Vec<u8>>, BlockMetrics, Option<Vec<u8>>);
+/// A stored tail segment: start byte, offset, body and digest.
+type RecoveryTail = (i64, i64, Vec<u8>, Vec<u8>);
+
+/// Reads a block row's columns in order, the metrics into a fixed array.
+fn read_recovery_block(r: &turso::Row) -> io::Result<RecoveryBlock> {
+    let side = r.get::<i64>(0).map_err(error)?;
+    let start = r.get::<i64>(1).map_err(error)?;
+    let digest = r.get::<Option<Vec<u8>>>(2).map_err(error)?;
+    let mut metrics = [None; 5];
+    for (column, metric) in (3..8).zip(&mut metrics) {
+        *metric = r.get::<Option<i64>>(column).map_err(error)?;
+    }
+    Ok((side, start, digest, metrics, r.get(8).map_err(error)?))
+}
+
+/// A block's verified text with its buffer and start byte. `Ok(None)` skips a
+/// missing, non-UTF-8 or unverifiable body; a malformed address of verified
+/// text is an error.
+fn verified_block(
+    (side, start, digest, metrics, body): RecoveryBlock,
+) -> io::Result<Option<(usize, usize, String)>> {
+    let (Some(digest), Some(body)) = (digest, body) else {
+        return Ok(None);
+    };
+    let Ok(text) = String::from_utf8(body) else {
+        return Ok(None);
+    };
+    if !block_is_intact(&text, &digest, &metrics) {
+        return Ok(None);
+    }
+    let side = usize::try_from(side).map_err(invalid)?;
+    if side > 1 {
+        return Err(invalid("invalid storage buffer"));
+    }
+    Ok(Some((side, usize::try_from(start).map_err(invalid)?, text)))
+}
+
+/// Whether text matches its block's digest and every stored metric.
+fn block_is_intact(text: &str, digest: &[u8], metrics: &BlockMetrics) -> bool {
+    let expected = [
+        text.len(),
+        text.chars().count(),
+        text.bytes().filter(|b| *b == b'\n').count(),
+        usize::from(text.is_ascii()),
+        usize::from(text.ends_with('\n')),
+    ];
+    blake3::hash(text.as_bytes()).as_bytes().as_slice() == digest
+        && metrics
+            .iter()
+            .zip(expected)
+            .all(|(a, b)| *a == Some(b as i64))
+}
+
+/// A tail segment's verified text at its add-buffer address. `Ok(None)` skips
+/// an unverifiable or non-UTF-8 body; a malformed address is an error.
+fn verified_tail(
+    (start, offset, body, digest): RecoveryTail,
+) -> io::Result<Option<(usize, String)>> {
+    if blake3::hash(&body).as_bytes().as_slice() != digest {
+        return Ok(None);
+    }
+    let Ok(text) = String::from_utf8(body) else {
+        return Ok(None);
+    };
+    let address = start
+        .checked_add(offset)
+        .and_then(|v| usize::try_from(v).ok())
+        .ok_or_else(|| invalid("invalid tail address"))?;
+    Ok(Some((address, text)))
+}
+
+/// Orders each buffer's segments by address. Overlapping addresses cannot be
+/// disambiguated safely, so a buffer with any overlap keeps no segments.
+fn normalize_segments(segments: &mut [Vec<(usize, String)>; 2]) {
+    for segments in segments {
+        segments.sort_by_key(|(start, _)| *start);
+        if segments
+            .windows(2)
+            .any(|w| w[0].0.saturating_add(w[0].1.len()) > w[1].0)
+        {
+            segments.clear();
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
-    use super::{RECOVERY_LIMIT, RecoveredText, byte_span};
+    use super::{
+        RECOVERY_LIMIT, RecoveredText, byte_span, normalize_segments, verified_block, verified_tail,
+    };
+
+    #[test]
+    fn unverifiable_fragments_are_skipped_and_malformed_addresses_rejected() {
+        let text = "ab\n";
+        let digest = blake3::hash(text.as_bytes()).as_bytes().to_vec();
+        let metrics = [Some(3), Some(3), Some(1), Some(1), Some(1)];
+        let block = |side, digest: &[u8], metrics, body: &[u8]| {
+            (side, 7, Some(digest.to_vec()), metrics, Some(body.to_vec()))
+        };
+        assert_eq!(
+            verified_block(block(1, &digest, metrics, b"ab\n")).unwrap(),
+            Some((1, 7, text.to_owned()))
+        );
+        let wrong_chars = [Some(3), Some(2), Some(1), Some(1), Some(1)];
+        for skipped in [
+            (1, 7, None, metrics, Some(b"ab\n".to_vec())),
+            (1, 7, Some(digest.clone()), metrics, None),
+            block(1, &digest, metrics, b"ab\xff"),
+            block(1, &digest, wrong_chars, b"ab\n"),
+            // Verification precedes the address check.
+            block(9, &[0; 32], metrics, b"ab\n"),
+        ] {
+            assert_eq!(verified_block(skipped).unwrap(), None);
+        }
+        for side in [2, -1] {
+            assert!(verified_block(block(side, &digest, metrics, b"ab\n")).is_err());
+        }
+        let tail = |start, digest: &[u8]| (start, 4, text.as_bytes().to_vec(), digest.to_vec());
+        assert_eq!(
+            verified_tail(tail(3, &digest)).unwrap(),
+            Some((7, text.to_owned()))
+        );
+        assert_eq!(verified_tail(tail(i64::MAX, &[0; 32])).unwrap(), None);
+        assert!(verified_tail(tail(i64::MAX, &digest)).is_err());
+
+        let segment = |at, text: &str| (at, text.to_owned());
+        let mut segments = [
+            vec![segment(5, "abc"), segment(0, "ab")],
+            vec![segment(0, "abc"), segment(2, "x")],
+        ];
+        normalize_segments(&mut segments);
+        assert_eq!(segments[0], [segment(0, "ab"), segment(5, "abc")]);
+        assert!(segments[1].is_empty());
+    }
 
     fn recovered(original: &[(usize, &str)]) -> RecoveredText {
         RecoveredText {
