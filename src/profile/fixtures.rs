@@ -11,33 +11,48 @@ pub fn kind() -> &'static str {
     }
 }
 
+/// Exactly `bytes` of UTF-8: lines of a Unicode prefix and 100 digits from
+/// a xorshift sequence seeded by `seed` (one repeated digit for `dedup`).
 pub fn text(bytes: usize, seed: u64) -> String {
     let mut output = String::with_capacity(bytes);
     let mut state = seed.max(1);
     let dedup = kind() == "dedup";
     while output.len() < bytes {
-        for ch in "café 東京 ".chars() {
-            if output.len() + ch.len_utf8() > bytes {
-                break;
-            }
-            output.push(ch);
-        }
-        for _ in 0..100 {
-            if output.len() == bytes {
-                break;
-            }
-            if !dedup {
-                state ^= state << 13;
-                state ^= state >> 7;
-                state ^= state << 17;
-            }
-            output.push(b"0123456789abcdef"[(state & 15) as usize] as char);
-        }
+        push_prefix(&mut output, bytes);
+        push_digits(&mut output, bytes, &mut state, dedup);
         if output.len() < bytes {
             output.push('\n');
         }
     }
     output
+}
+
+/// As many of the line prefix's characters as fit in `bytes`.
+#[inline]
+fn push_prefix(output: &mut String, bytes: usize) {
+    for ch in "café 東京 ".chars() {
+        if output.len() + ch.len_utf8() > bytes {
+            break;
+        }
+        output.push(ch);
+    }
+}
+
+/// Up to 100 hexadecimal digits, advancing the xorshift state before each
+/// unless the fixture is deduplicated.
+#[inline]
+fn push_digits(output: &mut String, bytes: usize, state: &mut u64, dedup: bool) {
+    for _ in 0..100 {
+        if output.len() == bytes {
+            break;
+        }
+        if !dedup {
+            *state ^= *state << 13;
+            *state ^= *state >> 7;
+            *state ^= *state << 17;
+        }
+        output.push(b"0123456789abcdef"[(*state & 15) as usize] as char);
+    }
 }
 
 pub fn write(path: &Path, bytes: usize) -> std::io::Result<()> {
@@ -74,5 +89,21 @@ mod tests {
         for bytes in 0..100 {
             assert_eq!(super::text(bytes, 99).len(), bytes);
         }
+    }
+
+    #[test]
+    fn fixture_bytes_are_unchanged() {
+        use sha2::{Digest, Sha256};
+        // Probe reports carry fixture digests; any change to these bytes
+        // makes old and new measurements incomparable.
+        let digest = |bytes, seed| format!("{:x}", Sha256::digest(super::text(bytes, seed)));
+        assert_eq!(
+            digest(1024 * 1024 + 17, 99),
+            "3634f70b16a3f2397c29a0098b82fe20494b6af5f5c7b6d85e2fb8d28c37c86a"
+        );
+        assert_eq!(
+            digest(4093, 0x7192_a335),
+            "b22638c6598e42f8a55df8bae8215a3e693f6cd9fcd91488e3de68eb70ea5233"
+        );
     }
 }
