@@ -211,9 +211,11 @@ impl Painted {
             match shape {
                 egui::Shape::Text(text) => painted.texts.push((clip, text.clone())),
                 egui::Shape::Rect(rect) => painted.rects.push((clip, rect.clone())),
-                egui::Shape::Circle(circle) => painted.circles.push(circle.clone()),
+                egui::Shape::Circle(circle) => painted.circles.push(*circle),
                 egui::Shape::Vec(shapes) => {
-                    shapes.iter().for_each(|shape| visit(shape, clip, painted));
+                    for shape in shapes {
+                        visit(shape, clip, painted);
+                    }
                 }
                 _ => {}
             }

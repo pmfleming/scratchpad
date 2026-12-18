@@ -203,7 +203,7 @@ const HISTORY_MUTATIONS: &[Mutation] = &[
     ("overflowing history ID", |r| history(r).id = u64::MAX),
     ("zero global sequence", |r| history(r).global_seq = 0),
     ("overflowing global sequence", |r| {
-        history(r).global_seq = u64::MAX
+        history(r).global_seq = u64::MAX;
     }),
 ];
 
