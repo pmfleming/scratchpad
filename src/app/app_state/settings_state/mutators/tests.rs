@@ -1,74 +1,39 @@
 use super::ScratchpadApp;
-use crate::app::app_state::settings_controller;
 use crate::app::app_state::test_support::{
     named_tabs, test_app as app_with_root, test_app_with_tabs,
 };
+use crate::app::app_state::{settings_controller, settings_state, workspace};
 
+/// Opening Settings selects only its slot unless the tab strip keeps the
+/// selection; closing it selects only the active workspace tab.
 #[test]
-fn command_open_settings_selects_only_settings_slot() {
-    let mut app = test_app(["one.txt", "two.txt"]);
-    crate::app::app_state::workspace::select_only_tab_slot(&mut app, 0);
-    crate::app::app_state::workspace::toggle_tab_slot_selection(&mut app, 1);
-
-    settings_controller::open_settings(&mut app);
-
-    assert!(crate::app::app_state::settings_state::showing_settings(
-        &app
-    ));
-    assert_eq!(
-        selected_slots(&app),
-        vec![crate::app::app_state::workspace::active_tab_slot_index(
-            &app
-        )]
-    );
-    assert!(crate::app::app_state::workspace::tab_slot_is_settings(
-        &app,
-        crate::app::app_state::workspace::active_tab_slot_index(&app)
-    ));
-}
-
-#[test]
-fn tab_strip_open_settings_can_preserve_existing_selection() {
-    let mut app = test_app(["one.txt", "two.txt"]);
-    crate::app::app_state::workspace::select_only_tab_slot(&mut app, 0);
-    crate::app::app_state::workspace::toggle_tab_slot_selection(&mut app, 1);
-
-    settings_controller::open_settings_preserving_tab_selection(&mut app);
-
-    assert!(crate::app::app_state::settings_state::showing_settings(
-        &app
-    ));
-    assert_eq!(
-        selected_slots(&app),
-        vec![
-            0,
-            1,
-            crate::app::app_state::workspace::active_tab_slot_index(&app)
-        ]
-    );
-}
-
-#[test]
-fn close_settings_selects_only_active_workspace_slot() {
-    let mut app = test_app(["one.txt", "two.txt"]);
-    settings_controller::open_settings_preserving_tab_selection(&mut app);
-    crate::app::app_state::workspace::toggle_tab_slot_selection(&mut app, 0);
-
-    settings_controller::close_settings(&mut app);
-
-    assert!(!crate::app::app_state::settings_state::showing_settings(
-        &app
-    ));
-    assert_eq!(
-        selected_slots(&app),
-        vec![crate::app::app_state::workspace::active_tab_slot_index(
-            &app
-        )]
-    );
-    assert!(!crate::app::app_state::workspace::tab_slot_is_settings(
-        &app,
-        crate::app::app_state::workspace::active_tab_slot_index(&app)
-    ));
+fn opening_and_closing_settings_set_the_tab_selection() {
+    use crate::app::app_state::{settings_state::showing_settings, workspace as ws};
+    use settings_controller::{close_settings, open_settings};
+    let open_keeping = settings_controller::open_settings_preserving_tab_selection;
+    let cases: [(&str, fn(&mut ScratchpadApp), bool, bool); 3] = [
+        ("open", open_settings, true, false),
+        ("open from the tab strip", open_keeping, true, true),
+        ("close", close_settings, false, false),
+    ];
+    for (label, action, settings, keeps_selection) in cases {
+        let mut app = test_app(["one.txt", "two.txt"]);
+        if !settings {
+            open_keeping(&mut app);
+        }
+        ws::select_only_tab_slot(&mut app, 0);
+        ws::toggle_tab_slot_selection(&mut app, 1);
+        action(&mut app);
+        let active = ws::active_tab_slot_index(&app);
+        assert_eq!(showing_settings(&app), settings, "{label}");
+        assert_eq!(ws::tab_slot_is_settings(&app, active), settings, "{label}");
+        let expected = if keeps_selection {
+            vec![0, 1, active]
+        } else {
+            vec![active]
+        };
+        assert_eq!(selected_slots(&app), expected, "{label}");
+    }
 }
 
 #[test]
@@ -76,32 +41,22 @@ fn startup_restores_the_active_surface_from_the_session() {
     for show_settings in [false, true] {
         let root = temp_root();
         let mut app = app_with_root(&root);
-        assert!(crate::app::app_state::settings_state::settings_tab_open(
-            &app
-        ));
+        assert!(settings_state::settings_tab_open(&app));
         if show_settings {
             settings_controller::open_settings(&mut app);
         }
-        assert_eq!(
-            crate::app::app_state::settings_state::showing_settings(&app),
-            show_settings
-        );
+        assert_eq!(settings_state::showing_settings(&app), show_settings);
         crate::app::services::session_manager::persist_session_now(&mut app).unwrap();
 
         drop(app); // A restart must release the single database owner.
         let mut restored = app_with_root(&root);
         restored.set_session_persist_on_drop(false);
 
-        assert!(crate::app::app_state::settings_state::settings_tab_open(
-            &restored
-        ));
+        assert!(settings_state::settings_tab_open(&restored));
+        assert_eq!(settings_state::showing_settings(&restored), show_settings);
+        let active_slot = workspace::active_tab_slot_index(&restored);
         assert_eq!(
-            crate::app::app_state::settings_state::showing_settings(&restored),
-            show_settings
-        );
-        let active_slot = crate::app::app_state::workspace::active_tab_slot_index(&restored);
-        assert_eq!(
-            crate::app::app_state::workspace::tab_slot_is_settings(&restored, active_slot),
+            workspace::tab_slot_is_settings(&restored, active_slot),
             show_settings
         );
         assert_eq!(selected_slots(&restored), vec![active_slot]);
@@ -115,9 +70,7 @@ fn reset_settings_to_defaults_restores_startup_default_state() {
 
     settings_controller::reset_settings_to_defaults(&mut app);
 
-    assert!(crate::app::app_state::settings_state::showing_settings(
-        &app
-    ));
+    assert!(settings_state::showing_settings(&app));
     assert_eq!(
         app.state.app_settings.tab_list_position(),
         crate::app::services::settings_store::TabListPosition::Top
@@ -131,9 +84,9 @@ fn reset_settings_to_defaults_restores_startup_default_state() {
         app.tab_manager.tabs.as_slice()[0].buffers.buffer.name,
         "Untitled"
     );
-    assert!(crate::app::app_state::workspace::tab_slot_is_settings(
+    assert!(workspace::tab_slot_is_settings(
         &app,
-        crate::app::app_state::workspace::active_tab_slot_index(&app)
+        workspace::active_tab_slot_index(&app)
     ));
 }
 
@@ -182,6 +135,7 @@ fn search_limit_changes_persist_and_restart_an_open_query() {
 mod appearance {
     use super::{settings_controller, test_app};
     use crate::app::app_state::ScratchpadApp;
+    use crate::app::app_state::settings_state;
     use crate::app::fonts::EditorFontPreset;
     use crate::app::services::settings_store::{AppThemeMode, EditorAppearanceSource};
     use eframe::egui;
@@ -207,7 +161,7 @@ mod appearance {
             .unwrap()
             .unwrap();
         let mut next = test_app([]);
-        crate::app::app_state::settings_state::apply_settings(&mut next, stored);
+        settings_state::apply_settings(&mut next, stored);
         next
     }
 
@@ -366,6 +320,7 @@ fn reopening_an_open_settings_tab_keeps_its_place() {
 
 mod heading_colour {
     use super::{settings_controller, test_app};
+    use crate::app::app_state::settings_state;
     use crate::app::services::settings_store::{
         AppSettings, AppThemeMode, DEFAULT_EDITOR_HEADING_COLOR, EditorAppearanceSource,
         LIGHT_EDITOR_HEADING_COLOR, parse_toml_settings,
@@ -478,7 +433,7 @@ mod heading_colour {
         );
         let settings = parse_toml_settings(&toml).unwrap();
         let mut app = app_appearance();
-        crate::app::app_state::settings_state::apply_settings(&mut app, settings);
+        settings_state::apply_settings(&mut app, settings);
         app
     }
 
@@ -580,7 +535,7 @@ fn setters_store_clamped_values_that_the_settings_file_keeps() {
     for (line, set) in cases {
         let mut app = test_app(["one.txt"]);
         set(&mut app);
-        let path = crate::app::app_state::settings_state::settings_path(&app);
+        let path = settings_state::settings_path(&app);
         let text = std::fs::read_to_string(path).unwrap();
         assert!(text.lines().any(|l| l == line), "{line}\n{text}");
         let stored = app.state.persistence.settings_store.load().unwrap();
@@ -632,7 +587,7 @@ fn unchanged_or_unusable_values_leave_the_settings_file_alone() {
     // A folder already remembered is not written again.
     let mut app = test_app(["one.txt"]);
     settings_controller::remember_save_folder(&mut app, Path::new("/notes/a.txt"));
-    std::fs::remove_file(crate::app::app_state::settings_state::settings_path(&app)).unwrap();
+    std::fs::remove_file(settings_state::settings_path(&app)).unwrap();
     settings_controller::remember_save_folder(&mut app, Path::new("/notes/b.txt"));
     assert!(
         app.state
@@ -758,14 +713,12 @@ fn an_answered_folder_dialog_sets_the_save_folder() {
 #[test]
 fn settings_file_tab_opens_on_the_workspace() {
     let mut app = test_app(["one.txt"]);
-    crate::app::app_state::settings_state::persist_settings_now(&mut app).unwrap();
+    settings_state::persist_settings_now(&mut app).unwrap();
     settings_controller::open_settings(&mut app);
     settings_controller::open_settings_file_tab(&mut app);
     crate::app::app_state::test_support::wait_for_background_io(&mut app);
-    assert!(!crate::app::app_state::settings_state::showing_settings(
-        &app
-    ));
-    let path = crate::app::app_state::settings_state::settings_path(&app).to_path_buf();
+    assert!(!settings_state::showing_settings(&app));
+    let path = settings_state::settings_path(&app).to_path_buf();
     assert_eq!(
         app.tab_manager
             .active_tab()
