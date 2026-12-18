@@ -173,8 +173,6 @@ fn pie(ui: &mut egui::Ui, key: &str, parts: &[Part], diameter: f32) {
     let response = widget_ids::surface_response(ui, key, widget_ids::WidgetRole::Label, |ui| {
         ui.allocate_response(egui::Vec2::splat(diameter), egui::Sense::hover())
     });
-    let center = response.rect.center();
-    let radius = diameter / 2.0;
     let total: f64 = parts.iter().map(|part| part.bytes as f64).sum();
     let label = format!(
         "Pie chart: {}",
@@ -185,25 +183,42 @@ fn pie(ui: &mut egui::Ui, key: &str, parts: &[Part], diameter: f32) {
             .join("; ")
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &label));
-    if total == 0.0 {
-        ui.painter()
-            .circle_filled(center, radius, SettingsUi::control_bg(ui));
-        let galley = ui.fonts_mut(|fonts| {
-            fonts.layout(
-                "No data".into(),
-                SettingsUi::font(ui, SettingsUi::TYPOGRAPHY.description),
-                super::text_muted(ui),
-                diameter - 16.0,
-            )
-        });
-        ui.painter()
-            .with_clip_rect(response.rect.intersect(ui.clip_rect()))
-            .galley(center - galley.size() / 2.0, galley, super::text_muted(ui));
-        response.on_hover_text(label);
-        return;
-    }
+    let hover = if total == 0.0 {
+        paint_no_data(ui, response.rect, diameter);
+        None
+    } else {
+        paint_slices(ui, parts, total, (&response, diameter / 2.0))
+    };
+    response.on_hover_text(hover.unwrap_or(label));
+}
 
-    let hovered_angle = response.hover_pos().and_then(|pos| {
+fn paint_no_data(ui: &egui::Ui, rect: egui::Rect, diameter: f32) {
+    let center = rect.center();
+    ui.painter()
+        .circle_filled(center, diameter / 2.0, SettingsUi::control_bg(ui));
+    let font = SettingsUi::font(ui, SettingsUi::TYPOGRAPHY.description);
+    let galley = ui.fonts_mut(|fonts| {
+        fonts.layout(
+            "No data".into(),
+            font,
+            super::text_muted(ui),
+            diameter - 16.0,
+        )
+    });
+    ui.painter()
+        .with_clip_rect(rect.intersect(ui.clip_rect()))
+        .galley(center - galley.size() / 2.0, galley, super::text_muted(ui));
+}
+
+/// Paints each part's slice; returns the hovered part's details.
+fn paint_slices(
+    ui: &egui::Ui,
+    parts: &[Part],
+    total: f64,
+    (response, radius): (&egui::Response, f32),
+) -> Option<String> {
+    let center = response.rect.center();
+    let hovered_share = response.hover_pos().and_then(|pos| {
         let delta = pos - center;
         (delta.length() <= radius).then(|| {
             (delta.y.atan2(delta.x) + std::f32::consts::FRAC_PI_2).rem_euclid(std::f32::consts::TAU)
@@ -219,19 +234,14 @@ fn pie(ui: &mut egui::Ui, key: &str, parts: &[Part], diameter: f32) {
         if end <= start {
             continue;
         }
-        ui.painter().add(egui::Shape::mesh(slice_mesh(
-            center, radius, start, end, part.color,
-        )));
-        if hovered_angle.is_some_and(|angle| angle >= start && angle < end) {
-            hover_text = Some(format!(
-                "{}\n{} bytes\n{}",
-                part_label(part, total),
-                part.bytes,
-                part.help
-            ));
+        let mesh = slice_mesh(center, radius, start, end, part.color);
+        ui.painter().add(egui::Shape::mesh(mesh));
+        if hovered_share.is_some_and(|share| share >= start && share < end) {
+            let label = part_label(part, total);
+            hover_text = Some(format!("{label}\n{} bytes\n{}", part.bytes, part.help));
         }
     }
-    response.on_hover_text(hover_text.unwrap_or(label));
+    hover_text
 }
 
 fn slice_mesh(
