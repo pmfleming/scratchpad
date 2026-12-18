@@ -1,7 +1,10 @@
 //! Closed workspaces are bounded recovery roots, not a second copy of their text.
 use super::{Database, error, invalid};
 use crate::app::services::session_store::{capture::SessionPersistRequest, model::SessionTab};
-use std::{collections::HashSet, io};
+use std::{
+    collections::{HashMap, HashSet},
+    io,
+};
 use turso::params;
 
 pub(super) const SCHEMA: &str = "CREATE TABLE closed_tabs(sequence INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, closed_at INTEGER NOT NULL, layout_id INTEGER NOT NULL UNIQUE REFERENCES layouts(id)) STRICT;";
@@ -93,7 +96,7 @@ impl Database {
         for row in rows {
             self.write_layout(&row.layout).await?;
         }
-        let positions: std::collections::HashMap<_, _> = old
+        let positions: HashMap<_, _> = old
             .iter()
             .enumerate()
             .map(|(index, row)| (row.token.as_str(), index))
@@ -101,34 +104,42 @@ impl Database {
         // Keep existing sequence numbers for the ordered retained prefix. New
         // or reordered archives append after it; ordinary eviction never rewrites
         // the surviving archives. All deletes precede inserts (token is UNIQUE).
-        let mut next = 0;
-        let retained = rows
-            .iter()
-            .take_while(|row| {
-                if let Some(&index) = positions.get(row.token.as_str())
-                    && index >= next
-                {
-                    next = index + 1;
-                    true
-                } else {
-                    false
-                }
-            })
-            .count();
+        let retained = retained_prefix(rows, &positions);
         let keep: HashSet<_> = rows[..retained]
             .iter()
             .map(|row| row.token.as_str())
             .collect();
-        for row in old {
-            if !keep.contains(row.token.as_str()) {
-                self.execute_cached(
-                    "DELETE FROM closed_tabs WHERE token=?",
-                    [row.token.as_str()],
-                )
-                .await?;
-            }
+        for row in old.iter().filter(|row| !keep.contains(row.token.as_str())) {
+            self.execute_cached(
+                "DELETE FROM closed_tabs WHERE token=?",
+                [row.token.as_str()],
+            )
+            .await?;
         }
-        for row in &rows[..retained] {
+        self.update_retained_closed(&rows[..retained], old, &positions)
+            .await?;
+        for row in &rows[retained..] {
+            self.execute_cached(
+                "INSERT INTO closed_tabs(token, closed_at, layout_id) VALUES(?, ?, ?)",
+                params![
+                    row.token.as_str(),
+                    row.closed_at,
+                    super::document_rows::signed(row.layout.id)?
+                ],
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Rewrites the retained archives whose time or layout changed.
+    async fn update_retained_closed(
+        &self,
+        retained: &[ClosedRow],
+        old: &[ClosedRow],
+        positions: &HashMap<&str, usize>,
+    ) -> io::Result<()> {
+        for row in retained {
             if row != &old[positions[row.token.as_str()]] {
                 self.execute_cached(
                     "UPDATE closed_tabs SET closed_at=?, layout_id=? WHERE token=?",
@@ -140,17 +151,6 @@ impl Database {
                 )
                 .await?;
             }
-        }
-        for row in &rows[retained..] {
-            self.execute_cached(
-                "INSERT INTO closed_tabs(token, closed_at, layout_id) VALUES(?, ?, ?)",
-                params![
-                    row.token.as_str(),
-                    row.closed_at,
-                    super::document_rows::signed(row.layout.id)?
-                ],
-            )
-            .await?;
         }
         Ok(())
     }
@@ -201,4 +201,22 @@ impl Database {
         }
         Ok(tab)
     }
+}
+
+/// How many leading archives keep their committed order: each was committed
+/// after the archive before it. `positions` maps committed tokens to their order.
+fn retained_prefix(rows: &[ClosedRow], positions: &HashMap<&str, usize>) -> usize {
+    let mut next = 0;
+    rows.iter()
+        .take_while(|row| {
+            if let Some(&index) = positions.get(row.token.as_str())
+                && index >= next
+            {
+                next = index + 1;
+                true
+            } else {
+                false
+            }
+        })
+        .count()
 }

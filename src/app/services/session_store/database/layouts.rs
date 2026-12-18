@@ -8,7 +8,7 @@ use super::{
 use crate::app::{
     domain::{CharCursor, CursorRange},
     services::session_store::{
-        model::{SessionTab, SessionView},
+        model::{SessionBuffer, SessionTab, SessionView},
         validation,
     },
 };
@@ -87,31 +87,24 @@ impl Database {
         // every DocumentRow, and an extra query; LEFT JOIN rejects missing rows.
         let documents = self.query_collect(
             &format!("SELECT {columns},l.layout_id,l.ordinal,l.buffer_id FROM layout_documents l LEFT JOIN documents d ON d.id=l.document_id WHERE l.layout_id IN (SELECT value FROM json_each(?)) ORDER BY l.layout_id,l.ordinal"),
-            [ids.as_str()], |row| {
-                let checked = MetadataRow(row);
-                let offset = row.column_count() - 3;
-                let mut buffer = DocumentRow::read(row)?.into_buffer()?;
-                buffer.id = checked.unsigned(offset + 2)?;
-                Ok((checked.unsigned(offset)?, checked.index(offset + 1)?, buffer))
-            },
+            [ids.as_str()], read_layout_document,
         ).await?;
-        for (id, ordinal, buffer) in documents {
-            let tab = tabs
-                .get_mut(&id)
-                .ok_or_else(|| invalid("document has no layout"))?;
-            if ordinal != tab.buffers.len() {
-                return Err(invalid("noncontiguous layout documents"));
-            }
-            tab.buffers.push(buffer);
-        }
-        for (id, ordinal, view) in self.query_collect(
+        attach(
+            &mut tabs,
+            documents,
+            |tab| &mut tab.buffers,
+            ["document has no layout", "noncontiguous layout documents"],
+        )?;
+        let views = self.query_collect(
             "SELECT layout_id,ordinal,id,buffer_id,show_line_numbers,zoom_factor,primary_index,primary_next,secondary_index,secondary_next FROM layout_views WHERE layout_id IN (SELECT value FROM json_each(?)) ORDER BY layout_id,ordinal",
             [ids.as_str()], read_view,
-        ).await? {
-            let tab = tabs.get_mut(&id).ok_or_else(|| invalid("view has no layout"))?;
-            if ordinal != tab.views.len() { return Err(invalid("noncontiguous layout views")); }
-            tab.views.push(view);
-        }
+        ).await?;
+        attach(
+            &mut tabs,
+            views,
+            |tab| &mut tab.views,
+            ["view has no layout", "noncontiguous layout views"],
+        )?;
         for tab in tabs.values() {
             validation::validate_tab(tab)?;
         }
@@ -174,34 +167,39 @@ impl Database {
             self.execute_cached("INSERT INTO layouts VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET active_view_id=excluded.active_view_id,root_pane=excluded.root_pane",params![signed(row.id)?,signed(row.active_view_id)?,row.root_pane.as_str()]).await?;
         }
         if old.is_none_or(|old| old.documents != row.documents) {
+            self.replace_layout_documents(row).await?;
+        }
+        self.write_layout_views(row, old.map(|old| old.views.as_slice()))
+            .await
+    }
+    async fn replace_layout_documents(&self, row: &LayoutRow) -> io::Result<()> {
+        self.execute_cached(
+            "DELETE FROM layout_documents WHERE layout_id=?",
+            [signed(row.id)?],
+        )
+        .await?;
+        for (index, (buffer, id)) in row.documents.iter().enumerate() {
             self.execute_cached(
-                "DELETE FROM layout_documents WHERE layout_id=?",
-                [signed(row.id)?],
+                "INSERT INTO layout_documents VALUES(?,?,?,?)",
+                params![
+                    signed(row.id)?,
+                    i64::try_from(index).map_err(invalid)?,
+                    signed(*buffer)?,
+                    id.as_str()
+                ],
             )
             .await?;
-            for (index, (buffer, id)) in row.documents.iter().enumerate() {
-                self.execute_cached(
-                    "INSERT INTO layout_documents VALUES(?,?,?,?)",
-                    params![
-                        signed(row.id)?,
-                        i64::try_from(index).map_err(invalid)?,
-                        signed(*buffer)?,
-                        id.as_str()
-                    ],
-                )
-                .await?;
-            }
         }
-        // Remove changed rows first: view IDs are unique within a layout, including reorder.
-        for index in 0..old
-            .map_or(row.views.len(), |old| old.views.len())
-            .max(row.views.len())
-        {
-            if old.and_then(|old| old.views.get(index)).map(|v| v.id)
-                == row.views.get(index).map(|v| v.id)
-            {
-                continue;
-            }
+        Ok(())
+    }
+    /// Deletes the rows whose view changes before upserting changed views:
+    /// view IDs are unique within a layout, including reorder.
+    async fn write_layout_views(
+        &self,
+        row: &LayoutRow,
+        old: Option<&[SessionView]>,
+    ) -> io::Result<()> {
+        for index in replaced_view_ordinals(old, &row.views) {
             self.execute_cached(
                 "DELETE FROM layout_views WHERE layout_id=? AND ordinal=?",
                 params![signed(row.id)?, i64::try_from(index).map_err(invalid)?],
@@ -209,13 +207,58 @@ impl Database {
             .await?;
         }
         for (index, view) in row.views.iter().enumerate() {
-            if old.and_then(|old| old.views.get(index)) == Some(view) {
+            if old.and_then(|old| old.get(index)) == Some(view) {
                 continue;
             }
             self.execute_cached("INSERT INTO layout_views VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(layout_id,ordinal) DO UPDATE SET id=excluded.id,buffer_id=excluded.buffer_id,show_line_numbers=excluded.show_line_numbers,zoom_factor=excluded.zoom_factor,primary_index=excluded.primary_index,primary_next=excluded.primary_next,secondary_index=excluded.secondary_index,secondary_next=excluded.secondary_next", view_values(row.id, index, view)?).await?;
         }
         Ok(())
     }
+}
+
+/// Ordinals, ascending, whose stored view ID differs from the new one,
+/// including ordinals present on one side only.
+fn replaced_view_ordinals<'a>(
+    old: Option<&'a [SessionView]>,
+    new: &'a [SessionView],
+) -> impl Iterator<Item = usize> + 'a {
+    let len = old.map_or(new.len(), <[SessionView]>::len).max(new.len());
+    (0..len).filter(move |&index| {
+        old.and_then(|old| old.get(index)).map(|v| v.id) != new.get(index).map(|v| v.id)
+    })
+}
+
+/// Appends `(layout_id, ordinal, item)` rows to their layouts' `items`, which
+/// must arrive in ordinal order. `[missing, gap]` are the errors for a row
+/// without a requested layout and for an ordinal out of sequence.
+fn attach<T>(
+    tabs: &mut HashMap<u64, SessionTab>,
+    rows: Vec<(u64, usize, T)>,
+    items: impl Fn(&mut SessionTab) -> &mut Vec<T>,
+    [missing, gap]: [&str; 2],
+) -> io::Result<()> {
+    for (id, ordinal, item) in rows {
+        let items = items(tabs.get_mut(&id).ok_or_else(|| invalid(missing))?);
+        if ordinal != items.len() {
+            return Err(invalid(gap));
+        }
+        items.push(item);
+    }
+    Ok(())
+}
+
+/// A layout's document row: the document columns, then `layout_id`, `ordinal`
+/// and `buffer_id`.
+fn read_layout_document(row: &turso::Row) -> io::Result<(u64, usize, SessionBuffer)> {
+    let checked = MetadataRow(row);
+    let offset = row.column_count() - 3;
+    let mut buffer = DocumentRow::read(row)?.into_buffer()?;
+    buffer.id = checked.unsigned(offset + 2)?;
+    Ok((
+        checked.unsigned(offset)?,
+        checked.index(offset + 1)?,
+        buffer,
+    ))
 }
 
 fn read_layout(row: &turso::Row) -> io::Result<(u64, SessionTab)> {
@@ -299,4 +342,29 @@ fn view_values(
         secondary,
         selection.map(|s| i64::from(s.secondary.prefer_next_row))
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SessionView, replaced_view_ordinals};
+
+    #[test]
+    fn ordinals_whose_view_identity_changes_are_replaced() {
+        let view = |id| SessionView {
+            id,
+            buffer_id: 1,
+            selection: None,
+            show_line_numbers: false,
+            zoom_factor: 1.0,
+        };
+        let three = [view(1), view(2), view(3)];
+        let two = [view(1), view(3)];
+        let replaced = |old: Option<&[SessionView]>, new| -> Vec<_> {
+            replaced_view_ordinals(old, new).collect()
+        };
+        assert_eq!(replaced(Some(&three), &two), [1, 2]);
+        assert_eq!(replaced(Some(&two), &three), [1, 2]);
+        assert_eq!(replaced(None, &two), [0, 1]);
+        assert!(replaced(Some(&two), &two).is_empty());
+    }
 }
