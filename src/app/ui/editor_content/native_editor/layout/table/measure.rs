@@ -113,7 +113,7 @@ pub(super) fn text_width(
     if let Some(width) = cached_width(text, font, pixels_per_point) {
         return width;
     }
-    let key = width_key(text, font, pixels_per_point);
+    let key = text_key(text, font, pixels_per_point);
     capacity_metrics::record_markdown_cell_width_measurement();
     let mut job = egui::text::LayoutJob::single_section(
         text.to_owned(),
@@ -138,11 +138,13 @@ fn cached_width(text: &str, font: &egui::FontId, pixels_per_point: f32) -> Optio
     if text.is_empty() {
         return Some(0.0);
     }
-    let key = width_key(text, font, pixels_per_point);
+    let key = text_key(text, font, pixels_per_point);
     WIDTHS.with_borrow(|widths| widths.get(&key).copied())
 }
 
-fn width_key(text: &str, font: &egui::FontId, pixels_per_point: f32) -> u64 {
+/// Identifies `text` as egui shapes it: its text, at one font and scale.
+/// Keys the width cache here and the drawn grid rows in `budget`.
+pub(super) fn text_key(text: &str, font: &egui::FontId, pixels_per_point: f32) -> u64 {
     let mut hasher = FxHasher::default();
     text.hash(&mut hasher);
     font.family.hash(&mut hasher);

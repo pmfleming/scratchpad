@@ -18,14 +18,12 @@
 //!
 //! The budget is per frame, not per layout: the layout after input and
 //! every view drawn in the frame share it.
-use super::measure::ColumnLayout;
+use super::measure::{ColumnLayout, text_key};
 use super::slice_rows;
 use crate::app::domain::PartedLayout;
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::domain::markdown::GridTable;
 use eframe::egui;
-use rustc_hash::FxHasher;
-use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -73,7 +71,9 @@ pub(super) struct Planned {
     /// The column layout of each table, in document order; `None` for a
     /// table left as plain source this frame.
     pub(super) columns: Vec<Option<ColumnLayout>>,
-    /// The keys of the grid rows laid out, sorted (see [`row_key`]).
+    /// The keys of the grid rows laid out, sorted (see [`text_key`]). A
+    /// change of column width also re-shapes a row; that is the bounded cost
+    /// of an edit, not of a first layout.
     pub(super) row_keys: Vec<u64>,
 }
 
@@ -133,7 +133,7 @@ fn candidate(
     let first_row = (slice.start + request.first_line).saturating_sub(table.first_line());
     let rows = table.rows().iter().skip(first_row).take(slice.len());
     let keys: Vec<u64> = rows
-        .map(|row| row_key(row.text(), font, pixels_per_point))
+        .map(|row| text_key(row.text(), font, pixels_per_point))
         .collect();
     let drawn = request.drawn.map_or(&[][..], |parts| &parts.row_keys);
     let unshaped = keys
@@ -146,18 +146,6 @@ fn candidate(
         keys,
         unshaped: unshaped * table.columns(),
     }
-}
-
-/// Identifies a grid row as egui caches its layout: its text, at one font
-/// and scale. (A change of column width also re-shapes it; that is the
-/// bounded cost of an edit, not of a first layout.)
-fn row_key(text: &str, font: &egui::FontId, pixels_per_point: f32) -> u64 {
-    let mut hasher = FxHasher::default();
-    text.hash(&mut hasher);
-    font.family.hash(&mut hasher);
-    font.size.to_bits().hash(&mut hasher);
-    pixels_per_point.to_bits().hash(&mut hasher);
-    hasher.finish()
 }
 
 /// Table indices, nearest the focus line first (ties in document order).
