@@ -72,47 +72,52 @@ pub(super) fn show_confirm<T: Copy>(
         .pivot(egui::Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
         .show(ctx, |ui| {
-            widget_ids::feature_scope(ui, confirm.id, |ui| {
-                ui.set_width(confirm.width);
-                settings::apply_dialog_typography(ui);
-                callout::apply_spacing(ui);
-                theme::apply(ui);
-                ui.visuals_mut().panel_fill = frame.fill;
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(confirm.title)
-                            .size(14.0)
-                            .strong()
-                            .color(callout::text(ui)),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), header);
-                });
-                path_line(ui, confirm.path);
-                body(ui);
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(confirm.hints).size(HINT_SIZE).weak());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        for choice in confirm.choices.iter().rev() {
-                            if action_button(ui, choice).clicked() {
-                                chosen = Some(choice.value);
-                            }
-                        }
-                    });
-                });
-            });
+            let panel = |ui: &mut egui::Ui| panel(ui, frame.fill, &confirm, header, body);
+            chosen = widget_ids::feature_scope(ui, confirm.id, panel).inner;
         });
     if let Some(response) = response {
         callout::mark_scroll_blocker_if_hovered(ctx, &response.response);
     }
-    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-        chosen = Some(confirm.escape);
-    }
-    if let Some(enter) = confirm.enter
-        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
-    {
-        chosen = Some(enter);
-    }
-    chosen
+    let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    let enter = confirm
+        .enter
+        .filter(|_| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)));
+    enter.or(escape.then_some(confirm.escape)).or(chosen)
+}
+
+/// Title and header, the file line, the body, then the hints and the actions;
+/// returns the clicked action.
+fn panel<T: Copy>(
+    ui: &mut egui::Ui,
+    fill: egui::Color32,
+    confirm: &Confirm<'_, T>,
+    header: impl FnOnce(&mut egui::Ui),
+    body: impl FnOnce(&mut egui::Ui),
+) -> Option<T> {
+    ui.set_width(confirm.width);
+    settings::apply_dialog_typography(ui);
+    callout::apply_spacing(ui);
+    theme::apply(ui);
+    ui.visuals_mut().panel_fill = fill;
+    ui.horizontal(|ui| {
+        let title = egui::RichText::new(confirm.title).size(14.0).strong();
+        ui.label(title.color(callout::text(ui)));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), header);
+    });
+    path_line(ui, confirm.path);
+    body(ui);
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(confirm.hints).size(HINT_SIZE).weak());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let choices = confirm.choices.iter().rev();
+            choices.fold(None, |chosen, choice| {
+                let clicked = action_button(ui, choice).clicked();
+                if clicked { Some(choice.value) } else { chosen }
+            })
+        })
+        .inner
+    })
+    .inner
 }
 
 fn path_line(ui: &mut egui::Ui, path: &str) {
