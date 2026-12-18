@@ -65,20 +65,31 @@ fn scan_directory_excluding(
     #[cfg(unix)]
     usage.allocated_bytes.get_or_insert(0);
     for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        let metadata = match fs::symlink_metadata(entry.path()) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error),
-        };
-        if metadata.is_symlink() || exclude.is_some_and(|excluded| entry.path() == excluded) {
-            continue;
-        }
-        if metadata.is_dir() {
-            scan_directory_excluding(root, &entry.path(), exclude, usage)?;
-        } else if metadata.is_file() {
-            usage.record_file(entry.path().strip_prefix(root).ok(), &metadata);
-        }
+        scan_entry(root, &entry?, exclude, usage)?;
+    }
+    Ok(())
+}
+
+/// Counts a regular file or scans a directory. Entries that vanished,
+/// symbolic links and the excluded path are skipped.
+fn scan_entry(
+    root: &Path,
+    entry: &fs::DirEntry,
+    exclude: Option<&Path>,
+    usage: &mut StorageUsage,
+) -> io::Result<()> {
+    let metadata = match fs::symlink_metadata(entry.path()) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    if metadata.is_symlink() || exclude.is_some_and(|excluded| entry.path() == excluded) {
+        return Ok(());
+    }
+    if metadata.is_dir() {
+        scan_directory_excluding(root, &entry.path(), exclude, usage)?;
+    } else if metadata.is_file() {
+        usage.record_file(entry.path().strip_prefix(root).ok(), &metadata);
     }
     Ok(())
 }
