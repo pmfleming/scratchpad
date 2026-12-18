@@ -22,6 +22,29 @@ fn active_view(app: &ScratchpadApp) -> &EditorViewState {
         .expect("active view")
 }
 
+/// The active tab's active buffer.
+fn active_buffer(app: &ScratchpadApp) -> &crate::app::domain::BufferState {
+    app.tab_manager.active_tab().expect("tab").active_buffer()
+}
+
+/// The shape, rows and columns of a grid-table fixture, checked to be
+/// within the table caps; `None` for any other fixture.
+fn table_within_caps(fixture: EditorFrameFixture) -> Option<(super::TableShape, usize, usize)> {
+    let (EditorFrameFixture::MarkdownTable(shape) | EditorFrameFixture::MarkdownTableOff(shape)) =
+        fixture
+    else {
+        return None;
+    };
+    let (rows, columns, _) = shape.dimensions();
+    let cells = rows * columns;
+    assert!(shape.table().len() <= 8 * 1024, "{fixture:?}: bytes");
+    assert!(
+        cells <= crate::app::domain::markdown::MAX_TABLE_CELLS,
+        "{fixture:?}: cells"
+    );
+    Some((shape, rows, columns))
+}
+
 /// The first visible character of every view in the active tab. The wheel
 /// scrolls whichever view is under the pointer, not necessarily the focused one.
 fn first_row_starts(app: &ScratchpadApp) -> Vec<Option<u32>> {
@@ -134,8 +157,7 @@ fn markdown_fixtures_colour_headings_and_keep_the_index_current() {
             let mut harness = small(fixture, interaction);
             harness.warm_up(TYPING_SCRIPT.len() * 2);
             let app = harness.app();
-            let tab = app.tab_manager.active_tab().expect("tab");
-            let buffer = tab.active_buffer();
+            let buffer = active_buffer(app);
             assert!(buffer.markdown);
             let index = app.markdown_fence_index(buffer.id).expect("index");
             assert_eq!(
@@ -170,16 +192,7 @@ fn table_fixtures_draw_a_grid_at_the_caps() {
     use crate::app::capacity_metrics::capacity_metrics_snapshot;
     let _guard = crate::app::capacity_metrics::metrics_test_guard();
     for fixture in EditorFrameFixture::TABLES {
-        let (EditorFrameFixture::MarkdownTable(shape)
-        | EditorFrameFixture::MarkdownTableOff(shape)) = fixture
-        else {
-            continue;
-        };
-        let (rows, columns, _) = shape.dimensions();
-        assert!(
-            shape.table().len() <= 8 * 1024
-                && rows * columns <= crate::app::domain::markdown::MAX_TABLE_CELLS
-        );
+        let (shape, rows, _) = table_within_caps(fixture).expect("a table fixture");
         for interaction in [
             EditorFrameInteraction::Idle,
             EditorFrameInteraction::Scroll,
@@ -187,48 +200,33 @@ fn table_fixtures_draw_a_grid_at_the_caps() {
             EditorFrameInteraction::Resize,
             EditorFrameInteraction::Cold,
         ] {
+            let context = format!("{fixture:?} {interaction:?}");
             let mut harness = small(fixture, interaction);
             let before = capacity_metrics_snapshot();
             harness.warm_up(TYPING_SCRIPT.len());
             let after = capacity_metrics_snapshot();
             let view = active_view(harness.app());
             let parts = view.layout_cache.newest_parts();
-            if !fixture.markdown() {
-                assert!(parts.is_none(), "{fixture:?} {interaction:?}");
+            if !fixture.markdown() || interaction == EditorFrameInteraction::Scroll {
+                // The wheel may have scrolled the table out of the slice.
+                assert!(fixture.markdown() || parts.is_none(), "{context}");
                 continue;
             }
-            if interaction == EditorFrameInteraction::Scroll {
-                continue; // the wheel may have scrolled the table out of the slice
-            }
-            let parts = parts.unwrap_or_else(|| panic!("{fixture:?} {interaction:?}: a grid"));
-            assert_eq!(
-                parts.tables[0].table_rows, rows,
-                "{fixture:?} {interaction:?}"
-            );
+            let parts = parts.unwrap_or_else(|| panic!("{context}: a grid"));
+            assert_eq!(parts.tables[0].table_rows, rows, "{context}");
+            let misses = after.layout_cache_miss_count - before.layout_cache_miss_count;
+            let measured = after.markdown_cell_width_measurement_count
+                - before.markdown_cell_width_measurement_count;
             if interaction == EditorFrameInteraction::Cold {
-                let misses = after.layout_cache_miss_count - before.layout_cache_miss_count;
-                assert!(
-                    misses >= TYPING_SCRIPT.len() as u64,
-                    "{fixture:?}: every frame misses"
-                );
-                assert!(
-                    after.markdown_cell_width_measurement_count
-                        > before.markdown_cell_width_measurement_count
-                );
+                let frames = TYPING_SCRIPT.len() as u64;
+                assert!(misses >= frames, "{context}: every frame misses");
+                assert!(measured > 0, "{context}: cells are measured");
             }
             if interaction == EditorFrameInteraction::Typing {
                 let cursor = view.cursor_range.expect("caret").primary.index;
-                let tab = harness.app().tab_manager.active_tab().expect("tab");
-                let line = tab
-                    .active_buffer()
-                    .document()
-                    .piece_tree()
-                    .line_index_at_offset(cursor);
-                assert_eq!(
-                    line,
-                    shape.line_below(),
-                    "{fixture:?}: typing next to the table"
-                );
+                let tree = active_buffer(harness.app()).document().piece_tree();
+                let line = tree.line_index_at_offset(cursor);
+                assert_eq!(line, shape.line_below(), "{context}: next to the table");
             }
         }
     }
@@ -248,10 +246,8 @@ fn table_input_fixtures_edit_inside_the_table() {
     let state = |harness: &EditorFrameHarness| {
         let view = active_view(harness.app());
         let parts = view.layout_cache.newest_parts().cloned();
-        let tab = harness.app().tab_manager.active_tab().expect("tab");
-        let buffer = tab.active_buffer();
         (
-            buffer.document_revision(),
+            active_buffer(harness.app()).document_revision(),
             parts.map(|parts| (parts.tables[0].pipe_x.clone(), parts.tables[0].table_rows)),
         )
     };
@@ -308,16 +304,7 @@ fn the_wide_table_fixture_widens_the_canvas_and_scrolls_sideways() {
     use super::canvas_support::Canvas;
     let _guard = crate::app::capacity_metrics::markdown_work_guard();
     for fixture in EditorFrameFixture::WIDE_TABLE {
-        let (EditorFrameFixture::MarkdownTable(shape)
-        | EditorFrameFixture::MarkdownTableOff(shape)) = fixture
-        else {
-            continue;
-        };
-        let (rows, columns, _) = shape.dimensions();
-        assert!(
-            shape.table().len() <= 8 * 1024
-                && rows * columns <= crate::app::domain::markdown::MAX_TABLE_CELLS
-        );
+        assert!(table_within_caps(fixture).is_some(), "{fixture:?}: a table");
         for interaction in [
             EditorFrameInteraction::Idle,
             EditorFrameInteraction::Scroll,
@@ -352,65 +339,62 @@ fn the_wide_table_fixture_widens_the_canvas_and_scrolls_sideways() {
     }
 }
 
+/// The rows and columns of the table in `app`'s text (from the third line to
+/// the first empty one), checking that every row has the same cells.
+fn table_shape_in_text(app: &ScratchpadApp) -> (usize, usize) {
+    use crate::app::domain::markdown::GridRow;
+    let text = active_buffer(app).document().piece_tree().extract_text();
+    let lines = text.lines().skip(2).take_while(|line| !line.is_empty());
+    let rows: Vec<_> = lines
+        .map(|line| GridRow::parse(line).expect("a row"))
+        .collect();
+    let columns = rows.first().map_or(0, |row| row.cells().len());
+    assert!(rows.iter().all(|row| row.cells().len() == columns));
+    (rows.len(), columns)
+}
+
 /// Each row and column command scenario applies its command on every
-/// measured frame at every cap shape: insertions end at the shape and
-/// deletions start at it, the table is a grid after each frame, and every
-/// frame edits the document.
+/// measured frame at every cap shape (the layout frame is measured at one
+/// shape): insertions end at the shape and deletions start at it, the table
+/// is a grid after each frame, and every frame edits the document.
 #[test]
 fn table_command_fixtures_apply_each_command_at_the_caps() {
     use super::{CommandFrame, TableShape};
     use crate::app::domain::markdown::TableCommand;
     let _guard = crate::app::capacity_metrics::markdown_work_guard();
-    // The table's rows and columns in the text, every row with the same
-    // cells.
-    let shape_after = |harness: &EditorFrameHarness| {
-        let tab = harness.app().tab_manager.active_tab().expect("tab");
-        let text = tab.active_buffer().document().piece_tree().extract_text();
-        let rows: Vec<_> = text
-            .lines()
-            .skip(2)
-            .take_while(|line| !line.is_empty())
-            .map(|line| crate::app::domain::markdown::GridRow::parse(line).expect("a row"))
-            .collect();
-        let columns = rows.first().map_or(0, |row| row.cells().len());
-        assert!(rows.iter().all(|row| row.cells().len() == columns));
-        (rows.len(), columns)
-    };
-    for shape in TableShape::ALL {
+    let scenarios = TableShape::ALL.into_iter().flat_map(|shape| {
+        let interactions = EditorFrameInteraction::TABLE_COMMANDS.into_iter();
+        interactions.map(move |interaction| (shape, interaction))
+    });
+    for (shape, interaction) in scenarios {
+        let EditorFrameInteraction::TableCommand(command, measured) = interaction else {
+            panic!("{interaction:?} is not a table command");
+        };
+        let layout = measured == CommandFrame::Layout;
+        if layout && shape != TableShape::Rows40Cols8 {
+            continue;
+        }
         let (rows, columns, _) = shape.dimensions();
-        for interaction in EditorFrameInteraction::TABLE_COMMANDS {
-            let EditorFrameInteraction::TableCommand(command, measured) = interaction else {
-                continue;
-            };
-            if measured == CommandFrame::Layout && shape != TableShape::Rows40Cols8 {
-                continue;
-            }
-            let expected = match command {
-                TableCommand::DeleteRow => (rows - 1, columns),
-                TableCommand::DeleteColumn => (rows, columns - 1),
-                _ => (rows, columns),
-            };
-            let mut harness = small(EditorFrameFixture::MarkdownTable(shape), interaction);
-            for frame in 0..3 {
-                let revision = harness
-                    .app()
-                    .tab_manager
-                    .active_tab()
-                    .expect("tab")
-                    .active_buffer()
-                    .document_revision();
-                let _ = harness.run_frame();
-                let after = harness.app().tab_manager.active_tab().expect("tab");
-                assert_ne!(after.active_buffer().document_revision(), revision);
-                let context = format!("{shape:?} {command:?} {measured:?} frame {frame}");
-                assert_eq!(shape_after(&harness), expected, "{context}");
-                if measured == CommandFrame::Layout {
-                    let view = active_view(harness.app());
-                    let parts = view.layout_cache.newest_parts().cloned().expect("a grid");
-                    let drawn = (parts.tables[0].table_rows, parts.tables[0].columns);
-                    assert_eq!(drawn, expected, "{context}: laid out");
-                }
-            }
+        let expected = match command {
+            TableCommand::DeleteRow => (rows - 1, columns),
+            TableCommand::DeleteColumn => (rows, columns - 1),
+            _ => (rows, columns),
+        };
+        let mut harness = small(EditorFrameFixture::MarkdownTable(shape), interaction);
+        for frame in 0..3 {
+            let context = format!("{shape:?} {command:?} {measured:?} frame {frame}");
+            let revision = active_buffer(harness.app()).document_revision();
+            let _ = harness.run_frame();
+            let app = harness.app();
+            let edited = active_buffer(app).document_revision() != revision;
+            assert!(edited, "{context}: the frame edits");
+            assert_eq!(table_shape_in_text(app), expected, "{context}");
+            let parts = active_view(app).layout_cache.newest_parts();
+            let drawn = parts.map(|parts| (parts.tables[0].table_rows, parts.tables[0].columns));
+            assert!(
+                !layout || drawn == Some(expected),
+                "{context}: laid out {drawn:?}"
+            );
         }
     }
 }
