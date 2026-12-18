@@ -1,4 +1,4 @@
-use super::super::{ScratchpadApp, StatusDomain};
+use super::super::{ScratchpadApp, StatusDomain, StatusSeverity};
 use crate::app::app_state::RECENTLY_CLOSED_FILE_LIMIT;
 use crate::app::app_state::settings_controller;
 use crate::app::app_state::workspace::accessors as workspace_accessors;
@@ -43,7 +43,8 @@ pub(crate) fn open_user_manual(app: &mut ScratchpadApp) {
             "workspace::lifecycle",
             &"User manual not found",
         );
-        app.state.status.set_error_status_with_detail(
+        app.state.status.set_status_with_detail(
+            StatusSeverity::Error,
             StatusDomain::File,
             "Could not open the user manual.",
             path.display().to_string(),

@@ -95,7 +95,8 @@ fn reveal_active_path_in_explorer(app: &mut ScratchpadApp) {
     };
 
     if let Err(error) = crate::app::platform_file::reveal_file(path) {
-        app.state.status.set_warning_status_with_detail(
+        app.state.status.set_status_with_detail(
+            crate::app::app_state::StatusSeverity::Warning,
             crate::app::app_state::StatusDomain::File,
             crate::app::platform_file::reveal_file_error_message(),
             error.to_string(),

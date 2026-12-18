@@ -1,6 +1,6 @@
 use super::{BufferFreshness, FileController, ScratchpadApp, StatusDomain};
 use crate::app::{
-    app_state::{DeferredSave, PendingReloadBufferAction, PendingReloadMode},
+    app_state::{DeferredSave, PendingReloadBufferAction, PendingReloadMode, StatusSeverity},
     domain::{BufferState, DiskFileState},
     services::{
         background_io::LoadedPathResult,
@@ -194,7 +194,8 @@ impl FileController {
             return;
         };
         buffer.mark_stale_on_disk(disk_state);
-        app.state.status.set_warning_status_with_detail(
+        app.state.status.set_status_with_detail(
+            StatusSeverity::Warning,
             StatusDomain::Disk,
             format!("Could not read {} after a disk change.", action.buffer_name),
             error,

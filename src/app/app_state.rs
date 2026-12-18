@@ -272,31 +272,19 @@ impl StatusState {
         self.set_status(StatusSeverity::Error, domain, message, None);
     }
 
-    pub(crate) fn set_warning_status_with_detail(
+    pub(crate) fn set_status_with_detail(
         &mut self,
+        severity: StatusSeverity,
         domain: StatusDomain,
         message: impl Into<String>,
         detail: impl Into<String>,
     ) {
-        self.set_status(
-            StatusSeverity::Warning,
-            domain,
-            message,
-            Some(detail.into()),
-        );
-    }
-
-    pub(crate) fn set_error_status_with_detail(
-        &mut self,
-        domain: StatusDomain,
-        message: impl Into<String>,
-        detail: impl Into<String>,
-    ) {
-        self.set_status(StatusSeverity::Error, domain, message, Some(detail.into()));
+        self.set_status(severity, domain, message, Some(detail.into()));
     }
 
     pub(crate) fn report_session_save_failed(&mut self, error: impl Display) {
-        self.set_error_status_with_detail(
+        self.set_status_with_detail(
+            StatusSeverity::Error,
             StatusDomain::Session,
             "Could not save your session.",
             error.to_string(),
@@ -304,7 +292,8 @@ impl StatusState {
     }
 
     pub(crate) fn report_startup_restore_failed(&mut self, error: impl Display) {
-        self.set_error_status_with_detail(
+        self.set_status_with_detail(
+            StatusSeverity::Error,
             StatusDomain::Session,
             "Could not restore your previous session. Start a new session to resume session saving.",
             error.to_string(),
@@ -312,7 +301,8 @@ impl StatusState {
     }
 
     pub(crate) fn report_session_restore_failed(&mut self, error: impl Display) {
-        self.set_error_status_with_detail(
+        self.set_status_with_detail(
+            StatusSeverity::Error,
             StatusDomain::Session,
             "Could not restore your previous session.",
             error.to_string(),
@@ -320,7 +310,8 @@ impl StatusState {
     }
 
     pub(crate) fn report_settings_load_failed(&mut self, error: impl Display) {
-        self.set_warning_status_with_detail(
+        self.set_status_with_detail(
+            StatusSeverity::Warning,
             StatusDomain::Settings,
             "Could not load your settings. Defaults are in use.",
             error.to_string(),
@@ -328,7 +319,8 @@ impl StatusState {
     }
 
     pub(crate) fn report_settings_save_failed(&mut self, error: impl Display) {
-        self.set_error_status_with_detail(
+        self.set_status_with_detail(
+            StatusSeverity::Error,
             StatusDomain::Settings,
             "Could not save your settings.",
             error.to_string(),
@@ -336,7 +328,8 @@ impl StatusState {
     }
 
     pub(crate) fn report_settings_toml_parse_failed(&mut self, error: impl Display) {
-        self.set_warning_status_with_detail(
+        self.set_status_with_detail(
+            StatusSeverity::Warning,
             StatusDomain::Settings,
             "Could not apply settings.toml.",
             error.to_string(),
@@ -357,7 +350,12 @@ impl StatusState {
             .map(|binding| format!("{} = {:?}", binding.action_key, binding.raw))
             .collect::<Vec<_>>()
             .join("\n");
-        self.set_warning_status_with_detail(StatusDomain::Settings, message, detail);
+        self.set_status_with_detail(
+            StatusSeverity::Warning,
+            StatusDomain::Settings,
+            message,
+            detail,
+        );
     }
 
     pub(crate) fn report_search_results_stale_for_replace(&mut self) {
@@ -368,7 +366,8 @@ impl StatusState {
     }
 
     pub(crate) fn report_save_failed(&mut self, error: impl Display) {
-        self.set_error_status_with_detail(
+        self.set_status_with_detail(
+            StatusSeverity::Error,
             StatusDomain::Disk,
             "Could not save this file.",
             error.to_string(),

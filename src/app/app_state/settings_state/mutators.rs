@@ -286,7 +286,8 @@ pub(crate) fn choose_save_folder(app: &mut ScratchpadApp) {
         start.into_iter().collect(),
     ) {
         Ok(rx) => app.state.pending_save_folder_dialog = Some(rx),
-        Err(error) => app.state.status.set_error_status_with_detail(
+        Err(error) => app.state.status.set_status_with_detail(
+            crate::app::app_state::StatusSeverity::Error,
             crate::app::app_state::StatusDomain::File,
             "Could not open the folder dialog.",
             error.to_string(),

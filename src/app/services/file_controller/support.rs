@@ -1,6 +1,6 @@
 use super::FileController;
 use crate::app::CanonicalPathKey;
-use crate::app::app_state::{OpenFileDialogState, ScratchpadApp, StatusDomain};
+use crate::app::app_state::{OpenFileDialogState, ScratchpadApp, StatusDomain, StatusSeverity};
 use crate::app::domain::BufferState;
 use crate::app::platform_file::{self, OpenFileDialogKind};
 use eframe::egui;
@@ -143,7 +143,8 @@ impl FileController {
                     format!("{} opened.", dialog_kind.action_name()),
                 );
             }
-            Err(error) => app.state.status.set_error_status_with_detail(
+            Err(error) => app.state.status.set_status_with_detail(
+                StatusSeverity::Error,
                 StatusDomain::File,
                 format!(
                     "Could not open {}.",

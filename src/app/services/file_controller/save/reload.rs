@@ -3,7 +3,7 @@ use super::{
     diagnostics,
 };
 use crate::app::{
-    app_state::{PendingReloadBufferAction, PendingReloadMode},
+    app_state::{PendingReloadBufferAction, PendingReloadMode, StatusSeverity},
     domain::BufferState,
     services::background_io::LoadedPathResult,
 };
@@ -121,7 +121,8 @@ impl FileController {
                     "file_controller::save",
                     &error,
                 );
-                app.state.status.set_error_status_with_detail(
+                app.state.status.set_status_with_detail(
+                    StatusSeverity::Error,
                     action.mode.status_domain(),
                     format!("Could not reload {} from disk.", action.buffer_name),
                     error,

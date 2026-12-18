@@ -79,7 +79,8 @@ impl ScratchpadApp {
                             Some(format!("Large paste or replacement refused. {cause}"));
                     }
                 }
-                self.state.status.set_error_status_with_detail(
+                self.state.status.set_status_with_detail(
+                    super::super::StatusSeverity::Error,
                     super::super::StatusDomain::File,
                     "Could not prepare text. Current text was kept.",
                     cause,

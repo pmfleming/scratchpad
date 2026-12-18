@@ -1,4 +1,5 @@
 use super::{Instant, ScratchpadApp, StatusDomain, capture_session, egui};
+use crate::app::app_state::StatusSeverity;
 use crate::app::services::session_store::SessionStore;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -72,7 +73,8 @@ pub(crate) fn poll_session_reset(app: &mut ScratchpadApp) {
             app.state.persistence.last_session_persist = Instant::now();
             // Edits made while the reset was running must still be saved.
             app.tab_manager.mark_session_dirty();
-            app.state.status.set_warning_status_with_detail(
+            app.state.status.set_status_with_detail(
+                StatusSeverity::Warning,
                 StatusDomain::Session,
                 "New session created. Session saving has resumed.",
                 format!(
@@ -87,7 +89,8 @@ pub(crate) fn poll_session_reset(app: &mut ScratchpadApp) {
 
 fn report_reset_failure(app: &mut ScratchpadApp, error: String) {
     app.state.persistence.session_store.set_bulk_stopped(false);
-    app.state.status.set_error_status_with_detail(
+    app.state.status.set_status_with_detail(
+        StatusSeverity::Error,
         StatusDomain::Session,
         "Could not start a new session. Session saving is still paused. You can try again.",
         error,

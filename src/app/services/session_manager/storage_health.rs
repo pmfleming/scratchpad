@@ -1,4 +1,5 @@
 use super::{ScratchpadApp, StatusDomain};
+use crate::app::app_state::StatusSeverity;
 use crate::app::domain::buffer::SnapshotRevision;
 use crate::app::domain::{BufferState, WorkspaceTab};
 use crate::app::services::chunk_store::{ChunkStoreHandle, Health};
@@ -67,7 +68,8 @@ pub(crate) fn poll_storage_health(app: &mut ScratchpadApp) {
     } else if key != previous
         && let Some(warning) = &warning
     {
-        app.state.status.set_warning_status_with_detail(
+        app.state.status.set_status_with_detail(
+            StatusSeverity::Warning,
             StatusDomain::Session,
             warning.message.clone(),
             warning.detail.clone(),

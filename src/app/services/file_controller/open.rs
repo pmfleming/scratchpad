@@ -2,7 +2,7 @@ use super::FileController;
 use super::support::{LoadedFile, OpenPathDecision};
 use crate::app::CanonicalPathKey;
 use crate::app::app_state::{
-    PendingBackgroundAction, PendingOpenTabsAction, ScratchpadApp, StatusDomain,
+    PendingBackgroundAction, PendingOpenTabsAction, ScratchpadApp, StatusDomain, StatusSeverity,
     workspace::accessors as workspace_accessors,
 };
 use crate::app::commands::{AppCommand, WorkspaceCommand};
@@ -156,7 +156,8 @@ impl FileController {
         }
 
         if target_index >= app.tab_manager.tabs.as_slice().len() {
-            app.state.status.set_error_status_with_detail(
+            app.state.status.set_status_with_detail(
+                StatusSeverity::Error,
                 StatusDomain::Session,
                 "Could not add startup files to that tab.",
                 format!(

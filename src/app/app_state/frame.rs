@@ -366,7 +366,8 @@ fn sync_editor_fonts(app: &mut ScratchpadApp, ctx: &egui::Context) {
                 selection.label()
             ),
         );
-        app.state.status.set_warning_status_with_detail(
+        app.state.status.set_status_with_detail(
+            crate::app::app_state::StatusSeverity::Warning,
             crate::app::app_state::StatusDomain::Settings,
             format!(
                 "Could not use editor font '{}'. The bundled fallback is in use.",

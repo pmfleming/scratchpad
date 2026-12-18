@@ -30,7 +30,8 @@ fn app_with_messages(root: &std::path::Path) -> ScratchpadApp {
     let status = &mut app.state.status;
     status.set_info_status_in_domain(StatusDomain::File, "Saved notes.txt.");
     status.set_warning_status_in_domain(StatusDomain::Disk, "notes.txt changed on disk.");
-    status.set_error_status_with_detail(
+    status.set_status_with_detail(
+        StatusSeverity::Error,
         StatusDomain::Settings,
         "Could not save settings.",
         "access denied",
@@ -160,9 +161,12 @@ fn full_status_details_and_reset_action_are_visible_without_expanding() {
     let message = "Could not restore your previous session. Start a new session to resume session saving. This complete message should wrap rather than being cut off.";
     let detail =
         "Session format version 999 is incompatible with this build (expected version 10).";
-    app.state
-        .status
-        .set_error_status_with_detail(StatusDomain::Session, message, detail);
+    app.state.status.set_status_with_detail(
+        StatusSeverity::Error,
+        StatusDomain::Session,
+        message,
+        detail,
+    );
     app.state.dialogs.status_history.open();
     let mut harness = harness(app);
     assert!(harness.query_by_label(message).is_some());

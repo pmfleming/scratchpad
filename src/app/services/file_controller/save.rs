@@ -1,7 +1,7 @@
 use super::FileController;
 use crate::app::CanonicalPathKey;
 use crate::app::app_state::{
-    PendingBackgroundAction, PendingSavePathAction, ScratchpadApp, StatusDomain,
+    PendingBackgroundAction, PendingSavePathAction, ScratchpadApp, StatusDomain, StatusSeverity,
 };
 use crate::app::diagnostics;
 use crate::app::domain::{
@@ -99,7 +99,8 @@ impl FileController {
                     &error,
                     [("encoding", encoding_name.to_owned())],
                 );
-                app.state.status.set_error_status_with_detail(
+                app.state.status.set_status_with_detail(
+                    StatusSeverity::Error,
                     StatusDomain::Encoding,
                     "Could not save this file with that encoding.",
                     error.to_string(),

@@ -1,6 +1,6 @@
 use super::FileController;
 use crate::app::CanonicalPathKey;
-use crate::app::app_state::{ScratchpadApp, StatusDomain};
+use crate::app::app_state::{ScratchpadApp, StatusDomain, StatusSeverity};
 use crate::app::commands::{AppCommand, WorkspaceCommand};
 use crate::app::diagnostics;
 use crate::app::domain::BufferFreshness;
@@ -23,7 +23,8 @@ impl FileController {
                     "file_controller::rename",
                     error.to_string(),
                 );
-                app.state.status.set_warning_status_with_detail(
+                app.state.status.set_status_with_detail(
+                    StatusSeverity::Warning,
                     StatusDomain::File,
                     "Could not rename this file.",
                     error.to_string(),
@@ -116,7 +117,8 @@ fn target_path_for_rename(
                 "file_controller::rename",
                 &error,
             );
-            app.state.status.set_error_status_with_detail(
+            app.state.status.set_status_with_detail(
+                StatusSeverity::Error,
                 StatusDomain::File,
                 "Could not rename this file.",
                 error.to_string(),
@@ -174,7 +176,8 @@ fn rename_path_on_disk(
             &error,
             [("target_path", target_path.display().to_string())],
         );
-        app.state.status.set_error_status_with_detail(
+        app.state.status.set_status_with_detail(
+            StatusSeverity::Error,
             StatusDomain::File,
             "Could not rename this file.",
             error.to_string(),

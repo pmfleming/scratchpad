@@ -5,7 +5,7 @@
 //! the dialog answers.
 
 use super::{FileController, SavePathPurpose, default_save_as_file_name};
-use crate::app::app_state::{ScratchpadApp, StatusDomain};
+use crate::app::app_state::{ScratchpadApp, StatusDomain, StatusSeverity};
 use crate::app::domain::{BufferId, PendingAction};
 use crate::app::platform_file;
 use eframe::egui;
@@ -67,7 +67,8 @@ impl FileController {
                     .status
                     .set_info_status_in_domain(StatusDomain::File, "Save dialog opened.");
             }
-            Err(error) => app.state.status.set_error_status_with_detail(
+            Err(error) => app.state.status.set_status_with_detail(
+                StatusSeverity::Error,
                 StatusDomain::File,
                 "Could not open the save dialog.",
                 error.to_string(),

@@ -1,6 +1,6 @@
 use super::activate_slot;
 use super::menu_ui::{WIDTH as TAB_CONTEXT_MENU_WIDTH, menu_button, menu_value_button};
-use crate::app::app_state::{ScratchpadApp, StatusDomain, frame};
+use crate::app::app_state::{ScratchpadApp, StatusDomain, StatusSeverity, frame};
 use crate::app::platform_file;
 use eframe::egui;
 use egui_phosphor::{COPY, FOLDER_OPEN, MARKDOWN_LOGO, TRANSLATE};
@@ -51,7 +51,8 @@ pub(super) fn render_location_actions(
         if let Some(path) = path
             && let Err(error) = platform_file::reveal_file(path)
         {
-            app.state.status.set_warning_status_with_detail(
+            app.state.status.set_status_with_detail(
+                StatusSeverity::Warning,
                 StatusDomain::File,
                 platform_file::reveal_file_error_message(),
                 error.to_string(),
