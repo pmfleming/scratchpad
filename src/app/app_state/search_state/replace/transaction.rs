@@ -157,10 +157,7 @@ pub(crate) fn poll(app: &mut ScratchpadApp) {
         .all(|t| super::replace_all::validate_replacement_target(app, t))
         || !pending.bases.iter().all(|(id, token)| {
             app.tab_manager
-                .tabs
-                .as_slice()
-                .iter()
-                .find_map(|t| t.buffer_by_id(*id))
+                .buffer_by_id(*id)
                 .is_some_and(|b| b.document().history_token() == *token)
         })
     {

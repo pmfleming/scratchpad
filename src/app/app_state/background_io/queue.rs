@@ -90,12 +90,7 @@ impl ScratchpadApp {
         else {
             return None;
         };
-        let original = self
-            .tab_manager
-            .tabs
-            .as_slice()
-            .iter()
-            .find_map(|tab| tab.buffer_by_id(load.buffer_id))?;
+        let original = self.tab_manager.buffer_by_id(load.buffer_id)?;
         let mut buffer = original.clone();
         buffer.prepared_history_base = Some(original.document().history_token());
         let source = match load.mode {

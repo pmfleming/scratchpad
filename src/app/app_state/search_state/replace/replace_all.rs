@@ -62,13 +62,7 @@ pub(super) fn validate_replacement_target(
     app: &ScratchpadApp,
     target: &ReplacementTargetPlan,
 ) -> bool {
-    let Some(buffer) = app
-        .tab_manager
-        .tabs
-        .as_slice()
-        .iter()
-        .find_map(|tab| tab.buffer_by_id(target.buffer_id))
-    else {
+    let Some(buffer) = app.tab_manager.buffer_by_id(target.buffer_id) else {
         return false;
     };
     buffer.document_snapshot().revision_key() == target.target_identity
@@ -96,10 +90,7 @@ fn build_replace_all_plan(app: &ScratchpadApp) -> Result<Option<ReplacementPlan>
     let targets = build_replacement_targets(&included, |matched| {
         let buffer = app
             .tab_manager
-            .tabs
-            .as_slice()
-            .iter()
-            .find_map(|t| t.buffer_by_id(matched.buffer_id))
+            .buffer_by_id(matched.buffer_id)
             .ok_or_else(stale_replacement_match_error)?;
         let context = super::super::selection::resolve(app)
             .filter(|(_, id, _, _)| *id == matched.buffer_id)

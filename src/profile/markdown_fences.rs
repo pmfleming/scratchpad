@@ -293,10 +293,7 @@ fn switch_markdown(app: &mut ScratchpadApp, buffer_id: BufferId, on: bool) -> bo
 fn time_full_read(app: &ScratchpadApp, buffer_id: BufferId) -> f64 {
     let snapshot = app
         .tab_manager
-        .tabs
-        .as_slice()
-        .iter()
-        .find_map(|tab| tab.buffer_by_id(buffer_id))
+        .buffer_by_id(buffer_id)
         .unwrap()
         .document_snapshot();
     let started = Instant::now();
@@ -378,10 +375,7 @@ fn drain_after_typing(app: &mut ScratchpadApp, buffer_id: BufferId) -> f64 {
         wait_for_idle_lane(app);
         let current = app
             .tab_manager
-            .tabs
-            .as_slice()
-            .iter()
-            .find_map(|tab| tab.buffer_by_id(buffer_id))
+            .buffer_by_id(buffer_id)
             .is_some_and(|buffer| !buffer.encoding_compliance_refresh_needed());
         if current {
             return started.elapsed().as_secs_f64() * 1e3;

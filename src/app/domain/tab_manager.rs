@@ -237,6 +237,18 @@ impl TabManager {
     pub(crate) fn find_tab_by_path_key(&self, key: &CanonicalPathKey) -> Option<(usize, ViewId)> {
         self.path_owner(key).map(|(_, tab, view)| (tab, view))
     }
+
+    /// The buffer with `buffer_id` in any open tab, searched in tab order.
+    #[must_use]
+    pub(crate) fn buffer_by_id(
+        &self,
+        buffer_id: BufferId,
+    ) -> Option<&crate::app::domain::BufferState> {
+        self.tabs
+            .as_slice()
+            .iter()
+            .find_map(|tab| tab.buffer_by_id(buffer_id))
+    }
 }
 
 #[cfg(test)]

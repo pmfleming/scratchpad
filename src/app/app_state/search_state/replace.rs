@@ -22,13 +22,7 @@ pub fn replace_current_search_match(app: &mut ScratchpadApp) -> bool {
     let Some(matched) = app.state.search_state.results.matches.get(index).cloned() else {
         return false;
     };
-    let Some(buffer) = app
-        .tab_manager
-        .tabs
-        .as_slice()
-        .iter()
-        .find_map(|t| t.buffer_by_id(matched.buffer_id))
-    else {
+    let Some(buffer) = app.tab_manager.buffer_by_id(matched.buffer_id) else {
         return false;
     };
     if buffer.document_snapshot().revision_key() != matched.target_identity {
@@ -75,10 +69,7 @@ pub(crate) fn replacement_for_match(
     )?;
     let buffer = app
         .tab_manager
-        .tabs
-        .as_slice()
-        .iter()
-        .find_map(|t| t.buffer_by_id(matched.buffer_id))
+        .buffer_by_id(matched.buffer_id)
         .ok_or_else(stale_replacement_match_error)?;
     if buffer.document_snapshot().revision_key() != matched.target_identity {
         return Err(stale_replacement_match_error());
@@ -157,12 +148,7 @@ pub(crate) fn matched_text_for_search_match(
     app: &ScratchpadApp,
     search_match: &super::SearchMatch,
 ) -> Option<String> {
-    let buffer = app
-        .tab_manager
-        .tabs
-        .as_slice()
-        .iter()
-        .find_map(|t| t.buffer_by_id(search_match.buffer_id))?;
+    let buffer = app.tab_manager.buffer_by_id(search_match.buffer_id)?;
     (buffer.document_snapshot().revision_key() == search_match.target_identity).then(|| {
         buffer
             .document()

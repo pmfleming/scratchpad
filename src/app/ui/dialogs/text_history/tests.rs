@@ -623,14 +623,7 @@ fn forget_is_named_per_visible_file_and_is_reset_by_filter_or_close() {
             .forget
             .is_none()
     );
-    let original = h
-        .state()
-        .tab_manager
-        .tabs
-        .as_slice()
-        .iter()
-        .find_map(|t| t.buffer_by_id(original_id))
-        .unwrap();
+    let original = h.state().tab_manager.buffer_by_id(original_id).unwrap();
     assert_eq!(original.document().history_entries().len(), 3);
     h.ctx.data_mut(|d| {
         d.get_temp_mut_or_default::<HistoryUi>(state_key())

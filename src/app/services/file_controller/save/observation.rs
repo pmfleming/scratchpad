@@ -40,13 +40,7 @@ impl FileController {
         let Some(save) = action.resume_save.clone() else {
             return false;
         };
-        let Some(buffer) = app
-            .tab_manager
-            .tabs
-            .as_slice()
-            .iter()
-            .find_map(|tab| tab.buffer_by_id(action.buffer_id))
-        else {
+        let Some(buffer) = app.tab_manager.buffer_by_id(action.buffer_id) else {
             return false;
         };
         if !buffer

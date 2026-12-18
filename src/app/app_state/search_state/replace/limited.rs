@@ -30,13 +30,7 @@ pub(crate) fn start(app: &mut ScratchpadApp) -> bool {
     let mut buffers = Vec::new();
     let mut bases = Vec::new();
     for target in targets {
-        let Some(buffer) = app
-            .tab_manager
-            .tabs
-            .as_slice()
-            .iter()
-            .find_map(|t| t.buffer_by_id(target.buffer_id))
-        else {
+        let Some(buffer) = app.tab_manager.buffer_by_id(target.buffer_id) else {
             return false;
         };
         if buffer.is_loading_preview || buffer.is_preparing_text() {
@@ -106,10 +100,7 @@ pub(crate) fn poll(app: &mut ScratchpadApp) {
         && pending.replacement == app.state.search_state.query.replacement
         && pending.bases.iter().all(|(id, token)| {
             app.tab_manager
-                .tabs
-                .as_slice()
-                .iter()
-                .find_map(|t| t.buffer_by_id(*id))
+                .buffer_by_id(*id)
                 .is_some_and(|b| b.document().history_token() == *token)
         });
     match result {

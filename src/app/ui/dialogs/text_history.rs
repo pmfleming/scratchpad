@@ -141,10 +141,7 @@ pub(crate) fn handle_text_history_navigation(ctx: &egui::Context, app: &mut Scra
     };
     let target = app
         .tab_manager
-        .tabs
-        .as_slice()
-        .iter()
-        .find_map(|tab| tab.buffer_by_id(id))
+        .buffer_by_id(id)
         .and_then(|buffer| keyboard_target(ctx, buffer));
     if let Some(target) = target {
         navigate(ctx, app, id, target);
