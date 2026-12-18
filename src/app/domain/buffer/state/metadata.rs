@@ -1,103 +1,15 @@
 use super::{
     BufferState, BufferTextMetadata, IncrementalMetadataEdit, IncrementalMetadataUpdate,
-    LineEndingStyle, TextArtifactSummary, TextDocumentOperationRecord, TextFormatMetadata,
-    buffer_text_metadata_from_edit, buffer_text_metadata_from_piece_tree,
+    LineEndingStyle, TextArtifactSummary, TextDocumentOperationRecord,
+    buffer_text_metadata_from_edit,
 };
 
 impl BufferState {
-    /// Logical lines as the editor counts them (slice, gutter, scroll
-    /// extent): one more than the line breaks, a line break being a line
-    /// feed (alone or after a CR) or a lone carriage return. Derived from
-    /// the text's newline metric and the lone-CR count of its line-ending
-    /// metadata, both O(1), so no edit, undo or redo path can make it drift.
-    #[must_use]
-    pub fn line_count(&self) -> usize {
-        self.document.piece_tree().metrics().newlines + 1 + self.format.line_ending_counts.cr
-    }
-
-    pub fn refresh_text_metadata(&mut self) {
-        let Ok(metadata) =
-            buffer_text_metadata_from_piece_tree(self.document.piece_tree(), &mut self.format)
-        else {
-            return;
-        };
-        self.apply_text_metadata(metadata);
-    }
-
-    /// Updates the metadata for `operation`, the record of the mutation that
-    /// brought the document to its current state, oriented the way it was
-    /// applied. Each state is accounted for once: a second call for the same
-    /// state (a caller and its finalisation both refreshing) does nothing.
-    pub fn refresh_text_metadata_after_operation(
-        &mut self,
-        operation: Option<&TextDocumentOperationRecord>,
-    ) {
-        let token = self.document.history_token();
-        if self.refresh.metadata_applied_for == Some(token) {
-            return;
-        }
-        self.refresh.metadata_applied_for = Some(token);
-        let was_text_metadata_stale = self.refresh.text_metadata_refresh_stale;
-        if was_text_metadata_stale && !self.refresh.line_ending_metadata_exact {
-            return;
-        }
-
-        if operation.is_some_and(|operation| self.can_skip_metadata_rescan(operation)) {
-            return;
-        }
-
-        if let Some(update) = operation
-            .and_then(|operation| self.incremental_text_metadata_after_operation(operation))
-        {
-            self.apply_text_metadata_fields(update.artifact_summary, update.preferred_line_ending);
-            if was_text_metadata_stale || update.needs_background_rescan {
-                self.refresh.text_metadata_refresh_stale = true;
-            }
-            return;
-        }
-
-        self.refresh.text_metadata_refresh_stale = true;
-        self.refresh.line_ending_metadata_exact = false;
-    }
-
-    #[must_use]
-    pub fn encoding_compliance_refresh_needed(&self) -> bool {
-        self.refresh.encoding_compliance_stale
-    }
-
-    #[must_use]
-    pub fn text_metadata_refresh_needed(&self) -> bool {
-        self.refresh.text_metadata_refresh_stale
-    }
-
-    pub fn apply_encoding_compliance_refresh(&mut self, revision: u64, has_non_compliant: bool) {
-        if self.document_revision() != revision {
-            return;
-        }
-        self.has_non_compliant_characters = has_non_compliant;
-        self.refresh.encoding_compliance_stale = false;
-    }
-
-    pub fn apply_text_metadata_refresh(
-        &mut self,
-        revision: u64,
-        artifact_summary: TextArtifactSummary,
-        format: TextFormatMetadata,
-    ) {
-        if self.document_revision() != revision {
-            return;
-        }
-
-        let preferred_line_ending = format.preferred_line_ending_style();
-        self.format = format;
-        self.apply_text_metadata_fields(artifact_summary, preferred_line_ending);
-    }
-
-    fn apply_text_metadata(&mut self, metadata: BufferTextMetadata) {
+    pub(super) fn apply_text_metadata(&mut self, metadata: BufferTextMetadata) {
         self.apply_text_metadata_fields(metadata.artifact_summary, metadata.preferred_line_ending);
     }
 
-    fn apply_text_metadata_fields(
+    pub(super) fn apply_text_metadata_fields(
         &mut self,
         artifact_summary: TextArtifactSummary,
         preferred_line_ending: LineEndingStyle,
@@ -120,7 +32,7 @@ impl BufferState {
             .set_preferred_line_ending(self.format.preferred_line_ending_style());
     }
 
-    fn can_skip_metadata_rescan(&self, operation: &TextDocumentOperationRecord) -> bool {
+    pub(super) fn can_skip_metadata_rescan(&self, operation: &TextDocumentOperationRecord) -> bool {
         self.format.is_ascii_subset
             && !self.artifact_summary.has_control_chars()
             && operation.edits.iter().all(|edit| {
@@ -129,7 +41,7 @@ impl BufferState {
             })
     }
 
-    fn incremental_text_metadata_after_operation(
+    pub(super) fn incremental_text_metadata_after_operation(
         &mut self,
         operation: &TextDocumentOperationRecord,
     ) -> Option<IncrementalMetadataUpdate> {
