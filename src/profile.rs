@@ -188,160 +188,273 @@ pub(super) const PROFILE_QUERY: &str = "needle";
 const PROFILE_RESET_QUERY: &str = "zzzz-no-match";
 pub(super) const SEARCH_VIEW_DUPLICATES_PER_TAB: usize = 4;
 
-macro_rules! profile_bin_entry {
-    ($entry:ident, $runner:ident($($run_arg:expr),+), $format:literal, $($print_arg:expr),+ $(,)?) => {
-        pub fn $entry() {
-            let total = black_box($runner($($run_arg),+));
-            println!($format, $($print_arg,)+ total);
-        }
-    };
+/// What a `profile_*` binary runs and prints: the workload's name, the parameters
+/// it runs with, and the name of the total its runner returns.
+struct ProfileBin {
+    workload: &'static str,
+    params: &'static [(&'static str, usize)],
+    total: &'static str,
+    run: fn() -> u128,
 }
 
-profile_bin_entry!(
-    run_profile_document_snapshot_bin,
-    run_document_snapshot_profile(
-        RECOMMENDED_DOCUMENT_SNAPSHOT_BYTES,
-        RECOMMENDED_DOCUMENT_SNAPSHOT_ITERATIONS
-    ),
-    "document_snapshot_profile bytes={} iterations={} total={}",
-    RECOMMENDED_DOCUMENT_SNAPSHOT_BYTES,
-    RECOMMENDED_DOCUMENT_SNAPSHOT_ITERATIONS,
-);
+/// Run one profile binary's workload and print its single summary line.
+fn run_profile_bin(bin: &ProfileBin) {
+    let total = black_box((bin.run)());
+    let params: String = bin
+        .params
+        .iter()
+        .map(|(name, value)| format!(" {name}={value}"))
+        .collect();
+    println!("{}{params} {}={total}", bin.workload, bin.total);
+}
 
-profile_bin_entry!(
-    run_profile_paste_stress_bin,
-    run_paste_stress_profile(
-        RECOMMENDED_PASTE_STRESS_BASE_BYTES,
-        RECOMMENDED_PASTE_STRESS_INSERT_BYTES,
-        RECOMMENDED_PASTE_STRESS_ITERATIONS
-    ),
-    "paste_stress_profile base_bytes={} insert_bytes={} iterations={} total_work={}",
-    RECOMMENDED_PASTE_STRESS_BASE_BYTES,
-    RECOMMENDED_PASTE_STRESS_INSERT_BYTES,
-    RECOMMENDED_PASTE_STRESS_ITERATIONS,
-);
+const DOCUMENT_SNAPSHOT_BIN: ProfileBin = ProfileBin {
+    workload: "document_snapshot_profile",
+    params: &[
+        ("bytes", RECOMMENDED_DOCUMENT_SNAPSHOT_BYTES),
+        ("iterations", RECOMMENDED_DOCUMENT_SNAPSHOT_ITERATIONS),
+    ],
+    total: "total",
+    run: || {
+        run_document_snapshot_profile(
+            RECOMMENDED_DOCUMENT_SNAPSHOT_BYTES,
+            RECOMMENDED_DOCUMENT_SNAPSHOT_ITERATIONS,
+        ) as u128
+    },
+};
 
-profile_bin_entry!(
-    run_profile_scroll_stress_bin,
-    run_scroll_stress_profile(
-        RECOMMENDED_SCROLL_STRESS_BYTES,
-        RECOMMENDED_SCROLL_STRESS_ITERATIONS
-    ),
-    "scroll_stress_profile bytes={} iterations={} total_rows={}",
-    RECOMMENDED_SCROLL_STRESS_BYTES,
-    RECOMMENDED_SCROLL_STRESS_ITERATIONS,
-);
+pub fn run_profile_document_snapshot_bin() {
+    run_profile_bin(&DOCUMENT_SNAPSHOT_BIN);
+}
 
-profile_bin_entry!(
-    run_profile_search_all_tabs_bin,
-    run_search_all_tabs_profile(
-        RECOMMENDED_SEARCH_ALL_TABS,
-        RECOMMENDED_SEARCH_ALL_BYTES_PER_TAB,
-        RECOMMENDED_SEARCH_ALL_ITERATIONS
-    ),
-    "search_all_tabs_profile tabs={} bytes_per_tab={} iterations={} total_matches={}",
-    RECOMMENDED_SEARCH_ALL_TABS,
-    RECOMMENDED_SEARCH_ALL_BYTES_PER_TAB,
-    RECOMMENDED_SEARCH_ALL_ITERATIONS,
-);
+const PASTE_STRESS_BIN: ProfileBin = ProfileBin {
+    workload: "paste_stress_profile",
+    params: &[
+        ("base_bytes", RECOMMENDED_PASTE_STRESS_BASE_BYTES),
+        ("insert_bytes", RECOMMENDED_PASTE_STRESS_INSERT_BYTES),
+        ("iterations", RECOMMENDED_PASTE_STRESS_ITERATIONS),
+    ],
+    total: "total_work",
+    run: || {
+        run_paste_stress_profile(
+            RECOMMENDED_PASTE_STRESS_BASE_BYTES,
+            RECOMMENDED_PASTE_STRESS_INSERT_BYTES,
+            RECOMMENDED_PASTE_STRESS_ITERATIONS,
+        ) as u128
+    },
+};
 
-profile_bin_entry!(
-    run_profile_search_current_app_state_bin,
-    run_search_current_app_state_profile(
-        RECOMMENDED_SEARCH_CURRENT_FILES,
-        RECOMMENDED_SEARCH_CURRENT_BYTES_PER_FILE,
-        RECOMMENDED_SEARCH_CURRENT_ITERATIONS
-    ),
-    "search_current_app_state_profile files={} bytes_per_file={} iterations={} total_matches={}",
-    RECOMMENDED_SEARCH_CURRENT_FILES,
-    RECOMMENDED_SEARCH_CURRENT_BYTES_PER_FILE,
-    RECOMMENDED_SEARCH_CURRENT_ITERATIONS,
-);
+pub fn run_profile_paste_stress_bin() {
+    run_profile_bin(&PASTE_STRESS_BIN);
+}
 
-profile_bin_entry!(
-    run_profile_split_stress_bin,
-    run_split_stress_profile(
-        RECOMMENDED_SPLIT_STRESS_TILES,
-        RECOMMENDED_SPLIT_STRESS_BYTES_PER_TILE,
-        RECOMMENDED_SPLIT_STRESS_ITERATIONS
-    ),
-    "split_stress_profile tiles={} bytes_per_tile={} iterations={} total_actions={}",
-    RECOMMENDED_SPLIT_STRESS_TILES,
-    RECOMMENDED_SPLIT_STRESS_BYTES_PER_TILE,
-    RECOMMENDED_SPLIT_STRESS_ITERATIONS,
-);
+const SCROLL_STRESS_BIN: ProfileBin = ProfileBin {
+    workload: "scroll_stress_profile",
+    params: &[
+        ("bytes", RECOMMENDED_SCROLL_STRESS_BYTES),
+        ("iterations", RECOMMENDED_SCROLL_STRESS_ITERATIONS),
+    ],
+    total: "total_rows",
+    run: || {
+        run_scroll_stress_profile(
+            RECOMMENDED_SCROLL_STRESS_BYTES,
+            RECOMMENDED_SCROLL_STRESS_ITERATIONS,
+        ) as u128
+    },
+};
 
-profile_bin_entry!(
-    run_profile_tab_operations_bin,
-    run_tab_operations_profile(
-        RECOMMENDED_TAB_OPERATION_TABS,
-        RECOMMENDED_TAB_OPERATION_ITERATIONS
-    ),
-    "tab_operations_profile tabs={} views_per_tab={} bytes_per_buffer={} iterations={} total_actions={}",
-    RECOMMENDED_TAB_OPERATION_TABS,
-    RECOMMENDED_TAB_OPERATION_VIEWS_PER_TAB,
-    RECOMMENDED_TAB_OPERATION_BYTES_PER_BUFFER,
-    RECOMMENDED_TAB_OPERATION_ITERATIONS,
-);
+pub fn run_profile_scroll_stress_bin() {
+    run_profile_bin(&SCROLL_STRESS_BIN);
+}
 
-profile_bin_entry!(
-    run_profile_tab_tile_layout_bin,
-    run_tab_tile_layout_profile(
-        RECOMMENDED_TAB_TILE_COUNT,
-        RECOMMENDED_TAB_TILE_BYTES,
-        RECOMMENDED_TAB_TILE_ITERATIONS
-    ),
-    "tab_tile_layout_profile tiles={} bytes_per_tile={} iterations={} total_actions={}",
-    RECOMMENDED_TAB_TILE_COUNT,
-    RECOMMENDED_TAB_TILE_BYTES,
-    RECOMMENDED_TAB_TILE_ITERATIONS,
-);
+const SEARCH_ALL_TABS_BIN: ProfileBin = ProfileBin {
+    workload: "search_all_tabs_profile",
+    params: &[
+        ("tabs", RECOMMENDED_SEARCH_ALL_TABS),
+        ("bytes_per_tab", RECOMMENDED_SEARCH_ALL_BYTES_PER_TAB),
+        ("iterations", RECOMMENDED_SEARCH_ALL_ITERATIONS),
+    ],
+    total: "total_matches",
+    run: || {
+        run_search_all_tabs_profile(
+            RECOMMENDED_SEARCH_ALL_TABS,
+            RECOMMENDED_SEARCH_ALL_BYTES_PER_TAB,
+            RECOMMENDED_SEARCH_ALL_ITERATIONS,
+        ) as u128
+    },
+};
 
-profile_bin_entry!(
-    run_profile_tab_strip_frame_bin,
-    run_tab_strip_frame_profile(
-        RECOMMENDED_TAB_STRIP_FRAME_TABS,
-        RECOMMENDED_TAB_STRIP_FRAME_ITERATIONS
-    ),
-    "tab_strip_frame_profile tabs={} iterations={} total_ns={}",
-    RECOMMENDED_TAB_STRIP_FRAME_TABS,
-    RECOMMENDED_TAB_STRIP_FRAME_ITERATIONS,
-);
+pub fn run_profile_search_all_tabs_bin() {
+    run_profile_bin(&SEARCH_ALL_TABS_BIN);
+}
 
-profile_bin_entry!(
-    run_profile_view_navigation_bin,
-    run_view_navigation_profile(
-        RECOMMENDED_VIEW_NAVIGATION_VIEWS,
-        RECOMMENDED_VIEW_NAVIGATION_BYTES_PER_BUFFER,
-        RECOMMENDED_VIEW_NAVIGATION_ITERATIONS
-    ),
-    "view_navigation_profile views={} bytes_per_buffer={} iterations={} total_activations={}",
-    RECOMMENDED_VIEW_NAVIGATION_VIEWS,
-    RECOMMENDED_VIEW_NAVIGATION_BYTES_PER_BUFFER,
-    RECOMMENDED_VIEW_NAVIGATION_ITERATIONS,
-);
+const SEARCH_CURRENT_APP_STATE_BIN: ProfileBin = ProfileBin {
+    workload: "search_current_app_state_profile",
+    params: &[
+        ("files", RECOMMENDED_SEARCH_CURRENT_FILES),
+        ("bytes_per_file", RECOMMENDED_SEARCH_CURRENT_BYTES_PER_FILE),
+        ("iterations", RECOMMENDED_SEARCH_CURRENT_ITERATIONS),
+    ],
+    total: "total_matches",
+    run: || {
+        run_search_current_app_state_profile(
+            RECOMMENDED_SEARCH_CURRENT_FILES,
+            RECOMMENDED_SEARCH_CURRENT_BYTES_PER_FILE,
+            RECOMMENDED_SEARCH_CURRENT_ITERATIONS,
+        ) as u128
+    },
+};
 
-profile_bin_entry!(
-    run_profile_viewport_extraction_bin,
-    run_viewport_extraction_profile(
-        RECOMMENDED_VIEWPORT_EXTRACTION_BYTES,
-        RECOMMENDED_VIEWPORT_EXTRACTION_ITERATIONS
-    ),
-    "viewport_extraction_profile bytes={} iterations={} total={}",
-    RECOMMENDED_VIEWPORT_EXTRACTION_BYTES,
-    RECOMMENDED_VIEWPORT_EXTRACTION_ITERATIONS,
-);
+pub fn run_profile_search_current_app_state_bin() {
+    run_profile_bin(&SEARCH_CURRENT_APP_STATE_BIN);
+}
 
-profile_bin_entry!(
-    run_profile_ui_render_frame_bin,
-    run_ui_render_frame_profile(
-        RECOMMENDED_UI_RENDER_FRAME_BYTES,
-        RECOMMENDED_UI_RENDER_FRAME_ITERATIONS
-    ),
-    "ui_render_frame_profile bytes={} iterations={} total_ns={}",
-    RECOMMENDED_UI_RENDER_FRAME_BYTES,
-    RECOMMENDED_UI_RENDER_FRAME_ITERATIONS,
-);
+const SPLIT_STRESS_BIN: ProfileBin = ProfileBin {
+    workload: "split_stress_profile",
+    params: &[
+        ("tiles", RECOMMENDED_SPLIT_STRESS_TILES),
+        ("bytes_per_tile", RECOMMENDED_SPLIT_STRESS_BYTES_PER_TILE),
+        ("iterations", RECOMMENDED_SPLIT_STRESS_ITERATIONS),
+    ],
+    total: "total_actions",
+    run: || {
+        run_split_stress_profile(
+            RECOMMENDED_SPLIT_STRESS_TILES,
+            RECOMMENDED_SPLIT_STRESS_BYTES_PER_TILE,
+            RECOMMENDED_SPLIT_STRESS_ITERATIONS,
+        ) as u128
+    },
+};
+
+pub fn run_profile_split_stress_bin() {
+    run_profile_bin(&SPLIT_STRESS_BIN);
+}
+
+const TAB_OPERATIONS_BIN: ProfileBin = ProfileBin {
+    workload: "tab_operations_profile",
+    params: &[
+        ("tabs", RECOMMENDED_TAB_OPERATION_TABS),
+        ("views_per_tab", RECOMMENDED_TAB_OPERATION_VIEWS_PER_TAB),
+        (
+            "bytes_per_buffer",
+            RECOMMENDED_TAB_OPERATION_BYTES_PER_BUFFER,
+        ),
+        ("iterations", RECOMMENDED_TAB_OPERATION_ITERATIONS),
+    ],
+    total: "total_actions",
+    run: || {
+        run_tab_operations_profile(
+            RECOMMENDED_TAB_OPERATION_TABS,
+            RECOMMENDED_TAB_OPERATION_ITERATIONS,
+        ) as u128
+    },
+};
+
+pub fn run_profile_tab_operations_bin() {
+    run_profile_bin(&TAB_OPERATIONS_BIN);
+}
+
+const TAB_TILE_LAYOUT_BIN: ProfileBin = ProfileBin {
+    workload: "tab_tile_layout_profile",
+    params: &[
+        ("tiles", RECOMMENDED_TAB_TILE_COUNT),
+        ("bytes_per_tile", RECOMMENDED_TAB_TILE_BYTES),
+        ("iterations", RECOMMENDED_TAB_TILE_ITERATIONS),
+    ],
+    total: "total_actions",
+    run: || {
+        run_tab_tile_layout_profile(
+            RECOMMENDED_TAB_TILE_COUNT,
+            RECOMMENDED_TAB_TILE_BYTES,
+            RECOMMENDED_TAB_TILE_ITERATIONS,
+        ) as u128
+    },
+};
+
+pub fn run_profile_tab_tile_layout_bin() {
+    run_profile_bin(&TAB_TILE_LAYOUT_BIN);
+}
+
+const TAB_STRIP_FRAME_BIN: ProfileBin = ProfileBin {
+    workload: "tab_strip_frame_profile",
+    params: &[
+        ("tabs", RECOMMENDED_TAB_STRIP_FRAME_TABS),
+        ("iterations", RECOMMENDED_TAB_STRIP_FRAME_ITERATIONS),
+    ],
+    total: "total_ns",
+    run: || {
+        run_tab_strip_frame_profile(
+            RECOMMENDED_TAB_STRIP_FRAME_TABS,
+            RECOMMENDED_TAB_STRIP_FRAME_ITERATIONS,
+        )
+    },
+};
+
+pub fn run_profile_tab_strip_frame_bin() {
+    run_profile_bin(&TAB_STRIP_FRAME_BIN);
+}
+
+const VIEW_NAVIGATION_BIN: ProfileBin = ProfileBin {
+    workload: "view_navigation_profile",
+    params: &[
+        ("views", RECOMMENDED_VIEW_NAVIGATION_VIEWS),
+        (
+            "bytes_per_buffer",
+            RECOMMENDED_VIEW_NAVIGATION_BYTES_PER_BUFFER,
+        ),
+        ("iterations", RECOMMENDED_VIEW_NAVIGATION_ITERATIONS),
+    ],
+    total: "total_activations",
+    run: || {
+        run_view_navigation_profile(
+            RECOMMENDED_VIEW_NAVIGATION_VIEWS,
+            RECOMMENDED_VIEW_NAVIGATION_BYTES_PER_BUFFER,
+            RECOMMENDED_VIEW_NAVIGATION_ITERATIONS,
+        ) as u128
+    },
+};
+
+pub fn run_profile_view_navigation_bin() {
+    run_profile_bin(&VIEW_NAVIGATION_BIN);
+}
+
+const VIEWPORT_EXTRACTION_BIN: ProfileBin = ProfileBin {
+    workload: "viewport_extraction_profile",
+    params: &[
+        ("bytes", RECOMMENDED_VIEWPORT_EXTRACTION_BYTES),
+        ("iterations", RECOMMENDED_VIEWPORT_EXTRACTION_ITERATIONS),
+    ],
+    total: "total",
+    run: || {
+        run_viewport_extraction_profile(
+            RECOMMENDED_VIEWPORT_EXTRACTION_BYTES,
+            RECOMMENDED_VIEWPORT_EXTRACTION_ITERATIONS,
+        ) as u128
+    },
+};
+
+pub fn run_profile_viewport_extraction_bin() {
+    run_profile_bin(&VIEWPORT_EXTRACTION_BIN);
+}
+
+const UI_RENDER_FRAME_BIN: ProfileBin = ProfileBin {
+    workload: "ui_render_frame_profile",
+    params: &[
+        ("bytes", RECOMMENDED_UI_RENDER_FRAME_BYTES),
+        ("iterations", RECOMMENDED_UI_RENDER_FRAME_ITERATIONS),
+    ],
+    total: "total_ns",
+    run: || {
+        run_ui_render_frame_profile(
+            RECOMMENDED_UI_RENDER_FRAME_BYTES,
+            RECOMMENDED_UI_RENDER_FRAME_ITERATIONS,
+        )
+    },
+};
+
+pub fn run_profile_ui_render_frame_bin() {
+    run_profile_bin(&UI_RENDER_FRAME_BIN);
+}
 
 pub fn run_profile_search_dispatch_bin() {
     let current_total = black_box(run_search_dispatch_current_profile(
