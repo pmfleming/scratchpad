@@ -770,24 +770,8 @@ impl Chunk {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         loop {
-            let (reference, resident, loading) = match &mut *state {
-                State::Pending(body) => return Ok(LoadClaim::Ready(body.clone())),
-                State::Committed {
-                    reference,
-                    resident,
-                    loading,
-                } => (reference, resident, loading),
-            };
-            if let Some(body) = resident.upgrade() {
-                if let Some(core) = self.core.upgrade() {
-                    core.retained_reads.fetch_add(1, Ordering::Relaxed);
-                    self.cache_body(&core, retain, body.clone());
-                }
-                return Ok(LoadClaim::Ready(body));
-            }
-            if !*loading {
-                *loading = true;
-                return Ok(LoadClaim::Read(reference.clone()));
+            if let Some(claim) = self.try_claim(&mut state, retain) {
+                return Ok(claim);
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
@@ -802,6 +786,31 @@ impl Chunk {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .0;
         }
+    }
+    /// The body if it is pending or still resident, else the read claim if
+    /// no other loader holds it; `None` while another loader reads.
+    #[inline]
+    fn try_claim(&self, state: &mut State, retain: bool) -> Option<LoadClaim> {
+        let (reference, resident, loading) = match state {
+            State::Pending(body) => return Some(LoadClaim::Ready(body.clone())),
+            State::Committed {
+                reference,
+                resident,
+                loading,
+            } => (reference, resident, loading),
+        };
+        if let Some(body) = resident.upgrade() {
+            if let Some(core) = self.core.upgrade() {
+                core.retained_reads.fetch_add(1, Ordering::Relaxed);
+                self.cache_body(&core, retain, body.clone());
+            }
+            return Some(LoadClaim::Ready(body));
+        }
+        if *loading {
+            return None;
+        }
+        *loading = true;
+        Some(LoadClaim::Read(reference.clone()))
     }
     /// Faults the owner on a real read failure; a broken reader also makes the
     /// store unavailable. Deliberate reader pauses stay retryable.
