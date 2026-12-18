@@ -43,30 +43,12 @@ pub(in crate::app::services::session_store) fn start_new_session(
     }
     let old = worker.map(DatabaseWorker::chunk_store);
     let previous_path = old.as_ref().and_then(|store| store.epoch().path());
-    let ownership = if let Some(worker) = worker {
-        take_over(root, worker, old.as_ref())?
-    } else {
-        create_private_directory(root)?;
-        lock_root(root)?
-    };
+    let ownership = acquire_root(root, worker, old.as_ref())?;
     let live_path = root.join("session.db");
     let backup = match backup_session_files(root, &std::env::temp_dir()) {
         Ok(backup) => backup,
         Err(cause) => {
-            if let Some(old) = &old
-                && let Some(path) = &previous_path
-            {
-                // Keep old readers working, from the retained backup if the live file moved.
-                let retained = cause
-                    .get_ref()
-                    .and_then(|cause| cause.downcast_ref::<BackupRemovalError>())
-                    .map(|failure| failure.backup.join("session.db"));
-                let path = match &retained {
-                    Some(retained) if *path == live_path => retained,
-                    _ => path,
-                };
-                let _ = old.epoch().reopen(path);
-            }
+            keep_old_readers(old.as_ref(), previous_path.as_deref(), &live_path, &cause);
             return Err(cause);
         }
     };
@@ -84,6 +66,43 @@ pub(in crate::app::services::session_store) fn start_new_session(
                 backup.display()
             ))
         })
+}
+
+/// Takes the session lock: from the running worker, or directly on a new root.
+fn acquire_root(
+    root: &Path,
+    worker: Option<&DatabaseWorker>,
+    old: Option<&ChunkStoreHandle>,
+) -> io::Result<File> {
+    if let Some(worker) = worker {
+        take_over(root, worker, old)
+    } else {
+        create_private_directory(root)?;
+        lock_root(root)
+    }
+}
+
+/// After a failed backup, keeps old readers working: from the retained backup
+/// if the live file moved, otherwise from their previous path.
+fn keep_old_readers(
+    old: Option<&ChunkStoreHandle>,
+    previous_path: Option<&Path>,
+    live_path: &Path,
+    cause: &io::Error,
+) {
+    if let Some(old) = old
+        && let Some(path) = previous_path
+    {
+        let retained = cause
+            .get_ref()
+            .and_then(|cause| cause.downcast_ref::<BackupRemovalError>())
+            .map(|failure| failure.backup.join("session.db"));
+        let path = match &retained {
+            Some(retained) if path == live_path => retained,
+            _ => path,
+        };
+        let _ = old.epoch().reopen(path);
+    }
 }
 
 fn lock_root(root: &Path) -> io::Result<File> {
@@ -150,22 +169,9 @@ fn backup_session_files_with_remove(
     // Copy and sync the complete set before removing any source. This also
     // handles temporary storage on a different filesystem from the session.
     for name in SESSION_FILES {
-        let source = root.join(name);
-        match fs::symlink_metadata(&source) {
-            Ok(metadata) if metadata.file_type().is_file() => {}
-            Ok(_) => return Err(error(format!("{} is not a regular file", source.display()))),
-            Err(cause) if cause.kind() == io::ErrorKind::NotFound => continue,
-            Err(cause) => return Err(cause),
+        if copy_session_file(root, backup.path(), name)? {
+            copied.push(name);
         }
-        let destination = backup.path().join(name);
-        fs::copy(source, &destination)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&destination, fs::Permissions::from_mode(0o600))?;
-        }
-        private_file(&destination)?.sync_all()?;
-        copied.push(name);
     }
     #[cfg(unix)]
     fs::File::open(backup.path())?.sync_all()?;
@@ -181,6 +187,28 @@ fn backup_session_files_with_remove(
         })?;
     }
     Ok(backup)
+}
+
+/// Copies `name` from `root` into the backup directory and syncs the copy.
+/// Returns false when the file does not exist; anything but a regular file is
+/// an error.
+fn copy_session_file(root: &Path, backup: &Path, name: &str) -> io::Result<bool> {
+    let source = root.join(name);
+    match fs::symlink_metadata(&source) {
+        Ok(metadata) if metadata.file_type().is_file() => {}
+        Ok(_) => return Err(error(format!("{} is not a regular file", source.display()))),
+        Err(cause) if cause.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(cause) => return Err(cause),
+    }
+    let destination = backup.join(name);
+    fs::copy(source, &destination)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&destination, fs::Permissions::from_mode(0o600))?;
+    }
+    private_file(&destination)?.sync_all()?;
+    Ok(true)
 }
 
 #[cfg(test)]
