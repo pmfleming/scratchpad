@@ -146,8 +146,18 @@ impl<'a> TabOrderContext<'a> {
         }
     }
 
-    fn tab(&self, index: usize) -> &WorkspaceTab {
-        &self.app.tab_manager.tabs.as_slice()[index]
+    fn tabs(&self, left: usize, right: usize) -> (&'a WorkspaceTab, &'a WorkspaceTab) {
+        let tabs = self.app.tab_manager.tabs.as_slice();
+        (&tabs[left], &tabs[right])
+    }
+
+    /// Compares two tabs by `key` in the chosen direction.
+    fn by<K: Ord>(
+        &self,
+        (left, right): (&'a WorkspaceTab, &'a WorkspaceTab),
+        key: impl Fn(&'a WorkspaceTab) -> K,
+    ) -> Ordering {
+        order_direction_cmp(self.direction, key(left), key(right))
     }
 
     fn custom_rank_cmp(&self, left: usize, right: usize) -> Ordering {
@@ -178,73 +188,34 @@ fn sort_workspace_tab_order(
 }
 
 fn compare_file_name_tabs(context: &TabOrderContext<'_>, left: usize, right: usize) -> Ordering {
-    let left_tab = context.tab(left);
-    let right_tab = context.tab(right);
-    order_direction_cmp(
-        context.direction,
-        left_tab.buffers.buffer.name.to_ascii_lowercase(),
-        right_tab.buffers.buffer.name.to_ascii_lowercase(),
-    )
-    .then_with(|| {
-        order_direction_cmp(
-            context.direction,
-            left_tab.buffers.buffer.name.as_str(),
-            right_tab.buffers.buffer.name.as_str(),
-        )
-    })
-    .then_with(|| {
-        order_direction_cmp(
-            context.direction,
-            tab_path_label(left_tab),
-            tab_path_label(right_tab),
-        )
-    })
-    .then_with(|| context.custom_rank_cmp(left, right))
+    let tabs = context.tabs(left, right);
+    context
+        .by(tabs, tab_folded_name)
+        .then_with(|| context.by(tabs, |tab| tab.buffers.buffer.name.as_str()))
+        .then_with(|| context.by(tabs, tab_path_label))
+        .then_with(|| context.custom_rank_cmp(left, right))
 }
 
 fn compare_file_size_tabs(context: &TabOrderContext<'_>, left: usize, right: usize) -> Ordering {
-    let left_tab = context.tab(left);
-    let right_tab = context.tab(right);
-    order_direction_cmp(
-        context.direction,
-        tab_total_size(left_tab),
-        tab_total_size(right_tab),
-    )
-    .then_with(|| {
-        order_direction_cmp(
-            context.direction,
-            left_tab.buffers.buffer.name.to_ascii_lowercase(),
-            right_tab.buffers.buffer.name.to_ascii_lowercase(),
-        )
-    })
-    .then_with(|| context.custom_rank_cmp(left, right))
+    let tabs = context.tabs(left, right);
+    context
+        .by(tabs, tab_total_size)
+        .then_with(|| context.by(tabs, tab_folded_name))
+        .then_with(|| context.custom_rank_cmp(left, right))
 }
 
 fn compare_file_age_tabs(context: &TabOrderContext<'_>, left: usize, right: usize) -> Ordering {
-    order_direction_cmp(
-        context.direction,
-        tab_saved_millis(context.tab(left)),
-        tab_saved_millis(context.tab(right)),
-    )
-    .then_with(|| context.custom_rank_cmp(left, right))
+    context
+        .by(context.tabs(left, right), tab_saved_millis)
+        .then_with(|| context.custom_rank_cmp(left, right))
 }
 
 fn compare_recent_edit_tabs(context: &TabOrderContext<'_>, left: usize, right: usize) -> Ordering {
-    let left_tab = context.tab(left);
-    let right_tab = context.tab(right);
-    order_direction_cmp(
-        context.direction,
-        tab_latest_edit_sequence(left_tab),
-        tab_latest_edit_sequence(right_tab),
-    )
-    .then_with(|| {
-        order_direction_cmp(
-            context.direction,
-            tab_saved_millis(left_tab),
-            tab_saved_millis(right_tab),
-        )
-    })
-    .then_with(|| context.custom_rank_cmp(left, right))
+    let tabs = context.tabs(left, right);
+    context
+        .by(tabs, tab_latest_edit_sequence)
+        .then_with(|| context.by(tabs, tab_saved_millis))
+        .then_with(|| context.custom_rank_cmp(left, right))
 }
 
 fn order_direction_cmp<T: Ord>(direction: TabOrderDirection, left: T, right: T) -> Ordering {
@@ -299,6 +270,10 @@ fn custom_order_ranks(app: &ScratchpadApp) -> Vec<usize> {
         ranks[index] = rank;
     }
     ranks
+}
+
+fn tab_folded_name(tab: &WorkspaceTab) -> String {
+    tab.buffers.buffer.name.to_ascii_lowercase()
 }
 
 fn tab_path_label(tab: &WorkspaceTab) -> String {
