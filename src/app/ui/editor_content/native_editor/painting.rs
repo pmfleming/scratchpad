@@ -320,40 +320,44 @@ fn paint_ime_preedit(
 
     if let Some(active_range) = active_ime_range(preedit.active_range_chars.clone(), &preedit.text)
     {
-        let active_left = origin.x
-            + ime_prefix_width(
-                context.ui,
-                &preedit.text,
-                active_range.start,
-                font_id.clone(),
-                text_color,
-            );
-        let active_right = origin.x
-            + ime_prefix_width(
-                context.ui,
-                &preedit.text,
-                active_range.end,
-                font_id,
-                text_color,
-            );
+        let x = |chars| {
+            origin.x
+                + ime_prefix_width(
+                    context.ui,
+                    &preedit.text,
+                    chars,
+                    font_id.clone(),
+                    text_color,
+                )
+        };
         let active_rect = egui::Rect::from_min_max(
-            egui::pos2(active_left, preedit_rect.top()),
-            egui::pos2(active_right, preedit_rect.bottom()),
+            egui::pos2(x(active_range.start), preedit_rect.top()),
+            egui::pos2(x(active_range.end), preedit_rect.bottom()),
         )
         .intersect(clip);
-        if active_rect.width() > 0.0 {
-            painter.line_segment(
-                [
-                    egui::pos2(active_rect.left(), underline_y),
-                    egui::pos2(active_rect.right(), underline_y),
-                ],
-                egui::Stroke::new(2.0, context.ui.visuals().selection.stroke.color),
-            );
-            painter.line_segment(
-                [active_rect.right_top(), active_rect.right_bottom()],
-                context.ui.visuals().text_cursor.stroke,
-            );
-        }
+        paint_ime_active_range(context.ui, &painter, active_rect, underline_y);
+    }
+}
+
+/// The thicker underline and the caret of the preedit's active part.
+fn paint_ime_active_range(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    active_rect: egui::Rect,
+    underline_y: f32,
+) {
+    if active_rect.width() > 0.0 {
+        painter.line_segment(
+            [
+                egui::pos2(active_rect.left(), underline_y),
+                egui::pos2(active_rect.right(), underline_y),
+            ],
+            egui::Stroke::new(2.0, ui.visuals().selection.stroke.color),
+        );
+        painter.line_segment(
+            [active_rect.right_top(), active_rect.right_bottom()],
+            ui.visuals().text_cursor.stroke,
+        );
     }
 }
 
