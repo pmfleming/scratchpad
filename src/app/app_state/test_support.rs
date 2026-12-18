@@ -250,3 +250,12 @@ pub(crate) fn apply_test_theme(ctx: &egui::Context, dark: bool) {
         egui::Visuals::light()
     });
 }
+
+/// A buffer of the file at `path`, read and observed as opening it does.
+pub(crate) fn loaded_buffer(path: &Path) -> BufferState {
+    FileService::build_buffer_from_file_content(
+        path,
+        FileService::read_file(path).unwrap(),
+        Some(FileService::read_disk_state(path).unwrap()),
+    )
+}

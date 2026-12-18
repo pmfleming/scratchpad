@@ -1,6 +1,7 @@
 use super::{FileController, LoadedPathResult, OpenBatchSummary, ScratchpadApp};
 use crate::app::app_state::test_support::{
-    close_tab, disk_buffer, split_tab, test_app_with_tabs, wait_for_background_io, write_file,
+    close_tab, disk_buffer, loaded_buffer, split_tab, test_app_with_tabs, wait_for_background_io,
+    write_file,
 };
 use crate::app::domain::{BufferState, WorkspaceTab};
 use crate::app::services::file_service::FileService;
@@ -32,15 +33,6 @@ fn files(root: &Path, prefix: &str, count: usize, text: impl Fn(usize) -> String
 
 fn active_buffer(app: &ScratchpadApp) -> &BufferState {
     app.tab_manager.active_tab().unwrap().active_buffer()
-}
-
-/// A buffer of the file at `path`, as opened from disk.
-fn load(path: &Path) -> BufferState {
-    FileService::build_buffer_from_file_content(
-        path,
-        FileService::read_file(path).unwrap(),
-        Some(FileService::read_disk_state(path).unwrap()),
-    )
 }
 
 const LARGE: &str = "first visible then fully hydrated";
@@ -109,7 +101,7 @@ fn cold_batch_reopening_both_paths_of_a_split_installs_each_document_once() {
     let root = tempfile::tempdir().unwrap();
     let paths = files(root.path(), "cold", 4, |_| "one".into());
     let mut app = untitled_app(root.path());
-    let (first, second) = (load(&paths[0]), load(&paths[1]));
+    let (first, second) = (loaded_buffer(&paths[0]), loaded_buffer(&paths[1]));
     let ids = [first.temp_id.clone(), second.temp_id.clone()];
     let (split, _) = split_tab(first, second);
     let mut save = SessionPersistRequest::capture(app.tab_manager.tabs.as_slice(), 0, 16.0, false);

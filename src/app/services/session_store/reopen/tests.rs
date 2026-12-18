@@ -1,7 +1,8 @@
 use super::{CanonicalPathKey, FileService, SessionStore};
+use crate::app::app_state::test_support::loaded_buffer;
 use crate::app::domain::buffer::PieceSource;
 use crate::app::domain::{BufferState, CursorRange, SplitAxis, WorkspaceTab};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Replaces chars `range` of `buffer` by `text` as an unsaved edit.
 fn edit_unsaved(buffer: &mut BufferState, range: std::ops::Range<usize>, text: &str) {
@@ -12,15 +13,6 @@ fn edit_unsaved(buffer: &mut BufferState, range: std::ops::Range<usize>, text: &
         .replace_char_ranges_with_undo(&changes, before, after)
         .unwrap();
     buffer.is_dirty = true;
-}
-
-/// A buffer of the file at `path`, as opened from disk.
-fn load(path: &Path) -> BufferState {
-    FileService::build_buffer_from_file_content(
-        path,
-        FileService::read_file(path).unwrap(),
-        Some(FileService::read_disk_state(path).unwrap()),
-    )
 }
 
 /// A store in `root/session` whose only content is the closed tab of
@@ -71,8 +63,8 @@ fn reopened_split_keeps_identities_and_retains_changed_files_previous_states() {
         let other_path = root.path().join("other.txt");
         std::fs::write(&path, "original clean").unwrap();
         std::fs::write(&other_path, "original other").unwrap();
-        let mut tab = WorkspaceTab::new(load(&path));
-        let mut other = load(&other_path);
+        let mut tab = WorkspaceTab::new(loaded_buffer(&path));
+        let mut other = loaded_buffer(&other_path);
         if !missing_other {
             edit_unsaved(&mut other, 0..0, "unsaved ");
         }
