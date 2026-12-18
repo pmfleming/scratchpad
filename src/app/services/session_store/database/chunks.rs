@@ -37,6 +37,94 @@ fn collection_candidates(
     }
     (candidates, unreferenced.len())
 }
+/// The next pending chunk if it fits the batch's byte cap. The first chunk
+/// over the cap returns to the queue and ends the batch.
+fn next_within_budget(store: &ChunkStoreHandle, batch_bytes: usize) -> Option<Arc<Chunk>> {
+    let next = store.pop_pending()?;
+    if batch_bytes + next.len() > MAX_CHUNK_BATCH_BYTES {
+        store.retry(vec![next]);
+        return None;
+    }
+    Some(next)
+}
+/// What a chunk batch attempt leaves to do once FULL synchronous mode was
+/// restored, or failed to be.
+#[derive(Debug)]
+enum BatchOutcome {
+    /// Nothing committed: retry the batch. `restore` is the failure to restore FULL.
+    Retry {
+        cause: io::Error,
+        restore: Option<io::Error>,
+    },
+    /// COMMIT completed but FULL was not restored.
+    CommittedWithoutFull(io::Error),
+    Committed,
+}
+impl BatchOutcome {
+    fn decide(result: io::Result<()>, full: io::Result<u64>) -> Self {
+        match (result, full) {
+            (Err(cause), full) => Self::Retry {
+                cause,
+                restore: full.err(),
+            },
+            (Ok(()), Err(cause)) => Self::CommittedWithoutFull(cause),
+            (Ok(()), Ok(_)) => Self::Committed,
+        }
+    }
+}
+/// Committed bodies make their handles evictable.
+fn publish_committed(
+    store: &ChunkStoreHandle,
+    batch: &[Arc<Chunk>],
+    references: Vec<ChunkReference>,
+) {
+    for (chunk, reference) in batch.iter().zip(references) {
+        store.committed(chunk, reference);
+    }
+}
+fn warn_overrun(work: &str, store: &ChunkStoreHandle, chunks: usize, start: Instant) {
+    if start.elapsed() > Duration::from_millis(50) {
+        log::warn!(
+            "{work} I/O scheduling overrun: epoch={} chunks={} elapsed_us={}",
+            store.epoch().id,
+            chunks,
+            start.elapsed().as_micros()
+        );
+    }
+}
+/// A chunk's stored metrics: written once and compared on a digest hit.
+#[derive(PartialEq)]
+struct StoredMetrics {
+    byte_len: i64,
+    char_len: i64,
+    newline_count: i64,
+    is_ascii: i64,
+    ends_with_lf: i64,
+}
+impl StoredMetrics {
+    fn of(metadata: &Metadata) -> io::Result<Self> {
+        Ok(Self {
+            byte_len: i64::try_from(metadata.byte_len).map_err(invalid)?,
+            char_len: super::document_rows::signed(metadata.char_len)?,
+            newline_count: super::document_rows::signed(metadata.newline_count)?,
+            is_ascii: i64::from(metadata.is_ascii),
+            ends_with_lf: i64::from(metadata.ends_with_lf),
+        })
+    }
+    /// Reads `id,byte_len,char_len,newline_count,is_ascii,ends_with_lf`.
+    fn read(r: &turso::Row) -> io::Result<(i64, Self)> {
+        Ok((
+            r.get(0).map_err(error)?,
+            Self {
+                byte_len: r.get(1).map_err(error)?,
+                char_len: r.get(2).map_err(error)?,
+                newline_count: r.get(3).map_err(error)?,
+                is_ascii: r.get(4).map_err(error)?,
+                ends_with_lf: r.get(5).map_err(error)?,
+            },
+        ))
+    }
+}
 impl Database {
     pub(super) async fn collect_idle_chunk_batch(&mut self, now: Instant) -> io::Result<()> {
         if now < self.collection_after {
@@ -71,6 +159,12 @@ impl Database {
         }
         let start = Instant::now();
         let count = candidates.len();
+        self.delete_chunks(candidates).await?;
+        self.acknowledge_own_changes().await?;
+        warn_overrun("chunk collection", &store, count, start);
+        Ok(swept)
+    }
+    async fn delete_chunks(&mut self, candidates: Vec<i64>) -> io::Result<()> {
         self.conn
             .execute("BEGIN IMMEDIATE", ())
             .await
@@ -85,20 +179,16 @@ impl Database {
             Ok(())
         }
         .await;
-        self.finish_transaction(result).await?;
+        self.finish_transaction(result).await
+    }
+    /// Records the change count after this connection's own commit, so that
+    /// only writes from elsewhere invalidate the inventory on the next save.
+    async fn acknowledge_own_changes(&mut self) -> io::Result<()> {
         let changes = self.integer("SELECT total_changes()").await?;
         if let Some(inventory) = &mut self.inventory {
             inventory.connection_changes = Some(changes);
         }
-        if start.elapsed() > Duration::from_millis(50) {
-            log::warn!(
-                "chunk collection I/O scheduling overrun: epoch={} chunks={} elapsed_us={}",
-                store.epoch().id,
-                count,
-                start.elapsed().as_micros()
-            );
-        }
-        Ok(swept)
+        Ok(())
     }
     pub(in crate::app::services::session_store) fn chunk_store(
         &self,
@@ -116,88 +206,99 @@ impl Database {
             return Ok(());
         };
         let start = Instant::now();
-        let mut batch_bytes = first.len();
         let mut batch = vec![first];
         let mut references = Vec::new();
-        // NORMAL is confined to immutable body commits. Manifest commits remain FULL.
-        let result = async {
-            self.conn
-                .execute("PRAGMA synchronous=NORMAL", ())
-                .await
-                .map_err(error)?;
-            self.conn
-                .execute("BEGIN IMMEDIATE", ())
-                .await
-                .map_err(error)?;
-            loop {
-                let chunk = &batch[batch.len() - 1];
-                references.push(self.write_chunk(chunk, &store).await?);
-                if batch_bytes >= MAX_CHUNK_BATCH_BYTES
-                    || start.elapsed() >= Duration::from_millis(4)
-                {
-                    break;
-                }
-                let Some(next) = store.pop_pending() else {
-                    break;
-                };
-                if batch_bytes + next.len() > MAX_CHUNK_BATCH_BYTES {
-                    store.retry(vec![next]);
-                    break;
-                }
-                batch_bytes += next.len();
-                batch.push(next);
-            }
-            self.finish_transaction(Ok(())).await
-        }
-        .await;
-        if let Err(cause) = &result
-            && !self.conn.is_autocommit().unwrap_or(false)
-        {
-            let _ = self.finish_transaction(Err(error(cause.to_string()))).await;
-        }
+        let result = self
+            .commit_chunk_batch(&store, start, &mut batch, &mut references)
+            .await;
+        self.roll_back_unfinished(&result).await;
         let full = self
             .conn
             .execute("PRAGMA synchronous=FULL", ())
             .await
             .map_err(error);
         store.record_batch(start.elapsed());
-        if let Err(cause) = result {
-            if let Err(restore) = &full {
-                self.blocked = Some(restore.to_string());
+        match BatchOutcome::decide(result, full) {
+            BatchOutcome::Retry { cause, restore } => {
+                self.retry_batch(&store, batch, &cause, restore);
+                Err(cause)
             }
-            store.retry(batch);
-            let health = if let Some(blocked) = &self.blocked {
-                Health::Unavailable(blocked.clone())
-            } else {
-                Health::Failing(cause.to_string())
+            BatchOutcome::CommittedWithoutFull(cause) => {
+                // COMMIT completed, so handles can safely become evictable even
+                // if restoring FULL failed. Block all future manifests first.
+                publish_committed(&store, &batch, references);
+                self.blocked = Some(cause.to_string());
+                store.set_health(Health::Unavailable(cause.to_string()));
+                Err(cause)
+            }
+            BatchOutcome::Committed => {
+                publish_committed(&store, &batch, references);
+                store.set_health(Health::Healthy);
+                self.acknowledge_own_changes().await?;
+                warn_overrun("chunk batch", &store, batch.len(), start);
+                Ok(())
+            }
+        }
+    }
+    /// Writes pending chunks in FIFO order in one transaction, up to the byte
+    /// cap or until 4 ms after the first pop. NORMAL is confined to these
+    /// immutable body commits; manifest commits remain FULL.
+    async fn commit_chunk_batch(
+        &mut self,
+        store: &ChunkStoreHandle,
+        start: Instant,
+        batch: &mut Vec<Arc<Chunk>>,
+        references: &mut Vec<ChunkReference>,
+    ) -> io::Result<()> {
+        self.conn
+            .execute("PRAGMA synchronous=NORMAL", ())
+            .await
+            .map_err(error)?;
+        self.conn
+            .execute("BEGIN IMMEDIATE", ())
+            .await
+            .map_err(error)?;
+        let mut batch_bytes = batch[0].len();
+        loop {
+            let chunk = &batch[batch.len() - 1];
+            references.push(self.write_chunk(chunk, store).await?);
+            if batch_bytes >= MAX_CHUNK_BATCH_BYTES || start.elapsed() >= Duration::from_millis(4) {
+                break;
+            }
+            let Some(next) = next_within_budget(store, batch_bytes) else {
+                break;
             };
-            store.set_health(health);
-            return Err(cause);
+            batch_bytes += next.len();
+            batch.push(next);
         }
-        // COMMIT completed, so handles can safely become evictable even if restoring
-        // FULL failed. In that case block all future manifests before returning.
-        for (chunk, reference) in batch.iter().zip(references) {
-            store.committed(chunk, reference);
+        self.finish_transaction(Ok(())).await
+    }
+    /// A batch that failed before finishing may leave its transaction open.
+    async fn roll_back_unfinished(&mut self, result: &io::Result<()>) {
+        if let Err(cause) = result
+            && !self.conn.is_autocommit().unwrap_or(false)
+        {
+            let _ = self.finish_transaction(Err(error(cause.to_string()))).await;
         }
-        if let Err(cause) = full {
-            self.blocked = Some(cause.to_string());
-            store.set_health(Health::Unavailable(cause.to_string()));
-            return Err(cause);
+    }
+    /// Requeues an uncommitted batch. A failure to restore FULL blocks the session.
+    fn retry_batch(
+        &mut self,
+        store: &ChunkStoreHandle,
+        batch: Vec<Arc<Chunk>>,
+        cause: &io::Error,
+        restore: Option<io::Error>,
+    ) {
+        if let Some(restore) = restore {
+            self.blocked = Some(restore.to_string());
         }
-        store.set_health(Health::Healthy);
-        let changes = self.integer("SELECT total_changes()").await?;
-        if let Some(inventory) = &mut self.inventory {
-            inventory.connection_changes = Some(changes);
-        }
-        if start.elapsed() > Duration::from_millis(50) {
-            log::warn!(
-                "chunk batch I/O scheduling overrun: epoch={} chunks={} elapsed_us={}",
-                store.epoch().id,
-                batch.len(),
-                start.elapsed().as_micros()
-            );
-        }
-        Ok(())
+        store.retry(batch);
+        let health = if let Some(blocked) = &self.blocked {
+            Health::Unavailable(blocked.clone())
+        } else {
+            Health::Failing(cause.to_string())
+        };
+        store.set_health(health);
     }
     async fn write_chunk(
         &self,
@@ -212,45 +313,31 @@ impl Database {
             .ok_or_else(|| invalid("chunk state changed during a single-writer batch"))?;
         store.record_hashed(body.len());
         let metadata = Metadata::measure(&body);
-        let inserted=self.execute_count_cached("INSERT INTO chunks(digest,byte_len,char_len,newline_count,is_ascii,ends_with_lf) VALUES(?,?,?,?,?,?) ON CONFLICT(digest) DO NOTHING",params![metadata.digest.as_slice(),i64::try_from(metadata.byte_len).map_err(invalid)?,super::document_rows::signed(metadata.char_len)?,super::document_rows::signed(metadata.newline_count)?,i64::from(metadata.is_ascii),i64::from(metadata.ends_with_lf)]).await?;
-        let row = self
+        let metrics = StoredMetrics::of(&metadata)?;
+        let inserted=self.execute_count_cached("INSERT INTO chunks(digest,byte_len,char_len,newline_count,is_ascii,ends_with_lf) VALUES(?,?,?,?,?,?) ON CONFLICT(digest) DO NOTHING",params![metadata.digest.as_slice(),metrics.byte_len,metrics.char_len,metrics.newline_count,metrics.is_ascii,metrics.ends_with_lf]).await?;
+        let (id, stored) = self
             .query_collect(
                 "SELECT id,byte_len,char_len,newline_count,is_ascii,ends_with_lf FROM chunks WHERE digest=?",
                 [metadata.digest.as_slice()],
-                |r| {
-                    Ok((
-                        r.get::<i64>(0).map_err(error)?,
-                        r.get::<i64>(1).map_err(error)?,
-                        r.get::<i64>(2).map_err(error)?,
-                        r.get::<i64>(3).map_err(error)?,
-                        r.get::<i64>(4).map_err(error)?,
-                        r.get::<i64>(5).map_err(error)?,
-                    ))
-                },
+                StoredMetrics::read,
             )
             .await?
             .pop()
             .ok_or_else(|| invalid("missing newly stored chunk"))?;
-        if row.1 != i64::try_from(metadata.byte_len).map_err(invalid)?
-            || row.2 != super::document_rows::signed(metadata.char_len)?
-            || row.3 != super::document_rows::signed(metadata.newline_count)?
-            || row.4 != i64::from(metadata.is_ascii)
-            || row.5 != i64::from(metadata.ends_with_lf)
-        {
+        if stored != metrics {
             return Err(invalid("chunk digest collision or damaged metadata"));
         }
         if inserted == 0 {
-            self.verify_deduplicated_body(row.0, body.as_bytes())
-                .await?;
+            self.verify_deduplicated_body(id, body.as_bytes()).await?;
         } else {
             self.execute_cached(
                 "INSERT INTO chunk_bodies(chunk_id,body) VALUES(?,?)",
-                params![row.0, body.as_bytes()],
+                params![id, body.as_bytes()],
             )
             .await?;
         }
         Ok(ChunkReference {
-            id: row.0,
+            id,
             metadata,
             epoch: store.epoch(),
         })
@@ -283,6 +370,28 @@ mod tests {
     use std::assert_matches;
     use std::sync::Arc;
     use turso::params;
+
+    #[test]
+    fn batch_outcome_retries_uncommitted_work_and_publishes_committed_work() {
+        use super::BatchOutcome;
+        let cause = || std::io::Error::other("injected");
+        assert_matches!(
+            BatchOutcome::decide(Err(cause()), Ok(0)),
+            BatchOutcome::Retry { restore: None, .. }
+        );
+        assert_matches!(
+            BatchOutcome::decide(Err(cause()), Err(cause())),
+            BatchOutcome::Retry {
+                restore: Some(_),
+                ..
+            }
+        );
+        assert_matches!(
+            BatchOutcome::decide(Ok(()), Err(cause())),
+            BatchOutcome::CommittedWithoutFull(_)
+        );
+        assert_matches!(BatchOutcome::decide(Ok(()), Ok(0)), BatchOutcome::Committed);
+    }
 
     #[test]
     fn bounded_scan_cache_keeps_viewport_separate_and_eviction_preserves_pins() {
