@@ -166,36 +166,7 @@ impl PieceTreeStorage {
             ..AddTextStorage::default()
         };
         for block in blocks {
-            let metadata = block
-                .chunk
-                .reference()
-                .filter(|reference| reference.epoch.id == epoch)
-                .ok_or_else(|| io::Error::other("uncommitted or foreign stored block"))?
-                .metadata;
-            match block.buffer {
-                PieceBuffer::Original => {
-                    pad_original_to(&mut original, block.start);
-                    if block.start != original_end(&original) {
-                        return Err(io::Error::other("noncontiguous original mapping"));
-                    }
-                    original.push(OriginalChunk {
-                        logical_start: block.start,
-                        byte_len: metadata.byte_len,
-                        char_len: usize::try_from(metadata.char_len).map_err(io::Error::other)?,
-                        text: ChunkText::Stored(block.chunk),
-                    });
-                }
-                PieceBuffer::Add => {
-                    add.pad_to(block.start);
-                    if block.start != add.len() {
-                        return Err(io::Error::other("noncontiguous add mapping"));
-                    }
-                    add.chunks.push(AddTextChunk {
-                        start_byte: block.start,
-                        text: ChunkText::Stored(block.chunk),
-                    });
-                }
-            }
+            restore_block(&mut original, &mut add, block, epoch)?;
         }
         add.restore_tail(tail, add_length)?;
         if original_end(&original) > original_length || add.len() > add_length {
@@ -283,6 +254,48 @@ impl PieceTreeStorage {
 }
 
 /// The `buffer` side of `spans` as sorted, non-overlapping byte ranges.
+/// Maps one committed block of epoch `epoch` where its buffer's mapping
+/// ends, after padding up to it.
+#[inline]
+fn restore_block(
+    original: &mut Vec<OriginalChunk>,
+    add: &mut AddTextStorage,
+    block: StorageBlock,
+    epoch: u64,
+) -> io::Result<()> {
+    let metadata = block
+        .chunk
+        .reference()
+        .filter(|reference| reference.epoch.id == epoch)
+        .ok_or_else(|| io::Error::other("uncommitted or foreign stored block"))?
+        .metadata;
+    match block.buffer {
+        PieceBuffer::Original => {
+            pad_original_to(original, block.start);
+            if block.start != original_end(original) {
+                return Err(io::Error::other("noncontiguous original mapping"));
+            }
+            original.push(OriginalChunk {
+                logical_start: block.start,
+                byte_len: metadata.byte_len,
+                char_len: usize::try_from(metadata.char_len).map_err(io::Error::other)?,
+                text: ChunkText::Stored(block.chunk),
+            });
+        }
+        PieceBuffer::Add => {
+            add.pad_to(block.start);
+            if block.start != add.len() {
+                return Err(io::Error::other("noncontiguous add mapping"));
+            }
+            add.chunks.push(AddTextChunk {
+                start_byte: block.start,
+                text: ChunkText::Stored(block.chunk),
+            });
+        }
+    }
+    Ok(())
+}
+
 fn merged_ranges(spans: &[ByteSpan], buffer: PieceBuffer) -> Vec<Range<u64>> {
     let mut ranges: Vec<Range<u64>> = spans
         .iter()
