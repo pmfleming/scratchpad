@@ -1,10 +1,31 @@
 use super::{CanonicalPathKey, FileService, SessionStore};
-use crate::app::{
-    domain::{BufferState, WorkspaceTab},
-    services::session_store::{CapturedClosedTab, SessionPersistRequest},
-};
-use std::path::PathBuf;
+use crate::app::domain::buffer::PieceSource;
+use crate::app::domain::{BufferState, CursorRange, SplitAxis, WorkspaceTab};
+use std::path::{Path, PathBuf};
 
+/// Replaces chars `range` of `buffer` by `text` as an unsaved edit.
+fn edit_unsaved(buffer: &mut BufferState, range: std::ops::Range<usize>, text: &str) {
+    let changes = [(range, text.into())];
+    let (before, after) = (CursorRange::default(), CursorRange::default());
+    buffer
+        .document_mut()
+        .replace_char_ranges_with_undo(&changes, before, after)
+        .unwrap();
+    buffer.is_dirty = true;
+}
+
+/// A buffer of the file at `path`, as opened from disk.
+fn load(path: &Path) -> BufferState {
+    FileService::build_buffer_from_file_content(
+        path,
+        FileService::read_file(path).unwrap(),
+        Some(FileService::read_disk_state(path).unwrap()),
+    )
+}
+
+/// A store in `root/session` whose only content is the closed tab of
+/// `root/file.txt` ("original" on disk), edited to "unsaved" when `dirty`;
+/// the file's path and the archive's token.
 fn archived(dirty: bool) -> (tempfile::TempDir, SessionStore, PathBuf, String) {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("file.txt");
@@ -12,88 +33,74 @@ fn archived(dirty: bool) -> (tempfile::TempDir, SessionStore, PathBuf, String) {
     let mut buffer = BufferState::new("file.txt".into(), "original".into(), Some(path.clone()));
     buffer.sync_to_disk_state(Some(FileService::read_disk_state(&path).unwrap()));
     if dirty {
-        buffer
-            .document_mut()
-            .replace_char_ranges_with_undo(
-                &[(0..8, "unsaved".into())],
-                crate::app::domain::CursorRange::default(),
-                crate::app::domain::CursorRange::default(),
-            )
-            .unwrap();
-        buffer.is_dirty = true;
+        edit_unsaved(&mut buffer, 0..8, "unsaved");
     }
-    let closed = CapturedClosedTab::capture(&WorkspaceTab::new(buffer), None);
-    let token = closed.token.clone();
     let store = SessionStore::new(root.path().join("session"));
-    let mut request = SessionPersistRequest::capture(&[], 0, 14.0, false);
-    request.closed_tabs.push(closed);
-    store.persist_request(request).unwrap();
+    let token = store
+        .archive_for_test(&[&WorkspaceTab::new(buffer)])
+        .remove(0);
     (root, store, path, token)
+}
+
+/// The source of the newest history entry of `tab`'s active document.
+fn newest_source(tab: &WorkspaceTab) -> PieceSource {
+    let document = tab.active_buffer().document();
+    document.history_entries().last().unwrap().source
+}
+
+/// Checks the active buffer of `tab`: its document id, path and text.
+fn assert_buffer(tab: &WorkspaceTab, id: &str, path: Option<&PathBuf>, text: &str) {
+    let buffer = tab.active_buffer();
+    assert_eq!(buffer.temp_id, id, "{text}");
+    assert_eq!(buffer.path.as_ref(), path, "{text}");
+    assert_eq!(buffer.text(), text);
+}
+
+/// Undoes the newest operation of `tab`'s active document; its text then.
+fn undone(tab: &mut WorkspaceTab) -> String {
+    let buffer = tab.active_buffer_mut();
+    buffer.document_mut().undo_last_operation().unwrap();
+    buffer.text()
 }
 
 #[test]
 fn reopened_split_keeps_identities_and_retains_changed_files_previous_states() {
-    use crate::app::domain::{CursorRange, SplitAxis};
     for missing_other in [false, true] {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("clean.txt");
         let other_path = root.path().join("other.txt");
         std::fs::write(&path, "original clean").unwrap();
         std::fs::write(&other_path, "original other").unwrap();
-        let load = |path: &std::path::Path| {
-            FileService::build_buffer_from_file_content(
-                path,
-                FileService::read_file(path).unwrap(),
-                Some(FileService::read_disk_state(path).unwrap()),
-            )
-        };
         let mut tab = WorkspaceTab::new(load(&path));
         let mut other = load(&other_path);
         if !missing_other {
-            other
-                .document_mut()
-                .replace_char_ranges_with_undo(
-                    &[(0..0, "unsaved ".into())],
-                    CursorRange::default(),
-                    CursorRange::default(),
-                )
-                .unwrap();
-            other.is_dirty = true;
+            edit_unsaved(&mut other, 0..0, "unsaved ");
         }
         tab.open_buffer_as_split(other, SplitAxis::Vertical, true, 0.5)
             .unwrap();
         let original_ids: Vec<_> = tab.buffers().map(|buffer| buffer.temp_id.clone()).collect();
-        let closed = CapturedClosedTab::capture(&tab, None);
-        let token = closed.token.clone();
         let store = SessionStore::new(root.path().join("session"));
-        let mut request = SessionPersistRequest::capture(&[], 0, 14.0, false);
-        request.closed_tabs.push(closed);
-        store.persist_request(request).unwrap();
+        let token = store.archive_for_test(&[&tab]).remove(0);
         std::fs::write(&path, "external clean").unwrap();
         if missing_other {
             std::fs::remove_file(&other_path).unwrap();
         }
-        let reopened = store.reopen_archive(&token).unwrap();
-        let tab = reopened;
+        let tab = store.reopen_archive(&token).unwrap();
         assert_eq!(tab.layout.views().len(), 2);
         assert!(
             tab.buffers()
                 .all(|buffer| original_ids.contains(&buffer.temp_id))
         );
-        let clean = tab
-            .buffers()
-            .find(|buffer| buffer.path.as_ref() == Some(&path))
-            .unwrap();
+        let buffer = |name: &str| tab.buffers().find(|buffer| buffer.name.starts_with(name));
+        let clean = buffer("clean.txt").unwrap();
+        assert_eq!(clean.path.as_ref(), Some(&path));
         assert_eq!(clean.text(), "external clean");
         assert!(!clean.is_dirty);
         assert_eq!(clean.document().operation_undo_depth(), 2);
         let mut document = clean.document().clone();
         document.undo_last_operation().unwrap();
         assert_eq!(document.extract_text(), "original clean");
-        let other = tab
-            .buffers()
-            .find(|buffer| buffer.name.starts_with("other.txt"))
-            .unwrap();
+        let other = buffer("other.txt").unwrap();
         if missing_other {
             assert_eq!(other.text(), "original other");
             assert!(other.path.is_none());
@@ -110,6 +117,7 @@ fn reopened_split_keeps_identities_and_retains_changed_files_previous_states() {
 
 #[test]
 fn previously_observed_conflict_is_not_loaded_again_on_reopen() {
+    use crate::app::services::session_store::activity::ActivityKind;
     let (root, store, path, token) = archived(true);
     let live = store.reopen_archive(&token).unwrap();
     let id = live.active_buffer().temp_id.clone();
@@ -128,33 +136,22 @@ fn previously_observed_conflict_is_not_loaded_again_on_reopen() {
         buffer.freshness,
         crate::app::domain::BufferFreshness::ConflictOnDisk
     );
-    assert!(app.state.persistence.pending_activity.iter().any(
-        |e| e.kind == crate::app::services::session_store::activity::ActivityKind::DiskConflict
-    ));
-    let closed = CapturedClosedTab::capture(&restored[0], None);
-    let token = closed.token.clone();
-    let mut save = SessionPersistRequest::capture(&[], 0, 14.0, false);
-    save.closed_tabs.push(closed);
-    store.persist_request(save).unwrap();
+    let pending = &app.state.persistence.pending_activity;
+    assert!(pending.iter().any(|e| e.kind == ActivityKind::DiskConflict));
+    let token = store.archive_for_test(&[&restored[0]]).remove(0);
     let reopened = store.reopen_archive(&token).unwrap();
-    assert_eq!(reopened.active_buffer().temp_id, id);
-    assert_eq!(reopened.active_buffer().text(), "unsaved");
-    assert!(reopened.active_buffer().is_dirty);
+    let buffer = reopened.active_buffer();
+    assert_eq!(
+        (buffer.temp_id.as_str(), buffer.text().as_str()),
+        (id.as_str(), "unsaved")
+    );
+    assert!(buffer.is_dirty);
     // Returning to an older disk version is still an external edit relative to
     // the most recently observed version, even when it matches the saved baseline.
     std::fs::write(&path, "original").unwrap();
     let reopened = store.reopen_archive(&token).unwrap();
     assert_eq!(reopened.active_buffer().text(), "original");
-    assert_eq!(
-        reopened
-            .active_buffer()
-            .document()
-            .history_entries()
-            .last()
-            .unwrap()
-            .source,
-        crate::app::domain::buffer::PieceSource::External
-    );
+    assert_eq!(newest_source(&reopened), PieceSource::External);
 }
 
 #[test]
@@ -164,8 +161,7 @@ fn path_claimed_during_reopen_keeps_the_original_tree_without_the_staged_externa
             test_support::{test_app, wait_for_background_io},
             workspace::lifecycle::install_archive,
         },
-        domain::{BufferState, WorkspaceTab},
-        services::{file_service::FileService, session_manager},
+        services::session_manager,
     };
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("note.txt");
@@ -190,117 +186,97 @@ fn path_claimed_during_reopen_keeps_the_original_tree_without_the_staged_externa
     let reopened = store
         .reopen_target(super::RetainedTarget::Document(id.clone()), &[])
         .unwrap();
-    let owner = WorkspaceTab::new(BufferState::new(
-        "owner".into(),
-        "owner".into(),
-        Some(path.clone()),
-    ));
-    app.tab_manager.set_tabs(vec![owner], 0);
+    let owner = BufferState::new("owner".into(), "owner".into(), Some(path.clone()));
+    app.tab_manager.set_tabs(vec![WorkspaceTab::new(owner)], 0);
     assert!(install_archive(&mut app, reopened));
-    let b = app
-        .tab_manager
-        .tabs
-        .as_slice()
-        .iter()
-        .flat_map(|t| t.buffers())
-        .find(|b| b.temp_id == id)
-        .unwrap();
+    let tabs = app.tab_manager.tabs.as_slice();
+    let mut buffers = tabs.iter().flat_map(|t| t.buffers());
+    let b = buffers.find(|b| b.temp_id == id).unwrap();
     assert_eq!(b.text(), "unsaved");
     assert!(b.path.is_none());
     assert_eq!(b.document().history_entries().len(), history);
     assert_eq!(std::fs::read_to_string(path).unwrap(), "external");
 }
 
+/// Reopening the archive of [`archived`] while the file changes on disk:
+/// the disk text with the retained text one undo below, for an archive,
+/// a cold tab and a path; a claimed path detaches; a failed read changes
+/// nothing; a deleted file leaves the retained text.
 #[test]
 fn retained_reopen_preserves_history_through_disk_changes_claims_failures_and_retry() {
-    use crate::app::domain::buffer::PieceSource;
     for dirty in [false, true] {
         let (_root, store, path, token) = archived(dirty);
         let retained = if dirty { "unsaved" } else { "original" };
         let mut tab = store.reopen_archive(&token).unwrap();
         let id = tab.active_buffer().temp_id.clone();
-        assert_eq!(tab.active_buffer().text(), retained);
-        assert_eq!(tab.active_buffer().path.as_ref(), Some(&path));
+        assert_buffer(&tab, &id, Some(&path), retained);
         if dirty {
-            tab.active_buffer_mut()
-                .document_mut()
-                .undo_last_operation()
-                .unwrap();
-            assert_eq!(tab.active_buffer().text(), "original");
+            assert_eq!(undone(&mut tab), "original");
         }
-
         // Same length: modification metadata alone cannot detect the change.
         std::fs::write(&path, "external").unwrap();
         let mut tab = store.reopen_archive(&token).unwrap();
-        assert_eq!(tab.active_buffer().temp_id, id);
-        assert_eq!(tab.active_buffer().path.as_ref(), Some(&path));
-        assert_eq!(tab.active_buffer().text(), "external");
-        assert_eq!(
-            tab.active_buffer()
-                .document()
-                .history_entries()
-                .last()
-                .unwrap()
-                .source,
-            PieceSource::External
-        );
-        tab.active_buffer_mut()
-            .document_mut()
-            .undo_last_operation()
-            .unwrap();
-        assert_eq!(tab.active_buffer().text(), retained);
+        assert_buffer(&tab, &id, Some(&path), "external");
+        assert_eq!(newest_source(&tab), PieceSource::External);
+        assert_eq!(undone(&mut tab), retained);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "external");
-        assert_eq!(
-            store.closed_tabs().unwrap().len(),
-            1,
-            "reads retain the archive"
-        );
-
-        let tab = store
-            .reopen_archive_with_claimed(&token, &[CanonicalPathKey::from_path(&path)])
-            .unwrap();
-        assert!(tab.active_buffer().path.is_none());
-        assert_eq!(tab.active_buffer().text(), retained);
-        assert!(
-            !tab.active_buffer()
-                .document()
-                .history_entries()
-                .iter()
-                .any(|entry| entry.source == PieceSource::External)
-        );
-
-        let (shell, cold) = store.cold_tab_for_path(&path).unwrap().unwrap();
-        assert_eq!(shell.active_buffer().temp_id, id);
-        assert_eq!(shell.active_buffer().text(), "");
-        std::fs::write(&path, "new disk version").unwrap();
-        let (mut tab, _) = store.restore_cold_session_tab(cold).unwrap();
-        assert_eq!(tab.active_buffer().temp_id, id);
-        assert_eq!(tab.active_buffer().text(), "new disk version");
-        tab.active_buffer_mut()
-            .document_mut()
-            .undo_last_operation()
-            .unwrap();
-        assert_eq!(tab.active_buffer().text(), retained);
-
-        // A directory gives a non-NotFound error even under a privileged user.
-        std::fs::remove_file(&path).unwrap();
-        std::fs::create_dir(&path).unwrap();
-        assert!(store.reopen_archive(&token).is_err());
-        assert!(store.reopen_path_with_claimed(&path, &[]).is_err());
-        let (_, cold) = store.cold_tab_for_path(&path).unwrap().unwrap();
-        assert!(store.restore_cold_session_tab(cold).is_err());
-        assert_eq!(store.closed_tabs().unwrap().len(), 1);
-        std::fs::remove_dir(&path).unwrap();
-        std::fs::write(&path, "original").unwrap();
-        let tab = store.reopen_path_with_claimed(&path, &[]).unwrap().unwrap();
-        assert_eq!(tab.active_buffer().temp_id, id);
-        assert_eq!(tab.active_buffer().path.as_ref(), Some(&path));
-        assert_eq!(tab.active_buffer().text(), retained);
-
-        std::fs::remove_file(&path).unwrap();
-        let tab = store.reopen_archive(&token).unwrap();
-        assert!(tab.active_buffer().path.is_none());
-        assert_eq!(tab.active_buffer().text(), retained);
-        assert!(tab.active_buffer().is_dirty);
+        let archives = store.closed_tabs().unwrap().len();
+        assert_eq!(archives, 1, "reads retain the archive");
+        assert_claimed_and_cold_reopen(&store, &token, &path, &id, retained);
+        assert_failed_and_retried_reopen(&store, &token, &path, &id, retained);
     }
+}
+
+/// The archive reopened with its path claimed elsewhere: detached, the
+/// retained text, no external edit; then a cold tab of the path after a new
+/// disk version: that version, the retained text one undo below.
+fn assert_claimed_and_cold_reopen(
+    store: &SessionStore,
+    token: &str,
+    path: &PathBuf,
+    id: &str,
+    retained: &str,
+) {
+    let claimed = [CanonicalPathKey::from_path(path)];
+    let tab = store.reopen_archive_with_claimed(token, &claimed).unwrap();
+    assert_buffer(&tab, id, None, retained);
+    let entries = tab.active_buffer().document().history_entries();
+    assert!(
+        !entries
+            .iter()
+            .any(|entry| entry.source == PieceSource::External)
+    );
+    let (shell, cold) = store.cold_tab_for_path(path).unwrap().unwrap();
+    assert_buffer(&shell, id, Some(path), "");
+    std::fs::write(path, "new disk version").unwrap();
+    let (mut tab, _) = store.restore_cold_session_tab(cold).unwrap();
+    assert_buffer(&tab, id, Some(path), "new disk version");
+    assert_eq!(undone(&mut tab), retained);
+}
+
+/// A directory at the path (a non-NotFound error even under a privileged
+/// user) fails every reopen and keeps the archive; the file back reopens the
+/// retained text; the file deleted reopens it detached and dirty.
+fn assert_failed_and_retried_reopen(
+    store: &SessionStore,
+    token: &str,
+    path: &PathBuf,
+    id: &str,
+    retained: &str,
+) {
+    std::fs::remove_file(path).unwrap();
+    std::fs::create_dir(path).unwrap();
+    assert!(store.reopen_archive(token).is_err());
+    assert!(store.reopen_path_with_claimed(path, &[]).is_err());
+    let (_, cold) = store.cold_tab_for_path(path).unwrap().unwrap();
+    assert!(store.restore_cold_session_tab(cold).is_err());
+    assert_eq!(store.closed_tabs().unwrap().len(), 1);
+    std::fs::remove_dir(path).unwrap();
+    std::fs::write(path, "original").unwrap();
+    let tab = store.reopen_path_with_claimed(path, &[]).unwrap().unwrap();
+    assert_buffer(&tab, id, Some(path), retained);
+    std::fs::remove_file(path).unwrap();
+    let tab = store.reopen_archive(token).unwrap();
+    assert_buffer(&tab, id, None, retained);
+    assert!(tab.active_buffer().is_dirty);
 }

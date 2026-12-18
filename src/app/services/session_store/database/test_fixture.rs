@@ -3,10 +3,13 @@ use super::quarantine::damaged;
 use super::{Database, ReadScope, StoredSession, error, invalid};
 use crate::app::domain::{BufferState, CharCursor, CursorRange, WorkspaceTab};
 use crate::app::domain::{PersistedHistoryEntry, TextDocument};
-use crate::app::services::session_store::{SessionPersistRequest, SessionStore};
+use crate::app::services::session_store::model::SessionTab;
+use crate::app::services::session_store::timeline::TimelineRow;
+use crate::app::services::session_store::{CapturedClosedTab, SessionPersistRequest, SessionStore};
 use futures_lite::future::block_on;
 use std::collections::HashMap;
 use std::io;
+use std::ops::Range;
 
 pub(super) fn tab(text: &str) -> WorkspaceTab {
     WorkspaceTab::new(BufferState::new("note".into(), text.into(), None))
@@ -98,6 +101,76 @@ pub(super) async fn assert_queries_seek_indexes(db: &Database, queries: &[(&str,
     }
 }
 
+/// The active buffer's document of `tab`, to edit directly.
+pub(super) fn doc(tab: &mut WorkspaceTab) -> &mut TextDocument {
+    tab.active_buffer_mut().document_mut()
+}
+/// Replaces chars `range` of `tab`'s active document by `text`, with undo.
+pub(super) fn replace(tab: &mut WorkspaceTab, range: Range<usize>, text: &str) {
+    doc(tab)
+        .replace_char_ranges_with_undo(
+            &[(range, text.into())],
+            CursorRange::default(),
+            CursorRange::default(),
+        )
+        .unwrap();
+}
+/// The session tab a production capture of `tabs` holds for tab `index`.
+pub(super) fn session_tab(tabs: &[WorkspaceTab], index: usize) -> SessionTab {
+    request(tabs).tabs.remove(index).session_tab
+}
+/// A capture of no open tabs that archives `closed` as closed tabs.
+pub(super) fn closing(closed: &[&WorkspaceTab]) -> SessionPersistRequest {
+    let mut request = request(&[]);
+    for tab in closed {
+        request
+            .closed_tabs
+            .push(CapturedClosedTab::capture(tab, None));
+    }
+    request
+}
+/// Closes `db` and opens the database in `root` again, as a restart does.
+pub(super) async fn reopen(db: Database, root: &tempfile::TempDir) -> Database {
+    drop(db);
+    Database::open(root.path()).await.unwrap()
+}
+/// The rows of `from`: a table, with a `WHERE` clause or not.
+pub(super) async fn count(db: &Database, from: &str) -> i64 {
+    scalar(db, &format!("SELECT count(*) FROM {from}")).await
+}
+/// Whether SQL run behind the database's back is refused.
+pub(super) async fn refused(db: &Database, sql: &str) -> bool {
+    db.conn.execute(sql, ()).await.is_err()
+}
+/// Runs `sql` with the document id `id` as its one parameter.
+pub(super) async fn exec_for(db: &Database, sql: &str, id: &str) {
+    db.conn.execute(sql, [id]).await.unwrap();
+}
+/// The history document of the first buffer of the first tab of `session`.
+pub(super) fn first_document_of(mut session: StoredSession) -> TextDocument {
+    let mut buffers = session.manifest.tabs.remove(0).buffers;
+    buffers.remove(0).history_document.unwrap()
+}
+/// [`first_document_of`] the committed session.
+pub(super) async fn first_document(db: &mut Database) -> TextDocument {
+    first_document_of(db.load(ReadScope::All).await.unwrap().unwrap())
+}
+/// The text of the one document an active-scope load restores.
+pub(super) async fn active_text(db: &mut Database) -> String {
+    texts(db, ReadScope::Active)
+        .await
+        .into_values()
+        .next()
+        .unwrap()
+}
+/// Writes every sealed chunk still pending in the database's chunk store.
+pub(super) async fn drain_chunks(db: &mut Database) {
+    let store = db.chunk_store().unwrap();
+    while store.pending_bytes() > 0 {
+        db.drain_chunk_batch().await.unwrap();
+    }
+}
+
 /// Store-level helpers for tests that drive the app against a real session store.
 impl SessionStore {
     /// Runs SQL on the store's database worker, behind the store's back.
@@ -114,6 +187,43 @@ impl SessionStore {
             .unwrap()
             .call(move |db| block_on(db.integer(&sql)))
             .unwrap()
+    }
+    /// Runs SQL on the store's database worker and checkpoints, so the
+    /// database file holds the change, as another build would leave it.
+    pub(crate) fn exec_and_checkpoint_for_test(&self, sql: &str) {
+        let sql = sql.to_owned();
+        self.worker()
+            .unwrap()
+            .call(move |db| {
+                block_on(async {
+                    db.conn.execute_batch(&sql).await.map_err(super::error)?;
+                    db.checkpoint().await
+                })
+            })
+            .unwrap();
+    }
+    /// The rows of the first timeline page, newest first.
+    pub(crate) fn timeline_rows_for_test(&self) -> Vec<TimelineRow> {
+        self.timeline_page(None, vec![], String::new())
+            .unwrap()
+            .rows
+    }
+    /// Saves a session of no open tabs that archives `closed` as closed
+    /// tabs; their reopen tokens.
+    pub(crate) fn archive_for_test(&self, closed: &[&WorkspaceTab]) -> Vec<String> {
+        let mut request = SessionPersistRequest::capture(&[], 0, 14.0, false);
+        for tab in closed {
+            request
+                .closed_tabs
+                .push(CapturedClosedTab::capture(tab, None));
+        }
+        let tokens = request
+            .closed_tabs
+            .iter()
+            .map(|closed| closed.token.clone())
+            .collect();
+        self.persist_request(request).unwrap();
+        tokens
     }
     /// The active text of the most recently closed tab, read without consuming it.
     pub(crate) fn newest_closed_text(&self) -> String {

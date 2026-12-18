@@ -1,11 +1,15 @@
 //! Production captures, including absence of eager body reads during restore.
 use super::{
-    Database, ReadScope,
-    test_fixture::{capture, database, exec, insert, scalar, tab, texts},
+    ReadScope,
+    test_fixture::{
+        capture, count, database, doc, drain_chunks, exec, first_document, first_document_of,
+        insert, reopen, replace, scalar, tab, texts,
+    },
 };
 use crate::app::domain::{CharCursor, CursorRange};
 use futures_lite::future::block_on;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 #[test]
 fn later_piece_deletion_and_undo_update_total_bytes_without_rewriting_first_part() {
@@ -15,51 +19,25 @@ fn later_piece_deletion_and_undo_update_total_bytes_without_rewriting_first_part
         for index in 0..800 {
             insert(&mut tabs[0], index * 2, "x");
         }
-        tabs[0]
-            .active_buffer_mut()
-            .document_mut()
-            .seal_history_group();
+        doc(&mut tabs[0]).seal_history_group();
         let original = "xa".repeat(800);
         let id = tabs[0].active_buffer().temp_id.clone();
         db.persist(capture(&tabs), 1).await.unwrap();
-        assert!(scalar(&db, "SELECT count(*) FROM document_pieces").await > 1);
+        assert!(count(&db, "document_pieces").await > 1);
         // Updating the independent byte count must not rewrite unchanged body data.
         exec(&db, "CREATE TRIGGER unchanged_first_part BEFORE UPDATE OF body,digest ON document_pieces WHEN old.part=0 BEGIN SELECT RAISE(ABORT,'first piece part rewritten'); END;").await;
-        tabs[0]
-            .active_buffer_mut()
-            .document_mut()
-            .replace_char_ranges_with_undo(
-                &[(1412..1600, String::new())],
-                CursorRange::default(),
-                CursorRange::default(),
-            )
-            .unwrap();
+        replace(&mut tabs[0], 1412..1600, "");
         db.persist(capture(&tabs), 2).await.unwrap();
-        drop(db);
-        let mut db = Database::open(root.path()).await.unwrap();
+        let mut db = reopen(db, &root).await;
         let restored = db.load(ReadScope::All).await.unwrap().unwrap();
         assert_eq!(restored.text_contents()[&id], original[..1412]);
-        let mut document = restored
-            .manifest
-            .tabs
-            .into_iter()
-            .next()
-            .unwrap()
-            .buffers
-            .remove(0)
-            .history_document
-            .unwrap();
+        let mut document = first_document_of(restored);
         document.undo_last_operation().unwrap();
         assert_eq!(document.try_extract_text().unwrap(), original);
         // Undo grows the document using existing storage, leaving the first part intact too.
-        tabs[0]
-            .active_buffer_mut()
-            .document_mut()
-            .undo_last_operation()
-            .unwrap();
+        doc(&mut tabs[0]).undo_last_operation().unwrap();
         db.persist(capture(&tabs), 1).await.unwrap();
-        drop(db);
-        let mut db = Database::open(root.path()).await.unwrap();
+        let mut db = reopen(db, &root).await;
         assert_eq!(texts(&mut db, ReadScope::All).await[&id], original);
     });
 }
@@ -87,8 +65,7 @@ fn batched_layouts_rollback_then_preserve_splits_and_reopened_reordering() {
         );
         exec(&db, "DROP TRIGGER fail_split").await;
         db.persist(capture(&tabs), 3).await.unwrap();
-        drop(db);
-        let mut db = Database::open(root.path()).await.unwrap();
+        let mut db = reopen(db, &root).await;
         tabs.rotate_left(17);
         tabs.push(tab("new after reopen"));
         db.persist(capture(&tabs), 1).await.unwrap();
@@ -136,39 +113,17 @@ fn forget_releases_whole_chunks_without_rewriting_logical_offsets_or_old_clones(
         let mut tabs = vec![tab(&text)];
         db.persist(capture(&tabs), 1).await.unwrap();
         let old = tabs[0].clone();
-        tabs[0]
-            .active_buffer_mut()
-            .document_mut()
-            .replace_char_ranges_with_undo(
-                &[(0..512 * 1024, String::new())],
-                CursorRange::default(),
-                CursorRange::default(),
-            )
-            .unwrap();
-        tabs[0]
-            .active_buffer_mut()
-            .document_mut()
-            .clear_operation_history();
+        replace(&mut tabs[0], 0..512 * 1024, "");
+        doc(&mut tabs[0]).clear_operation_history();
         db.persist(capture(&tabs), 2).await.unwrap();
-        assert_eq!(scalar(&db, "SELECT count(*) FROM document_text").await, 1);
+        assert_eq!(count(&db, "document_text").await, 1);
         assert_eq!(old.active_buffer().text(), text);
         drop(old);
         for _ in 0..4 {
             db.collect_chunk_batch().await.unwrap();
         }
-        assert_eq!(scalar(&db, "SELECT count(*) FROM chunks").await, 1);
-        let mut document = db
-            .load(ReadScope::All)
-            .await
-            .unwrap()
-            .unwrap()
-            .manifest
-            .tabs
-            .remove(0)
-            .buffers
-            .remove(0)
-            .history_document
-            .unwrap();
+        assert_eq!(count(&db, "chunks").await, 1);
+        let mut document = first_document(&mut db).await;
         assert_eq!(document.try_extract_text().unwrap(), "λ".repeat(128 * 1024));
         document.undo_last_operation().unwrap();
         assert_eq!(document.try_extract_text().unwrap(), "");
@@ -193,25 +148,10 @@ fn large_entries_use_packed_spans_and_keep_exact_replay_after_restore() {
             .unwrap();
         db.persist(capture(&tabs), 1).await.unwrap();
         assert_eq!(
-            scalar(
-                &db,
-                "SELECT count(*) FROM history WHERE packed_spans IS NOT NULL"
-            )
-            .await,
+            count(&db, "history WHERE packed_spans IS NOT NULL").await,
             1
         );
-        let mut document = db
-            .load(ReadScope::All)
-            .await
-            .unwrap()
-            .unwrap()
-            .manifest
-            .tabs
-            .remove(0)
-            .buffers
-            .remove(0)
-            .history_document
-            .unwrap();
+        let mut document = first_document(&mut db).await;
         assert_eq!(document.try_extract_text().unwrap(), "λ🦀bc".repeat(300));
         document.undo_last_operation().unwrap();
         assert_eq!(document.try_extract_text().unwrap(), "abc".repeat(300));
@@ -224,51 +164,30 @@ fn reference_restore_is_lazy_and_preserves_unicode_branches_and_export() {
         let (root, mut db) = database().await;
         let text = "λ🦀\r\noriginal\0".repeat(200_000);
         let mut tabs = vec![tab(&text)];
-        tabs[0]
-            .active_buffer_mut()
-            .document_mut()
+        doc(&mut tabs[0])
             .bind_store(db.chunk_store().unwrap())
             .unwrap();
         insert(&mut tabs[0], 1, "first");
         let branch = tabs[0].active_buffer().document().history_now();
-        tabs[0]
-            .active_buffer_mut()
-            .document_mut()
-            .undo_last_operation()
-            .unwrap();
+        doc(&mut tabs[0]).undo_last_operation().unwrap();
         insert(&mut tabs[0], 2, "second");
         let expected = tabs[0].active_buffer().text();
         db.persist(capture(&tabs), 1).await.unwrap();
         assert_eq!(
-            scalar(
+            count(
                 &db,
-                "SELECT count(*) FROM sqlite_master WHERE name IN ('snapshots','parts','blobs')"
+                "sqlite_master WHERE name IN ('snapshots','parts','blobs')"
             )
             .await,
             0
         );
         assert_eq!(
-            scalar(
-                &db,
-                "SELECT count(*) FROM pragma_table_info('history') WHERE name='entry'"
-            )
-            .await,
+            count(&db, "pragma_table_info('history') WHERE name='entry'").await,
             0
         );
-        drop(db);
-        let mut db = Database::open(root.path()).await.unwrap();
+        let mut db = reopen(db, &root).await;
         db.chunk_store().unwrap().set_limits(0, 0);
-        let stored = db.load(ReadScope::All).await.unwrap().unwrap();
-        let mut document = stored
-            .manifest
-            .tabs
-            .into_iter()
-            .next()
-            .unwrap()
-            .buffers
-            .remove(0)
-            .history_document
-            .unwrap();
+        let mut document = first_document(&mut db).await;
         assert_eq!(db.chunk_store().unwrap().epoch().read_count(), 0);
         let snapshot = document.snapshot();
         assert_eq!(db.chunk_store().unwrap().epoch().read_count(), 0);
@@ -288,9 +207,7 @@ fn typing_writes_tail_suffixes_and_navigation_changes_no_history_rows() {
     block_on(async {
         let (_root, mut db) = database().await;
         let mut tabs = vec![tab("")];
-        tabs[0]
-            .active_buffer_mut()
-            .document_mut()
+        doc(&mut tabs[0])
             .bind_store(db.chunk_store().unwrap())
             .unwrap();
         for index in 0..64 {
@@ -301,22 +218,12 @@ fn typing_writes_tail_suffixes_and_navigation_changes_no_history_rows() {
             scalar(&db, "SELECT sum(length(body)) FROM document_tail").await,
             128
         );
-        assert_eq!(scalar(&db, "SELECT count(*) FROM document_tail").await, 64);
+        assert_eq!(count(&db, "document_tail").await, 64);
         exec(&db, "CREATE TABLE changes(kind TEXT) STRICT; CREATE TRIGGER update_entry AFTER UPDATE ON history BEGIN INSERT INTO changes VALUES('entry'); END; CREATE TRIGGER update_position AFTER UPDATE ON document_history BEGIN INSERT INTO changes VALUES('position'); END;").await;
-        tabs[0]
-            .active_buffer_mut()
-            .document_mut()
-            .undo_last_operation()
-            .unwrap();
+        doc(&mut tabs[0]).undo_last_operation().unwrap();
         db.persist(capture(&tabs), 65).await.unwrap();
-        assert_eq!(
-            scalar(&db, "SELECT count(*) FROM changes WHERE kind='entry'").await,
-            0
-        );
-        assert_eq!(
-            scalar(&db, "SELECT count(*) FROM changes WHERE kind='position'").await,
-            1
-        );
+        assert_eq!(count(&db, "changes WHERE kind='entry'").await, 0);
+        assert_eq!(count(&db, "changes WHERE kind='position'").await, 1);
         assert_eq!(
             scalar(&db, "SELECT sum(length(body)) FROM document_tail").await,
             128
@@ -349,19 +256,19 @@ fn divergent_tail_capture_replaces_segments_without_changing_old_snapshot() {
 fn completed_collection_sweep_does_not_query_again_until_its_idle_delay_expires() {
     block_on(async {
         let (_root, mut db) = database().await;
-        let now = std::time::Instant::now();
+        let now = Instant::now();
         db.collect_idle_chunk_batch(now).await.unwrap();
         // Any attempted collection query now fails, so successful calls below
         // demonstrate that the worker's idle path does not touch the database.
         exec(&db, "DROP TABLE chunks").await;
         db.statements.lock().unwrap().clear();
         for tick in 1..50 {
-            db.collect_idle_chunk_batch(now + std::time::Duration::from_millis(tick * 100))
+            db.collect_idle_chunk_batch(now + Duration::from_millis(tick * 100))
                 .await
                 .unwrap();
         }
         assert!(
-            db.collect_idle_chunk_batch(now + std::time::Duration::from_secs(5))
+            db.collect_idle_chunk_batch(now + Duration::from_secs(5))
                 .await
                 .is_err()
         );
@@ -375,19 +282,19 @@ fn idle_collection_rechecks_dropped_live_handles_without_another_write() {
         let store = db.chunk_store().unwrap();
         let chunk = store.seal(Arc::new("live-only chunk".into()), 1);
         db.drain_chunk_batch().await.unwrap();
-        let now = std::time::Instant::now();
+        let now = Instant::now();
         db.collect_idle_chunk_batch(now).await.unwrap();
         db.collect_idle_chunk_batch(now).await.unwrap();
         assert_eq!(db.collection_cursor, 0);
         drop(chunk);
-        db.collect_idle_chunk_batch(now + std::time::Duration::from_secs(1))
+        db.collect_idle_chunk_batch(now + Duration::from_secs(1))
             .await
             .unwrap();
-        assert_eq!(scalar(&db, "SELECT count(*) FROM chunks").await, 1);
-        db.collect_idle_chunk_batch(now + std::time::Duration::from_secs(5))
+        assert_eq!(count(&db, "chunks").await, 1);
+        db.collect_idle_chunk_batch(now + Duration::from_secs(5))
             .await
             .unwrap();
-        assert_eq!(scalar(&db, "SELECT count(*) FROM chunks").await, 0);
+        assert_eq!(count(&db, "chunks").await, 0);
     });
 }
 
@@ -395,17 +302,13 @@ fn idle_collection_rechecks_dropped_live_handles_without_another_write() {
 fn successful_writes_resume_collection_during_the_idle_delay() {
     block_on(async {
         let (_root, mut db) = database().await;
-        db.collect_idle_chunk_batch(std::time::Instant::now())
-            .await
-            .unwrap();
+        db.collect_idle_chunk_batch(Instant::now()).await.unwrap();
         let store = db.chunk_store().unwrap();
         let chunk = store.seal(Arc::new("newly abandoned chunk".into()), 1);
         db.drain_chunk_batch().await.unwrap();
         drop(chunk);
-        db.collect_idle_chunk_batch(std::time::Instant::now())
-            .await
-            .unwrap();
-        assert_eq!(scalar(&db, "SELECT count(*) FROM chunks").await, 0);
+        db.collect_idle_chunk_batch(Instant::now()).await.unwrap();
+        assert_eq!(count(&db, "chunks").await, 0);
     });
 }
 
@@ -417,17 +320,13 @@ fn idle_collection_keeps_scanning_past_live_batches_before_backing_off() {
         let mut chunks: Vec<_> = (0..9)
             .map(|n| store.seal(Arc::new(format!("collection chunk {n}")), 1))
             .collect();
-        while store.pending_bytes() > 0 {
-            db.drain_chunk_batch().await.unwrap();
-        }
+        drain_chunks(&mut db).await;
         chunks.truncate(4);
         // One wide scan skips the four live rows and deletes the next four; the
         // short follow-up scan deletes the last row and completes the sweep.
         for expected in [5, 4, 4] {
-            db.collect_idle_chunk_batch(std::time::Instant::now())
-                .await
-                .unwrap();
-            assert_eq!(scalar(&db, "SELECT count(*) FROM chunks").await, expected);
+            db.collect_idle_chunk_batch(Instant::now()).await.unwrap();
+            assert_eq!(count(&db, "chunks").await, expected);
         }
         assert_eq!(db.collection_cursor, 0);
         for (n, chunk) in chunks.iter().enumerate() {
@@ -448,22 +347,20 @@ fn many_live_only_rows_cost_few_scans_before_the_idle_delay() {
             .map(|n| store.seal(Arc::new(format!("live-only row {n}")), 1))
             .collect();
         let abandoned = store.seal(Arc::new("abandoned after live rows".into()), 1);
-        while store.pending_bytes() > 0 {
-            db.drain_chunk_batch().await.unwrap();
-        }
+        drain_chunks(&mut db).await;
         drop(abandoned);
-        let now = std::time::Instant::now();
+        let now = Instant::now();
         // 301 unreferenced rows need three 128-row scans, not 76 four-row ones.
         for _ in 0..3 {
             db.collect_idle_chunk_batch(now).await.unwrap();
         }
-        assert_eq!(scalar(&db, "SELECT count(*) FROM chunks").await, 300);
+        assert_eq!(count(&db, "chunks").await, 300);
         assert_eq!(db.collection_cursor, 0);
         exec(&db, "DROP TABLE chunk_bodies").await;
         exec(&db, "DROP TABLE chunks").await;
         db.statements.lock().unwrap().clear();
         // The completed sweep is paused, so no further query runs.
-        db.collect_idle_chunk_batch(now + std::time::Duration::from_secs(4))
+        db.collect_idle_chunk_batch(now + Duration::from_secs(4))
             .await
             .unwrap();
         drop(live);
@@ -478,17 +375,15 @@ fn collection_batches_never_skip_rows_past_the_delete_limit() {
         let chunks: Vec<_> = (0..10)
             .map(|n| store.seal(Arc::new(format!("garbage row {n}")), 1))
             .collect();
-        while store.pending_bytes() > 0 {
-            db.drain_chunk_batch().await.unwrap();
-        }
+        drain_chunks(&mut db).await;
         drop(chunks);
         // Ten deletable rows: 4 + 4 + 2, with the last batch completing the sweep.
         assert!(!db.collect_chunk_batch().await.unwrap());
-        assert_eq!(scalar(&db, "SELECT count(*) FROM chunks").await, 6);
+        assert_eq!(count(&db, "chunks").await, 6);
         assert!(!db.collect_chunk_batch().await.unwrap());
-        assert_eq!(scalar(&db, "SELECT count(*) FROM chunks").await, 2);
+        assert_eq!(count(&db, "chunks").await, 2);
         assert!(db.collect_chunk_batch().await.unwrap());
-        assert_eq!(scalar(&db, "SELECT count(*) FROM chunks").await, 0);
+        assert_eq!(count(&db, "chunks").await, 0);
         assert_eq!(db.collection_cursor, 0);
     });
 }
@@ -504,7 +399,7 @@ fn collection_keeps_live_only_handles_and_durable_history_roots() {
         for _ in 0..3 {
             db.collect_chunk_batch().await.unwrap();
         }
-        assert_eq!(scalar(&db, "SELECT count(*) FROM chunks").await, 1);
+        assert_eq!(count(&db, "chunks").await, 1);
         assert_eq!(
             chunk.load(true, false).unwrap().as_str(),
             "live-only λ".repeat(1024)
@@ -513,11 +408,7 @@ fn collection_keeps_live_only_handles_and_durable_history_roots() {
         for _ in 0..3 {
             db.collect_chunk_batch().await.unwrap();
         }
-        assert_eq!(
-            scalar(&db, "SELECT count(*) FROM chunks").await,
-            0,
-            "row {row}"
-        );
+        assert_eq!(count(&db, "chunks").await, 0, "row {row}");
         let mut tabs = vec![tab(&"history only λ".repeat(30_000))];
         let length = tabs[0].active_buffer().document().piece_tree().len_chars();
         tabs[0]
@@ -534,17 +425,7 @@ fn collection_keeps_live_only_handles_and_durable_history_roots() {
         for _ in 0..3 {
             db.collect_chunk_batch().await.unwrap();
         }
-        let stored = db.load(ReadScope::All).await.unwrap().unwrap();
-        let mut document = stored
-            .manifest
-            .tabs
-            .into_iter()
-            .next()
-            .unwrap()
-            .buffers
-            .remove(0)
-            .history_document
-            .unwrap();
+        let mut document = first_document(&mut db).await;
         document.undo_last_operation().unwrap();
         assert_eq!(
             document.try_extract_text().unwrap(),

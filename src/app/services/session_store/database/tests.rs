@@ -1,6 +1,6 @@
-use super::test_fixture::{database, exec, insert, request, scalar, tab};
+use super::test_fixture::{database, exec, insert, reopen, request, scalar, tab, texts};
 use super::{Database, DatabaseWorker, ReadScope};
-use crate::app::domain::SplitAxis;
+use crate::app::domain::{PersistedHistoryEntry, SplitAxis};
 use crate::app::services::session_store::{SessionPersistRequest, model::SessionPaneNode};
 use futures_lite::future::block_on;
 use std::assert_matches;
@@ -140,84 +140,91 @@ fn unchanged_and_metadata_only_commits_never_rewrite_content_or_history() {
     });
 }
 
+/// A named change that makes a capture invalid.
+type Mutation = (&'static str, fn(&mut SessionPersistRequest));
+
+/// Buffer identities and references.
+const BUFFER_MUTATIONS: &[Mutation] = &[
+    ("duplicate buffer identity across tabs", |r| {
+        r.tabs[1].session_tab.buffers[0].temp_id = r.tabs[0].session_tab.buffers[0].temp_id.clone();
+    }),
+    ("duplicate local buffer", |r| {
+        let b = r.tabs[0].session_tab.buffers[0].clone();
+        r.tabs[0].session_tab.buffers.push(b);
+    }),
+    ("unsafe snapshot ID", |r| {
+        r.tabs[0].session_tab.buffers[0].temp_id = "../escape".into();
+    }),
+    ("no buffers", |r| r.tabs[0].session_tab.buffers.clear()),
+    ("orphan supplied snapshot", |r| {
+        r.tabs[0].buffer_snapshots[0].temp_id = "unknown".into();
+    }),
+];
+
+/// Views and the pane tree.
+const PANE_MUTATIONS: &[Mutation] = &[
+    ("duplicate view", |r| {
+        let v = r.tabs[0].session_tab.views[0].clone();
+        r.tabs[0].session_tab.views.push(v);
+    }),
+    ("unknown active view", |r| {
+        r.tabs[0].session_tab.active_view_id = u64::MAX;
+    }),
+    ("unknown buffer reference", |r| {
+        r.tabs[0].session_tab.views[0].buffer_id = u64::MAX;
+    }),
+    ("unknown pane view", |r| {
+        r.tabs[0].session_tab.root_pane = SessionPaneNode::Leaf { view_id: u64::MAX }
+    }),
+    ("incomplete pane coverage", |r| {
+        r.tabs[0].session_tab.root_pane = SessionPaneNode::Leaf {
+            view_id: r.tabs[0].session_tab.active_view_id,
+        }
+    }),
+    ("duplicate pane leaf", |r| {
+        if let SessionPaneNode::Split { first, second, .. } = &mut r.tabs[0].session_tab.root_pane {
+            *second = first.clone();
+        }
+    }),
+    ("invalid pane ratio", |r| {
+        if let SessionPaneNode::Split { ratio, .. } = &mut r.tabs[0].session_tab.root_pane {
+            *ratio = f32::NAN;
+        }
+    }),
+];
+
+/// History identities and sequences.
+const HISTORY_MUTATIONS: &[Mutation] = &[
+    ("zero history ID", |r| history(r).id = 0),
+    ("duplicate history ID", |r| {
+        let e = history(r).clone();
+        r.tabs[0].session_tab.buffers[0].text_history.push(e);
+    }),
+    ("overflowing history ID", |r| history(r).id = u64::MAX),
+    ("zero global sequence", |r| history(r).global_seq = 0),
+    ("overflowing global sequence", |r| {
+        history(r).global_seq = u64::MAX
+    }),
+];
+
+/// The first history entry of the first buffer of the first tab.
+fn history(r: &mut SessionPersistRequest) -> &mut PersistedHistoryEntry {
+    &mut r.tabs[0].session_tab.buffers[0].text_history[0]
+}
+
 #[test]
 fn invalid_captures_leave_the_committed_session_intact() {
-    type Mutation = (&'static str, fn(&mut SessionPersistRequest));
     block_on(async {
         let (_root, mut db) = database().await;
         let mut tabs = vec![tab("original"), tab("other")];
         tabs[0].split_active_view(SplitAxis::Vertical);
         insert(&mut tabs[0], 0, "edit");
         db.persist(request(&tabs), 1).await.unwrap();
+        let id = tabs[0].buffers.buffer.temp_id.clone();
         let original = db.load(ReadScope::All).await.unwrap().unwrap();
-        let history = db
-            .read_history(&tabs[0].buffers.buffer.temp_id)
-            .await
-            .unwrap();
-        let cases: &[Mutation] = &[
-            ("duplicate buffer identity across tabs", |r| {
-                r.tabs[1].session_tab.buffers[0].temp_id =
-                    r.tabs[0].session_tab.buffers[0].temp_id.clone();
-            }),
-            ("duplicate local buffer", |r| {
-                let b = r.tabs[0].session_tab.buffers[0].clone();
-                r.tabs[0].session_tab.buffers.push(b);
-            }),
-            ("unsafe snapshot ID", |r| {
-                r.tabs[0].session_tab.buffers[0].temp_id = "../escape".into();
-            }),
-            ("no buffers", |r| r.tabs[0].session_tab.buffers.clear()),
-            ("duplicate view", |r| {
-                let v = r.tabs[0].session_tab.views[0].clone();
-                r.tabs[0].session_tab.views.push(v);
-            }),
-            ("unknown active view", |r| {
-                r.tabs[0].session_tab.active_view_id = u64::MAX;
-            }),
-            ("unknown buffer reference", |r| {
-                r.tabs[0].session_tab.views[0].buffer_id = u64::MAX;
-            }),
-            ("unknown pane view", |r| {
-                r.tabs[0].session_tab.root_pane = SessionPaneNode::Leaf { view_id: u64::MAX }
-            }),
-            ("incomplete pane coverage", |r| {
-                r.tabs[0].session_tab.root_pane = SessionPaneNode::Leaf {
-                    view_id: r.tabs[0].session_tab.active_view_id,
-                }
-            }),
-            ("duplicate pane leaf", |r| {
-                if let SessionPaneNode::Split { first, second, .. } =
-                    &mut r.tabs[0].session_tab.root_pane
-                {
-                    *second = first.clone();
-                }
-            }),
-            ("invalid pane ratio", |r| {
-                if let SessionPaneNode::Split { ratio, .. } = &mut r.tabs[0].session_tab.root_pane {
-                    *ratio = f32::NAN;
-                }
-            }),
-            ("orphan supplied snapshot", |r| {
-                r.tabs[0].buffer_snapshots[0].temp_id = "unknown".into();
-            }),
-            ("zero history ID", |r| {
-                r.tabs[0].session_tab.buffers[0].text_history[0].id = 0;
-            }),
-            ("duplicate history ID", |r| {
-                let e = r.tabs[0].session_tab.buffers[0].text_history[0].clone();
-                r.tabs[0].session_tab.buffers[0].text_history.push(e);
-            }),
-            ("overflowing history ID", |r| {
-                r.tabs[0].session_tab.buffers[0].text_history[0].id = u64::MAX;
-            }),
-            ("zero global sequence", |r| {
-                r.tabs[0].session_tab.buffers[0].text_history[0].global_seq = 0;
-            }),
-            ("overflowing global sequence", |r| {
-                r.tabs[0].session_tab.buffers[0].text_history[0].global_seq = u64::MAX;
-            }),
-        ];
-        for (name, mutate) in cases {
+        let history = db.read_history(&id).await.unwrap();
+        let cases = [BUFFER_MUTATIONS, PANE_MUTATIONS, HISTORY_MUTATIONS];
+        for (name, mutate) in cases.concat() {
             let mut captured = request(&tabs);
             mutate(&mut captured);
             assert!(db.persist(captured, 2).await.is_err(), "{name}");
@@ -225,21 +232,13 @@ fn invalid_captures_leave_the_committed_session_intact() {
             assert!(db.blocked.is_none(), "{name}");
             let stored = db.load(ReadScope::All).await.unwrap().unwrap();
             assert_eq!(stored.text_contents(), original.text_contents(), "{name}");
-            assert_eq!(stored.manifest.tabs.len(), 2);
-            assert_eq!(
-                db.read_history(&tabs[0].buffers.buffer.temp_id)
-                    .await
-                    .unwrap(),
-                history
-            );
+            assert_eq!(stored.manifest.tabs.len(), 2, "{name}");
+            assert_eq!(db.read_history(&id).await.unwrap(), history, "{name}");
         }
         // Rejections must not advance the stale-capture barrier.
         tabs[0].buffers.buffer.replace_text("retry".into());
         db.persist(request(&tabs), 2).await.unwrap();
-        assert_eq!(
-            db.read_all_contents().await.unwrap()[&tabs[0].buffers.buffer.temp_id],
-            "retry"
-        );
+        assert_eq!(db.read_all_contents().await.unwrap()[&id], "retry");
     });
 }
 
@@ -298,40 +297,18 @@ fn existing_page_formats_preserve_exact_reopen() {
             let mut tabs = vec![tab(&text)];
             insert(&mut tabs[0], 0, "recorded edit\n");
             db.persist(request(&tabs), 1).await.unwrap();
-            let history = db
-                .read_history(&tabs[0].buffers.buffer.temp_id)
-                .await
-                .unwrap();
-            let contents = db
-                .load(ReadScope::All)
-                .await
-                .unwrap()
-                .unwrap()
-                .text_contents();
+            let id = &tabs[0].buffers.buffer.temp_id;
+            let history = db.read_history(id).await.unwrap();
+            let contents = texts(&mut db, ReadScope::All).await;
             assert_eq!(
                 contents.values().next().unwrap(),
                 &format!("recorded edit\n{text}")
             );
             db.checkpoint().await.unwrap();
-            drop(db);
-            let mut reopened = Database::open(root.path()).await.unwrap();
+            let mut reopened = reopen(db, &root).await;
             assert_eq!(scalar(&reopened, "PRAGMA page_size").await, expected);
-            assert_eq!(
-                reopened
-                    .load(ReadScope::All)
-                    .await
-                    .unwrap()
-                    .unwrap()
-                    .text_contents(),
-                contents
-            );
-            assert_eq!(
-                reopened
-                    .read_history(&tabs[0].buffers.buffer.temp_id)
-                    .await
-                    .unwrap(),
-                history
-            );
+            assert_eq!(texts(&mut reopened, ReadScope::All).await, contents);
+            assert_eq!(reopened.read_history(id).await.unwrap(), history);
         }
     });
 }

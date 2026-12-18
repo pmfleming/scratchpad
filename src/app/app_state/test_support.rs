@@ -166,3 +166,33 @@ impl ScratchpadApp {
         self.state.search_state.active_match_index()
     }
 }
+
+/// Closes tab `index` as the tab strip does and waits for its archive.
+pub(crate) fn close_tab(app: &mut ScratchpadApp, index: usize) {
+    crate::app::app_state::workspace_controller::perform_close_tab_no_persist(app, index);
+    wait_for_background_io(app);
+}
+
+/// Closes the view `view` as its close button does and waits for its archive.
+pub(crate) fn close_view(app: &mut ScratchpadApp, view: crate::app::domain::ViewId) {
+    crate::app::commands::perform_close_view(app, view);
+    wait_for_background_io(app);
+}
+
+/// A tab holding `first`, split vertically into a second view of a new
+/// document holding `second` (the active view); the second view's id.
+pub(crate) fn split_tab(
+    first: BufferState,
+    second: BufferState,
+) -> (crate::app::domain::WorkspaceTab, crate::app::domain::ViewId) {
+    let mut tab = crate::app::domain::WorkspaceTab::new(first);
+    let view = tab
+        .open_buffer_as_split(second, crate::app::domain::SplitAxis::Vertical, true, 0.5)
+        .unwrap();
+    (tab, view)
+}
+
+/// An untitled buffer named `name` holding `text`.
+pub(crate) fn note(name: &str, text: &str) -> BufferState {
+    BufferState::new(name.into(), text.into(), None)
+}

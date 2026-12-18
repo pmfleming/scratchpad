@@ -1,6 +1,6 @@
 use super::{
     Database,
-    test_fixture::{database, exec, request, scalar, tab},
+    test_fixture::{count, database, exec, refused, reopen, request, scalar, tab},
 };
 use crate::app::services::session_store::SessionStore;
 use futures_lite::future::block_on;
@@ -40,16 +40,11 @@ fn tree_rows_and_positions_round_trip_transactionally() {
         db.persist(request, 1).await.unwrap();
         assert_eq!(db.read_history(&id).await.unwrap(), expected);
         assert_eq!(
-            scalar(
-                &db,
-                "SELECT count(*) FROM document_history WHERE now_id=1 AND tip_id=4"
-            )
-            .await,
+            count(&db, "document_history WHERE now_id=1 AND tip_id=4").await,
             1
         );
         db.checkpoint().await.unwrap();
-        drop(db);
-        let db = Database::open(root.path()).await.unwrap();
+        let db = reopen(db, &root).await;
         assert_eq!(db.read_history(&id).await.unwrap(), expected);
         let mut document = crate::app::domain::TextDocument::new("a".into());
         document.restore_exported_history(db.read_history(&id).await.unwrap());
@@ -72,12 +67,7 @@ fn inconsistent_cursor_and_corrupt_branch_payload_are_rejected() {
         assert!(db.persist(malformed, 2).await.is_err());
         let id = &tabs[0].active_buffer().temp_id;
         assert_eq!(db.read_history(id).await.unwrap().len(), 1);
-        assert!(
-            db.conn
-                .execute("UPDATE document_history SET now_id=999", ())
-                .await
-                .is_err()
-        );
+        assert!(refused(&db, "UPDATE document_history SET now_id=999").await);
         exec(&db, "PRAGMA foreign_keys=OFF").await;
         exec(&db, "UPDATE document_history SET now_id=999").await;
         assert!(db.read_history(id).await.is_err());

@@ -1,6 +1,8 @@
 use super::{
     Database, ReadScope,
-    test_fixture::{database, exec, insert, request, scalar, tab},
+    test_fixture::{
+        closing, count, database, exec, exec_for, insert, refused, reopen, request, tab,
+    },
 };
 use crate::app::{domain::SplitAxis, services::session_store::CapturedClosedTab};
 use futures_lite::future::block_on;
@@ -25,8 +27,7 @@ fn native_path_documents_round_trip_without_collisions() {
             .map(|t| t.active_buffer().temp_id.clone())
             .collect();
         db.persist(request(&tabs), 1).await.unwrap();
-        drop(db);
-        let db = Database::open(root.path()).await.unwrap();
+        let db = reopen(db, &root).await;
         for ((path, id), text) in paths.iter().zip(&ids).zip(["first", "second"]) {
             let buffer = db.read_document(id).await.unwrap();
             assert_eq!(buffer.path.as_deref(), Some(path.as_path()));
@@ -90,8 +91,7 @@ fn documents_and_branches_survive_loss_of_every_workspace_reference() {
         let expected = live.active_buffer().document().exported_history();
         db.persist(request(&[live]), 1).await.unwrap();
         db.persist(request(&[]), 2).await.unwrap();
-        drop(db);
-        let mut db = Database::open(root.path()).await.unwrap();
+        let mut db = reopen(db, &root).await;
         assert_eq!(db.read_history(&id).await.unwrap(), expected);
         assert_eq!(db.read_document(&id).await.unwrap().name, "note");
         assert_eq!(db.read_all_contents().await.unwrap()[&id], "branchbaseline");
@@ -124,18 +124,14 @@ fn consuming_a_closed_split_layout_retains_every_other_document() {
             .find(|v| v.id == view)
             .unwrap()
             .buffer_id = other.id;
-        let mut close = request(&[]);
-        close
-            .closed_tabs
-            .push(CapturedClosedTab::capture(&split, None));
+        let close = closing(&[&split]);
         db.persist(close, 1).await.unwrap();
         let ids: Vec<_> = split.buffers().map(|b| b.temp_id.clone()).collect();
         db.persist(request(&[crate::app::domain::WorkspaceTab::new(other)]), 2)
             .await
             .unwrap();
         assert!(db.closed_rows().await.unwrap().is_empty());
-        drop(db);
-        let db = Database::open(root.path()).await.unwrap();
+        let db = reopen(db, &root).await;
         for id in ids {
             assert!(!db.read_history(&id).await.unwrap().is_empty());
             db.read_document(&id).await.unwrap();
@@ -149,10 +145,7 @@ fn unchanged_closed_documents_are_never_rewritten_by_later_saves() {
         let (_root, mut db) = database().await;
         let closed = tab("closed");
         let id = closed.active_buffer().temp_id.clone();
-        let mut close = request(&[]);
-        close
-            .closed_tabs
-            .push(CapturedClosedTab::capture(&closed, None));
+        let close = closing(&[&closed]);
         db.persist(close, 1).await.unwrap();
         db.conn.execute_batch(&format!("CREATE TRIGGER keep_document BEFORE UPDATE ON documents WHEN old.id='{id}' BEGIN SELECT RAISE(ABORT,'closed document rewritten'); END;
             CREATE TRIGGER keep_layout BEFORE UPDATE ON closed_tabs BEGIN SELECT RAISE(ABORT,'closed layout rewritten'); END;")).await.unwrap();
@@ -165,10 +158,7 @@ fn unchanged_closed_documents_are_never_rewritten_by_later_saves() {
 fn warm_saves_do_not_read_unrelated_closed_layout_payloads() {
     block_on(async {
         let (_root, mut db) = database().await;
-        let mut close = request(&[]);
-        close
-            .closed_tabs
-            .push(CapturedClosedTab::capture(&tab("closed"), None));
+        let close = closing(&[&tab("closed")]);
         db.persist(close, 1).await.unwrap();
         exec(&db, "UPDATE layouts SET root_pane='bad'").await;
         // An unrelated corrupt archive is preserved; selecting it reports its error.
@@ -184,22 +174,9 @@ fn root_and_nonroot_references_are_constrained_and_layout_indexes_are_validated(
         let live = tab("baseline");
         let id = live.active_buffer().temp_id.clone();
         db.persist(request(&[live]), 1).await.unwrap();
-        assert_eq!(
-            scalar(&db, "SELECT count(*) FROM history_nodes WHERE node_id=0").await,
-            1
-        );
-        assert!(
-            db.conn
-                .execute("UPDATE document_history SET now_id=999", ())
-                .await
-                .is_err()
-        );
-        assert!(
-            db.conn
-                .execute("UPDATE history SET parent_id=998,seq=999", ())
-                .await
-                .is_err()
-        );
+        assert_eq!(count(&db, "history_nodes WHERE node_id=0").await, 1);
+        assert!(refused(&db, "UPDATE document_history SET now_id=999").await);
+        assert!(refused(&db, "UPDATE history SET parent_id=998,seq=999").await);
         // Decode every nullable cursor shape, independent of SQL CHECK enforcement.
         for mask in 0..16 {
             let values = [3_i64, 1, 5, 0].map(Some);
@@ -244,13 +221,7 @@ fn root_and_nonroot_references_are_constrained_and_layout_indexes_are_validated(
                 "{sql}"
             );
         }
-        db.conn
-            .execute(
-                "DELETE FROM layout_documents WHERE document_id=?",
-                [id.as_str()],
-            )
-            .await
-            .unwrap();
+        exec_for(&db, "DELETE FROM layout_documents WHERE document_id=?", &id).await;
         assert!(db.load(ReadScope::Shells).await.is_err());
     });
 }
@@ -313,29 +284,15 @@ fn a_cursor_move_updates_one_view_and_closing_the_first_tab_preserves_layouts() 
             CREATE TRIGGER state_update AFTER UPDATE ON session_state BEGIN INSERT INTO metadata_writes VALUES('state'); END;").await;
         tabs[1].layout.views_mut()[0].cursor_range = Some(CursorRange::one(CharCursor::new(2)));
         db.persist(request(&tabs), 2).await.unwrap();
-        assert_eq!(scalar(&db, "SELECT count(*) FROM metadata_writes").await, 1);
-        assert_eq!(
-            scalar(
-                &db,
-                "SELECT count(*) FROM metadata_writes WHERE kind='view'"
-            )
-            .await,
-            1
-        );
+        assert_eq!(count(&db, "metadata_writes").await, 1);
+        assert_eq!(count(&db, "metadata_writes WHERE kind='view'").await, 1);
         exec(&db, "DELETE FROM metadata_writes").await;
         let closed = tabs.remove(0);
         let mut save = request(&tabs);
         save.closed_tabs
             .push(CapturedClosedTab::capture(&closed, None));
         db.persist(save, 3).await.unwrap();
-        assert_eq!(
-            scalar(
-                &db,
-                "SELECT count(*) FROM metadata_writes WHERE kind<>'state'"
-            )
-            .await,
-            0
-        );
+        assert_eq!(count(&db, "metadata_writes WHERE kind<>'state'").await, 0);
         let restored = db.load(ReadScope::All).await.unwrap().unwrap();
         assert_eq!(
             restored

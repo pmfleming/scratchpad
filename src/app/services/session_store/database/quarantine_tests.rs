@@ -1,27 +1,18 @@
 use super::{
     Database, ReadScope,
-    test_fixture::{database, exec, insert, request, scalar, tab, texts},
+    test_fixture::{
+        active_text, blobs, count, database, exec, exec_for, insert, reopen, request, session_tab,
+        tab,
+    },
 };
 use futures_lite::future::block_on;
 use std::collections::HashMap;
 
 async fn damage(db: &Database, id: &str) {
-    db.conn
-        .execute("UPDATE document_pieces SET body=x'00' WHERE id=?", [id])
-        .await
-        .unwrap();
+    exec_for(db, "UPDATE document_pieces SET body=x'00' WHERE id=?", id).await;
 }
 async fn archive(db: &Database) -> Vec<u8> {
-    db.conn
-        .query("SELECT payload FROM quarantine", ())
-        .await
-        .unwrap()
-        .next()
-        .await
-        .unwrap()
-        .unwrap()
-        .get(0)
-        .unwrap()
+    blobs(db, "SELECT payload FROM quarantine").await.remove(0)
 }
 
 #[test]
@@ -32,7 +23,7 @@ fn cold_damage_keeps_healthy_saves_and_retains_original_data_across_restart() {
         let id = tabs[1].buffers.buffer.temp_id.clone();
         db.persist(request(&tabs), 1).await.unwrap();
         db.load(ReadScope::Shells).await.unwrap();
-        let mut original = request(&tabs).tabs.pop().unwrap().session_tab;
+        let mut original = session_tab(&tabs, 1);
         original
             .buffers
             .iter_mut()
@@ -63,33 +54,19 @@ fn cold_damage_keeps_healthy_saves_and_retains_original_data_across_restart() {
             shells.text_contents().values().next().unwrap(),
             "healthy edits"
         );
-        assert_eq!(
-            scalar(&db, "SELECT count(*) FROM document_pieces WHERE body=x'00'").await,
-            1
-        );
+        assert_eq!(count(&db, "document_pieces WHERE body=x'00'").await, 1);
         assert_eq!(archive(&db).await, original_bytes);
 
         // Closing/reordering the tab can drop its live layout, not its archive or bytes.
         tabs.pop();
         db.persist(request(&tabs), 3).await.unwrap();
-        drop(db);
-        let mut db = Database::open(directory.path()).await.unwrap();
+        let mut db = reopen(db, &directory).await;
         tabs[0].buffers.buffer.replace_text("after restart".into());
         db.persist(request(&tabs), 1).await.unwrap();
         assert_eq!(archive(&db).await, original_bytes);
-        assert_eq!(scalar(&db, "SELECT count(*) FROM document_pieces").await, 2);
-        assert_eq!(
-            scalar(&db, "SELECT count(*) FROM document_pieces WHERE body=x'00'").await,
-            1
-        );
-        assert_eq!(
-            texts(&mut db, ReadScope::Active)
-                .await
-                .values()
-                .next()
-                .unwrap(),
-            "after restart"
-        );
+        assert_eq!(count(&db, "document_pieces").await, 2);
+        assert_eq!(count(&db, "document_pieces WHERE body=x'00'").await, 1);
+        assert_eq!(active_text(&mut db).await, "after restart");
         // A logical export/full restore must not silently omit the archived damage.
         assert!(db.load(ReadScope::All).await.is_err());
         assert!(db.blocked.is_none());
@@ -176,7 +153,7 @@ fn closed_documents_remain_hydratable_without_a_workspace_root() {
         let (_root, mut db) = database().await;
         let tabs = vec![tab("healthy"), tab("closed")];
         db.persist(request(&tabs), 1).await.unwrap();
-        let queued = request(&tabs).tabs.pop().unwrap().session_tab;
+        let queued = session_tab(&tabs, 1);
         db.persist(request(&tabs[..1]), 2).await.unwrap();
         let tab = db.hydrate(queued).await.unwrap();
         assert_eq!(
@@ -201,10 +178,10 @@ fn quarantine_archives_committed_metadata_not_a_stale_hydration_payload() {
         let (_root, mut db) = database().await;
         let mut tabs = vec![tab("healthy"), tab("changed")];
         db.persist(request(&tabs), 1).await.unwrap();
-        let queued = request(&tabs).tabs.pop().unwrap().session_tab;
+        let queued = session_tab(&tabs, 1);
         tabs[1].buffers.buffer.name = "latest committed name".into();
         db.persist(request(&tabs), 2).await.unwrap();
-        let mut metadata = request(&tabs).tabs.pop().unwrap().session_tab;
+        let mut metadata = session_tab(&tabs, 1);
         metadata
             .buffers
             .iter_mut()
@@ -244,16 +221,9 @@ fn missing_cold_content_detected_by_a_save_is_quarantined_after_rollback() {
         assert!(db.blocked.is_none());
         assert_eq!(db.quarantined.len(), 1);
         db.persist(captured(), 3).await.unwrap();
-        assert_eq!(
-            texts(&mut db, ReadScope::Active)
-                .await
-                .values()
-                .next()
-                .unwrap(),
-            "new protected edit"
-        );
+        assert_eq!(active_text(&mut db).await, "new protected edit");
         // Deleting a snapshot now cascades its parts, rather than leaving orphans.
-        assert_eq!(scalar(&db, "SELECT count(*) FROM document_pieces").await, 1);
+        assert_eq!(count(&db, "document_pieces").await, 1);
     });
 }
 
@@ -280,11 +250,7 @@ fn malformed_or_missing_buffer_rows_are_scoped_not_manifest_failures() {
                 .await
                 .unwrap();
             exec(&db, "PRAGMA foreign_keys=ON").await;
-            assert!(
-                db.hydrate(request(&tabs).tabs.pop().unwrap().session_tab)
-                    .await
-                    .is_err()
-            );
+            assert!(db.hydrate(session_tab(&tabs, 1)).await.is_err());
             assert!(db.blocked.is_none(), "{sql}");
             assert_eq!(db.quarantined.len(), 1);
             tabs[0]
@@ -292,14 +258,7 @@ fn malformed_or_missing_buffer_rows_are_scoped_not_manifest_failures() {
                 .buffer
                 .replace_text("still protected".into());
             db.persist(request(&tabs), 2).await.unwrap();
-            assert_eq!(
-                texts(&mut db, ReadScope::Active)
-                    .await
-                    .values()
-                    .next()
-                    .unwrap(),
-                "still protected"
-            );
+            assert_eq!(active_text(&mut db).await, "still protected");
         }
     });
 }
@@ -312,14 +271,10 @@ fn archive_write_failure_blocks_every_save() {
         db.persist(request(&tabs), 1).await.unwrap();
         damage(&db, &tabs[1].buffers.buffer.temp_id).await;
         exec(&db, "CREATE TRIGGER refuse_archive BEFORE INSERT ON quarantine BEGIN SELECT RAISE(ABORT, 'archive unavailable'); END;").await;
-        assert!(
-            db.hydrate(request(&tabs).tabs.pop().unwrap().session_tab)
-                .await
-                .is_err()
-        );
+        assert!(db.hydrate(session_tab(&tabs, 1)).await.is_err());
         assert!(db.blocked.is_some());
         assert!(db.persist(request(&[]), 2).await.is_err());
-        assert_eq!(scalar(&db, "SELECT count(*) FROM tabs").await, 2);
+        assert_eq!(count(&db, "tabs").await, 2);
     });
 }
 
@@ -361,11 +316,7 @@ fn old_schema_is_rejected_and_schema_batch_rolls_back() {
         );
         assert!(db.conn.is_autocommit().unwrap());
         assert_eq!(
-            scalar(
-                &db,
-                "SELECT count(*) FROM sqlite_master WHERE name='partial_schema'"
-            )
-            .await,
+            count(&db, "sqlite_master WHERE name='partial_schema'").await,
             0
         );
     });
@@ -390,11 +341,25 @@ fn schema_batch_parses_triggers_and_quoted_semicolons_atomically() {
                 .is_err()
         );
         assert!(db.conn.is_autocommit().unwrap());
-        assert_eq!(scalar(&db, "SELECT count(*) FROM sqlite_master WHERE name IN ('schema_source','schema_audit','schema_trigger')").await, 0);
+        assert_eq!(
+            count(
+                &db,
+                "sqlite_master WHERE name IN ('schema_source','schema_audit','schema_trigger')"
+            )
+            .await,
+            0
+        );
 
         db.create_schema(schema).await.unwrap();
         assert!(db.conn.is_autocommit().unwrap());
-        assert_eq!(scalar(&db, "SELECT count(*) FROM schema_audit WHERE value IN ('first; entry','quoted; value; second')").await, 2);
+        assert_eq!(
+            count(
+                &db,
+                "schema_audit WHERE value IN ('first; entry','quoted; value; second')"
+            )
+            .await,
+            2
+        );
     });
 }
 
@@ -415,7 +380,7 @@ fn supplied_document_pieces_are_retained_even_if_capture_policy_changes() {
         exec(&db, "CREATE TRIGGER no_rewrite BEFORE INSERT ON chunk_bodies BEGIN SELECT RAISE(ABORT, 'rewritten'); END;").await;
         let second = db.persist(captured(), 2).await.unwrap();
         assert_eq!(second.manifest_write_ns, 0);
-        assert_eq!(scalar(&db, "SELECT count(*) FROM document_pieces").await, 1);
+        assert_eq!(count(&db, "document_pieces").await, 1);
     });
 }
 
@@ -425,7 +390,7 @@ fn lengths_and_hashes_describe_the_bytes_emitted_including_empty_and_unicode() {
         let (_root, mut db) = database().await;
         let tabs = vec![tab(""), tab(&"aλ🦀\0\r\n".repeat(100_000))];
         db.persist(request(&tabs), 1).await.unwrap();
-        assert!(scalar(&db, "SELECT count(*) FROM document_text").await > 1);
+        assert!(count(&db, "document_text").await > 1);
         let contents = db.read_all_contents().await.unwrap();
         for tab in &tabs {
             let id = &tab.active_buffer().temp_id;

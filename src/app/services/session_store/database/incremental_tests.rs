@@ -1,6 +1,9 @@
 use super::{
     Database, ReadScope,
-    test_fixture::{capture, database, exec, insert, request, scalar, tab},
+    test_fixture::{
+        capture, count, database, doc, exec, exec_for, insert, refused, reopen, request, scalar,
+        tab,
+    },
 };
 use crate::app::services::session_store::CapturedClosedTab;
 use futures_lite::future::block_on;
@@ -11,7 +14,7 @@ async fn audit(db: &Database) {
     CREATE TRIGGER history_delete AFTER DELETE ON history BEGIN INSERT INTO writes VALUES('delete',0); END;
     CREATE TRIGGER body_insert AFTER INSERT ON chunk_bodies BEGIN INSERT INTO writes VALUES('body',length(new.body)); END;").await;
 }
-async fn count(db: &Database, kind: &str) -> i64 {
+async fn writes(db: &Database, kind: &str) -> i64 {
     scalar(
         db,
         &format!("SELECT count(*) FROM writes WHERE kind='{kind}'"),
@@ -29,42 +32,31 @@ fn history_appends_updates_prunes_and_restarts_without_rewriting_unchanged_entri
         let mut tabs = vec![tab("base")];
         for _ in 0..4 {
             insert(&mut tabs[0], 0, "entry");
-            tabs[0]
-                .active_buffer_mut()
-                .document_mut()
-                .seal_history_group();
+            doc(&mut tabs[0]).seal_history_group();
         }
         let id = tabs[0].active_buffer().temp_id.clone();
         db.persist(capture(&tabs), 1).await.unwrap();
         audit(&db).await;
         insert(&mut tabs[0], 0, "new");
         db.persist(capture(&tabs), 2).await.unwrap();
-        assert_eq!(count(&db, "insert").await, 1);
-        assert_eq!(count(&db, "update").await, 0);
+        assert_eq!(writes(&db, "insert").await, 1);
+        assert_eq!(writes(&db, "update").await, 0);
         reset(&db).await;
-        tabs[0]
-            .active_buffer_mut()
-            .document_mut()
-            .undo_last_operation()
-            .unwrap();
+        doc(&mut tabs[0]).undo_last_operation().unwrap();
         db.persist(capture(&tabs), 3).await.unwrap();
-        assert_eq!(count(&db, "update").await, 0);
-        assert_eq!(count(&db, "insert").await, 0);
+        assert_eq!(writes(&db, "update").await, 0);
+        assert_eq!(writes(&db, "insert").await, 0);
         let before = db.read_history(&id).await.unwrap();
-        tabs[0]
-            .active_buffer_mut()
-            .document_mut()
-            .clear_operation_history();
+        doc(&mut tabs[0]).clear_operation_history();
         reset(&db).await;
         db.persist(capture(&tabs), 4).await.unwrap();
-        assert_eq!(count(&db, "delete").await, before.len() as i64 - 1);
+        assert_eq!(writes(&db, "delete").await, before.len() as i64 - 1);
         let expected = tabs[0].active_buffer().document().exported_history();
-        drop(db);
-        let mut db = Database::open(root.path()).await.unwrap();
+        let mut db = reopen(db, &root).await;
         reset(&db).await;
         db.persist(capture(&tabs), 1).await.unwrap();
         assert_eq!(
-            count(&db, "insert").await + count(&db, "update").await + count(&db, "delete").await,
+            writes(&db, "insert").await + writes(&db, "update").await + writes(&db, "delete").await,
             0
         );
         assert_eq!(db.read_history(&id).await.unwrap(), expected);
@@ -147,17 +139,16 @@ fn cold_history_is_lazy_and_survives_metadata_saves_and_quarantine() {
                 .len(),
             2
         );
-        db.conn
-            .execute(
-                "UPDATE history SET packed_spans=x'00' WHERE temp_id=?",
-                [id.as_str()],
-            )
-            .await
-            .unwrap();
+        exec_for(
+            &db,
+            "UPDATE history SET packed_spans=x'00' WHERE temp_id=?",
+            &id,
+        )
+        .await;
         assert!(db.hydrate(cold).await.is_err());
         assert!(db.quarantined.contains_key(&id));
         db.persist(capture(&[]), 3).await.unwrap();
-        assert_eq!(scalar(&db, "SELECT count(*) FROM history").await, 3);
+        assert_eq!(count(&db, "history").await, 3);
     });
 }
 #[test]
@@ -167,10 +158,7 @@ fn references_reuse_original_bodies_after_front_middle_end_edits_and_across_tabs
         let text = "unique original λ🦀\r\n".repeat(50_000);
         let mut tabs = vec![tab(&text), tab(&text)];
         db.persist(capture(&tabs), 1).await.unwrap();
-        assert!(
-            scalar(&db, "SELECT count(*) FROM document_text").await
-                >= 2 * scalar(&db, "SELECT count(*) FROM chunks").await
-        );
+        assert!(count(&db, "document_text").await >= 2 * count(&db, "chunks").await);
         audit(&db).await;
         for (generation, at) in [0, text.chars().count() / 2, text.chars().count()]
             .into_iter()
@@ -181,7 +169,7 @@ fn references_reuse_original_bodies_after_front_middle_end_edits_and_across_tabs
             db.persist(capture(&tabs), generation as u64 + 2)
                 .await
                 .unwrap();
-            assert_eq!(count(&db, "body").await, 0);
+            assert_eq!(writes(&db, "body").await, 0);
             let contents = db.read_all_contents().await.unwrap();
             assert_eq!(
                 contents[&tabs[0].active_buffer().temp_id],
@@ -191,7 +179,7 @@ fn references_reuse_original_bodies_after_front_middle_end_edits_and_across_tabs
         }
         reset(&db).await;
         db.persist(capture(&tabs), 5).await.unwrap();
-        assert_eq!(count(&db, "body").await, 0);
+        assert_eq!(writes(&db, "body").await, 0);
     });
 }
 #[test]
@@ -204,8 +192,7 @@ fn opening_reserves_global_sequences_from_unhydrated_cold_history() {
         let high = entry.global_seq + 1_000_000;
         entry.global_seq = high;
         db.persist(captured, 1).await.unwrap();
-        drop(db);
-        let mut db = Database::open(root.path()).await.unwrap();
+        let mut db = reopen(db, &root).await;
         let shells = db.load(ReadScope::Shells).await.unwrap().unwrap();
         assert!(
             shells.manifest.tabs[1].buffers[0]
@@ -220,34 +207,17 @@ fn strict_types_and_foreign_keys_are_enforced_by_turso() {
     block_on(async {
         let (_root, mut db) = database().await;
         assert_eq!(scalar(&db, "PRAGMA foreign_keys").await, 1);
+        assert!(refused(&db, "INSERT INTO history_nodes VALUES('missing',0)").await);
         assert!(
-            db.conn
-                .execute("INSERT INTO history_nodes VALUES('missing',0)", ())
-                .await
-                .is_err()
+            refused(
+                &db,
+                "INSERT INTO history_spans VALUES('missing',1,0,0,0,0,0,0,1,1)"
+            )
+            .await
         );
-        assert!(
-            db.conn
-                .execute(
-                    "INSERT INTO history_spans VALUES('missing',1,0,0,0,0,0,0,1,1)",
-                    ()
-                )
-                .await
-                .is_err()
-        );
-        assert!(
-            db.conn
-                .execute("INSERT INTO document_text VALUES('missing',0,0,0,1)", ())
-                .await
-                .is_err()
-        );
+        assert!(refused(&db, "INSERT INTO document_text VALUES('missing',0,0,0,1)").await);
         db.persist(capture(&[tab("durable")]), 1).await.unwrap();
-        assert!(
-            db.conn
-                .execute("UPDATE chunk_bodies SET body='not a blob'", ())
-                .await
-                .is_err()
-        );
+        assert!(refused(&db, "UPDATE chunk_bodies SET body='not a blob'").await);
         exec(&db, "DELETE FROM tabs").await;
         exec(&db, "DELETE FROM layouts").await;
         exec(&db, "DELETE FROM documents").await;
