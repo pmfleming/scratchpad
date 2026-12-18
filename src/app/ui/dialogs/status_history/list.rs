@@ -163,18 +163,7 @@ fn show_row(ui: &mut egui::Ui, row: &StatusRow, selected: bool, new_from: u64) -
         "status-history-row",
     );
     let new = row.id >= new_from;
-    let label = format!("{}: {}", model::severity_name(row.severity), row.text);
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, selected, &label)
-    });
-    ui.ctx().accesskit_node_builder(response.id, |node| {
-        node.set_description(format!(
-            "{} · {}{}",
-            row.subtitle(),
-            model::full_time(row.time),
-            if new { " · New" } else { "" }
-        ));
-    });
+    describe(ui, &response, row, selected, new);
     theme::row_fill(ui, rect, selected, response.hovered());
     let dot = if selected {
         theme::RailDot::Current
@@ -184,14 +173,55 @@ fn show_row(ui: &mut egui::Ui, row: &StatusRow, selected: bool, new_from: u64) -
         theme::RailDot::Hollow
     };
     theme::rail(ui, rect, rect.left() + RAIL_X, rect.top() + DOT_Y, dot);
+    let icon =
+        egui::Rect::from_min_size(rect.min + egui::vec2(ICON_X, 0.0), egui::vec2(20.0, 25.0));
+    let severity = row.severity;
     theme::text(
         ui,
-        egui::Rect::from_min_size(rect.min + egui::vec2(ICON_X, 0.0), egui::vec2(20.0, 25.0)),
-        severity_icon(row.severity),
+        icon,
+        severity_icon(severity),
         14.0,
-        severity_color(ui, row.severity),
+        severity_color(ui, severity),
     );
     let meta_left = rect.right() - META_WIDTH;
+    paint_time(ui, rect, meta_left, row.time, new);
+    let title = egui::Rect::from_min_max(
+        rect.min + egui::vec2(TITLE_X, 2.0),
+        egui::pos2(meta_left - 6.0, rect.top() + 23.0),
+    );
+    theme::text(ui, title, &row.text, TITLE_SIZE, theme::text_primary(ui));
+    let subtitle = egui::Rect::from_min_max(
+        rect.min + egui::vec2(TITLE_X, 25.0),
+        egui::pos2(rect.right() - 8.0, rect.bottom() - 4.0),
+    );
+    theme::text(
+        ui,
+        subtitle,
+        &row.subtitle(),
+        SUBTITLE_SIZE,
+        theme::text_muted(ui),
+    );
+    response.on_hover_text(format!("{}\n{}", row.text, model::full_time(row.time)))
+}
+
+/// The row's accessible name and description, which also says when it is new.
+fn describe(ui: &egui::Ui, response: &egui::Response, row: &StatusRow, selected: bool, new: bool) {
+    let label = format!("{}: {}", model::severity_name(row.severity), row.text);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, selected, &label)
+    });
+    let new = if new { " · New" } else { "" };
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_description(format!(
+            "{} · {}{new}",
+            row.subtitle(),
+            model::full_time(row.time)
+        ));
+    });
+}
+
+/// The clock time right-aligned before `META_WIDTH`'s end, after a NEW badge on new rows.
+fn paint_time(ui: &egui::Ui, rect: egui::Rect, meta_left: f32, time: u64, new: bool) {
     let mut meta_right = rect.right() - 8.0;
     if new {
         let width = theme::badge_width(ui, "NEW");
@@ -202,37 +232,17 @@ fn show_row(ui: &mut egui::Ui, row: &StatusRow, selected: bool, new_from: u64) -
         theme::badge(ui, tag, "NEW");
         meta_right = tag.left() - 6.0;
     }
+    let place = egui::Rect::from_min_max(
+        egui::pos2(meta_left, rect.top()),
+        egui::pos2(meta_right, rect.top() + 25.0),
+    );
     theme::text_right(
         ui,
-        egui::Rect::from_min_max(
-            egui::pos2(meta_left, rect.top()),
-            egui::pos2(meta_right, rect.top() + 25.0),
-        ),
-        &model::clock(row.time),
+        place,
+        &model::clock(time),
         SUBTITLE_SIZE,
         theme::text_muted(ui),
     );
-    theme::text(
-        ui,
-        egui::Rect::from_min_max(
-            rect.min + egui::vec2(TITLE_X, 2.0),
-            egui::pos2(meta_left - 6.0, rect.top() + 23.0),
-        ),
-        &row.text,
-        TITLE_SIZE,
-        theme::text_primary(ui),
-    );
-    theme::text(
-        ui,
-        egui::Rect::from_min_max(
-            rect.min + egui::vec2(TITLE_X, 25.0),
-            egui::pos2(rect.right() - 8.0, rect.bottom() - 4.0),
-        ),
-        &row.subtitle(),
-        SUBTITLE_SIZE,
-        theme::text_muted(ui),
-    );
-    response.on_hover_text(format!("{}\n{}", row.text, model::full_time(row.time)))
 }
 
 pub(super) fn severity_icon(severity: StatusSeverity) -> &'static str {
