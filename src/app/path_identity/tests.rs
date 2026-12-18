@@ -1,4 +1,4 @@
-use super::{CanonicalPathKey, Path, PathMatch, PathResolution, io, paths_match};
+use super::{CanonicalPathKey, Path, PathMatch, PathResolution, io};
 
 #[test]
 fn missing_targets_are_anchored_and_have_explicit_uncertainty() {
@@ -67,7 +67,7 @@ fn native_bytes_do_not_collide() {
         CanonicalPathKey::from_path(&a),
         CanonicalPathKey::from_path(&b)
     );
-    assert!(!paths_match(&a, &b));
+    assert!(!super::paths_match(&a, &b));
 }
 
 #[cfg(unix)]
