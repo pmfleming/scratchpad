@@ -168,7 +168,7 @@ pub fn capacity(id: &str, completed: bool) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Value, capacity, json, memory, resource};
 
     #[test]
     fn cold_observations_use_the_verified_statistic_population() {

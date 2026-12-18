@@ -1,6 +1,10 @@
 //! Prepared production-path baselines missing from the initial stage 0 run.
 use super::events::{StepDescriptor, emit_prepared_operation};
-use super::*;
+use super::{
+    FileService, GB, KB, MB, SessionStore, StepOutcome, WorkspaceTab, read_probe_file,
+    run_file_backed_open_first_visible_paint_cycle, run_large_utf8_load_cycle,
+    search_capacity_program, search_program, session_save, write_utf8_text_file,
+};
 use scratchpad::app::services::session_store::SessionMaintenanceFixture;
 use std::time::Instant;
 

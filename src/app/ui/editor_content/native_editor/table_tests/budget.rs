@@ -4,7 +4,7 @@
 //! wrap, and finishes them on the following frames with no input; keys
 //! pressed meanwhile act on what is drawn.
 use super::super::layout::{COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in_frame};
-use super::support::*;
+use super::support::{Ed, cells, line_start, metrics_guard};
 use crate::app::capacity_metrics::capacity_metrics_snapshot;
 use crate::app::domain::markdown::MAX_TABLE_CELLS;
 use eframe::egui;

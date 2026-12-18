@@ -1,4 +1,4 @@
-use super::*;
+use super::{CanonicalPathKey, Path, PathMatch, PathResolution, io, paths_match};
 
 #[test]
 fn missing_targets_are_anchored_and_have_explicit_uncertainty() {

@@ -81,7 +81,7 @@ impl SearchResultFixture {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::SearchResultFixture;
     #[test]
     fn completed_search_retains_results_and_cannot_be_reused_as_a_cached_trial() {
         let mut fixture = SearchResultFixture::new(8, 4096);

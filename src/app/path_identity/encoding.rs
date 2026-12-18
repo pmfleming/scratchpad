@@ -113,7 +113,7 @@ pub(crate) mod required {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Path, PathBuf, decode, encode};
     #[test]
     fn legacy_text_and_invalid_encodings() {
         assert_eq!(decode("/tmp/hello").unwrap(), Path::new("/tmp/hello"));

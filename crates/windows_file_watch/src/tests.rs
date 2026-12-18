@@ -1,4 +1,4 @@
-use super::*;
+use super::{BTreeSet, FileWatchEvent, FileWatchService, WatchCommand, mpsc, windows_watch_loop};
 use std::{
     fs,
     path::Path,

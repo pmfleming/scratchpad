@@ -1,4 +1,4 @@
-use super::*;
+use super::{CloseButton, egui, theme, widget_ids};
 use egui_kittest::{Harness, kittest::Queryable};
 
 #[test]
