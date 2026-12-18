@@ -23,6 +23,24 @@ fn validate_required(tabs: &[SessionTab], contains: impl Fn(&str) -> bool) -> io
     }
     Ok(())
 }
+/// The tab set must hold the expected number of tabs, and no document may
+/// appear in two of them.
+fn validate_tab_set(manifest: &SessionManifest, active_only: bool) -> io::Result<()> {
+    let expected = if active_only {
+        manifest.tab_count.min(1)
+    } else {
+        manifest.tab_count
+    };
+    if manifest.tabs.len() != expected {
+        return Err(invalid("missing session tabs"));
+    }
+    let mut ids = HashSet::new();
+    let mut buffers = manifest.tabs.iter().flat_map(|t| &t.buffers);
+    if buffers.any(|b| !ids.insert(&b.temp_id)) {
+        return Err(invalid("duplicate recovery content identity across tabs"));
+    }
+    Ok(())
+}
 
 #[derive(Clone, Copy)]
 pub(in crate::app::services::session_store) enum ReadScope {
@@ -53,12 +71,7 @@ impl Database {
     async fn read_session(&mut self, scope: ReadScope) -> io::Result<Option<StoredSession>> {
         let mut profile = super::super::SessionRestoreProfile::default();
         let phase = Instant::now();
-        if matches!(scope, ReadScope::All)
-            && let Some(id) = self.quarantined.keys().next()
-        {
-            return Err(damaged(id, "original recovery data is protected"));
-        }
-        if self.integer("SELECT (SELECT count(*) FROM document_text t LEFT JOIN documents d ON t.temp_id=d.id WHERE d.id IS NULL)+(SELECT count(*) FROM document_tail t LEFT JOIN documents d ON t.temp_id=d.id WHERE d.id IS NULL)+(SELECT count(*) FROM document_pieces t LEFT JOIN documents d ON t.id=d.id WHERE d.id IS NULL)").await?!=0 {return Err(invalid("orphan text manifest"));}
+        self.validate_session_root(scope).await?;
         profile.orphan_validation_ns = phase.elapsed().as_nanos();
         let phase = Instant::now();
         let Some(mut manifest) = self.read_manifest().await? else {
@@ -66,6 +79,35 @@ impl Database {
         };
         self.read_tabs(&mut manifest, scope).await?;
         profile.layout_read_ns = phase.elapsed().as_nanos();
+        self.reject_protected_tabs(&manifest, scope)?;
+        self.read_contents_repairing(&mut manifest, scope, &mut profile)
+            .await?;
+        if matches!(scope, ReadScope::Active) {
+            manifest.active_tab_index = 0;
+        }
+        Ok(Some(StoredSession {
+            manifest,
+            quarantined: self.quarantined.keys().cloned().collect(),
+            profile,
+        }))
+    }
+    /// A full read refuses any protected document; no read accepts text
+    /// manifests without a document.
+    async fn validate_session_root(&self, scope: ReadScope) -> io::Result<()> {
+        if matches!(scope, ReadScope::All)
+            && let Some(id) = self.quarantined.keys().next()
+        {
+            return Err(damaged(id, "original recovery data is protected"));
+        }
+        if self.integer("SELECT (SELECT count(*) FROM document_text t LEFT JOIN documents d ON t.temp_id=d.id WHERE d.id IS NULL)+(SELECT count(*) FROM document_tail t LEFT JOIN documents d ON t.temp_id=d.id WHERE d.id IS NULL)+(SELECT count(*) FROM document_pieces t LEFT JOIN documents d ON t.id=d.id WHERE d.id IS NULL)").await?!=0 {return Err(invalid("orphan text manifest"));}
+        Ok(())
+    }
+    /// Reads that load text refuse a tab holding a protected document.
+    fn reject_protected_tabs(
+        &self,
+        manifest: &SessionManifest,
+        scope: ReadScope,
+    ) -> io::Result<()> {
         if !matches!(scope, ReadScope::Shells)
             && let Some(buffer) = manifest
                 .tabs
@@ -78,9 +120,20 @@ impl Database {
                 "original recovery data is protected",
             ));
         }
+        Ok(())
+    }
+    /// Reads the scope's contents, retrying after each repaired length. Other
+    /// damage protects the document; a shell read keeps that tab cold instead
+    /// of failing.
+    async fn read_contents_repairing(
+        &mut self,
+        manifest: &mut SessionManifest,
+        scope: ReadScope,
+        profile: &mut super::super::SessionRestoreProfile,
+    ) -> io::Result<()> {
         loop {
-            let Err(cause) = self.read_contents(&mut manifest, scope, &mut profile).await else {
-                break;
+            let Err(cause) = self.read_contents(manifest, scope, profile).await else {
+                return Ok(());
             };
             if self.repair_length_error(&cause).await? {
                 continue;
@@ -90,16 +143,8 @@ impl Database {
                 return Err(cause);
             }
             // Keep a failed active tab cold, with its original recovery payload.
-            break;
+            return Ok(());
         }
-        if matches!(scope, ReadScope::Active) {
-            manifest.active_tab_index = 0;
-        }
-        Ok(Some(StoredSession {
-            manifest,
-            quarantined: self.quarantined.keys().cloned().collect(),
-            profile,
-        }))
     }
     /// Validates the scope's text and reads its histories. Shell reads load
     /// history only for the active tab.
@@ -198,19 +243,7 @@ impl Database {
         }
         let active_only = matches!(scope, ReadScope::Active);
         let rows = self
-            .query_collect(
-                "SELECT position,layout_id FROM tabs WHERE ?1=0 OR position=?2 ORDER BY position",
-                turso::params![
-                    i64::from(active_only),
-                    i64::try_from(manifest.active_tab_index).map_err(invalid)?
-                ],
-                |r| {
-                    Ok((
-                        usize::try_from(r.get::<i64>(0).map_err(error)?).map_err(invalid)?,
-                        super::document_rows::unsigned(r.get(1).map_err(error)?)?,
-                    ))
-                },
-            )
+            .read_tab_positions(active_only, manifest.active_tab_index)
             .await?;
         let ids: Vec<_> = rows.iter().map(|r| r.1).collect();
         let mut layouts = self.read_layouts(&ids).await?;
@@ -229,20 +262,28 @@ impl Database {
                     .ok_or_else(|| invalid("missing workspace layout"))?,
             );
         }
-        let expected = if active_only {
-            manifest.tab_count.min(1)
-        } else {
-            manifest.tab_count
-        };
-        if manifest.tabs.len() != expected {
-            return Err(invalid("missing session tabs"));
-        }
-        let mut ids = HashSet::new();
-        let mut buffers = manifest.tabs.iter().flat_map(|t| &t.buffers);
-        if buffers.any(|b| !ids.insert(&b.temp_id)) {
-            return Err(invalid("duplicate recovery content identity across tabs"));
-        }
-        Ok(())
+        validate_tab_set(manifest, active_only)
+    }
+    /// `(position, layout_id)` of every tab, or of the active tab only.
+    async fn read_tab_positions(
+        &self,
+        active_only: bool,
+        active_tab_index: usize,
+    ) -> io::Result<Vec<(usize, u64)>> {
+        self.query_collect(
+            "SELECT position,layout_id FROM tabs WHERE ?1=0 OR position=?2 ORDER BY position",
+            turso::params![
+                i64::from(active_only),
+                i64::try_from(active_tab_index).map_err(invalid)?
+            ],
+            |r| {
+                Ok((
+                    usize::try_from(r.get::<i64>(0).map_err(error)?).map_err(invalid)?,
+                    super::document_rows::unsigned(r.get(1).map_err(error)?)?,
+                ))
+            },
+        )
+        .await
     }
 
     pub async fn hydrate(&mut self, mut tab: SessionTab) -> io::Result<SessionTab> {
