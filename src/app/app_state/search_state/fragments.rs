@@ -414,21 +414,38 @@ pub(super) fn search_target_prefix(
         let outcome = search::search_program_interruptible(&text, program, || {
             latest_generation.load(Ordering::Relaxed) == generation
         })?;
-        for range in outcome.matches {
-            let range = range.start + offset..range.end + offset;
-            if chunk_owns_match(&chunk, range.start, plan.final_boundary)
-                && matches
-                    .last()
-                    .is_none_or(|previous: &Range<usize>| previous.end <= range.start)
-            {
-                if matches.len() == limit {
-                    return Some(matches);
-                }
-                matches.push(range);
-            }
+        let owned = (&chunk, plan.final_boundary);
+        if append_owned_matches(&mut matches, outcome.matches, offset, owned, limit) {
+            return Some(matches);
         }
     }
     Some(matches)
+}
+
+/// Appends the matches `found` at char `offset` that the chunk owns and
+/// that follow the last one kept, until `limit`; whether it was reached.
+#[inline]
+fn append_owned_matches(
+    matches: &mut Vec<Range<usize>>,
+    found: Vec<Range<usize>>,
+    offset: usize,
+    (chunk, final_boundary): (&DocumentChunk, Option<usize>),
+    limit: usize,
+) -> bool {
+    for range in found {
+        let range = range.start + offset..range.end + offset;
+        if chunk_owns_match(chunk, range.start, final_boundary)
+            && matches
+                .last()
+                .is_none_or(|previous| previous.end <= range.start)
+        {
+            if matches.len() == limit {
+                return true;
+            }
+            matches.push(range);
+        }
+    }
+    false
 }
 
 #[cfg(test)]
