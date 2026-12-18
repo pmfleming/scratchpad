@@ -81,42 +81,54 @@ pub(in crate::app::ui::editor_content::native_editor) fn paint_grid(
     offset: egui::Vec2,
     color: egui::Color32,
 ) {
-    let pixels_per_point = painter.pixels_per_point();
-    let stroke = egui::Stroke::new(1.0 / pixels_per_point, color);
-    let snap = |value: f32| ((value * pixels_per_point).floor() + 0.5) / pixels_per_point;
+    let stroke = egui::Stroke::new(1.0 / painter.pixels_per_point(), color);
     for table in &parts.tables {
-        let rows = galley
-            .rows
-            .get(table.galley_row..table.galley_row + table.row_count());
-        let (Some(first), Some(last)) = (rows.and_then(<[_]>::first), rows.and_then(<[_]>::last))
-        else {
-            continue;
-        };
-        let left = first.pos.x;
-        let x = |pipe: usize| {
-            table
-                .pipe_centre(pipe)
-                .map(|centre| snap(left + centre + offset.x))
-        };
-        let (Some(start), Some(end)) = (x(0), x(table.columns)) else {
-            continue;
-        };
-        let (top, bottom) = (first.min_y() + offset.y, last.max_y() + offset.y);
-        for pipe in 0..=table.columns {
-            if let Some(x) = x(pipe) {
-                painter.line_segment([egui::pos2(x, top), egui::pos2(x, bottom)], stroke);
-            }
-        }
-        for (offset_row, placed) in rows.into_iter().flatten().enumerate() {
-            if let Some(y) = rule_y(table.first_row + offset_row, placed) {
-                let y = snap(y + offset.y);
-                painter.line_segment([egui::pos2(start, y), egui::pos2(end, y)], stroke);
-            }
-        }
-        if table.first_row + table.row_count() == table.table_rows {
-            let y = snap(bottom);
-            painter.line_segment([egui::pos2(start, y), egui::pos2(end, y)], stroke);
-        }
+        paint_one_table(table, galley, painter, offset, stroke);
+    }
+}
+
+/// The grid lines of one table, snapped to pixel centres.
+#[inline]
+fn paint_one_table(
+    table: &TableGeometry,
+    galley: &egui::Galley,
+    painter: &egui::Painter,
+    offset: egui::Vec2,
+    stroke: egui::Stroke,
+) {
+    let pixels_per_point = painter.pixels_per_point();
+    let snap = |value: f32| ((value * pixels_per_point).floor() + 0.5) / pixels_per_point;
+    let Some(rows) = galley
+        .rows
+        .get(table.galley_row..table.galley_row + table.row_count())
+    else {
+        return;
+    };
+    let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
+        return;
+    };
+    let left = first.pos.x;
+    let x = |pipe: usize| {
+        table
+            .pipe_centre(pipe)
+            .map(|centre| snap(left + centre + offset.x))
+    };
+    let (Some(start), Some(end)) = (x(0), x(table.columns)) else {
+        return;
+    };
+    let (top, bottom) = (first.min_y() + offset.y, last.max_y() + offset.y);
+    for x in (0..=table.columns).filter_map(x) {
+        painter.line_segment([egui::pos2(x, top), egui::pos2(x, bottom)], stroke);
+    }
+    let rules = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(offset_row, placed)| rule_y(table.first_row + offset_row, placed))
+        .map(|y| snap(y + offset.y));
+    let bottom_border =
+        (table.first_row + table.row_count() == table.table_rows).then(|| snap(bottom));
+    for y in rules.chain(bottom_border) {
+        painter.line_segment([egui::pos2(start, y), egui::pos2(end, y)], stroke);
     }
 }
 
