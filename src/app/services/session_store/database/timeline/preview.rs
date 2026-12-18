@@ -138,7 +138,7 @@ mod tests {
     use super::{assemble_preview, single_span};
 
     #[test]
-    fn a_preview_shows_one_bounded_span_from_contiguous_parts() {
+    fn a_preview_joins_parts_that_cover_its_span_contiguously() {
         let span = single_span(&[[0, 0, 1, 1, 5, 3]]).unwrap();
         let text = |parts: Vec<(i64, &[u8])>| {
             let parts = parts.into_iter().map(|(at, p)| (at, p.to_vec())).collect();
@@ -156,6 +156,10 @@ mod tests {
         ] {
             assert_eq!(text(parts), None);
         }
+    }
+
+    #[test]
+    fn only_one_bounded_inserted_or_deleted_span_is_previewed() {
         for spans in [
             vec![],
             vec![[0, 0, 1, 1, 5, 3], [0, 1, 0, 1, 8, 1]],

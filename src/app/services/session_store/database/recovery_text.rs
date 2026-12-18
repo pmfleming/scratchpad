@@ -342,39 +342,51 @@ fn normalize_segments(segments: &mut [Vec<(usize, String)>; 2]) {
 #[cfg(test)]
 mod tests {
     use super::{
-        RECOVERY_LIMIT, RecoveredText, byte_span, normalize_segments, verified_block, verified_tail,
+        RECOVERY_LIMIT, RecoveredText, RecoveryBlock, byte_span, normalize_segments,
+        verified_block, verified_tail,
     };
 
+    const TEXT: &str = "ab\n";
+    const METRICS: [Option<i64>; 5] = [Some(3), Some(3), Some(1), Some(1), Some(1)];
+
+    fn digest() -> Vec<u8> {
+        blake3::hash(TEXT.as_bytes()).as_bytes().to_vec()
+    }
+
+    fn block(side: i64, digest: &[u8], metrics: [Option<i64>; 5], body: &[u8]) -> RecoveryBlock {
+        (side, 7, Some(digest.to_vec()), metrics, Some(body.to_vec()))
+    }
+
     #[test]
-    fn unverifiable_fragments_are_skipped_and_malformed_addresses_rejected() {
-        let text = "ab\n";
-        let digest = blake3::hash(text.as_bytes()).as_bytes().to_vec();
-        let metrics = [Some(3), Some(3), Some(1), Some(1), Some(1)];
-        let block = |side, digest: &[u8], metrics, body: &[u8]| {
-            (side, 7, Some(digest.to_vec()), metrics, Some(body.to_vec()))
-        };
+    fn unverifiable_blocks_are_skipped_and_malformed_buffers_rejected() {
+        let digest = digest();
         assert_eq!(
-            verified_block(block(1, &digest, metrics, b"ab\n")).unwrap(),
-            Some((1, 7, text.to_owned()))
+            verified_block(block(1, &digest, METRICS, b"ab\n")).unwrap(),
+            Some((1, 7, TEXT.to_owned()))
         );
         let wrong_chars = [Some(3), Some(2), Some(1), Some(1), Some(1)];
         for skipped in [
-            (1, 7, None, metrics, Some(b"ab\n".to_vec())),
-            (1, 7, Some(digest.clone()), metrics, None),
-            block(1, &digest, metrics, b"ab\xff"),
+            (1, 7, None, METRICS, Some(b"ab\n".to_vec())),
+            (1, 7, Some(digest.clone()), METRICS, None),
+            block(1, &digest, METRICS, b"ab\xff"),
             block(1, &digest, wrong_chars, b"ab\n"),
             // Verification precedes the address check.
-            block(9, &[0; 32], metrics, b"ab\n"),
+            block(9, &[0; 32], METRICS, b"ab\n"),
         ] {
             assert_eq!(verified_block(skipped).unwrap(), None);
         }
         for side in [2, -1] {
-            assert!(verified_block(block(side, &digest, metrics, b"ab\n")).is_err());
+            assert!(verified_block(block(side, &digest, METRICS, b"ab\n")).is_err());
         }
-        let tail = |start, digest: &[u8]| (start, 4, text.as_bytes().to_vec(), digest.to_vec());
+    }
+
+    #[test]
+    fn unverifiable_tails_are_skipped_and_overlapping_sides_dropped() {
+        let digest = digest();
+        let tail = |start, digest: &[u8]| (start, 4, TEXT.as_bytes().to_vec(), digest.to_vec());
         assert_eq!(
             verified_tail(tail(3, &digest)).unwrap(),
-            Some((7, text.to_owned()))
+            Some((7, TEXT.to_owned()))
         );
         assert_eq!(verified_tail(tail(i64::MAX, &[0; 32])).unwrap(), None);
         assert!(verified_tail(tail(i64::MAX, &digest)).is_err());

@@ -235,61 +235,81 @@ mod tests {
         }
     }
 
+    /// Wrong values written into a row, and the reported error.
+    type Case<'a> = (&'a [(usize, &'static str)], Option<&'a str>);
+
+    /// Decodes `row` intact, then once per case with its changes applied.
+    async fn check_cases<T>(
+        db: &Database,
+        row: &[&str],
+        cases: &[Case<'_>],
+        mut decode: impl FnMut(&turso::Row) -> io::Result<T>,
+    ) {
+        assert!(read(db, row, &[], &mut decode).await.is_ok());
+        for &(changes, expected) in cases {
+            let result = read(db, row, changes, &mut decode).await;
+            assert_first_error(result, expected, &format!("{changes:?}"));
+        }
+    }
+
     #[test]
-    fn checked_rows_report_the_first_wrong_column_in_each_position_class() {
+    fn document_rows_report_the_first_wrong_column_in_each_position_class() {
+        let cases: [Case; 11] = [
+            (&[(0, "1")], None),
+            (&[(3, "1")], None),
+            (&[(1, "-1")], Some(RANGE)),
+            (&[(6, "2")], Some("invalid metadata boolean")),
+            (&[(23, "-1")], Some(RANGE)),
+            (&[(16, "'bogus'")], Some("unknown variant")),
+            (&[(28, "32")], Some("invalid artifact flags")),
+            (&[(30, "-1")], Some(RANGE)),
+            (&[(6, "2"), (1, "-1")], Some(RANGE)),
+            // The analysis group reads its flags before the line ending.
+            (
+                &[(16, "'bogus'"), (28, "32")],
+                Some("invalid artifact flags"),
+            ),
+            (&[(34, "2"), (30, "-1")], Some(RANGE)),
+        ];
         block_on(async {
             let (_root, db) = database().await;
-            assert!(read(&db, &DOCUMENT, &[], DocumentRow::read).await.is_ok());
-            for (changes, expected) in [
-                (&[(0, "1")][..], None),
-                (&[(3, "1")], None),
-                (&[(1, "-1")], Some(RANGE)),
-                (&[(6, "2")], Some("invalid metadata boolean")),
-                (&[(23, "-1")], Some(RANGE)),
-                (&[(16, "'bogus'")], Some("unknown variant")),
-                (&[(28, "32")], Some("invalid artifact flags")),
-                (&[(30, "-1")], Some(RANGE)),
-                (&[(6, "2"), (1, "-1")], Some(RANGE)),
-                // The analysis group reads its flags before the line ending.
-                (
-                    &[(16, "'bogus'"), (28, "32")],
-                    Some("invalid artifact flags"),
-                ),
-                (&[(34, "2"), (30, "-1")], Some(RANGE)),
-            ] {
-                let result = read(&db, &DOCUMENT, changes, DocumentRow::read).await;
-                assert_first_error(result, expected, &format!("document {changes:?}"));
-            }
+            check_cases(&db, &DOCUMENT, &cases, DocumentRow::read).await;
+        });
+    }
 
-            assert!(read(&db, &HISTORY, &[], decode_history_row).await.is_ok());
-            for (changes, expected) in [
-                (&[(5, "1")][..], None),
-                (&[(0, "-1")], Some(RANGE)),
-                (&[(4, "'bogus'")], Some("unknown variant")),
-                (&[(6, "2")], Some("invalid history boolean")),
-                (&[(8, "-1")], Some(RANGE)),
-                (&[(6, "2"), (1, "-1")], Some(RANGE)),
-            ] {
-                let result = read(&db, &HISTORY, changes, decode_history_row).await;
-                assert_first_error(result, expected, &format!("history {changes:?}"));
-            }
+    #[test]
+    fn history_rows_report_the_first_wrong_column_in_each_position_class() {
+        let cases: [Case; 6] = [
+            (&[(5, "1")], None),
+            (&[(0, "-1")], Some(RANGE)),
+            (&[(4, "'bogus'")], Some("unknown variant")),
+            (&[(6, "2")], Some("invalid history boolean")),
+            (&[(8, "-1")], Some(RANGE)),
+            (&[(6, "2"), (1, "-1")], Some(RANGE)),
+        ];
+        block_on(async {
+            let (_root, db) = database().await;
+            check_cases(&db, &HISTORY, &cases, decode_history_row).await;
+        });
+    }
 
+    #[test]
+    fn storage_block_rows_report_the_first_wrong_column_in_each_position_class() {
+        let cases: [Case; 7] = [
+            (&[(3, "'x'")], None),
+            (&[(0, "2")], Some("invalid storage buffer")),
+            (&[(2, "-1")], Some(RANGE)),
+            (&[(4, "zeroblob(31)")], Some("invalid chunk digest")),
+            (&[(8, "2")], Some("invalid metadata boolean")),
+            (&[(9, "2"), (0, "2")], Some("invalid storage buffer")),
+            // The chunk id is read after the metrics.
+            (&[(3, "'x'"), (8, "2")], Some("invalid metadata boolean")),
+        ];
+        block_on(async {
+            let (_root, db) = database().await;
             let store = db.chunk_store().unwrap();
             let block = |r: &turso::Row| decode_storage_block(r, 0, &store, 1);
-            assert!(read(&db, &BLOCK, &[], block).await.is_ok());
-            for (changes, expected) in [
-                (&[(3, "'x'")][..], None),
-                (&[(0, "2")], Some("invalid storage buffer")),
-                (&[(2, "-1")], Some(RANGE)),
-                (&[(4, "zeroblob(31)")], Some("invalid chunk digest")),
-                (&[(8, "2")], Some("invalid metadata boolean")),
-                (&[(9, "2"), (0, "2")], Some("invalid storage buffer")),
-                // The chunk id is read after the metrics.
-                (&[(3, "'x'"), (8, "2")], Some("invalid metadata boolean")),
-            ] {
-                let result = read(&db, &BLOCK, changes, block).await;
-                assert_first_error(result, expected, &format!("block {changes:?}"));
-            }
+            check_cases(&db, &BLOCK, &cases, block).await;
         });
     }
 }
