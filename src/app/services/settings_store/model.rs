@@ -427,18 +427,21 @@ pub(crate) fn color_to_hex(color: egui::Color32) -> String {
     format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
 }
 
-macro_rules! default_fn {
-    ($name:ident, $type:ty, $val:expr) => {
-        pub(crate) const fn $name() -> $type {
-            $val
-        }
-    };
+pub(crate) const fn default_font_size() -> f32 {
+    DEFAULT_FONT_SIZE
 }
 
-default_fn!(default_font_size, f32, DEFAULT_FONT_SIZE);
-default_fn!(default_word_wrap, bool, DEFAULT_WORD_WRAP);
-default_fn!(default_editor_gutter, u8, DEFAULT_EDITOR_GUTTER);
-default_fn!(default_editor_tab_width, u8, DEFAULT_EDITOR_TAB_WIDTH);
+pub(crate) const fn default_word_wrap() -> bool {
+    DEFAULT_WORD_WRAP
+}
+
+pub(crate) const fn default_editor_gutter() -> u8 {
+    DEFAULT_EDITOR_GUTTER
+}
+
+pub(crate) const fn default_editor_tab_width() -> u8 {
+    DEFAULT_EDITOR_TAB_WIDTH
+}
 
 pub(crate) fn default_editor_text_color() -> String {
     DEFAULT_EDITOR_TEXT_COLOR.to_owned()
@@ -465,20 +468,29 @@ pub(crate) fn default_editor_text_highlight_text_color() -> String {
     ))
 }
 
-default_fn!(default_tab_list_width, f32, DEFAULT_TAB_LIST_WIDTH);
-default_fn!(default_auto_hide_tab_list, bool, DEFAULT_AUTO_HIDE_TAB_LIST);
-default_fn!(
-    default_tab_list_auto_hide_delay_seconds,
-    f32,
+pub(crate) const fn default_tab_list_width() -> f32 {
+    DEFAULT_TAB_LIST_WIDTH
+}
+
+pub(crate) const fn default_auto_hide_tab_list() -> bool {
+    DEFAULT_AUTO_HIDE_TAB_LIST
+}
+
+pub(crate) const fn default_tab_list_auto_hide_delay_seconds() -> f32 {
     DEFAULT_TAB_LIST_AUTO_HIDE_DELAY_SECONDS
-);
-default_fn!(
-    default_recent_files_enabled,
-    bool,
+}
+
+pub(crate) const fn default_recent_files_enabled() -> bool {
     DEFAULT_RECENT_FILES_ENABLED
-);
-default_fn!(default_status_bar_visible, bool, DEFAULT_STATUS_BAR_VISIBLE);
-default_fn!(default_settings_tab_open, bool, true);
+}
+
+pub(crate) const fn default_status_bar_visible() -> bool {
+    DEFAULT_STATUS_BAR_VISIBLE
+}
+
+pub(crate) const fn default_settings_tab_open() -> bool {
+    true
+}
 
 #[cfg(test)]
 mod tests {
