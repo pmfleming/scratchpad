@@ -47,4 +47,4 @@ pub mod utils;
 pub use app_state::ScratchpadApp;
 
 mod path_identity;
-pub use path_identity::{CanonicalPathKey, PathMatch, PathResolution, paths_match};
+pub use path_identity::{CanonicalPathKey, PathMatch, paths_match};

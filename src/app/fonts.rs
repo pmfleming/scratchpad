@@ -15,16 +15,6 @@ pub enum EditorFontSource {
     Os,
 }
 
-impl EditorFontSource {
-    #[must_use]
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Scratchpad => "Scratchpad fonts",
-            Self::Os => "OS fonts",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EditorFontPreset {

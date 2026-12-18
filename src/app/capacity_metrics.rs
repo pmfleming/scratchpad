@@ -24,8 +24,8 @@ pub(crate) static CAPACITY_METRICS_TEST_LOCK: std::sync::RwLock<()> = std::sync:
 pub(crate) use markdown::{MetricsTestGuard, markdown_work_guard, metrics_test_guard};
 
 pub use background_io::{
-    BackgroundIoLane, BackgroundIoLaneMetricsSnapshot, record_background_io_lane,
-    record_background_io_queue_depth, record_background_io_saturation,
+    BackgroundIoLane, record_background_io_lane, record_background_io_queue_depth,
+    record_background_io_saturation,
 };
 pub use frame::{FramePhase, FramePhaseMetricsSnapshot, record_frame, record_frame_phase};
 pub use markdown::{
