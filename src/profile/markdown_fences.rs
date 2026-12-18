@@ -509,6 +509,28 @@ fn saturated_index() -> (usize, usize, String, EditCostMeasurement) {
     let lines = usize::try_from(memory_budget::MARKDOWN_FENCE_INDEX_BUDGET_BYTES).unwrap() / 8;
     let mut document = TextDocument::new("```\n".repeat(lines));
     let mut index = FenceIndex::new();
+    scan_on_this_thread(&mut index, &document);
+    let mut classify = Vec::new();
+    let mut apply = Vec::new();
+    for sample in 0..EDIT_SAMPLES {
+        shift_edit_at_top(
+            &mut document,
+            &mut index,
+            sample % 2 == 0,
+            &mut classify,
+            &mut apply,
+        );
+    }
+    (
+        index.entry_count(),
+        index.charged_bytes(),
+        format!("{:?}", index.status()),
+        edit_summary(&index, &classify, &apply),
+    )
+}
+
+/// Runs a full scan of `document` on this thread, admitting every batch.
+fn scan_on_this_thread(index: &mut FenceIndex, document: &TextDocument) {
     let mut job = index.begin_scan(1, document.snapshot());
     loop {
         let step = job.step(crate::app::domain::markdown::FENCE_SCAN_STEP_BYTES);
@@ -519,34 +541,35 @@ fn saturated_index() -> (usize, usize, String, EditCostMeasurement) {
             break;
         }
     }
-    let mut classify = Vec::new();
-    let mut apply = Vec::new();
-    for sample in 0..EDIT_SAMPLES {
-        let insert = sample % 2 == 0;
-        let text = "x\n";
-        if insert {
-            document.insert_direct(0, text);
-        } else {
-            document.delete_char_range_direct(0..2);
-        }
-        let started = Instant::now();
-        let edit = FenceEdit::after_edit(
-            document.piece_tree(),
-            EditedSpan {
-                start_char: 0,
-                removed_text: Some(if insert { "" } else { text }),
-                inserted_text: if insert { text } else { "" },
-            },
-        );
-        classify.push(started.elapsed().as_nanos());
-        let started = Instant::now();
-        index.apply_edit(&edit);
-        apply.push(started.elapsed().as_nanos());
+}
+
+/// Inserts (or removes) a line at the top, then times classifying the edit
+/// and applying it to the index, separately.
+#[inline]
+fn shift_edit_at_top(
+    document: &mut TextDocument,
+    index: &mut FenceIndex,
+    insert: bool,
+    classify: &mut Vec<u128>,
+    apply: &mut Vec<u128>,
+) {
+    let text = "x\n";
+    if insert {
+        document.insert_direct(0, text);
+    } else {
+        document.delete_char_range_direct(0..2);
     }
-    (
-        index.entry_count(),
-        index.charged_bytes(),
-        format!("{:?}", index.status()),
-        edit_summary(&index, &classify, &apply),
-    )
+    let started = Instant::now();
+    let edit = FenceEdit::after_edit(
+        document.piece_tree(),
+        EditedSpan {
+            start_char: 0,
+            removed_text: Some(if insert { "" } else { text }),
+            inserted_text: if insert { text } else { "" },
+        },
+    );
+    classify.push(started.elapsed().as_nanos());
+    let started = Instant::now();
+    index.apply_edit(&edit);
+    apply.push(started.elapsed().as_nanos());
 }
