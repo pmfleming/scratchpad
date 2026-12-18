@@ -311,6 +311,68 @@ impl State {
         }
     }
 
+    /// Centres a row selected from the keyboard in a list `height` tall.
+    fn center_selection(&mut self, height: f32) {
+        if !std::mem::take(&mut self.scroll_to_selection) {
+            return;
+        }
+        if let Some(index) = self
+            .rows
+            .iter()
+            .position(|row| Some(row.id()) == self.selected)
+        {
+            self.offset = (index as f32 * ROW_HEIGHT - height * 0.5).max(0.0);
+        }
+    }
+
+    /// Remembers the top row and how far into it the list is scrolled, unless a jump
+    /// or a reveal is still moving the list.
+    fn keep_anchor(&mut self) {
+        if self.reveal_now.is_some() || self.jump_end.is_some() {
+            return;
+        }
+        let index = (self.offset / ROW_HEIGHT).floor() as usize;
+        self.anchor = self
+            .rows
+            .get(index)
+            .map(|row| (row.id(), self.offset - index as f32 * ROW_HEIGHT));
+    }
+
+    /// What reaching the end of the list asks for, if no fetch is running or failed.
+    fn next_page(&self, near_end: bool) -> Option<Page> {
+        if !near_end || self.pending.is_some() || self.error.is_some() {
+            None
+        } else if self.next.is_some() {
+            Some(Page::Fetch)
+        } else {
+            let cached = self.live.rows.len() + self.persisted.len();
+            (self.rows.len() >= self.limit && cached > self.limit).then_some(Page::Show)
+        }
+    }
+
+    /// The row that the keys pressed this frame select, applied in order from the selection.
+    fn key_target(&self, pressed: [bool; 5]) -> Option<usize> {
+        if !pressed.contains(&true) {
+            return None;
+        }
+        let edits = || {
+            self.rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| row.node().is_some())
+        };
+        let count = edits().count();
+        let start = edits().position(|(_, row)| Some(row.id()) == self.selected);
+        let position = NAV_KEYS
+            .into_iter()
+            .zip(pressed)
+            .filter(|&(_, pressed)| pressed && count > 0)
+            .fold(start, |position, (key, _)| {
+                Some(moved(key, position, count))
+            });
+        edits().nth(position?).map(|(index, _)| index)
+    }
+
     /// An edit made by a Replace all stays hidden until its operation row is expanded.
     fn folded_into_operation(
         &self,
@@ -368,69 +430,39 @@ pub(super) fn keyboard(ctx: &egui::Context, app: &ScratchpadApp) -> Option<Actio
             .map_or_else(String::new, |s| s.search.to_lowercase()),
         ctx,
     );
-    let indices: Vec<_> = state
-        .rows
-        .iter()
-        .enumerate()
-        .filter_map(|(i, row)| row.node().is_some().then_some(i))
-        .collect();
-    if indices.is_empty() {
-        ctx.input_mut(|i| {
-            for key in [
-                egui::Key::ArrowUp,
-                egui::Key::ArrowDown,
-                egui::Key::Home,
-                egui::Key::End,
-                egui::Key::Enter,
-            ] {
-                i.consume_key(egui::Modifiers::NONE, key);
-            }
-        });
-        return None;
+    // Every key is consumed, even without rows; activity rows are skipped.
+    let pressed = ctx.input_mut(|i| NAV_KEYS.map(|key| i.consume_key(egui::Modifiers::NONE, key)));
+    let row = &state.rows[state.key_target(pressed)?];
+    let action = Action {
+        operation: None,
+        document: row.cursor.document.clone(),
+        node: row.node(),
+        inspect: false,
+    };
+    state.selected = Some(row.id());
+    state.scroll_to_selection = true;
+    state.jump_end = None;
+    state.reveal_now = None;
+    Some(action)
+}
+
+const NAV_KEYS: [egui::Key; 5] = [
+    egui::Key::ArrowUp,
+    egui::Key::ArrowDown,
+    egui::Key::Home,
+    egui::Key::End,
+    egui::Key::Enter,
+];
+
+/// The position among `count` edit rows after `key`; Enter keeps the selection or takes the first.
+fn moved(key: egui::Key, position: Option<usize>, count: usize) -> usize {
+    match key {
+        egui::Key::ArrowUp => position.unwrap_or(1).saturating_sub(1),
+        egui::Key::ArrowDown => position.map_or(0, |p| (p + 1).min(count - 1)),
+        egui::Key::Home => 0,
+        egui::Key::End => count - 1,
+        _ => position.unwrap_or(0),
     }
-    let mut position = indices
-        .iter()
-        .position(|&i| Some(state.rows[i].id()) == state.selected);
-    let mut changed = false;
-    let mut select = false;
-    ctx.input_mut(|input| {
-        for key in [
-            egui::Key::ArrowUp,
-            egui::Key::ArrowDown,
-            egui::Key::Home,
-            egui::Key::End,
-            egui::Key::Enter,
-        ] {
-            if input.consume_key(egui::Modifiers::NONE, key) {
-                position = Some(match key {
-                    egui::Key::ArrowUp => position.unwrap_or(1).saturating_sub(1),
-                    egui::Key::ArrowDown => position.map_or(0, |p| (p + 1).min(indices.len() - 1)),
-                    egui::Key::Home => 0,
-                    egui::Key::End => indices.len() - 1,
-                    _ => position.unwrap_or(0),
-                });
-                changed = true;
-                select = true;
-            }
-        }
-    });
-    if changed {
-        let row = &state.rows[indices[position?]];
-        let action = Action {
-            operation: None,
-            document: row.cursor.document.clone(),
-            node: row.node(),
-            inspect: false,
-        };
-        state.selected = Some(row.id());
-        state.scroll_to_selection = true;
-        state.jump_end = None;
-        state.reveal_now = None;
-        if select {
-            return Some(action);
-        }
-    }
-    None
 }
 
 pub(super) fn apply(ctx: &egui::Context, app: &mut ScratchpadApp, action: Action) {
@@ -502,44 +534,59 @@ pub(super) fn show(
     let shared = shared(ui.ctx());
     let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
     state.refresh(app, &history.search.to_lowercase(), ui.ctx());
-    let mut action = None;
-    let mut changed = false;
     let now = navigation::active_now(app);
-    let list_height = (height - 64.0).max(ROW_HEIGHT);
     let rail = ui.painter().add(egui::Shape::Noop);
     let top = navigation::header(ui, app, &mut state, now.as_ref());
-    if state.scroll_to_selection {
-        if let Some(index) = state
-            .rows
-            .iter()
-            .position(|row| Some(row.id()) == state.selected)
-        {
-            state.offset = (index as f32 * ROW_HEIGHT - height * 0.5).max(0.0);
-        }
-        state.scroll_to_selection = false;
-    }
+    state.center_selection(height);
     navigation::reveal(ui.ctx(), app, &mut state, now.as_ref());
+    let now = now.as_ref().map(|p| &p.id);
+    let (action, near_end) = show_rows(ui, &mut state, (history, app), now, height);
+    if let Some(page) = state.next_page(near_end) {
+        state.limit += TIMELINE_PAGE_SIZE;
+        if page == Page::Fetch {
+            let store = app.state.persistence.session_store.clone();
+            state.fetch(store, ui.ctx().clone());
+        }
+        state.rebuild();
+        ui.ctx().request_repaint();
+    }
+    let bottom = ui
+        .horizontal(|ui| navigation::end_button(ui, &mut state, navigation::End::Oldest))
+        .inner;
+    if !state.rows.is_empty() {
+        let (top, bottom) = (top.center(), bottom.center());
+        let stroke = egui::Stroke::new(1.5, theme::tab_selected_accent(ui));
+        let line = [top + egui::vec2(0.0, 8.0), bottom - egui::vec2(0.0, 8.0)];
+        ui.painter()
+            .set(rail, egui::Shape::line_segment(line, stroke));
+    }
+    action
+}
+
+/// The scrolled rows, then the offset and anchor they leave. Returns the row action
+/// and whether the last row is in view.
+fn show_rows(
+    ui: &mut egui::Ui,
+    state: &mut State,
+    (history, app): (&HistoryUi, &ScratchpadApp),
+    now: Option<&TimelineId>,
+    height: f32,
+) -> (Option<Action>, bool) {
+    let mut action = None;
     let mut near_end = false;
+    let area = egui::ScrollArea::vertical()
+        .id_salt("history.timeline.scroll")
+        .max_height((height - 64.0).max(ROW_HEIGHT))
+        .auto_shrink([false, false])
+        .vertical_scroll_offset(state.offset);
     let output = ui
         .scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            egui::ScrollArea::vertical()
-                .id_salt("history.timeline.scroll")
-                .max_height(list_height)
-                .auto_shrink([false, false])
-                .vertical_scroll_offset(state.offset)
-                .show_rows(ui, ROW_HEIGHT, state.rows.len().max(1), |ui, range| {
-                    navigation::scroll_target(ui, &state, range.start);
-                    near_end = range.end >= state.rows.len();
-                    action = paint_visible(
-                        ui,
-                        &mut state,
-                        range,
-                        history,
-                        now.as_ref().map(|p| &p.id),
-                        app,
-                    );
-                })
+            area.show_rows(ui, ROW_HEIGHT, state.rows.len().max(1), |ui, range| {
+                navigation::scroll_target(ui, state, range.start);
+                near_end = range.end >= state.rows.len();
+                action = paint_visible(ui, state, range, history, now, app);
+            })
         })
         .inner;
     if ui
@@ -550,49 +597,15 @@ pub(super) fn show(
     }
     state.offset = output.state.clamped_offset().y;
     state.viewport_height = output.inner_rect.height();
-    navigation::finish_scroll(&mut state);
-    let index = (state.offset / ROW_HEIGHT).floor() as usize;
-    if state.reveal_now.is_none() && state.jump_end.is_none() {
-        state.anchor = state
-            .rows
-            .get(index)
-            .map(|row| (row.id(), state.offset - index as f32 * ROW_HEIGHT));
-    }
-    if near_end && state.pending.is_none() && state.error.is_none() {
-        if state.next.is_some() {
-            state.limit += TIMELINE_PAGE_SIZE;
-            state.fetch(
-                app.state.persistence.session_store.clone(),
-                ui.ctx().clone(),
-            );
-            changed = true;
-        } else if state.rows.len() >= state.limit
-            && state.live.rows.len() + state.persisted.len() > state.limit
-        {
-            state.limit += TIMELINE_PAGE_SIZE;
-            changed = true;
-        }
-    }
-    if changed {
-        state.rebuild();
-        ui.ctx().request_repaint();
-    }
-    let bottom = ui
-        .horizontal(|ui| navigation::end_button(ui, &mut state, navigation::End::Oldest))
-        .inner;
-    if !state.rows.is_empty() {
-        ui.painter().set(
-            rail,
-            egui::Shape::line_segment(
-                [
-                    egui::pos2(top.center().x, top.center().y + 8.0),
-                    egui::pos2(bottom.center().x, bottom.center().y - 8.0),
-                ],
-                egui::Stroke::new(1.5, theme::tab_selected_accent(ui)),
-            ),
-        );
-    }
-    action
+    navigation::finish_scroll(state);
+    state.keep_anchor();
+    (action, near_end)
+}
+
+#[derive(PartialEq)]
+enum Page {
+    Fetch,
+    Show,
 }
 
 fn paint_visible(
@@ -638,43 +651,38 @@ fn operation_row(
     let expanded = state.expanded_operations.contains(&operation_id);
     let allowed =
         crate::app::app_state::search_replace::transaction::can_undo(app, operation_id, files);
-    let undone = operation_undone(app, operation_id, files);
-    let mut toggle = false;
-    let mut action = None;
-    ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), ROW_HEIGHT),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            let marker = if expanded { "▾" } else { "▸" };
-            let suffix = if undone { " · Undone" } else { "" };
-            toggle = ui
-                .selectable_label(expanded, format!("{marker} {}{suffix}", row.summary))
-                .clicked();
-            if ui
-                .add_enabled(allowed, egui::Button::new("Undo all"))
-                .on_hover_text(UNDO_ALL_HINT)
-                .clicked()
-            {
-                action = Some(Action {
-                    operation: Some((operation_id, files)),
-                    document: row.cursor.document.clone(),
-                    node: None,
-                    inspect: false,
-                });
-            }
-        },
-    );
+    let marker = if expanded { "▾" } else { "▸" };
+    let suffix = if operation_undone(app, operation_id, files) {
+        " · Undone"
+    } else {
+        ""
+    };
+    let (toggle, undo) = ui
+        .allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), ROW_HEIGHT),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                let label = format!("{marker} {}{suffix}", row.summary);
+                let toggle = ui.selectable_label(expanded, label).clicked();
+                let undo = ui.add_enabled(allowed, egui::Button::new("Undo all"));
+                (toggle, undo.on_hover_text(UNDO_ALL_HINT).clicked())
+            },
+        )
+        .inner;
     if toggle {
-        if expanded {
-            state.expanded_operations.remove(&operation_id);
-        } else {
+        if !state.expanded_operations.remove(&operation_id) {
             state.expanded_operations.insert(operation_id);
         }
         ui.ctx().request_repaint();
         // Rebuild after the visible range has been consumed.
         ui.data_mut(|d| d.insert_temp(egui::Id::unique("history.operations.rebuild"), true));
     }
-    action
+    undo.then(|| Action {
+        operation: Some((operation_id, files)),
+        document: row.cursor.document.clone(),
+        node: None,
+        inspect: false,
+    })
 }
 
 const UNDO_ALL_HINT: &str = "All affected files must be open and at this edit. Later edits are kept; use per-file History to navigate them first.";

@@ -546,3 +546,26 @@ fn replacement_group_expands_its_edits_and_undo_reverts_both_files() {
             .all(|tab| tab.active_buffer().text() == "foo")
     );
 }
+
+#[test]
+fn keys_move_among_edit_rows_and_enter_keeps_or_takes_the_first() {
+    use egui::Key::{ArrowDown, ArrowUp, End, Enter, Home};
+    let cases = [
+        (ArrowUp, None, 0),
+        (ArrowUp, Some(0), 0),
+        (ArrowUp, Some(2), 1),
+        (ArrowDown, None, 0),
+        (ArrowDown, Some(2), 2),
+        (Home, Some(2), 0),
+        (End, None, 2),
+        (Enter, None, 0),
+        (Enter, Some(1), 1),
+    ];
+    for (key, position, expected) in cases {
+        assert_eq!(
+            super::moved(key, position, 3),
+            expected,
+            "{key:?} from {position:?}"
+        );
+    }
+}
