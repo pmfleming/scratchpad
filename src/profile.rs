@@ -17,6 +17,8 @@ pub mod residency;
 mod resource_fixtures;
 pub use resource_fixtures::SearchResultFixture;
 pub mod support;
+#[cfg(test)]
+mod tests;
 mod workflows;
 pub use workflows::{
     run_file_first_render_preparation, run_live_text_bulk_profile, run_live_text_io_profile,
