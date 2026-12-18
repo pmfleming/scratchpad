@@ -598,21 +598,21 @@ impl TextDocument {
             self.content = original;
             return Err(error);
         }
-        for &id in &transition.undo {
-            if let Ok(index) = self.history.entries.binary_search_by_key(&id, |e| e.id) {
-                self.history.entries[index].flags.undone = true;
-            }
-        }
-        for &id in &transition.redo {
-            if let Ok(index) = self.history.entries.binary_search_by_key(&id, |e| e.id) {
-                self.history.entries[index].flags.undone = false;
-            }
-        }
+        self.mark_undone(&transition.undo, true);
+        self.mark_undone(&transition.redo, false);
         self.history.tree.commit(transition);
         self.history.latest_operation_record = latest_record;
         self.seal_history_group();
         self.advance_history_revision();
         Ok(selection)
+    }
+
+    fn mark_undone(&mut self, ids: &[u64], undone: bool) {
+        for &id in ids {
+            if let Ok(index) = self.history.entries.binary_search_by_key(&id, |e| e.id) {
+                self.history.entries[index].flags.undone = undone;
+            }
+        }
     }
 
     /// The loaded state becomes installed after its Opened observation. Updating
