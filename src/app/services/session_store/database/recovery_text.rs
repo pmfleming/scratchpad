@@ -20,9 +20,9 @@ type Fragments = Vec<Option<String>>;
 type Segments = [(usize, String)];
 
 pub(super) struct RecoveredText {
-    pub text: String,
-    pub gaps: usize,
-    pub truncated: bool,
+    pub(crate) text: String,
+    pub(crate) gaps: usize,
+    pub(crate) truncated: bool,
     segments: [Vec<(usize, String)>; 2],
 }
 
@@ -62,7 +62,7 @@ impl RecoveredText {
         }
         Some(fragments)
     }
-    pub fn span(&self, span: ByteSpan) -> Option<String> {
+    pub(crate) fn span(&self, span: ByteSpan) -> Option<String> {
         let (segments, start, end) = self.locate(span)?;
         let mut at = start;
         let mut text = String::new();

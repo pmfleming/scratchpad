@@ -9,26 +9,26 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-pub const DEFAULT_FONT_SIZE: f32 = 14.0;
-pub const DEFAULT_WORD_WRAP: bool = true;
-pub const DEFAULT_EDITOR_GUTTER: u8 = 0;
-pub const DEFAULT_EDITOR_TAB_WIDTH: u8 = 4;
-pub const DEFAULT_EDITOR_TEXT_COLOR: &str = "#ffffff";
-pub const DEFAULT_EDITOR_BACKGROUND_COLOR: &str = "#15181d";
-pub const DEFAULT_EDITOR_TEXT_HIGHLIGHT_COLOR: &str = "#fff36d";
-pub const DEFAULT_EDITOR_TEXT_HIGHLIGHT_TEXT_COLOR: &str = "#0b0f3d";
-pub const LEGACY_EDITOR_TEXT_HIGHLIGHT_TEXT_COLOR: &str = "#000000";
-pub const LIGHT_EDITOR_TEXT_COLOR: &str = "#000000";
-pub const LIGHT_EDITOR_BACKGROUND_COLOR: &str = "#ffffff";
+pub(crate) const DEFAULT_FONT_SIZE: f32 = 14.0;
+pub(crate) const DEFAULT_WORD_WRAP: bool = true;
+pub(crate) const DEFAULT_EDITOR_GUTTER: u8 = 0;
+pub(crate) const DEFAULT_EDITOR_TAB_WIDTH: u8 = 4;
+pub(crate) const DEFAULT_EDITOR_TEXT_COLOR: &str = "#ffffff";
+pub(crate) const DEFAULT_EDITOR_BACKGROUND_COLOR: &str = "#15181d";
+pub(crate) const DEFAULT_EDITOR_TEXT_HIGHLIGHT_COLOR: &str = "#fff36d";
+pub(crate) const DEFAULT_EDITOR_TEXT_HIGHLIGHT_TEXT_COLOR: &str = "#0b0f3d";
+pub(crate) const LEGACY_EDITOR_TEXT_HIGHLIGHT_TEXT_COLOR: &str = "#000000";
+pub(crate) const LIGHT_EDITOR_TEXT_COLOR: &str = "#000000";
+pub(crate) const LIGHT_EDITOR_BACKGROUND_COLOR: &str = "#ffffff";
 /// Markdown heading colour of the Dark preset (and the default).
-pub const DEFAULT_EDITOR_HEADING_COLOR: &str = "#689ae8";
+pub(crate) const DEFAULT_EDITOR_HEADING_COLOR: &str = "#689ae8";
 /// Markdown heading colour of the Light preset.
-pub const LIGHT_EDITOR_HEADING_COLOR: &str = "#4376cd";
-pub const DEFAULT_TAB_LIST_WIDTH: f32 = 184.0;
-pub const DEFAULT_AUTO_HIDE_TAB_LIST: bool = false;
-pub const DEFAULT_TAB_LIST_AUTO_HIDE_DELAY_SECONDS: f32 = 3.0;
-pub const DEFAULT_RECENT_FILES_ENABLED: bool = true;
-pub const DEFAULT_STATUS_BAR_VISIBLE: bool = true;
+pub(crate) const LIGHT_EDITOR_HEADING_COLOR: &str = "#4376cd";
+pub(crate) const DEFAULT_TAB_LIST_WIDTH: f32 = 184.0;
+pub(crate) const DEFAULT_AUTO_HIDE_TAB_LIST: bool = false;
+pub(crate) const DEFAULT_TAB_LIST_AUTO_HIDE_DELAY_SECONDS: f32 = 3.0;
+pub(crate) const DEFAULT_RECENT_FILES_ENABLED: bool = true;
+pub(crate) const DEFAULT_STATUS_BAR_VISIBLE: bool = true;
 pub const DEFAULT_WINDOW_INNER_SIZE: [f32; 2] = [960.0, 640.0];
 pub const MIN_WINDOW_INNER_SIZE: [f32; 2] = [400.0, 300.0];
 
@@ -42,7 +42,7 @@ pub enum FileOpenDisposition {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum NewTabPlacement {
+pub(crate) enum NewTabPlacement {
     Start,
     #[default]
     End,
@@ -60,7 +60,7 @@ pub enum StartupSessionBehavior {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum AppThemeMode {
+pub(crate) enum AppThemeMode {
     /// Stock light or dark palette, following the desktop's color scheme live.
     #[default]
     #[serde(alias = "system")]
@@ -73,7 +73,7 @@ pub enum AppThemeMode {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum EditorAppearanceSource {
+pub(crate) enum EditorAppearanceSource {
     #[default]
     App,
     System,
@@ -98,7 +98,7 @@ pub enum TabDisplayMode {
 
 impl TabDisplayMode {
     #[cfg(test)]
-    pub const ALL: [Self; 3] = [Self::Hidden, Self::Character, Self::Tablines];
+    pub(crate) const ALL: [Self; 3] = [Self::Hidden, Self::Character, Self::Tablines];
 }
 
 impl<'de> Deserialize<'de> for TabDisplayMode {
@@ -158,12 +158,12 @@ pub enum TabListPosition {
 
 impl TabListPosition {
     #[must_use]
-    pub fn is_vertical(self) -> bool {
+    pub(crate) fn is_vertical(self) -> bool {
         matches!(self, Self::Left | Self::Right)
     }
 
     #[must_use]
-    pub fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Top => "Top",
             Self::Bottom => "Bottom",
@@ -175,7 +175,7 @@ impl TabListPosition {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum TabOrderMode {
+pub(crate) enum TabOrderMode {
     #[default]
     Custom,
     FileName,
@@ -186,7 +186,7 @@ pub enum TabOrderMode {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum TabOrderDirection {
+pub(crate) enum TabOrderDirection {
     #[default]
     Ascending,
     Descending,
@@ -205,17 +205,17 @@ pub struct WindowState {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EditorSettings {
     #[serde(default, skip_serializing)]
-    pub search_result_limit: SearchResultLimit,
+    pub(crate) search_result_limit: SearchResultLimit,
     #[serde(default)]
-    pub appearance_source: EditorAppearanceSource,
+    pub(crate) appearance_source: EditorAppearanceSource,
     #[serde(default = "default_font_size")]
     pub font_size: f32,
     #[serde(default = "default_word_wrap")]
     pub word_wrap: bool,
     #[serde(default = "default_editor_gutter")]
-    pub editor_gutter: u8,
+    pub(crate) editor_gutter: u8,
     #[serde(default = "default_editor_tab_width")]
-    pub editor_tab_width: u8,
+    pub(crate) editor_tab_width: u8,
     #[serde(default)]
     pub indentation_style: IndentationStyle,
     #[serde(default, alias = "show_tab_characters")]
@@ -225,17 +225,17 @@ pub struct EditorSettings {
     #[serde(default)]
     pub(crate) font_source: EditorFontSource,
     #[serde(default)]
-    pub os_font_family: String,
+    pub(crate) os_font_family: String,
     #[serde(default)]
-    pub theme_mode: AppThemeMode,
+    pub(crate) theme_mode: AppThemeMode,
     #[serde(default = "default_editor_text_color")]
-    pub editor_text_color: String,
+    pub(crate) editor_text_color: String,
     #[serde(default = "default_editor_background_color")]
-    pub editor_background_color: String,
+    pub(crate) editor_background_color: String,
     #[serde(default = "default_editor_text_highlight_color")]
-    pub editor_text_highlight_color: String,
+    pub(crate) editor_text_highlight_color: String,
     #[serde(default = "default_editor_text_highlight_text_color")]
-    pub editor_text_highlight_text_color: String,
+    pub(crate) editor_text_highlight_text_color: String,
     /// Markdown headings. Settings files written before it existed get the
     /// Dark preset colour; presets resolve their own.
     #[serde(default = "default_editor_heading_color")]
@@ -271,34 +271,34 @@ pub struct WorkspaceSettings {
     #[serde(default)]
     pub tab_list_position: TabListPosition,
     #[serde(default)]
-    pub tab_order_mode: TabOrderMode,
+    pub(crate) tab_order_mode: TabOrderMode,
     #[serde(default)]
-    pub tab_order_direction: TabOrderDirection,
+    pub(crate) tab_order_direction: TabOrderDirection,
     #[serde(skip)]
     pub custom_tab_order: Vec<u64>,
     #[serde(default)]
     pub file_open_disposition: FileOpenDisposition,
     #[serde(default)]
-    pub new_tab_placement: NewTabPlacement,
+    pub(crate) new_tab_placement: NewTabPlacement,
     #[serde(default)]
     pub startup_session_behavior: StartupSessionBehavior,
     #[serde(default = "default_tab_list_width")]
-    pub tab_list_width: f32,
+    pub(crate) tab_list_width: f32,
     #[serde(default = "default_auto_hide_tab_list")]
-    pub auto_hide_tab_list: bool,
+    pub(crate) auto_hide_tab_list: bool,
     #[serde(default = "default_tab_list_auto_hide_delay_seconds")]
-    pub tab_list_auto_hide_delay_seconds: f32,
+    pub(crate) tab_list_auto_hide_delay_seconds: f32,
     #[serde(default = "default_recent_files_enabled")]
-    pub recent_files_enabled: bool,
+    pub(crate) recent_files_enabled: bool,
     #[serde(default)]
-    pub save_folder_mode: SaveFolderMode,
+    pub(crate) save_folder_mode: SaveFolderMode,
     /// `None` means the OS Documents folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub save_folder: Option<PathBuf>,
+    pub(crate) save_folder: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_save_folder: Option<PathBuf>,
+    pub(crate) last_save_folder: Option<PathBuf>,
     #[serde(default)]
-    pub recently_closed_files: Vec<RecentlyClosedFile>,
+    pub(crate) recently_closed_files: Vec<RecentlyClosedFile>,
 }
 
 impl Default for WorkspaceSettings {
@@ -326,13 +326,13 @@ impl Default for WorkspaceSettings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UiSettings {
     #[serde(default = "default_status_bar_visible")]
-    pub status_bar_visible: bool,
+    pub(crate) status_bar_visible: bool,
     #[serde(default)]
     pub window_state: WindowState,
     #[serde(default = "default_settings_tab_open")]
-    pub settings_tab_open: bool,
+    pub(crate) settings_tab_open: bool,
     #[serde(default)]
-    pub settings_tab_index: Option<usize>,
+    pub(crate) settings_tab_index: Option<usize>,
 }
 
 impl Default for UiSettings {
@@ -349,9 +349,9 @@ impl Default for UiSettings {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HistorySettings {
     #[serde(default)]
-    pub failure_ram: crate::app::services::chunk_store::FailureRamBudget,
+    pub(crate) failure_ram: crate::app::services::chunk_store::FailureRamBudget,
     #[serde(default, flatten)]
-    pub budget: TextHistoryBudget,
+    pub(crate) budget: TextHistoryBudget,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -481,7 +481,7 @@ mod tests {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "SearchLimitValue", into = "SearchLimitValue")]
-pub enum SearchResultLimit {
+pub(crate) enum SearchResultLimit {
     #[default]
     Recommended,
     Unlimited,
@@ -523,11 +523,11 @@ impl From<SearchResultLimit> for SearchLimitValue {
 }
 
 impl SearchResultLimit {
-    pub const MIN_MATCHES: usize = 50_000;
-    pub const RECOMMENDED_MATCHES: usize = 100_000;
+    pub(crate) const MIN_MATCHES: usize = 50_000;
+    pub(crate) const RECOMMENDED_MATCHES: usize = 100_000;
 
     #[must_use]
-    pub fn from_matches(matches: usize) -> Self {
+    pub(crate) fn from_matches(matches: usize) -> Self {
         match matches.max(Self::MIN_MATCHES) {
             Self::RECOMMENDED_MATCHES => Self::Recommended,
             value => Self::Matches(value),
@@ -535,7 +535,7 @@ impl SearchResultLimit {
     }
 
     #[must_use]
-    pub fn max_matches(self) -> usize {
+    pub(crate) fn max_matches(self) -> usize {
         match self {
             Self::Recommended => Self::RECOMMENDED_MATCHES,
             Self::Unlimited => usize::MAX,
@@ -580,7 +580,7 @@ mod search_limit_tests {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum DefaultSearchScope {
+pub(crate) enum DefaultSearchScope {
     #[default]
     LastUsed,
     File,
@@ -590,19 +590,19 @@ pub enum DefaultSearchScope {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
-pub enum ReviewThreshold {
+pub(crate) enum ReviewThreshold {
     Count(usize),
     Unlimited(UnlimitedThreshold),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum UnlimitedThreshold {
+pub(crate) enum UnlimitedThreshold {
     Unlimited,
 }
 impl ReviewThreshold {
-    pub const UNLIMITED: Self = Self::Unlimited(UnlimitedThreshold::Unlimited);
+    pub(crate) const UNLIMITED: Self = Self::Unlimited(UnlimitedThreshold::Unlimited);
     #[must_use]
-    pub fn exceeded(self, count: usize) -> bool {
+    pub(crate) fn exceeded(self, count: usize) -> bool {
         matches!(self, Self::Count(limit) if count > limit)
     }
 }
@@ -610,12 +610,12 @@ impl ReviewThreshold {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchSettings {
-    pub default_scope: DefaultSearchScope,
-    pub preserve_case: bool,
-    pub recent_searches: usize,
-    pub result_limit: SearchResultLimit,
-    pub review_files_above: ReviewThreshold,
-    pub review_matches_above: ReviewThreshold,
+    pub(crate) default_scope: DefaultSearchScope,
+    pub(crate) preserve_case: bool,
+    pub(crate) recent_searches: usize,
+    pub(crate) result_limit: SearchResultLimit,
+    pub(crate) review_files_above: ReviewThreshold,
+    pub(crate) review_matches_above: ReviewThreshold,
 }
 impl Default for SearchSettings {
     fn default() -> Self {

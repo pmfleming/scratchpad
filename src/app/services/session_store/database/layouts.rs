@@ -26,20 +26,20 @@ CREATE INDEX layout_views_id ON layout_views(id);";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct StateRow {
-    pub tab_count: usize,
-    pub active_tab_index: usize,
-    pub active_surface: String,
+    pub(crate) tab_count: usize,
+    pub(crate) active_tab_index: usize,
+    pub(crate) active_surface: String,
 }
 #[derive(Clone, PartialEq)]
 pub(in crate::app::services::session_store) struct LayoutRow {
-    pub id: u64,
-    pub active_view_id: u64,
-    pub root_pane: String,
-    pub documents: Vec<(u64, String)>,
-    pub views: Vec<SessionView>,
+    pub(crate) id: u64,
+    pub(crate) active_view_id: u64,
+    pub(crate) root_pane: String,
+    pub(crate) documents: Vec<(u64, String)>,
+    pub(crate) views: Vec<SessionView>,
 }
 impl LayoutRow {
-    pub fn capture(tab: &SessionTab) -> io::Result<Self> {
+    pub(crate) fn capture(tab: &SessionTab) -> io::Result<Self> {
         validation::validate_tab(tab)?;
         if tab.layout_id == 0 {
             return Err(invalid("missing layout identity"));
@@ -56,7 +56,7 @@ impl LayoutRow {
             views: tab.views.clone(),
         })
     }
-    pub fn estimated_bytes(&self) -> usize {
+    pub(crate) fn estimated_bytes(&self) -> usize {
         32 + self.root_pane.len()
             + self
                 .documents

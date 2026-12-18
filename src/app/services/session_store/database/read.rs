@@ -50,7 +50,7 @@ pub(in crate::app::services::session_store) enum ReadScope {
 }
 
 impl Database {
-    pub async fn load(&mut self, scope: ReadScope) -> io::Result<Option<StoredSession>> {
+    pub(crate) async fn load(&mut self, scope: ReadScope) -> io::Result<Option<StoredSession>> {
         self.ensure_healthy()?;
         let store = self.chunk_store()?;
         store.epoch().ensure_open()?;
@@ -286,7 +286,7 @@ impl Database {
         .await
     }
 
-    pub async fn hydrate(&mut self, mut tab: SessionTab) -> io::Result<SessionTab> {
+    pub(crate) async fn hydrate(&mut self, mut tab: SessionTab) -> io::Result<SessionTab> {
         self.ensure_healthy()?;
         let result = loop {
             let Err(cause) = self.read_hydrated(&mut tab).await else {

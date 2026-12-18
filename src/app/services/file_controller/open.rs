@@ -78,30 +78,30 @@ impl OpenBatchSummary {
 }
 
 impl FileController {
-    pub fn open_file(app: &mut ScratchpadApp) {
+    pub(crate) fn open_file(app: &mut ScratchpadApp) {
         Self::handle_open_dialog(app, crate::app::platform_file::OpenFileDialogKind::OpenFile);
     }
 
-    pub fn open_file_here(app: &mut ScratchpadApp) {
+    pub(crate) fn open_file_here(app: &mut ScratchpadApp) {
         Self::handle_open_dialog(
             app,
             crate::app::platform_file::OpenFileDialogKind::OpenFileHere,
         );
     }
 
-    pub fn open_paths_async(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
+    pub(crate) fn open_paths_async(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
         Self::handle_external_paths(app, paths, Self::open_selected_paths_async);
     }
 
-    pub fn open_external_paths(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
+    pub(crate) fn open_external_paths(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
         Self::handle_external_paths(app, paths, Self::open_selected_paths_background_blocking);
     }
 
-    pub fn open_external_paths_async(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
+    pub(crate) fn open_external_paths_async(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
         Self::handle_external_paths(app, paths, Self::open_selected_paths_async);
     }
 
-    pub fn open_external_paths_here(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
+    pub(crate) fn open_external_paths_here(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
         Self::handle_external_paths(
             app,
             paths,
@@ -109,7 +109,7 @@ impl FileController {
         );
     }
 
-    pub fn open_external_paths_here_async(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
+    pub(crate) fn open_external_paths_here_async(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
         Self::handle_external_paths(app, paths, Self::open_selected_paths_here_async);
     }
 
@@ -119,7 +119,7 @@ impl FileController {
         Self::handle_external_paths(app, paths, Self::open_selected_paths_background_blocking);
     }
 
-    pub fn open_external_paths_into_tab(
+    pub(crate) fn open_external_paths_into_tab(
         app: &mut ScratchpadApp,
         target_index: usize,
         paths: Vec<PathBuf>,
@@ -132,7 +132,7 @@ impl FileController {
         );
     }
 
-    pub fn open_external_paths_into_tab_async(
+    pub(crate) fn open_external_paths_into_tab_async(
         app: &mut ScratchpadApp,
         target_index: usize,
         paths: Vec<PathBuf>,

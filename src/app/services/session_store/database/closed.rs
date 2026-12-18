@@ -10,10 +10,10 @@ use turso::params;
 pub(super) const SCHEMA: &str = "CREATE TABLE closed_tabs(sequence INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, closed_at INTEGER NOT NULL, layout_id INTEGER NOT NULL UNIQUE REFERENCES layouts(id)) STRICT;";
 
 pub(in crate::app::services::session_store) struct ClosedRow {
-    pub token: String,
-    pub closed_at: i64,
-    pub layout: super::layouts::LayoutRow,
-    pub tab: SessionTab,
+    pub(crate) token: String,
+    pub(crate) closed_at: i64,
+    pub(crate) layout: super::layouts::LayoutRow,
+    pub(crate) tab: SessionTab,
 }
 
 impl PartialEq for ClosedRow {

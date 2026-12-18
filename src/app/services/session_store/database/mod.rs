@@ -104,9 +104,9 @@ CREATE INDEX document_text_chunk ON document_text(chunk_id);
 CREATE TABLE document_tail(temp_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,start_byte INTEGER NOT NULL CHECK(start_byte>=0),offset INTEGER NOT NULL CHECK(offset>=0),body BLOB NOT NULL,digest BLOB NOT NULL CHECK(length(digest)=32),PRIMARY KEY(temp_id,offset)) STRICT;";
 
 pub(super) struct StoredSession {
-    pub manifest: SessionManifest,
-    pub quarantined: HashSet<String>,
-    pub profile: super::SessionRestoreProfile,
+    pub(crate) manifest: SessionManifest,
+    pub(crate) quarantined: HashSet<String>,
+    pub(crate) profile: super::SessionRestoreProfile,
 }
 #[derive(Default)]
 struct ContentInventory {
@@ -323,7 +323,7 @@ impl Database {
         }
         Ok(values)
     }
-    pub async fn checkpoint(&self) -> io::Result<()> {
+    pub(crate) async fn checkpoint(&self) -> io::Result<()> {
         let mut rows = self
             .conn
             .query("PRAGMA wal_checkpoint(TRUNCATE)", ())

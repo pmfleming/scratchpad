@@ -106,7 +106,7 @@ impl Drop for PrimaryInstance {
 
 impl BrokerInbox {
     #[must_use]
-    pub fn take_pending(&self) -> bool {
+    pub(crate) fn take_pending(&self) -> bool {
         self.pending.swap(false, Ordering::AcqRel)
     }
 

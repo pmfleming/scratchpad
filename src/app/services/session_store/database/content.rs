@@ -41,7 +41,7 @@ pub(super) struct PreparedContent {
     old_blocks: Vec<BlockRow>,
     tail: Option<TailRow>,
     replace_tail: bool,
-    pub checkpoint: Option<TailCheckpoint>,
+    pub(crate) checkpoint: Option<TailCheckpoint>,
     pieces: Vec<(Vec<u8>, blake3::Hash)>,
     old_pieces: Vec<blake3::Hash>,
     bytes: i64,

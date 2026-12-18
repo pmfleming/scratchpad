@@ -16,35 +16,35 @@ pub enum SessionActiveSurface {
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct SessionManifest {
-    pub version: u32,
-    pub tab_count: usize,
-    pub active_tab_index: usize,
-    pub active_surface: SessionActiveSurface,
-    pub tabs: Vec<SessionTab>,
+    pub(crate) version: u32,
+    pub(crate) tab_count: usize,
+    pub(crate) active_tab_index: usize,
+    pub(crate) active_surface: SessionActiveSurface,
+    pub(crate) tabs: Vec<SessionTab>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct SessionTab {
-    pub layout_id: u64,
-    pub buffers: Vec<SessionBuffer>,
-    pub active_view_id: u64,
-    pub views: Vec<SessionView>,
-    pub root_pane: SessionPaneNode,
+    pub(crate) layout_id: u64,
+    pub(crate) buffers: Vec<SessionBuffer>,
+    pub(crate) active_view_id: u64,
+    pub(crate) views: Vec<SessionView>,
+    pub(crate) root_pane: SessionPaneNode,
 }
 
 #[derive(Clone)]
 pub(crate) struct SessionTabShell {
-    pub layout_id: u64,
-    pub active_view_id: u64,
-    pub views: Vec<SessionView>,
-    pub root_pane: SessionPaneNode,
+    pub(crate) layout_id: u64,
+    pub(crate) active_view_id: u64,
+    pub(crate) views: Vec<SessionView>,
+    pub(crate) root_pane: SessionPaneNode,
 }
 
 #[derive(Clone)]
 pub(crate) struct SessionTabParts {
-    pub shell: SessionTabShell,
-    pub buffers: Vec<SessionBuffer>,
-    pub reopened: bool,
+    pub(crate) shell: SessionTabShell,
+    pub(crate) buffers: Vec<SessionBuffer>,
+    pub(crate) reopened: bool,
 }
 
 impl SessionTab {
@@ -107,40 +107,40 @@ impl SessionTabParts {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct SessionBuffer {
-    pub id: u64,
-    pub name: String,
+    pub(crate) id: u64,
+    pub(crate) name: String,
     #[serde(with = "crate::app::path_identity::encoding")]
-    pub path: Option<PathBuf>,
-    pub is_dirty: bool,
-    pub text_is_empty: bool,
-    pub has_recorded_edits: bool,
-    pub is_settings_file: bool,
-    pub show_control_chars: bool,
-    pub markdown: bool,
-    pub right_to_left_reading_order: bool,
-    pub temp_id: String,
-    pub format: TextFormatMetadata,
-    pub line_count: usize,
+    pub(crate) path: Option<PathBuf>,
+    pub(crate) is_dirty: bool,
+    pub(crate) text_is_empty: bool,
+    pub(crate) has_recorded_edits: bool,
+    pub(crate) is_settings_file: bool,
+    pub(crate) show_control_chars: bool,
+    pub(crate) markdown: bool,
+    pub(crate) right_to_left_reading_order: bool,
+    pub(crate) temp_id: String,
+    pub(crate) format: TextFormatMetadata,
+    pub(crate) line_count: usize,
     #[serde(skip)]
-    pub text_metadata: Option<crate::app::domain::buffer::BufferTextMetadata>,
+    pub(crate) text_metadata: Option<crate::app::domain::buffer::BufferTextMetadata>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub disk_modified_millis: Option<u64>,
+    pub(crate) disk_modified_millis: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub disk_len: Option<u64>,
+    pub(crate) disk_len: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub disk_content_digest: Option<String>,
-    pub observed_disk_digest: Option<String>,
-    pub observed_disk_missing: bool,
+    pub(crate) disk_content_digest: Option<String>,
+    pub(crate) observed_disk_digest: Option<String>,
+    pub(crate) observed_disk_missing: bool,
     #[serde(skip)]
-    pub pending_disk_observation: bool,
+    pub(crate) pending_disk_observation: bool,
     // Capture/hydration transport (and explicit recovery export) only. The DB
     // writer drains this into history rows before serializing tab metadata.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub text_history: Vec<PersistedHistoryEntry>,
+    pub(crate) text_history: Vec<PersistedHistoryEntry>,
     #[serde(skip)]
-    pub history_document: Option<crate::app::domain::TextDocument>,
+    pub(crate) history_document: Option<crate::app::domain::TextDocument>,
     #[serde(skip)]
-    pub history_capture: Option<crate::app::domain::buffer::HistorySnapshot>,
+    pub(crate) history_capture: Option<crate::app::domain::buffer::HistorySnapshot>,
 }
 
 #[cfg(test)]
@@ -197,11 +197,11 @@ impl SessionBuffer {
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SessionView {
-    pub id: u64,
-    pub buffer_id: u64,
-    pub selection: Option<crate::app::domain::CursorRange>,
-    pub show_line_numbers: bool,
-    pub zoom_factor: f32,
+    pub(crate) id: u64,
+    pub(crate) buffer_id: u64,
+    pub(crate) selection: Option<crate::app::domain::CursorRange>,
+    pub(crate) show_line_numbers: bool,
+    pub(crate) zoom_factor: f32,
 }
 
 impl From<&crate::app::domain::EditorViewState> for SessionView {
@@ -294,8 +294,8 @@ impl From<SessionSplitAxis> for SplitAxis {
 pub struct RestoredSession {
     pub tabs: Vec<WorkspaceTab>,
     pub active_tab_index: usize,
-    pub active_surface: SessionActiveSurface,
-    pub restore_status: Option<RestoreStatus>,
+    pub(crate) active_surface: SessionActiveSurface,
+    pub(crate) restore_status: Option<RestoreStatus>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -303,8 +303,8 @@ pub struct SessionPersistProfile {
     pub total_ns: u128,
     pub snapshot_capture_ns: u128,
     pub snapshot_write_ns: u128,
-    pub snapshot_bytes_read: u64,
-    pub snapshot_bytes_hashed: u64,
+    pub(crate) snapshot_bytes_read: u64,
+    pub(crate) snapshot_bytes_hashed: u64,
     pub stale_cleanup_ns: u128,
     pub manifest_serialize_ns: u128,
     pub manifest_write_ns: u128,
@@ -321,7 +321,7 @@ pub struct SessionPersistProfile {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SessionRestoreProfile {
-    pub total_ns: u128,
+    pub(crate) total_ns: u128,
     pub manifest_read_parse_ns: u128,
     pub restore_reconstruction_ns: u128,
     pub orphan_validation_ns: u128,
@@ -329,7 +329,7 @@ pub struct SessionRestoreProfile {
     pub content_validation_ns: u128,
     pub history_read_ns: u128,
     pub tab_count: usize,
-    pub buffer_count: usize,
+    pub(crate) buffer_count: usize,
 }
 
 pub struct ProfiledRestoredSession {
@@ -339,8 +339,8 @@ pub struct ProfiledRestoredSession {
 
 #[derive(Clone)]
 pub struct RestoreStatus {
-    pub level: RestoreStatusLevel,
-    pub message: String,
+    pub(crate) level: RestoreStatusLevel,
+    pub(crate) message: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

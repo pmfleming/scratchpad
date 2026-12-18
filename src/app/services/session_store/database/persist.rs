@@ -223,7 +223,7 @@ impl Prepared {
 }
 
 impl Database {
-    pub async fn persist(
+    pub(crate) async fn persist(
         &mut self,
         request: SessionPersistRequest,
         generation: u64,

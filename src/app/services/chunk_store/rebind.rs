@@ -6,7 +6,7 @@ use std::{
     sync::{Arc, atomic::Ordering},
 };
 pub(crate) struct Rebind {
-    pub store: ChunkStoreHandle,
+    pub(crate) store: ChunkStoreHandle,
     copied: HashMap<usize, (Arc<Chunk>, Arc<Chunk>)>,
 }
 impl Rebind {

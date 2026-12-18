@@ -25,7 +25,7 @@ const HISTORY_POSITION_QUERY: &str = "SELECT temp_id,now_id,tip_id,edited_at,edi
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct HistoryFingerprint {
-    pub id: u64,
+    pub(crate) id: u64,
     digest: blake3::Hash,
 }
 fn hash_entry(entry: &PieceHistoryEntry) -> HistoryFingerprint {
@@ -748,9 +748,9 @@ impl PreparedHistoryEntry {
 }
 
 pub(super) struct NewHistory<'a> {
-    pub id: &'a str,
-    pub rows: Option<&'a HistoryRows>,
-    pub entries: &'a [PreparedHistoryEntry],
+    pub(crate) id: &'a str,
+    pub(crate) rows: Option<&'a HistoryRows>,
+    pub(crate) entries: &'a [PreparedHistoryEntry],
 }
 
 impl Database {

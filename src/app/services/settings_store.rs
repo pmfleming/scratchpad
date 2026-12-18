@@ -8,20 +8,23 @@ mod model;
 mod recently_closed;
 mod save_folder;
 mod shortcut_reference;
-pub use recently_closed::RecentlyClosedFile;
-pub use save_folder::SaveFolderMode;
+pub(crate) use recently_closed::RecentlyClosedFile;
+pub(crate) use save_folder::SaveFolderMode;
 
 pub use model::{
-    AppSettings, AppThemeMode, DEFAULT_EDITOR_BACKGROUND_COLOR, DEFAULT_EDITOR_HEADING_COLOR,
+    AppSettings, DEFAULT_WINDOW_INNER_SIZE, FileOpenDisposition, IndentationStyle,
+    MIN_WINDOW_INNER_SIZE, ShortcutSettings, StartupSessionBehavior, TabDisplayMode,
+    TabListPosition, WindowState,
+};
+pub(crate) use model::{
+    AppThemeMode, DEFAULT_EDITOR_BACKGROUND_COLOR, DEFAULT_EDITOR_HEADING_COLOR,
     DEFAULT_EDITOR_TEXT_COLOR, DEFAULT_EDITOR_TEXT_HIGHLIGHT_COLOR,
     DEFAULT_EDITOR_TEXT_HIGHLIGHT_TEXT_COLOR, DEFAULT_TAB_LIST_AUTO_HIDE_DELAY_SECONDS,
-    DEFAULT_WINDOW_INNER_SIZE, DefaultSearchScope, EditorAppearanceSource, FileOpenDisposition,
-    IndentationStyle, LEGACY_EDITOR_TEXT_HIGHLIGHT_TEXT_COLOR, LIGHT_EDITOR_BACKGROUND_COLOR,
-    LIGHT_EDITOR_HEADING_COLOR, LIGHT_EDITOR_TEXT_COLOR, MIN_WINDOW_INNER_SIZE, NewTabPlacement,
-    ReviewThreshold, SearchResultLimit, ShortcutSettings, StartupSessionBehavior, TabDisplayMode,
-    TabListPosition, TabOrderDirection, TabOrderMode, WindowState,
+    DefaultSearchScope, EditorAppearanceSource, LEGACY_EDITOR_TEXT_HIGHLIGHT_TEXT_COLOR,
+    LIGHT_EDITOR_BACKGROUND_COLOR, LIGHT_EDITOR_HEADING_COLOR, LIGHT_EDITOR_TEXT_COLOR,
+    NewTabPlacement, ReviewThreshold, SearchResultLimit, TabOrderDirection, TabOrderMode,
+    color_from_hex, color_to_hex,
 };
-pub(crate) use model::{color_from_hex, color_to_hex};
 
 const SETTINGS_FILE_NAME: &str = "settings.toml";
 
@@ -96,7 +99,7 @@ impl SettingsStore {
     }
 
     #[must_use]
-    pub fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.settings_path
     }
 }

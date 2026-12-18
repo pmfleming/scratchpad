@@ -22,10 +22,10 @@ pub(crate) struct SessionPersistRequest {
 
 #[derive(Clone, Default)]
 pub(crate) struct SessionCaptureAck {
-    pub revisions: Vec<(String, crate::app::domain::buffer::SnapshotRevision)>,
-    pub closed_tokens: Vec<String>,
-    pub activity_sequences: Vec<u64>,
-    pub forgotten: Vec<(String, u64)>,
+    pub(crate) revisions: Vec<(String, crate::app::domain::buffer::SnapshotRevision)>,
+    pub(crate) closed_tokens: Vec<String>,
+    pub(crate) activity_sequences: Vec<u64>,
+    pub(crate) forgotten: Vec<(String, u64)>,
 }
 
 #[derive(Clone)]

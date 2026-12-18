@@ -2,9 +2,9 @@
 use serde::{Deserialize, Serialize};
 const MIB: u64 = 1024 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FailureRamBudget {
-    pub bytes: u64,
-    pub automatic: bool,
+pub(crate) struct FailureRamBudget {
+    pub(crate) bytes: u64,
+    pub(crate) automatic: bool,
 }
 impl Default for FailureRamBudget {
     fn default() -> Self {
@@ -20,7 +20,7 @@ impl FailureRamBudget {
     }
     /// Refresh automatic defaults and clamp overrides when moving between machines.
     #[must_use]
-    pub fn at_startup(self) -> Self {
+    pub(crate) fn at_startup(self) -> Self {
         let total = total_memory();
         if self.automatic {
             Self::for_total(total)
@@ -33,7 +33,7 @@ impl FailureRamBudget {
     }
 }
 #[must_use]
-pub fn total_memory() -> u64 {
+pub(crate) fn total_memory() -> u64 {
     let mut system = sysinfo::System::new();
     system.refresh_memory();
     let bytes = system.total_memory();

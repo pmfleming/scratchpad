@@ -3,15 +3,15 @@ mod rebind;
 pub(crate) use rebind::Rebind;
 mod budget;
 mod cache;
-pub use budget::{FailureRamBudget, total_memory};
+pub(crate) use budget::{FailureRamBudget, total_memory};
 use cache::Cache;
 mod headroom;
-pub use headroom::AdmissionObservation;
+pub(crate) use headroom::AdmissionObservation;
 mod import;
 mod readers;
 mod resident;
 pub(crate) use import::{ImportContext, Utf8Chunks};
-pub use readers::ReadEpoch;
+pub(crate) use readers::ReadEpoch;
 use std::{
     collections::{HashMap, VecDeque},
     io,
@@ -24,7 +24,7 @@ use std::{
 };
 
 /// Minimum healthy bulk threshold; memory headroom can raise it. Typing never waits.
-pub const BULK_PENDING_BYTES: usize = 32 * 1024 * 1024;
+pub(crate) const BULK_PENDING_BYTES: usize = 32 * 1024 * 1024;
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_EPOCH: AtomicU64 = AtomicU64::new(1);
 fn failed(cause: impl std::fmt::Display) -> io::Error {
@@ -33,13 +33,13 @@ fn failed(cause: impl std::fmt::Display) -> io::Error {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 /// Verified immutable body metadata, stored separately from overflow body pages.
-pub struct Metadata {
-    pub digest: [u8; 32],
-    pub byte_len: usize,
-    pub char_len: u64,
-    pub newline_count: u64,
-    pub is_ascii: bool,
-    pub ends_with_lf: bool,
+pub(crate) struct Metadata {
+    pub(crate) digest: [u8; 32],
+    pub(crate) byte_len: usize,
+    pub(crate) char_len: u64,
+    pub(crate) newline_count: u64,
+    pub(crate) is_ascii: bool,
+    pub(crate) ends_with_lf: bool,
 }
 impl Metadata {
     pub(crate) fn measure(text: &str) -> Self {
@@ -55,14 +55,14 @@ impl Metadata {
 }
 #[derive(Clone, Debug)]
 /// A committed row plus its database epoch; row IDs alone are never portable.
-pub struct ChunkReference {
-    pub id: i64,
-    pub metadata: Metadata,
-    pub epoch: Arc<ReadEpoch>,
+pub(crate) struct ChunkReference {
+    pub(crate) id: i64,
+    pub(crate) metadata: Metadata,
+    pub(crate) epoch: Arc<ReadEpoch>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 /// Retryable write failure is distinct from a store requiring explicit reset.
-pub enum Health {
+pub(crate) enum Health {
     Healthy,
     Failing(String),
     Unavailable(String),
@@ -108,7 +108,7 @@ struct Core {
 }
 #[derive(Debug)]
 /// Shared immutable text. Accepted pending bodies remain readable after a write failure.
-pub struct Chunk {
+pub(crate) struct Chunk {
     id: u64,
     owner: u64,
     len: usize,
@@ -187,7 +187,7 @@ impl ChunkStoreHandle {
     }
     #[must_use]
     /// The epoch used to interpret committed row references from this store.
-    pub fn epoch(&self) -> Arc<ReadEpoch> {
+    pub(crate) fn epoch(&self) -> Arc<ReadEpoch> {
         self.0.epoch.clone()
     }
     pub(crate) fn set_waker(&self, wake: Waker) {
@@ -198,7 +198,7 @@ impl ChunkStoreHandle {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(wake);
     }
     /// Read health directly, without entering the database worker's queue.
-    pub fn health(&self) -> Health {
+    pub(crate) fn health(&self) -> Health {
         self.0
             .health
             .lock()
@@ -289,7 +289,7 @@ impl ChunkStoreHandle {
     }
     #[must_use]
     /// RAM held by accepted sealed bodies that have not committed yet.
-    pub fn pending_bytes(&self) -> usize {
+    pub(crate) fn pending_bytes(&self) -> usize {
         self.0.pending_bytes.load(Ordering::Acquire)
     }
 
@@ -340,7 +340,7 @@ impl ChunkStoreHandle {
     }
     /// Last sampled producer budget. Reading this never samples the operating system.
     #[must_use]
-    pub fn admission_observation(&self) -> AdmissionObservation {
+    pub(crate) fn admission_observation(&self) -> AdmissionObservation {
         self.0
             .headroom
             .lock()
@@ -381,7 +381,7 @@ impl ChunkStoreHandle {
         self.apply_scan_limits(limits.0, limits.1);
     }
     /// Explicit diagnostic/eviction override, separate from viewport budgets.
-    pub fn set_scan_limits(&self, aggregate: usize, per_owner: usize) {
+    pub(crate) fn set_scan_limits(&self, aggregate: usize, per_owner: usize) {
         self.0.automatic_scan_cache.store(false, Ordering::Release);
         self.apply_scan_limits(aggregate, per_owner);
     }
@@ -399,7 +399,7 @@ impl ChunkStoreHandle {
     }
     /// (resident bytes, aggregate limit, per-document limit, retained read hits).
     #[must_use]
-    pub fn scan_observation(&self) -> (usize, usize, usize, u64) {
+    pub(crate) fn scan_observation(&self) -> (usize, usize, usize, u64) {
         let cache = self
             .0
             .scan_cache
@@ -430,7 +430,7 @@ impl ChunkStoreHandle {
         Ok(self.seal(body, owner))
     }
     /// Accept an immutable body without hashing or waiting for the writer.
-    pub fn seal(&self, body: Arc<String>, owner: u64) -> Arc<Chunk> {
+    pub(crate) fn seal(&self, body: Arc<String>, owner: u64) -> Arc<Chunk> {
         let chunk = Arc::new(Chunk {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             owner,
@@ -465,7 +465,7 @@ impl ChunkStoreHandle {
         chunk
     }
     /// Bulk callers only; typing/paint must never wait for the writer.
-    pub fn wait_for_capacity(&self) -> io::Result<()> {
+    pub(crate) fn wait_for_capacity(&self) -> io::Result<()> {
         self.wait_for_capacity_while(|| true)
     }
     pub(crate) fn wait_for_capacity_while(&self, active: impl Fn() -> bool) -> io::Result<()> {
@@ -558,7 +558,7 @@ impl ChunkStoreHandle {
         self.0.changed.notify_all();
     }
     /// Reconstruct a lazy handle from metadata without reading its body.
-    pub fn restored(&self, reference: ChunkReference, owner: u64) -> Arc<Chunk> {
+    pub(crate) fn restored(&self, reference: ChunkReference, owner: u64) -> Arc<Chunk> {
         let mut restored = self
             .0
             .restored
@@ -602,7 +602,7 @@ impl ChunkStoreHandle {
     }
     /// Bounded body-batch counts, longest duration, and 50 ms I/O overruns.
     #[must_use]
-    pub fn write_timing(&self) -> (u64, u64, u64) {
+    pub(crate) fn write_timing(&self) -> (u64, u64, u64) {
         (
             self.0.batch_count.load(Ordering::Relaxed),
             self.0.batch_max_ns.load(Ordering::Relaxed),
@@ -674,7 +674,7 @@ impl Chunk {
         chunk
     }
     /// Queue nearby text without waiting; saturated/stale prefetches are expendable.
-    pub fn prefetch(self: &Arc<Self>) {
+    pub(crate) fn prefetch(self: &Arc<Self>) {
         if let Some(core) = self.core.upgrade()
             && !core.bulk_stopped.load(Ordering::Acquire)
         {
@@ -684,12 +684,12 @@ impl Chunk {
     /// Whether this handle represents an empty body.
     #[cfg(test)]
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len == 0
     }
     /// UTF-8 byte length; reading this never faults text into memory.
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.len
     }
     pub(crate) fn pending_body(&self) -> Option<Arc<String>> {
@@ -741,7 +741,7 @@ impl Chunk {
     /// Load verified text through the selected reader. Scans should not retain
     /// bodies in the foreground cache. A separate bounded scan cache can retain
     /// verified committed bodies; returned Arcs remain valid through eviction.
-    pub fn load(&self, background: bool, retain: bool) -> io::Result<Arc<String>> {
+    pub(crate) fn load(&self, background: bool, retain: bool) -> io::Result<Arc<String>> {
         let reference = match self.claim_load(background, retain)? {
             LoadClaim::Ready(body) => return Ok(body),
             LoadClaim::Read(reference) => reference,

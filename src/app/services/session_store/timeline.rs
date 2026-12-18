@@ -8,9 +8,9 @@ pub(crate) const TIMELINE_PAGE_SIZE: usize = 100;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct TimelineCursor {
-    pub sequence: u64,
-    pub document: String,
-    pub node: u64,
+    pub(crate) sequence: u64,
+    pub(crate) document: String,
+    pub(crate) node: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -27,17 +27,17 @@ pub(crate) enum TimelineKind {
 
 #[derive(Clone, Debug)]
 pub(crate) struct TimelineRow {
-    pub cursor: TimelineCursor,
-    pub timestamp: u64,
-    pub name: String,
-    pub path: Option<String>,
-    pub summary: String,
-    pub kind: TimelineKind,
-    pub preview: Option<HistoryPreview>,
+    pub(crate) cursor: TimelineCursor,
+    pub(crate) timestamp: u64,
+    pub(crate) name: String,
+    pub(crate) path: Option<String>,
+    pub(crate) summary: String,
+    pub(crate) kind: TimelineKind,
+    pub(crate) preview: Option<HistoryPreview>,
 }
 
 impl TimelineRow {
-    pub fn id(&self) -> TimelineId {
+    pub(crate) fn id(&self) -> TimelineId {
         match self.kind {
             TimelineKind::Edit(_) => TimelineId::Edit {
                 document: self.cursor.document.clone(),
@@ -46,16 +46,16 @@ impl TimelineRow {
             TimelineKind::Activity(_) => TimelineId::Activity(self.cursor.sequence),
         }
     }
-    pub fn node(&self) -> Option<u64> {
+    pub(crate) fn node(&self) -> Option<u64> {
         matches!(self.kind, TimelineKind::Edit(_)).then_some(self.cursor.node)
     }
-    pub fn label(&self) -> &str {
+    pub(crate) fn label(&self) -> &str {
         self.path.as_deref().unwrap_or(&self.name)
     }
 }
 
 impl super::activity::ActivityEvent {
-    pub fn timeline_row(&self) -> TimelineRow {
+    pub(crate) fn timeline_row(&self) -> TimelineRow {
         TimelineRow {
             cursor: TimelineCursor {
                 sequence: self.sequence,
@@ -73,8 +73,8 @@ impl super::activity::ActivityEvent {
 }
 
 pub(crate) struct TimelinePage {
-    pub rows: Vec<TimelineRow>,
-    pub older: Option<TimelineCursor>,
+    pub(crate) rows: Vec<TimelineRow>,
+    pub(crate) older: Option<TimelineCursor>,
 }
 
 impl SessionStore {

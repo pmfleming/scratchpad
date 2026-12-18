@@ -259,10 +259,10 @@ fn finish_on_disconnect(
     }
 }
 impl DatabaseWorker {
-    pub fn open(root: PathBuf) -> io::Result<Self> {
+    pub(crate) fn open(root: PathBuf) -> io::Result<Self> {
         Self::spawn(root, None)
     }
-    pub fn open_owned(root: PathBuf, ownership: File) -> io::Result<Self> {
+    pub(crate) fn open_owned(root: PathBuf, ownership: File) -> io::Result<Self> {
         Self::spawn(root, Some(ownership))
     }
     fn spawn(root: PathBuf, ownership: Option<File>) -> io::Result<Self> {
@@ -310,7 +310,7 @@ impl DatabaseWorker {
         }));
         Ok(worker)
     }
-    pub fn take_notices(&self) -> Vec<super::super::RestoreStatus> {
+    pub(crate) fn take_notices(&self) -> Vec<super::super::RestoreStatus> {
         std::mem::take(
             &mut *self
                 .0
@@ -319,10 +319,10 @@ impl DatabaseWorker {
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         )
     }
-    pub fn writes_blocked(&self) -> bool {
+    pub(crate) fn writes_blocked(&self) -> bool {
         self.0.blocked.load(Ordering::Acquire)
     }
-    pub fn chunk_store(&self) -> ChunkStoreHandle {
+    pub(crate) fn chunk_store(&self) -> ChunkStoreHandle {
         self.0.chunks.clone()
     }
     pub(super) fn prepare_reset_request(
@@ -348,7 +348,7 @@ impl DatabaseWorker {
         cached.extend(histories);
         Ok(request)
     }
-    pub fn call<T: Send + 'static>(
+    pub(crate) fn call<T: Send + 'static>(
         &self,
         operation: impl FnOnce(&mut Database) -> io::Result<T> + Send + 'static,
     ) -> io::Result<T> {
@@ -373,7 +373,7 @@ impl DatabaseWorker {
             error(cause)
         })?
     }
-    pub fn close_for_replacement(&self) -> io::Result<File> {
+    pub(crate) fn close_for_replacement(&self) -> io::Result<File> {
         let (sender, receiver) = mpsc::sync_channel(1);
         self.0
             .sender

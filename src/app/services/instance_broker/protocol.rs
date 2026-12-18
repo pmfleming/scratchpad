@@ -19,7 +19,7 @@ pub struct LaunchRequest {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum BrokerResponse {
+pub(crate) enum BrokerResponse {
     Accepted,
     Busy,
     Rejected(String),
@@ -36,7 +36,7 @@ impl LaunchRequest {
         })
     }
 
-    pub fn validate_for_existing_primary(&self) -> Result<(), String> {
+    pub(crate) fn validate_for_existing_primary(&self) -> Result<(), String> {
         if !self.options.restore_session && self.options.restore_session_explicit {
             return Err(
                 "/clean cannot be applied while Scratchpad is already running. Close the existing window and try again."

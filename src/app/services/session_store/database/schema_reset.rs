@@ -2,8 +2,8 @@ use std::fmt;
 
 #[derive(Debug)]
 pub(super) struct UnsupportedSchema {
-    pub version: i64,
-    pub application: i64,
+    pub(crate) version: i64,
+    pub(crate) application: i64,
 }
 
 impl fmt::Display for UnsupportedSchema {

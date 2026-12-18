@@ -2,24 +2,27 @@ use super::SessionStore;
 use futures_lite::future::block_on;
 use std::{fs, io, path::Path};
 
-pub use super::database::usage::StoredUsage;
+pub(crate) use super::database::usage::StoredUsage;
 
 #[derive(Clone, Debug, Default)]
-pub struct StorageUsage {
-    pub database: u64,
-    pub journal: u64,
-    pub other: u64,
-    pub settings: u64,
-    pub total_file_bytes: u64,
+pub(crate) struct StorageUsage {
+    pub(crate) database: u64,
+    pub(crate) journal: u64,
+    pub(crate) other: u64,
+    pub(crate) settings: u64,
+    pub(crate) total_file_bytes: u64,
     /// Filesystem allocated bytes on Unix, unavailable elsewhere.
-    pub allocated_bytes: Option<u64>,
-    pub stored: StoredUsage,
-    pub stored_error: Option<String>,
+    pub(crate) allocated_bytes: Option<u64>,
+    pub(crate) stored: StoredUsage,
+    pub(crate) stored_error: Option<String>,
 }
 
 impl SessionStore {
     /// Run off the UI thread. Does not checkpoint or modify the database.
-    pub fn storage_usage_with_settings(&self, settings_root: &Path) -> io::Result<StorageUsage> {
+    pub(crate) fn storage_usage_with_settings(
+        &self,
+        settings_root: &Path,
+    ) -> io::Result<StorageUsage> {
         let result = self
             .worker()
             .and_then(|worker| worker.call(|db| block_on(db.stored_usage())));

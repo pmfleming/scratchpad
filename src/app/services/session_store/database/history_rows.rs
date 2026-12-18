@@ -3,7 +3,7 @@
 use crate::app::domain::TextDocument;
 use crate::app::domain::{PersistedHistoryEntry, buffer::HistorySnapshot};
 use std::io;
-pub(super) struct HistoryRows(pub HistorySnapshot);
+pub(super) struct HistoryRows(pub(crate) HistorySnapshot);
 impl HistoryRows {
     pub(super) fn capture(
         capture: Option<HistorySnapshot>,

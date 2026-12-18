@@ -7,4 +7,4 @@ mod support;
 pub(crate) use open::OpenBatchSummary;
 pub(crate) use save::SaveDialogState;
 
-pub struct FileController;
+pub(crate) struct FileController;

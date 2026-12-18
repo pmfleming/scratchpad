@@ -3,15 +3,15 @@ use std::io;
 
 /// Logical text bytes and estimated typed metadata. Pages/indexes/WAL are separate.
 #[derive(Clone, Debug, Default)]
-pub struct StoredUsage {
-    pub session_metadata: u64,
-    pub undo: u64,
-    pub archive_metadata: u64,
-    pub live_text: u64,
-    pub unreferenced_text: u64,
-    pub reusable_pages: u64,
-    pub archive_referenced_bytes: u64,
-    pub archives: usize,
+pub(crate) struct StoredUsage {
+    pub(crate) session_metadata: u64,
+    pub(crate) undo: u64,
+    pub(crate) archive_metadata: u64,
+    pub(crate) live_text: u64,
+    pub(crate) unreferenced_text: u64,
+    pub(crate) reusable_pages: u64,
+    pub(crate) archive_referenced_bytes: u64,
+    pub(crate) archives: usize,
 }
 
 impl Database {

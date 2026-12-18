@@ -21,7 +21,7 @@ pub enum SearchError {
 
 impl SearchError {
     #[must_use]
-    pub fn message(&self) -> &str {
+    pub(crate) fn message(&self) -> &str {
         match self {
             Self::InvalidRegex(message)
             | Self::UnsupportedRegex(message)
@@ -33,7 +33,7 @@ impl SearchError {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SearchOutcome {
     pub matches: Vec<Range<usize>>,
-    pub error: Option<SearchError>,
+    pub(crate) error: Option<SearchError>,
 }
 
 impl SearchOutcome {
@@ -155,23 +155,23 @@ impl SearchProgram {
     }
 
     #[must_use]
-    pub fn query(&self) -> &str {
+    pub(crate) fn query(&self) -> &str {
         &self.query
     }
 
     #[must_use]
-    pub fn options(&self) -> SearchOptions {
+    pub(crate) fn options(&self) -> SearchOptions {
         self.options
     }
 
     #[must_use]
-    pub fn max_match_chars(&self) -> usize {
+    pub(crate) fn max_match_chars(&self) -> usize {
         self.max_match_chars
     }
 
     /// The range is in bytes within the original context. Assertions and
     /// captures must agree with the exact match that was reviewed.
-    pub fn expand_replacement_at(
+    pub(crate) fn expand_replacement_at(
         &self,
         context: &str,
         range: Range<usize>,
@@ -195,7 +195,7 @@ impl SearchProgram {
 }
 
 #[must_use]
-pub fn find_matches(text: &str, query: &str, options: SearchOptions) -> Vec<Range<usize>> {
+pub(crate) fn find_matches(text: &str, query: &str, options: SearchOptions) -> Vec<Range<usize>> {
     if query.is_empty() {
         return Vec::new();
     }
@@ -204,7 +204,7 @@ pub fn find_matches(text: &str, query: &str, options: SearchOptions) -> Vec<Rang
 }
 
 #[must_use]
-pub fn regex_max_match_chars(query: &str) -> Option<usize> {
+pub(crate) fn regex_max_match_chars(query: &str) -> Option<usize> {
     parse(query).ok()?.properties().maximum_len()
 }
 
@@ -214,7 +214,7 @@ pub fn search_program(text: &str, program: &SearchProgram) -> SearchOutcome {
     search_program_interruptible(text, program, &mut should_continue).unwrap_or_default()
 }
 
-pub fn search_program_interruptible<F>(
+pub(crate) fn search_program_interruptible<F>(
     text: &str,
     program: &SearchProgram,
     should_continue: F,
@@ -268,12 +268,12 @@ fn compile_regex(query: &str, options: SearchOptions) -> Result<regex::Regex, Se
 }
 
 #[must_use]
-pub fn next_match_index(total_matches: usize, current: Option<usize>) -> Option<usize> {
+pub(crate) fn next_match_index(total_matches: usize, current: Option<usize>) -> Option<usize> {
     (total_matches > 0).then(|| current.map_or(0, |index| (index + 1) % total_matches))
 }
 
 #[must_use]
-pub fn previous_match_index(total_matches: usize, current: Option<usize>) -> Option<usize> {
+pub(crate) fn previous_match_index(total_matches: usize, current: Option<usize>) -> Option<usize> {
     (total_matches > 0).then(|| {
         current.map_or(total_matches - 1, |index| {
             index.checked_sub(1).unwrap_or(total_matches - 1)

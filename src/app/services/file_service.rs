@@ -16,12 +16,12 @@ mod tests;
 mod write;
 
 #[derive(Clone, Copy)]
-pub struct EncodingOption {
-    pub canonical_name: &'static str,
-    pub label: &'static str,
+pub(crate) struct EncodingOption {
+    pub(crate) canonical_name: &'static str,
+    pub(crate) label: &'static str,
 }
 
-pub const COMMON_TEXT_ENCODINGS: &[EncodingOption] = &[
+pub(crate) const COMMON_TEXT_ENCODINGS: &[EncodingOption] = &[
     EncodingOption {
         canonical_name: "UTF-8",
         label: "UTF-8",
@@ -84,10 +84,10 @@ pub struct FileVisibleWindow {
     pub text: String,
     pub file_size_bytes: u64,
     pub loaded_bytes: usize,
-    pub encoding_name: String,
-    pub has_bom: bool,
+    pub(crate) encoding_name: String,
+    pub(crate) has_bom: bool,
     #[cfg(test)]
-    pub complete: bool,
+    pub(crate) complete: bool,
 }
 
 impl FileService {
@@ -211,14 +211,17 @@ impl FileService {
         })
     }
 
-    pub fn canonical_encoding_name(encoding_name: &str) -> io::Result<String> {
+    pub(crate) fn canonical_encoding_name(encoding_name: &str) -> io::Result<String> {
         Ok(resolve_encoding(encoding_name)?.name().to_string())
     }
 
     /// Build the metadata-only representation used for large batches before
     /// inactive files are hydrated.
     #[must_use]
-    pub fn build_cold_file_shell(path: &Path, disk_state: Option<DiskFileState>) -> BufferState {
+    pub(crate) fn build_cold_file_shell(
+        path: &Path,
+        disk_state: Option<DiskFileState>,
+    ) -> BufferState {
         let name = path.file_name().map_or_else(
             || path.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
@@ -273,7 +276,7 @@ impl FileService {
         buffer
     }
 
-    pub fn encoding_supports_bom(encoding_name: &str) -> io::Result<bool> {
+    pub(crate) fn encoding_supports_bom(encoding_name: &str) -> io::Result<bool> {
         Ok(!write::bom_bytes(resolve_encoding(encoding_name)?).is_empty())
     }
 
@@ -330,7 +333,7 @@ impl FileService {
         Self::write_file_with_format(path, content, &format)
     }
 
-    pub fn rename_path(from: &Path, to: &Path) -> io::Result<()> {
+    pub(crate) fn rename_path(from: &Path, to: &Path) -> io::Result<()> {
         std::fs::rename(from, to).inspect_err(|error| {
             diagnostics::record_io_error_with_details(
                 "rename_path",

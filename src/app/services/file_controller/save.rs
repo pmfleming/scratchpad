@@ -43,12 +43,12 @@ struct ActiveBufferPath {
 }
 
 impl FileController {
-    pub fn save_file(app: &mut ScratchpadApp) {
+    pub(crate) fn save_file(app: &mut ScratchpadApp) {
         let index = app.tab_manager.active_tab_index;
         let _ = Self::save_file_at(app, index);
     }
 
-    pub fn save_file_at(app: &mut ScratchpadApp, index: usize) -> bool {
+    pub(crate) fn save_file_at(app: &mut ScratchpadApp, index: usize) -> bool {
         if app.tab_manager.tabs.as_slice().is_empty()
             || index >= app.tab_manager.tabs.as_slice().len()
         {
@@ -67,13 +67,13 @@ impl FileController {
         }
     }
 
-    pub fn save_file_as(app: &mut ScratchpadApp) {
+    pub(crate) fn save_file_as(app: &mut ScratchpadApp) {
         let index = app.tab_manager.active_tab_index;
         let _ = Self::save_file_as_at(app, index);
     }
 
     /// Saves with `encoding_name`; `bom` overrides the byte order mark when the encoding has one.
-    pub fn save_file_with_encoding_at(
+    pub(crate) fn save_file_with_encoding_at(
         app: &mut ScratchpadApp,
         index: usize,
         encoding_name: &str,
@@ -116,7 +116,7 @@ impl FileController {
         }
     }
 
-    pub fn save_file_as_at(app: &mut ScratchpadApp, index: usize) -> bool {
+    pub(crate) fn save_file_as_at(app: &mut ScratchpadApp, index: usize) -> bool {
         if app.tab_manager.tabs.as_slice().is_empty()
             || index >= app.tab_manager.tabs.as_slice().len()
         {

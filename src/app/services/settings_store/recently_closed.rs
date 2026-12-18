@@ -3,11 +3,11 @@ use std::path::PathBuf;
 
 /// File-only fallback for a closed tab. Older settings stored just the path.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
-pub struct RecentlyClosedFile {
+pub(crate) struct RecentlyClosedFile {
     #[serde(with = "crate::app::path_identity::encoding::required")]
-    pub path: PathBuf,
+    pub(crate) path: PathBuf,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub closed_at_unix_seconds: Option<i64>,
+    pub(crate) closed_at_unix_seconds: Option<i64>,
 }
 
 impl<'de> Deserialize<'de> for RecentlyClosedFile {

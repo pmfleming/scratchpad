@@ -34,16 +34,16 @@ impl ActivityKind {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ActivityEvent {
-    pub sequence: u64,
-    pub timestamp: u64,
-    pub kind: ActivityKind,
-    pub document: String,
-    pub name: String,
-    pub path: Option<String>,
+    pub(crate) sequence: u64,
+    pub(crate) timestamp: u64,
+    pub(crate) kind: ActivityKind,
+    pub(crate) document: String,
+    pub(crate) name: String,
+    pub(crate) path: Option<String>,
 }
 
 impl ActivityEvent {
-    pub fn new(kind: ActivityKind, buffer: &BufferState) -> Self {
+    pub(crate) fn new(kind: ActivityKind, buffer: &BufferState) -> Self {
         Self {
             sequence: crate::app::domain::buffer::next_text_history_global_seq(),
             timestamp: std::time::SystemTime::now()

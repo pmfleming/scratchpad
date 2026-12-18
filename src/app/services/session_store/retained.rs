@@ -4,20 +4,20 @@ use std::io;
 
 #[derive(Clone, Debug)]
 pub(crate) struct RecentHistoryFile {
-    pub temp_id: String,
-    pub label: String,
-    pub edited_at: u64,
-    pub edit_seq: u64,
-    pub has_history: bool,
+    pub(crate) temp_id: String,
+    pub(crate) label: String,
+    pub(crate) edited_at: u64,
+    pub(crate) edit_seq: u64,
+    pub(crate) has_history: bool,
 }
 
 #[derive(Clone, Debug)]
-pub struct ClosedTabInfo {
-    pub token: String,
-    pub closed_at_unix_seconds: i64,
-    pub name: String,
-    pub paths: Vec<std::path::PathBuf>,
-    pub has_unsaved_changes: bool,
+pub(crate) struct ClosedTabInfo {
+    pub(crate) token: String,
+    pub(crate) closed_at_unix_seconds: i64,
+    pub(crate) name: String,
+    pub(crate) paths: Vec<std::path::PathBuf>,
+    pub(crate) has_unsaved_changes: bool,
 }
 
 impl SessionStore {
@@ -25,7 +25,7 @@ impl SessionStore {
         self.worker()?
             .call(|db| block_on(db.recent_history_files()))
     }
-    pub fn closed_tabs(&self) -> io::Result<Vec<ClosedTabInfo>> {
+    pub(crate) fn closed_tabs(&self) -> io::Result<Vec<ClosedTabInfo>> {
         self.worker()?.call(|db| {
             block_on(async {
                 db.closed_rows()
@@ -61,7 +61,7 @@ impl SessionStore {
 
     /// Non-destructive read. The archive is consumed only when a subsequent
     /// successful session save includes its reopened buffers as live tabs.
-    pub fn restore_closed_tab(&self, token: &str) -> io::Result<WorkspaceTab> {
+    pub(crate) fn restore_closed_tab(&self, token: &str) -> io::Result<WorkspaceTab> {
         let token = token.to_owned();
         let tab = self
             .worker()?

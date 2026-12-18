@@ -129,8 +129,8 @@ struct Readers {
     background: Arc<Reader>,
 }
 /// An epoch can be closed for Windows replacement, then reopened against its backup.
-pub struct ReadEpoch {
-    pub id: u64,
+pub(crate) struct ReadEpoch {
+    pub(crate) id: u64,
     reads: std::sync::atomic::AtomicU64,
     readers: Mutex<Option<Readers>>,
     path: Mutex<Option<std::path::PathBuf>>,
@@ -144,7 +144,7 @@ impl std::fmt::Debug for ReadEpoch {
 }
 impl ReadEpoch {
     /// Number of body-read requests; metadata reconstruction does not increment it.
-    pub fn read_count(&self) -> u64 {
+    pub(crate) fn read_count(&self) -> u64 {
         self.reads.load(std::sync::atomic::Ordering::Relaxed)
     }
     /// Linux foreground reader I/O only. Profiling calls this outside the timed read;

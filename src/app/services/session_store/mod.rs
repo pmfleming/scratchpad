@@ -12,7 +12,7 @@ mod recovery_export;
 mod restore;
 pub(crate) mod timeline;
 mod usage;
-pub use usage::StorageUsage;
+pub(crate) use usage::StorageUsage;
 mod validation;
 
 use crate::app::diagnostics;
@@ -31,7 +31,7 @@ pub(crate) use capture::{
     CapturedClosedTab, SessionCaptureAck, SessionPersistRequest, cold_tab_from_workspace_tab,
 };
 pub use database::SessionMaintenanceFixture;
-pub use retained::ClosedTabInfo;
+pub(crate) use retained::ClosedTabInfo;
 mod reopen;
 mod retained;
 pub(crate) use model::SessionTabParts as ColdSessionTab;

@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
-pub const USER_MANUAL_FILE_NAME: &str = "user-manual.md";
+pub(crate) const USER_MANUAL_FILE_NAME: &str = "user-manual.md";
 
-pub fn resolve_user_manual_path() -> PathBuf {
+pub(crate) fn resolve_user_manual_path() -> PathBuf {
     manual_path_candidates()
         .into_iter()
         .find(|path| path.is_file())

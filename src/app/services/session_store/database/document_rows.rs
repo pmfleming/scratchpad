@@ -40,39 +40,39 @@ pub(super) const COLUMNS: &str = "id,buffer_id,name,path,path_key,search_text,is
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct DocumentRow {
-    pub id: String,
-    pub buffer_id: u64,
-    pub name: String,
-    pub path: Option<String>,
-    pub path_key: Option<String>,
-    pub search_text: String,
-    pub is_dirty: bool,
-    pub text_is_empty: bool,
-    pub has_recorded_edits: bool,
-    pub is_settings_file: bool,
-    pub show_control_chars: bool,
-    pub right_to_left: bool,
-    pub encoding_name: String,
-    pub has_bom: bool,
-    pub encoding_source: String,
-    pub line_endings: String,
-    pub preferred_line_ending: String,
-    pub lf_count: u64,
-    pub crlf_count: u64,
-    pub cr_count: u64,
-    pub is_ascii_subset: bool,
-    pub has_decoding_warnings: bool,
-    pub line_count: u64,
-    pub disk_modified_millis: Option<u64>,
-    pub disk_len: Option<u64>,
-    pub disk_content_digest: Option<String>,
-    pub observed_digest: Option<String>,
-    pub observed_missing: bool,
-    pub analysis: BufferTextMetadata,
-    pub markdown: bool,
+    pub(crate) id: String,
+    pub(crate) buffer_id: u64,
+    pub(crate) name: String,
+    pub(crate) path: Option<String>,
+    pub(crate) path_key: Option<String>,
+    pub(crate) search_text: String,
+    pub(crate) is_dirty: bool,
+    pub(crate) text_is_empty: bool,
+    pub(crate) has_recorded_edits: bool,
+    pub(crate) is_settings_file: bool,
+    pub(crate) show_control_chars: bool,
+    pub(crate) right_to_left: bool,
+    pub(crate) encoding_name: String,
+    pub(crate) has_bom: bool,
+    pub(crate) encoding_source: String,
+    pub(crate) line_endings: String,
+    pub(crate) preferred_line_ending: String,
+    pub(crate) lf_count: u64,
+    pub(crate) crlf_count: u64,
+    pub(crate) cr_count: u64,
+    pub(crate) is_ascii_subset: bool,
+    pub(crate) has_decoding_warnings: bool,
+    pub(crate) line_count: u64,
+    pub(crate) disk_modified_millis: Option<u64>,
+    pub(crate) disk_len: Option<u64>,
+    pub(crate) disk_content_digest: Option<String>,
+    pub(crate) observed_digest: Option<String>,
+    pub(crate) observed_missing: bool,
+    pub(crate) analysis: BufferTextMetadata,
+    pub(crate) markdown: bool,
 }
 impl DocumentRow {
-    pub fn capture(b: &SessionBuffer) -> io::Result<Self> {
+    pub(crate) fn capture(b: &SessionBuffer) -> io::Result<Self> {
         Ok(Self {
             id: b.temp_id.clone(),
             buffer_id: b.id,
@@ -128,7 +128,7 @@ impl DocumentRow {
     }
     /// Reads the `COLUMNS` in order; the analysis group (28-33) also reads
     /// `line_count` (22) and `preferred_line_ending` (16).
-    pub fn read(row: &turso::Row) -> io::Result<Self> {
+    pub(crate) fn read(row: &turso::Row) -> io::Result<Self> {
         let mut c = CheckedRow::new(row);
         let value = Self {
             id: c.get(0),
@@ -164,7 +164,7 @@ impl DocumentRow {
         };
         c.finish(value)
     }
-    pub fn into_buffer(self) -> io::Result<SessionBuffer> {
+    pub(crate) fn into_buffer(self) -> io::Result<SessionBuffer> {
         Ok(SessionBuffer {
             id: self.buffer_id,
             temp_id: self.id,

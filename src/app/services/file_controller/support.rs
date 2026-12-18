@@ -24,8 +24,8 @@ pub(in crate::app::services::file_controller) enum OpenPathDecision<T> {
 }
 
 pub(in crate::app::services::file_controller) struct PreparedOpenBatch<T> {
-    pub pending_paths: Vec<PathBuf>,
-    pub resolved: Vec<T>,
+    pub(crate) pending_paths: Vec<PathBuf>,
+    pub(crate) resolved: Vec<T>,
 }
 
 impl LoadedFile {

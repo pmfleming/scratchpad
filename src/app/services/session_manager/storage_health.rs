@@ -20,13 +20,13 @@ pub(crate) struct StorageStatus {
     last_fault: u64,
     refusal: Option<Refusal>,
     new_refusal: bool,
-    pub warning: Option<StorageWarning>,
+    pub(crate) warning: Option<StorageWarning>,
 }
 pub(crate) struct StorageWarning {
-    pub message: String,
-    pub detail: String,
-    pub red: bool,
-    pub unavailable: bool,
+    pub(crate) message: String,
+    pub(crate) detail: String,
+    pub(crate) red: bool,
+    pub(crate) unavailable: bool,
 }
 
 fn health_kind(health: &Health) -> u8 {

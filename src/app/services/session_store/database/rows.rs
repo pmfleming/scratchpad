@@ -7,16 +7,16 @@ use std::{collections::HashMap, io};
 pub(super) struct MetadataRow<'a>(pub(super) &'a turso::Row);
 
 impl MetadataRow<'_> {
-    pub fn get<T: turso::core::types::FromValue>(&self, index: usize) -> io::Result<T> {
+    pub(crate) fn get<T: turso::core::types::FromValue>(&self, index: usize) -> io::Result<T> {
         self.0.get(index).map_err(error)
     }
-    pub fn unsigned(&self, index: usize) -> io::Result<u64> {
+    pub(crate) fn unsigned(&self, index: usize) -> io::Result<u64> {
         unsigned(self.0.get(index).map_err(error)?)
     }
-    pub fn index(&self, index: usize) -> io::Result<usize> {
+    pub(crate) fn index(&self, index: usize) -> io::Result<usize> {
         usize::try_from(self.0.get::<i64>(index).map_err(error)?).map_err(invalid)
     }
-    pub fn boolean(&self, index: usize) -> io::Result<bool> {
+    pub(crate) fn boolean(&self, index: usize) -> io::Result<bool> {
         boolean(self.0.get(index).map_err(error)?)
     }
     fn optional<T>(
@@ -30,13 +30,13 @@ impl MetadataRow<'_> {
             .map(convert)
             .transpose()
     }
-    pub fn optional_index(&self, index: usize) -> io::Result<Option<usize>> {
+    pub(crate) fn optional_index(&self, index: usize) -> io::Result<Option<usize>> {
         self.optional(index, |value| usize::try_from(value).map_err(invalid))
     }
-    pub fn optional_boolean(&self, index: usize) -> io::Result<Option<bool>> {
+    pub(crate) fn optional_boolean(&self, index: usize) -> io::Result<Option<bool>> {
         self.optional(index, boolean)
     }
-    pub fn optional_unsigned(&self, index: usize) -> io::Result<Option<u64>> {
+    pub(crate) fn optional_unsigned(&self, index: usize) -> io::Result<Option<u64>> {
         self.optional(index, unsigned)
     }
 }
@@ -51,14 +51,17 @@ pub(super) struct CheckedRow<'a> {
 }
 
 impl<'a> CheckedRow<'a> {
-    pub fn new(row: &'a turso::Row) -> Self {
+    pub(crate) fn new(row: &'a turso::Row) -> Self {
         Self {
             row: MetadataRow(row),
             failure: None,
         }
     }
     /// Decodes one value unless an earlier read failed.
-    pub fn read<T: Default>(&mut self, decode: impl FnOnce(MetadataRow<'a>) -> io::Result<T>) -> T {
+    pub(crate) fn read<T: Default>(
+        &mut self,
+        decode: impl FnOnce(MetadataRow<'a>) -> io::Result<T>,
+    ) -> T {
         if self.failure.is_some() {
             return T::default();
         }
@@ -67,26 +70,26 @@ impl<'a> CheckedRow<'a> {
             T::default()
         })
     }
-    pub fn get<T: turso::core::types::FromValue + Default>(&mut self, index: usize) -> T {
+    pub(crate) fn get<T: turso::core::types::FromValue + Default>(&mut self, index: usize) -> T {
         self.read(|row| row.get(index))
     }
-    pub fn unsigned(&mut self, index: usize) -> u64 {
+    pub(crate) fn unsigned(&mut self, index: usize) -> u64 {
         self.read(|row| row.unsigned(index))
     }
-    pub fn index(&mut self, index: usize) -> usize {
+    pub(crate) fn index(&mut self, index: usize) -> usize {
         self.read(|row| row.index(index))
     }
-    pub fn boolean(&mut self, index: usize) -> bool {
+    pub(crate) fn boolean(&mut self, index: usize) -> bool {
         self.read(|row| row.boolean(index))
     }
-    pub fn optional_unsigned(&mut self, index: usize) -> Option<u64> {
+    pub(crate) fn optional_unsigned(&mut self, index: usize) -> Option<u64> {
         self.read(|row| row.optional_unsigned(index))
     }
-    pub fn optional_index(&mut self, index: usize) -> Option<usize> {
+    pub(crate) fn optional_index(&mut self, index: usize) -> Option<usize> {
         self.read(|row| row.optional_index(index))
     }
     /// The decoded value, or the first error.
-    pub fn finish<T>(self, value: T) -> io::Result<T> {
+    pub(crate) fn finish<T>(self, value: T) -> io::Result<T> {
         match self.failure {
             Some(cause) => Err(cause),
             None => Ok(value),

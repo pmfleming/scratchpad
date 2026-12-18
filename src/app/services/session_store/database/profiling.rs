@@ -433,7 +433,7 @@ impl SessionStore {
 
     /// Production probe boundary: hold one writer job while measuring UI frames.
     /// This injects a scheduling stall, not a claim about physical device latency.
-    pub fn profile_pause_writer(
+    pub(crate) fn profile_pause_writer(
         &self,
         duration: std::time::Duration,
     ) -> io::Result<std::thread::JoinHandle<io::Result<()>>> {
@@ -458,7 +458,7 @@ impl SessionStore {
 impl super::super::SessionStore {
     /// Production writer stress fixture. Retained handles protect live-only rows
     /// without a giant RAM text or an unrelated manifest in the measured editor.
-    pub fn profile_seed_text(
+    pub(crate) fn profile_seed_text(
         &self,
         bytes: usize,
         seed: u64,

@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 const MAX_PENDING: usize = 256 * 1024 * 1024;
 #[derive(Clone, Copy)]
 pub(super) struct MemorySample {
-    pub available: u64,
-    pub pressure: bool,
+    pub(crate) available: u64,
+    pub(crate) pressure: bool,
 }
 impl MemorySample {
     fn read() -> Self {
@@ -93,11 +93,11 @@ impl Headroom {
     }
 }
 #[derive(Clone, Copy, Serialize)]
-pub struct AdmissionObservation {
-    pub pending_flow_threshold_bytes: usize,
-    pub policy_available_memory_bytes: u64,
-    pub policy_failure_limit_bytes: usize,
-    pub policy_memory_pressure: bool,
+pub(crate) struct AdmissionObservation {
+    pub(crate) pending_flow_threshold_bytes: usize,
+    pub(crate) policy_available_memory_bytes: u64,
+    pub(crate) policy_failure_limit_bytes: usize,
+    pub(crate) policy_memory_pressure: bool,
 }
 
 #[cfg(test)]

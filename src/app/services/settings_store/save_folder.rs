@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum SaveFolderMode {
+pub(crate) enum SaveFolderMode {
     /// The folder of the last Save As, else the save folder.
     #[default]
     LastUsed,
@@ -19,7 +19,7 @@ impl WorkspaceSettings {
     /// to the OS Documents folder (which `save_folder: None` stands for).
     /// A document that already has a file starts in that file's folder.
     #[must_use]
-    pub fn save_dialog_folders(&self, document_folder: Option<&Path>) -> Vec<PathBuf> {
+    pub(crate) fn save_dialog_folders(&self, document_folder: Option<&Path>) -> Vec<PathBuf> {
         let last_used = match self.save_folder_mode {
             SaveFolderMode::LastUsed => self.last_save_folder.as_deref(),
             SaveFolderMode::SaveFolder => None,

@@ -7,9 +7,9 @@ use std::{
 };
 
 pub(crate) struct ObservedFile {
-    pub content: FileContent,
-    pub state: DiskFileState,
-    pub digest: String,
+    pub(crate) content: FileContent,
+    pub(crate) state: DiskFileState,
+    pub(crate) digest: String,
 }
 
 impl FileService {

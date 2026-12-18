@@ -11,22 +11,22 @@ pub(crate) const RECOVERY_LIMIT: usize = 32 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
 pub(crate) struct RecoveryItem {
-    pub id: String,
-    pub name: String,
-    pub path: Option<PathBuf>,
-    pub reason: String,
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) path: Option<PathBuf>,
+    pub(crate) reason: String,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct RecoveryPreview {
-    pub item: RecoveryItem,
-    pub text: String,
-    pub gaps: usize,
-    pub truncated: bool,
+    pub(crate) item: RecoveryItem,
+    pub(crate) text: String,
+    pub(crate) gaps: usize,
+    pub(crate) truncated: bool,
 }
 
 impl RecoveryPreview {
-    pub fn editable_copy(&self) -> WorkspaceTab {
+    pub(crate) fn editable_copy(&self) -> WorkspaceTab {
         let mut buffer = BufferState::new(
             format!("{} (recovered)", self.item.name),
             self.text.clone(),
@@ -37,11 +37,11 @@ impl RecoveryPreview {
     }
 
     /// Exclusive creation also prevents overwriting a symlink or hard link to the original.
-    pub fn save_copy(&self, path: &Path) -> io::Result<()> {
+    pub(crate) fn save_copy(&self, path: &Path) -> io::Result<()> {
         super::recovery_export::write_new(path, |file| file.write_all(self.text.as_bytes()))
     }
 
-    pub fn disk_text(&self) -> io::Result<String> {
+    pub(crate) fn disk_text(&self) -> io::Result<String> {
         let path = self
             .item
             .path
