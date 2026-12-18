@@ -109,3 +109,9 @@ opt-level = 3
 
 [profile.dev.package.epaint]
 opt-level = 3
+
+# The session database engine: every app test opens a real on-disk store,
+# and unoptimised the engine was about a tenth of all test CPU time. Its
+# settings (pragmas, durability) are the production ones either way.
+[profile.dev.package.turso_core]
+opt-level = 3
