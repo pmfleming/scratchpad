@@ -77,7 +77,9 @@ fn an_untitled_file_offers_save_with_a_picker() {
     app.tab_manager.tabs.as_mut_slice()[0] = WorkspaceTab::new(buffer);
     workspace::set_pending_action(&mut app, Some(PendingAction::CloseTab(0)));
     let harness = harness(app);
-    harness.get_by_label("Save…");
+    assert!(harness.query_by_label("Save…").is_some());
+    let pending = workspace::pending_action(harness.state());
+    assert_eq!(pending, Some(PendingAction::CloseTab(0)));
 }
 
 #[test]

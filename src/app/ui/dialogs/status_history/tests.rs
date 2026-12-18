@@ -140,7 +140,8 @@ fn reopening_marks_only_later_messages_as_new() {
         .set_info_status_in_domain(StatusDomain::File, "Saved again.");
     state.dialogs.status_history.open();
     harness.run_steps(3);
-    harness.get_by_label("4 messages · 1 new");
+    assert!(harness.query_by_label("4 messages · 1 new").is_some());
+    assert_eq!(harness.state().state.status.history.len(), 4);
 }
 
 #[test]

@@ -52,8 +52,9 @@ fn stop_terminates_idle_and_active_watchers() {
             .send(WatchCommand::SetDirectories(directories))
             .unwrap();
         commands.send(WatchCommand::Stop).unwrap();
-        completion.recv_timeout(Duration::from_secs(5)).unwrap();
-        worker.join().unwrap();
+        let stopped = completion.recv_timeout(Duration::from_secs(5));
+        assert!(stopped.is_ok(), "the watcher did not stop");
+        assert!(worker.join().is_ok(), "the watcher panicked");
     }
 }
 
