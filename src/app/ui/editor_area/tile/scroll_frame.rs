@@ -64,25 +64,11 @@ pub(super) fn publish_scroll_manager_metrics(
     row_height: f32,
     content_size: egui::Vec2,
 ) {
-    let visible_rows = if row_height > 0.0 {
-        (viewport_rect.height() / row_height).ceil().max(1.0) as u32
-    } else {
-        1
-    };
     view.scroll.set_metrics(scrolling::ViewportMetrics {
         viewport_rect,
         row_height,
-        column_width: row_height * 0.5,
-        visible_rows,
-        visible_columns: 0,
     });
-    let display_rows = if row_height > 0.0 {
-        (content_size.y / row_height).ceil().max(0.0) as u32
-    } else {
-        0
-    };
     view.scroll.set_extent(scrolling::ContentExtent {
-        display_rows,
         height: content_size.y,
         max_line_width: content_size.x,
     });

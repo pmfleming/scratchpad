@@ -9,12 +9,8 @@ fn manager() -> ScrollManager {
     manager.set_metrics(ViewportMetrics {
         viewport_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 100.0)),
         row_height: 10.0,
-        column_width: 5.0,
-        visible_rows: 10,
-        visible_columns: 20,
     });
     manager.set_extent(ContentExtent {
-        display_rows: 100,
         height: 1000.0,
         max_line_width: 500.0,
     });

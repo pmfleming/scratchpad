@@ -25,7 +25,6 @@ const WHEEL_ACCELERATION_CONFIG: ScrollAccelerationConfig = ScrollAccelerationCo
 #[derive(Clone, Copy)]
 pub struct ScrollAreaOutput<R> {
     pub inner: R,
-    pub id: Id,
     pub state: ScrollState,
     /// The viewport rect on screen (excluding scrollbar gutters).
     pub inner_rect: Rect,
@@ -217,7 +216,6 @@ impl ScrollArea {
 
         ScrollAreaOutput {
             inner: inner_value,
-            id: self.id,
             state,
             inner_rect,
             content_size,
