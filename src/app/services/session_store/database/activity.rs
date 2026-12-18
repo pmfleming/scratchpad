@@ -25,11 +25,7 @@ impl Database {
         let mut insert=self.conn.prepare_cached("INSERT INTO activity(global_seq,observed_at,kind,document_id,name,path,search_text) VALUES(?,?,?,?,?,?,?) ON CONFLICT(global_seq) DO NOTHING").await.map_err(error)?;
         let mut operation = self.conn.prepare_cached("INSERT INTO replace_operations(global_seq,observed_at,payload,document_id,name,path,search_text) VALUES(?,?,?,?,?,?,?) ON CONFLICT(global_seq) DO NOTHING").await.map_err(error)?;
         for event in events {
-            let sequence = i64::try_from(event.sequence).map_err(invalid)?;
-            let timestamp = i64::try_from(event.timestamp).map_err(invalid)?;
-            if sequence <= 0 {
-                return Err(invalid("activity sequences must be positive"));
-            }
+            let values = event_values(event)?;
             let statement = if matches!(
                 event.kind,
                 crate::app::services::session_store::activity::ActivityKind::ReplaceAll { .. }
@@ -38,24 +34,32 @@ impl Database {
             } else {
                 &mut insert
             };
-            statement
-                .execute(params![
-                    sequence,
-                    timestamp,
-                    event.kind.storage_key().map_err(invalid)?,
-                    event.document.as_str(),
-                    event.name.as_str(),
-                    event.path.clone(),
-                    format!(
-                        "{}\n{}",
-                        event.name,
-                        event.path.as_deref().unwrap_or_default()
-                    )
-                    .to_lowercase()
-                ])
-                .await
-                .map_err(error)?;
+            statement.execute(values).await.map_err(error)?;
         }
         Ok(())
     }
+}
+
+/// An event's row values: positive sequence, timestamp, kind, document, name,
+/// path and lowercase search text.
+fn event_values(event: &ActivityEvent) -> io::Result<[Result<turso::Value, turso::Error>; 7]> {
+    let sequence = i64::try_from(event.sequence).map_err(invalid)?;
+    let timestamp = i64::try_from(event.timestamp).map_err(invalid)?;
+    if sequence <= 0 {
+        return Err(invalid("activity sequences must be positive"));
+    }
+    Ok(params![
+        sequence,
+        timestamp,
+        event.kind.storage_key().map_err(invalid)?,
+        event.document.as_str(),
+        event.name.as_str(),
+        event.path.clone(),
+        format!(
+            "{}\n{}",
+            event.name,
+            event.path.as_deref().unwrap_or_default()
+        )
+        .to_lowercase()
+    ])
 }

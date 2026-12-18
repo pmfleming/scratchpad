@@ -18,16 +18,13 @@ impl Database {
         );
         let candidates = self.query_collect(
             "SELECT id,path,EXISTS(SELECT 1 FROM document_pieces p WHERE p.id=documents.id AND p.part=0) FROM documents WHERE path IS NOT NULL AND id<>? AND id NOT IN (SELECT id FROM quarantine)",
-            [id], |row| Ok((row.get::<String>(0).map_err(error)?, row.get::<String>(1).map_err(error)?, row.get::<i64>(2).map_err(error)? != 0))
+            [id], read_path_holder,
         ).await?;
         let mut document_pieces = Vec::new();
         for (previous, path, has_content) in candidates {
-            let previous_key = crate::app::CanonicalPathKey::from_path(
-                &crate::app::path_identity::encoding::decode(&path)?,
-            );
             // Saving a pathname can replace its inode. Other hard-link names
             // still own their old file and must retain their association.
-            if previous_key.compare(&target) != crate::app::PathMatch::SameLocation {
+            if !same_location(&path, &target)? {
                 continue;
             }
             self.execute_cached("UPDATE documents SET path=NULL,path_key=NULL,name=name||' (recovered)',search_text=lower(name||' (recovered)'),is_dirty=1,disk_content_digest=NULL,observed_digest=NULL,observed_missing=0,disk_len=NULL,disk_modified_millis=NULL WHERE id=?", [previous.as_str()]).await?;
@@ -35,7 +32,12 @@ impl Database {
                 document_pieces.push(previous);
             }
         }
-        for previous in &document_pieces {
+        self.write_empty_contents(&document_pieces).await?;
+        Ok(document_pieces)
+    }
+    /// Gives released documents without stored text an empty one.
+    async fn write_empty_contents(&self, ids: &[String]) -> io::Result<()> {
+        for previous in ids {
             let snapshot = crate::app::domain::TextDocument::new(String::new()).snapshot();
             self.write_content(
                 previous,
@@ -45,7 +47,7 @@ impl Database {
             )
             .await?;
         }
-        Ok(document_pieces)
+        Ok(())
     }
     pub(in crate::app::services::session_store) async fn load_retained_document(
         &mut self,
@@ -100,6 +102,23 @@ impl Database {
     pub(super) async fn read_document(&self, id: &str) -> io::Result<SessionBuffer> {
         self.read_document_row(id).await?.into_buffer()
     }
+}
+
+/// Another document holding a path: `(id, encoded path, has stored text)`.
+fn read_path_holder(row: &turso::Row) -> io::Result<(String, String, bool)> {
+    Ok((
+        row.get::<String>(0).map_err(error)?,
+        row.get::<String>(1).map_err(error)?,
+        row.get::<i64>(2).map_err(error)? != 0,
+    ))
+}
+
+/// Whether an encoded stored path names the same file as `target`.
+fn same_location(path: &str, target: &crate::app::CanonicalPathKey) -> io::Result<bool> {
+    let previous_key = crate::app::CanonicalPathKey::from_path(
+        &crate::app::path_identity::encoding::decode(path)?,
+    );
+    Ok(previous_key.compare(target) == crate::app::PathMatch::SameLocation)
 }
 
 fn single_tab(buffer: SessionBuffer) -> SessionTab {
