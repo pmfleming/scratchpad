@@ -627,7 +627,7 @@ impl PasteRun {
 
     /// Under I/O stress, scrolls every eighth frame once the paste is prepared.
     fn queue_scroll(&mut self, prepared: bool) {
-        if self.io_stress && prepared && self.durations.len() % 8 == 0 {
+        if self.io_stress && prepared && self.durations.len().is_multiple_of(8) {
             self.events.push(scroll_event());
         }
     }
