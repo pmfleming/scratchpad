@@ -2,6 +2,7 @@
 //! right-click in a grid cell offers it and its commands edit the table;
 //! with Markdown off, or outside a table, the menu is exactly as before and
 //! Markdown off does no Markdown work.
+use crate::app::app_state::test_support::buffer as active;
 use crate::app::app_state::{
     ScratchpadApp,
     test_support::{app_ui_harness, test_app},
@@ -176,14 +177,7 @@ fn a_large_menu_insert_in_a_cell_is_queued_as_cell_text() {
         )
     );
     let started = std::time::Instant::now();
-    while harness
-        .state()
-        .tab_manager
-        .active_tab()
-        .unwrap()
-        .active_buffer()
-        .is_preparing_text()
-    {
+    while active(harness.state()).is_preparing_text() {
         assert!(started.elapsed().as_secs() < 20, "the insert was prepared");
         let _ = harness
             .state_mut()

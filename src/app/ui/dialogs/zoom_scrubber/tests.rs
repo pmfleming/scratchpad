@@ -1,4 +1,5 @@
 use super::{focus_id, open};
+use crate::app::app_state::test_support::buffer as active;
 use crate::app::{
     app_state::{
         ScratchpadApp,
@@ -117,25 +118,11 @@ fn live_drag_keyboard_and_reset_preserve_text_and_global_settings() {
     h.run_steps(3);
     assert_eq!(factor(&h), 1.0);
     assert_eq!(h.state().state.app_settings, settings);
-    assert_eq!(
-        h.state()
-            .tab_manager
-            .active_tab()
-            .unwrap()
-            .active_buffer()
-            .text(),
-        "text"
-    );
+    assert_eq!(active(h.state()).text(), "text");
     h.event(egui::Event::Text("X".into()));
     h.run_steps(3);
     assert!(h.state().state.dialogs.zoom_scrubber.is_none());
-    let text = h
-        .state()
-        .tab_manager
-        .active_tab()
-        .unwrap()
-        .active_buffer()
-        .text();
+    let text = active(h.state()).text();
     assert_eq!(text.chars().filter(|&c| c == 'X').count(), 1);
 }
 

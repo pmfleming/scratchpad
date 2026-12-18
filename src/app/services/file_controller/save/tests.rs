@@ -1,5 +1,6 @@
 use super::{FileController, FileService, PathBuf, ScratchpadApp, default_save_as_file_name};
 use super::{SaveDialogState, SavePathPurpose};
+use crate::app::app_state::test_support::buffer as active;
 use crate::app::app_state::test_support::{test_app, wait_for_background_io};
 use crate::app::domain::{BufferFreshness, BufferState, PendingAction, TabManager, WorkspaceTab};
 use eframe::egui;
@@ -299,12 +300,7 @@ fn save_as_copy_creates_a_distinct_document_and_keeps_the_conflicted_original() 
         .unwrap();
     assert_eq!(source.path.as_ref(), Some(&fixture.path));
     assert!(source.is_dirty);
-    let copy = fixture
-        .app
-        .tab_manager
-        .active_tab()
-        .unwrap()
-        .active_buffer();
+    let copy = active(&fixture.app);
     assert_ne!(copy.temp_id, original);
     assert!(!copy.is_dirty);
     assert!(copy.markdown, "a copy keeps the Markdown display");

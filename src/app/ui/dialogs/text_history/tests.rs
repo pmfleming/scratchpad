@@ -4,6 +4,7 @@ use super::{
     HistoryUi, active_buffer, focus_id, history_scrubbing, navigate, presentation, rect_key,
     scrubber, state_key, style,
 };
+use crate::app::app_state::test_support::{buffer as active, buffer_mut as active_mut};
 use crate::app::{
     app_state::{
         ScratchpadApp,
@@ -76,11 +77,7 @@ fn now_is_visible_hover_is_inert_and_click_selects_a_state() {
 fn branches_remain_selectable_and_recent_order_ignores_navigation() {
     let root = tempfile::tempdir().unwrap();
     let mut app = app(root.path());
-    let buffer = app
-        .tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut();
+    let buffer = active_mut(&mut app);
     let id = buffer.id;
     let before = buffer.document().last_edit();
     buffer.navigate_history(1).unwrap();
@@ -111,11 +108,7 @@ fn scrubber_shows_only_the_selected_route_and_opens_without_moving_now() {
     let root = tempfile::tempdir().unwrap();
     let mut app = app(root.path());
     app.state.dialogs.text_history.close();
-    let buffer = app
-        .tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut();
+    let buffer = active_mut(&mut app);
     buffer.navigate_history(1).unwrap();
     edit(buffer, 0..4, "branch");
     buffer.undo_last_text_operation().unwrap();
@@ -123,25 +116,9 @@ fn scrubber_shows_only_the_selected_route_and_opens_without_moving_now() {
     assert_eq!(text(h.state()), "base");
     assert!(h.query_by_label("Now · 1 of 2 changes").is_some());
     assert!(h.state().state.dialogs.history_scrubber.is_open());
-    let before = h
-        .state()
-        .tab_manager
-        .active_tab()
-        .unwrap()
-        .active_buffer()
-        .document()
-        .history_now();
+    let before = active(h.state()).document().history_now();
     h.run_steps(3);
-    assert_eq!(
-        before,
-        h.state()
-            .tab_manager
-            .active_tab()
-            .unwrap()
-            .active_buffer()
-            .document()
-            .history_now()
-    );
+    assert_eq!(before, active(h.state()).document().history_now());
 }
 
 #[test]
@@ -151,26 +128,10 @@ fn forget_requires_confirmation_and_keeps_current_text_as_a_new_initial_edit() {
     h.get_by_label("Forget history for note.txt").click();
     h.run_steps(2);
     assert_eq!(text(h.state()), "two");
-    assert_eq!(
-        h.state()
-            .tab_manager
-            .active_tab()
-            .unwrap()
-            .active_buffer()
-            .document()
-            .history_entries()
-            .len(),
-        3
-    );
+    assert_eq!(active(h.state()).document().history_entries().len(), 3);
     h.get_by_label("Forget this file's history").click();
     h.run_steps(2);
-    let document = h
-        .state()
-        .tab_manager
-        .active_tab()
-        .unwrap()
-        .active_buffer()
-        .document();
+    let document = active(h.state()).document();
     assert_eq!(document.history_entries().len(), 1);
     assert_eq!(document.history_now(), 1);
     assert_eq!(text(h.state()), "two");
@@ -183,12 +144,7 @@ fn profile_edit_tree_history_rendering() {
     for count in [1_000, 10_000] {
         let root = tempfile::tempdir().unwrap();
         let mut app = app(root.path());
-        let document = app
-            .tab_manager
-            .active_tab_mut()
-            .unwrap()
-            .active_buffer_mut()
-            .document_mut();
+        let document = active_mut(&mut app).document_mut();
         for index in 0..count {
             document.replace_exact_with_history(if index % 2 == 0 { "α" } else { "β" });
         }
@@ -362,12 +318,7 @@ fn editing_from_scrubber_preserves_first_event_and_old_continuation() {
     h.run_steps(3);
     assert_eq!(text(h.state()), "X");
     assert!(!h.state().state.dialogs.history_scrubber.is_open());
-    let buffer = h
-        .state_mut()
-        .tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut();
+    let buffer = active_mut(h.state_mut());
     buffer.navigate_history(3).unwrap();
     assert_eq!(buffer.text(), "two");
 }
@@ -410,11 +361,7 @@ fn scroll_to_now_changes_only_the_viewport() {
 fn whitespace_labels_are_display_only() {
     let root = tempfile::tempdir().unwrap();
     let mut app = app(root.path());
-    let buffer = app
-        .tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut();
+    let buffer = active_mut(&mut app);
     edit(buffer, 3..3, "\r\n");
     let summary = buffer
         .document()
@@ -426,11 +373,7 @@ fn whitespace_labels_are_display_only() {
     let h = app_ui_harness(app);
     assert!(h.query_by_label("Now · Insert newline").is_some());
     assert_eq!(
-        h.state()
-            .tab_manager
-            .active_tab()
-            .unwrap()
-            .active_buffer()
+        active(h.state())
             .document()
             .history_entries()
             .last()
@@ -484,11 +427,7 @@ fn file_picker_search_and_enter_restore_history_navigation_focus() {
 fn collapsed_branch_is_display_only_and_reveals_now_when_navigated_into() {
     let root = tempfile::tempdir().unwrap();
     let mut app = app(root.path());
-    let buffer = app
-        .tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut();
+    let buffer = active_mut(&mut app);
     let id = buffer.id;
     buffer.navigate_history(1).unwrap();
     edit(buffer, 0..4, "alternate");
@@ -689,15 +628,7 @@ fn file_picker_reopens_the_requested_document_from_a_split_archive() {
     h.run_steps(2);
     crate::app::app_state::test_support::wait_for_background_io(h.state_mut());
     h.run_steps(5);
-    assert_eq!(
-        h.state()
-            .tab_manager
-            .active_tab()
-            .unwrap()
-            .active_buffer()
-            .temp_id,
-        requested
-    );
+    assert_eq!(active(h.state()).temp_id, requested);
     assert_eq!(text(h.state()), "first closed");
     assert!(
         !h.ctx

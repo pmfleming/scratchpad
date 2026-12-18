@@ -261,3 +261,16 @@ pub(crate) fn loaded_buffer(path: &Path) -> BufferState {
         Some(FileService::read_disk_state(path).unwrap()),
     )
 }
+
+/// The active tab's active buffer.
+pub(crate) fn buffer(app: &ScratchpadApp) -> &BufferState {
+    app.tab_manager.active_tab().unwrap().active_buffer()
+}
+
+/// The active tab's active buffer, mutably.
+pub(crate) fn buffer_mut(app: &mut ScratchpadApp) -> &mut BufferState {
+    app.tab_manager
+        .active_tab_mut()
+        .unwrap()
+        .active_buffer_mut()
+}

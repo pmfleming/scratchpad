@@ -1,4 +1,5 @@
 use super::super::{ROW_HEIGHT, shared};
+use crate::app::app_state::test_support::{buffer as active, buffer_mut as active_mut};
 use crate::app::{
     app_state::{
         ScratchpadApp,
@@ -133,13 +134,7 @@ fn now_tracks_document_navigation_file_switching_and_empty_root() {
     settle(&mut h);
     let first = h.get_by_label("Now for note.txt").rect();
     assert!(h.query_by_label("Now for other.txt").is_none());
-    let buffer = h
-        .state()
-        .tab_manager
-        .active_tab()
-        .unwrap()
-        .active_buffer()
-        .id;
+    let buffer = active(h.state()).id;
     let ctx = h.ctx.clone();
     assert!(super::super::super::navigate(
         &ctx,
@@ -161,13 +156,7 @@ fn now_tracks_document_navigation_file_switching_and_empty_root() {
     h.run_steps(3);
     assert!(h.query_by_label("Now for note.txt").is_none());
     assert!(h.query_by_label("Now for other.txt").is_some());
-    h.state_mut()
-        .tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut()
-        .navigate_history(0)
-        .unwrap();
+    active_mut(h.state_mut()).navigate_history(0).unwrap();
     h.run_steps(3);
     assert!(h.query_by_label("Now for other.txt").is_none());
     assert!(h.query_by_label("Now: Empty document").is_some());
