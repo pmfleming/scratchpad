@@ -1,6 +1,6 @@
 use super::{
     Database,
-    test_fixture::{database, exec, scalar, tab},
+    test_fixture::{capture, database, exec, scalar, tab},
 };
 use futures_lite::future::block_on;
 
@@ -24,12 +24,12 @@ fn navigation_preserves_inventory_without_hiding_unknown_writes() {
     block_on(async {
         let (_root, mut db) = database().await;
         let mut live = tab("original λ");
-        db.persist(request(std::slice::from_ref(&live)), 1)
+        db.persist(capture(std::slice::from_ref(&live)), 1)
             .await
             .unwrap();
         super::test_fixture::insert(&mut live, 0, "new ");
         live.active_buffer_mut().navigate_history(1).unwrap();
-        db.persist(request(std::slice::from_ref(&live)), 2)
+        db.persist(capture(std::slice::from_ref(&live)), 2)
             .await
             .unwrap();
         assert_inventory(&db).await;
@@ -39,7 +39,7 @@ fn navigation_preserves_inventory_without_hiding_unknown_writes() {
         .unwrap();
         row.id = "unexpected".into();
         db.write_document_row(&row, false).await.unwrap();
-        db.persist(request(std::slice::from_ref(&live)), 3)
+        db.persist(capture(std::slice::from_ref(&live)), 3)
             .await
             .unwrap();
         assert_inventory(&db).await;
@@ -58,7 +58,7 @@ fn warm_and_reopened_saves_do_not_even_attempt_to_reinsert_known_documents() {
     block_on(async {
         let (root, mut db) = database().await;
         let mut tabs = vec![tab("one"), tab("two")];
-        db.persist(request(&tabs), 1).await.unwrap();
+        db.persist(capture(&tabs), 1).await.unwrap();
         // BEFORE INSERT observes redundant ON CONFLICT DO NOTHING attempts too.
         exec(
             &db,
@@ -68,13 +68,13 @@ fn warm_and_reopened_saves_do_not_even_attempt_to_reinsert_known_documents() {
         )
         .await;
         tabs[0].buffers.buffer.name = "renamed".into();
-        db.persist(request(&tabs), 2).await.unwrap();
+        db.persist(capture(&tabs), 2).await.unwrap();
         tabs.push(tab("new identity"));
-        db.persist(request(&tabs), 3).await.unwrap();
+        db.persist(capture(&tabs), 3).await.unwrap();
         assert_inventory(&db).await;
         drop(db);
         let mut db = Database::open(root.path()).await.unwrap();
-        db.persist(request(&tabs), 1).await.unwrap();
+        db.persist(capture(&tabs), 1).await.unwrap();
         assert_inventory(&db).await;
     });
 }
@@ -88,9 +88,9 @@ fn targeted_collection_preserves_shared_and_new_references_then_collects_last_re
             tab("shared body"),
             tab("old unique body"),
         ];
-        db.persist(request(&tabs), 1).await.unwrap();
+        db.persist(capture(&tabs), 1).await.unwrap();
         let removed = tabs.remove(0);
-        let mut save = request(&tabs);
+        let mut save = capture(&tabs);
         save.removed_documents
             .push(removed.active_buffer().temp_id.clone());
         drop(removed);
@@ -99,7 +99,7 @@ fn targeted_collection_preserves_shared_and_new_references_then_collects_last_re
         // Remove the last old reference while creating a new one in this transaction.
         let removed = tabs.remove(0);
         tabs[0].buffers.buffer.replace_text("shared body".into());
-        let mut save = request(&tabs);
+        let mut save = capture(&tabs);
         save.removed_documents
             .push(removed.active_buffer().temp_id.clone());
         drop(removed);
@@ -121,7 +121,7 @@ fn targeted_collection_preserves_shared_and_new_references_then_collects_last_re
             "shared body"
         );
         assert_inventory(&db).await;
-        let mut save = request(&[]);
+        let mut save = capture(&[]);
         save.removed_documents
             .extend(tabs.iter().map(|t| t.active_buffer().temp_id.clone()));
         db.persist(save, 4).await.unwrap();
@@ -139,7 +139,7 @@ fn failed_cleanup_invalidates_inventory_and_retry_rebuilds_it_from_committed_row
     block_on(async {
         let (_root, mut db) = database().await;
         let original = vec![tab("committed")];
-        db.persist(request(&original), 1).await.unwrap();
+        db.persist(capture(&original), 1).await.unwrap();
         exec(
             &db,
             "CREATE TRIGGER fail_cleanup BEFORE DELETE ON documents
@@ -147,7 +147,7 @@ fn failed_cleanup_invalidates_inventory_and_retry_rebuilds_it_from_committed_row
         )
         .await;
         let replacement = vec![tab("new buffer")];
-        let mut save = request(&replacement);
+        let mut save = capture(&replacement);
         save.removed_documents
             .push(original[0].active_buffer().temp_id.clone());
         assert!(db.persist(save, 2).await.is_err());
@@ -162,7 +162,7 @@ fn failed_cleanup_invalidates_inventory_and_retry_rebuilds_it_from_committed_row
             "committed"
         );
         exec(&db, "DROP TRIGGER fail_cleanup").await;
-        let mut save = request(&replacement);
+        let mut save = capture(&replacement);
         save.removed_documents
             .push(original[0].active_buffer().temp_id.clone());
         db.persist(save, 3).await.unwrap();
@@ -178,10 +178,4 @@ fn failed_cleanup_invalidates_inventory_and_retry_rebuilds_it_from_committed_row
             "new buffer"
         );
     });
-}
-
-fn request(
-    tabs: &[crate::app::domain::WorkspaceTab],
-) -> crate::app::services::session_store::SessionPersistRequest {
-    crate::app::services::session_store::SessionPersistRequest::capture(tabs, 0, 14.0, false)
 }
