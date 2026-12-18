@@ -16,7 +16,7 @@ mod render;
 pub mod residency;
 mod resource_fixtures;
 pub use resource_fixtures::SearchResultFixture;
-mod support;
+pub mod support;
 mod workflows;
 pub use workflows::{run_file_first_render_preparation, search_workflow_sample};
 pub use workflows::{
@@ -38,7 +38,7 @@ use std::time::Instant;
 use support::{
     alternating_axis, bouncing_indices, build_balanced_tile_tab, build_search_current_scope_tab,
     build_view_dense_tab, collect_split_paths, cycle_profile_views, install_navigation_workspace,
-    install_profile_tab, install_search_all_tabs, ordered_view_ids, rebalance_profile_tab,
+    install_profile_tab, install_search_all_tabs, rebalance_profile_tab,
     rebalance_profile_tab_views, resize_profile_splits, sum_profile_iterations,
     target_match_count_for_tab, wait_for_app_state_search_matches, with_isolated_app,
     with_steady_state_app,
@@ -588,7 +588,7 @@ pub fn run_view_navigation_profile(
         let view_ids = install_profile_tab(
             app,
             build_view_dense_tab(0, view_count, bytes_per_buffer),
-            |tab| ordered_view_ids(&tab.layout.root_pane),
+            |tab| tab.layout.ordered_view_ids(),
         );
 
         sum_profile_iterations(iterations, || cycle_profile_views(app, &view_ids))

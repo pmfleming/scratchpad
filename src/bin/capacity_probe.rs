@@ -6,9 +6,9 @@ use scratchpad::app::domain::{
 };
 use scratchpad::app::memory_budget::{self, MemoryBudgetSnapshot};
 use scratchpad::app::services::file_service::FileService;
-use scratchpad::app::services::search::{SearchMode, SearchOptions, SearchProgram};
 use scratchpad::app::ui::editor_content::{EditorHighlightStyle, build_layouter};
 use scratchpad::profile::process_metrics::{ProcessMeasurement, ProcessSnapshot, process_snapshot};
+use scratchpad::profile::support::{build_tabs, search_capacity_program, split_tabs_once};
 use scratchpad::profile::{
     GB, KB, MB, human_bytes, panic_payload_message as panic_message,
     run_many_file_first_visible_profile,
@@ -877,32 +877,6 @@ fn run_view_capacity_cycle(mut tab: WorkspaceTab) -> usize {
     tab.layout.views.len()
 }
 
-fn build_tabs(tab_count: usize, bytes_per_buffer: usize) -> Vec<WorkspaceTab> {
-    (0..tab_count)
-        .map(|index| {
-            let buffer = BufferState::new(
-                format!("tab_{index}.txt"),
-                scratchpad::profile::fixtures::text(bytes_per_buffer, 0x7192_a335 ^ index as u64),
-                None,
-            );
-            WorkspaceTab::new(buffer)
-        })
-        .collect()
-}
-
-fn split_tabs_once(tabs: &mut [WorkspaceTab]) -> usize {
-    let mut activations = 0usize;
-    for (index, tab) in tabs.iter_mut().enumerate() {
-        let _ = tab.split_active_view(if index.is_multiple_of(2) {
-            SplitAxis::Vertical
-        } else {
-            SplitAxis::Horizontal
-        });
-        activations += 1;
-    }
-    activations
-}
-
 fn build_tile_heavy_tab(tile_count: usize, bytes_per_tile: usize) -> WorkspaceTab {
     let mut tab = WorkspaceTab::new(BufferState::new(
         "tile_0.txt".to_owned(),
@@ -938,18 +912,6 @@ fn unique_probe_root(label: &str) -> PathBuf {
         "scratchpad-capacity-{label}-{}-{stamp}",
         std::process::id()
     ))
-}
-
-fn search_capacity_program() -> SearchProgram {
-    SearchProgram::compile(
-        "needle",
-        SearchOptions {
-            mode: SearchMode::PlainText,
-            match_case: true,
-            whole_word: false,
-        },
-    )
-    .expect("literal search program compiles")
 }
 
 fn search_text_of_size(target_bytes: usize) -> String {

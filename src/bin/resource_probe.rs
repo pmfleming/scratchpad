@@ -18,12 +18,15 @@ use scratchpad::app::domain::{
     TextDocument, TextHistoryBudget, WorkspaceTab,
 };
 use scratchpad::app::services::file_service::FileService;
-use scratchpad::app::services::search::{SearchMode, SearchOptions, SearchProgram, search_program};
+use scratchpad::app::services::search::search_program;
 use scratchpad::app::services::session_store::SessionStore;
 use scratchpad::app::ui::editor_content::native_editor::{
     CharCursor, CursorRange, EditOperation, OperationRecord,
 };
 use scratchpad::app::ui::editor_content::{EditorHighlightStyle, build_layouter};
+use scratchpad::profile::support::{
+    build_tabs, search_capacity_program, split_tabs_once, unique_temp_root,
+};
 use scratchpad::profile::{run_many_file_lazy_open_profile, run_tab_strip_frame_profile};
 use std::hint::black_box;
 use std::path::{Path, PathBuf};
@@ -658,32 +661,6 @@ fn session_manifest_size(store: &SessionStore) -> Option<u64> {
         .map(|metadata| metadata.len())
 }
 
-fn build_tabs(tab_count: usize, bytes_per_buffer: usize) -> Vec<WorkspaceTab> {
-    (0..tab_count)
-        .map(|index| {
-            let buffer = BufferState::new(
-                format!("tab_{index}.txt"),
-                scratchpad::profile::fixtures::text(bytes_per_buffer, 0x7192_a335 ^ index as u64),
-                None,
-            );
-            WorkspaceTab::new(buffer)
-        })
-        .collect()
-}
-
-fn split_tabs_once(tabs: &mut [WorkspaceTab]) -> usize {
-    let mut activations = 0usize;
-    for (index, tab) in tabs.iter_mut().enumerate() {
-        let _ = tab.split_active_view(if index.is_multiple_of(2) {
-            SplitAxis::Vertical
-        } else {
-            SplitAxis::Horizontal
-        });
-        activations += 1;
-    }
-    activations
-}
-
 fn combine_first_tabs(tabs: &mut Vec<WorkspaceTab>) -> usize {
     if tabs.len() > 2 {
         combine_tabs(tabs, 0, 1);
@@ -723,18 +700,6 @@ fn utf8_text_of_size(target_bytes: usize) -> String {
     scratchpad::profile::fixtures::text(target_bytes, 0x7192_a335)
 }
 
-fn search_capacity_program() -> SearchProgram {
-    SearchProgram::compile(
-        "needle",
-        SearchOptions {
-            mode: SearchMode::PlainText,
-            match_case: true,
-            whole_word: false,
-        },
-    )
-    .expect("literal search program compiles")
-}
-
 fn search_text_of_size(target_bytes: usize) -> String {
     let repeats = (target_bytes / UTF8_SEARCH_UNIT.len()).max(1);
     let mut text = String::with_capacity(repeats * UTF8_SEARCH_UNIT.len());
@@ -746,14 +711,7 @@ fn search_text_of_size(target_bytes: usize) -> String {
 }
 
 fn unique_probe_root(label: &str) -> PathBuf {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("clock before unix epoch")
-        .as_nanos();
-    std::env::temp_dir().join(format!(
-        "scratchpad-resource-probe-{label}-{}-{nanos}",
-        std::process::id()
-    ))
+    unique_temp_root("scratchpad-resource-probe", label)
 }
 
 #[cfg(test)]

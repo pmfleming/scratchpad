@@ -4,9 +4,10 @@ use crate::app::commands::{AppCommand, WorkspaceCommand};
 use crate::app::domain::{
     BufferState, PaneBranch, PaneNode, SplitAxis, SplitPath, ViewId, WorkspaceTab,
 };
-use crate::app::services::search::{SearchOptions, find_matches};
+use crate::app::services::search::{SearchMode, SearchOptions, SearchProgram, find_matches};
 use crate::app::services::session_store::SessionStore;
 use std::hint::black_box;
+use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -181,12 +182,6 @@ pub(super) fn target_match_count_for_tab(tab: &WorkspaceTab) -> usize {
         .sum()
 }
 
-pub(super) fn ordered_view_ids(root_pane: &PaneNode) -> Vec<ViewId> {
-    let mut ordered = Vec::new();
-    root_pane.collect_view_ids_in_order(&mut ordered);
-    ordered
-}
-
 pub(super) fn collect_split_paths(root_pane: &PaneNode) -> Vec<SplitPath> {
     let mut current = Vec::new();
     let mut paths = Vec::new();
@@ -293,15 +288,65 @@ fn with_profile_app<T>(
     result
 }
 
-pub(super) fn unique_profile_session_root(label: &str) -> std::path::PathBuf {
+/// `tab_count` single-buffer tabs of seeded text, as the capacity and resource
+/// probes build them.
+pub fn build_tabs(tab_count: usize, bytes_per_buffer: usize) -> Vec<WorkspaceTab> {
+    (0..tab_count)
+        .map(|index| {
+            let buffer = BufferState::new(
+                format!("tab_{index}.txt"),
+                super::fixtures::text(bytes_per_buffer, 0x7192_a335 ^ index as u64),
+                None,
+            );
+            WorkspaceTab::new(buffer)
+        })
+        .collect()
+}
+
+/// Split each tab's active view once, alternating vertical and horizontal
+/// from the first tab; returns the number of splits requested.
+pub fn split_tabs_once(tabs: &mut [WorkspaceTab]) -> usize {
+    let mut activations = 0usize;
+    for (index, tab) in tabs.iter_mut().enumerate() {
+        let _ = tab.split_active_view(if index.is_multiple_of(2) {
+            SplitAxis::Vertical
+        } else {
+            SplitAxis::Horizontal
+        });
+        activations += 1;
+    }
+    activations
+}
+
+/// The case-sensitive plain-text `needle` program the capacity probes search with.
+#[must_use]
+pub fn search_capacity_program() -> SearchProgram {
+    SearchProgram::compile(
+        "needle",
+        SearchOptions {
+            mode: SearchMode::PlainText,
+            match_case: true,
+            whole_word: false,
+        },
+    )
+    .expect("literal search program compiles")
+}
+
+/// A fresh directory path under the temporary directory, named
+/// `{prefix}-{label}-{process id}-{nanoseconds since the Unix epoch}`.
+pub fn unique_temp_root(prefix: &str, label: &str) -> PathBuf {
     let unique_suffix = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock before unix epoch")
         .as_nanos();
     std::env::temp_dir().join(format!(
-        "scratchpad-profile-{label}-{}-{unique_suffix}",
+        "{prefix}-{label}-{}-{unique_suffix}",
         std::process::id()
     ))
+}
+
+pub(super) fn unique_profile_session_root(label: &str) -> PathBuf {
+    unique_temp_root("scratchpad-profile", label)
 }
 
 fn build_search_all_tab(tab_index: usize, bytes_per_tab: usize) -> WorkspaceTab {
