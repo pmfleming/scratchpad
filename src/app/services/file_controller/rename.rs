@@ -3,7 +3,7 @@ use crate::app::CanonicalPathKey;
 use crate::app::app_state::{ScratchpadApp, StatusDomain, StatusSeverity};
 use crate::app::commands::{AppCommand, WorkspaceCommand};
 use crate::app::diagnostics;
-use crate::app::domain::BufferFreshness;
+use crate::app::domain::{BufferFreshness, BufferState};
 use crate::app::services::file_service::FileService;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -33,49 +33,19 @@ impl FileController {
             }
         };
 
-        let (buffer_id, current_name, current_path, freshness, is_settings_file) = {
-            let buffer = app.tab_manager.tabs.as_slice()[index].active_buffer();
-            (
-                buffer.id,
-                buffer.name.clone(),
-                buffer.path.clone(),
-                buffer.freshness,
-                buffer.is_settings_file,
-            )
-        };
-
-        if current_name == normalized_name {
+        let buffer = app.tab_manager.tabs.as_slice()[index].active_buffer();
+        if buffer.name == normalized_name {
             crate::app::app_state::workspace::clear_status_message(app);
             return true;
         }
-
-        if is_settings_file {
-            app.state.status.set_warning_status_in_domain(
-                StatusDomain::Settings,
-                "Rename is unavailable for the settings file.",
-            );
-            return false;
-        }
-
-        if current_path.is_some()
-            && matches!(
-                freshness,
-                BufferFreshness::ConflictOnDisk
-                    | BufferFreshness::MissingOnDisk
-                    | BufferFreshness::StaleOnDisk
-            )
-        {
-            let message = app.tab_manager.tabs.as_slice()[index]
-                .active_buffer()
-                .disk_status_message()
-                .unwrap_or_else(|| {
-                    "Resolve the on-disk state before renaming this file.".to_owned()
-                });
+        if let Some((domain, message)) = rename_blocked(buffer) {
             app.state
                 .status
-                .set_warning_status_in_domain(StatusDomain::Disk, message);
+                .set_warning_status_in_domain(domain, message);
             return false;
         }
+        let (buffer_id, current_name, current_path) =
+            (buffer.id, buffer.name.clone(), buffer.path.clone());
 
         let Ok(target_path) =
             target_path_for_rename(app, current_path.as_deref(), &normalized_name)
@@ -98,6 +68,28 @@ impl FileController {
         );
         true
     }
+}
+
+/// Why the buffer cannot be renamed now: it is the settings file, or its file's
+/// on-disk state has to be resolved first.
+fn rename_blocked(buffer: &BufferState) -> Option<(StatusDomain, String)> {
+    if buffer.is_settings_file {
+        let message = "Rename is unavailable for the settings file.";
+        return Some((StatusDomain::Settings, message.to_owned()));
+    }
+    let unresolved = matches!(
+        buffer.freshness,
+        BufferFreshness::ConflictOnDisk
+            | BufferFreshness::MissingOnDisk
+            | BufferFreshness::StaleOnDisk
+    );
+    if buffer.path.is_none() || !unresolved {
+        return None;
+    }
+    let message = buffer
+        .disk_status_message()
+        .unwrap_or_else(|| "Resolve the on-disk state before renaming this file.".to_owned());
+    Some((StatusDomain::Disk, message))
 }
 
 fn target_path_for_rename(
@@ -316,5 +308,36 @@ mod tests {
         let buffer = app.tab_manager.tabs.as_slice()[0].active_buffer();
         assert_eq!(buffer.name, "new.txt");
         assert_eq!(buffer.path.as_deref(), Some(new_path.as_path()));
+    }
+
+    #[test]
+    fn rename_is_blocked_for_the_settings_file_and_unresolved_disk_state() {
+        use super::rename_blocked;
+        use crate::app::app_state::StatusDomain;
+        use crate::app::domain::BufferFreshness;
+        let buffer = |path: Option<&str>, freshness, settings| {
+            let mut buffer = BufferState::new("a.txt".into(), String::new(), path.map(Into::into));
+            (buffer.freshness, buffer.is_settings_file) = (freshness, settings);
+            buffer
+        };
+        let blocked = |b: BufferState| rename_blocked(&b).map(|(domain, _)| domain);
+        let settings = buffer(Some("a.txt"), BufferFreshness::InSync, true);
+        assert_eq!(blocked(settings), Some(StatusDomain::Settings));
+        for freshness in [BufferFreshness::InSync, BufferFreshness::AutoReloaded] {
+            assert_eq!(blocked(buffer(Some("a.txt"), freshness, false)), None);
+        }
+        for freshness in [
+            BufferFreshness::StaleOnDisk,
+            BufferFreshness::ConflictOnDisk,
+            BufferFreshness::MissingOnDisk,
+        ] {
+            assert_eq!(blocked(buffer(None, freshness, false)), None);
+            let on_disk = buffer(Some("a.txt"), freshness, false);
+            let message = on_disk.disk_status_message();
+            assert_eq!(
+                rename_blocked(&on_disk),
+                Some((StatusDomain::Disk, message.unwrap()))
+            );
+        }
     }
 }
