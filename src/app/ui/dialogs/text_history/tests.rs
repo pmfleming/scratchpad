@@ -41,6 +41,18 @@ pub(super) fn text(app: &ScratchpadApp) -> String {
     app.tab_manager.active_tab().unwrap().active_buffer().text()
 }
 
+/// Presses `key` and settles three frames.
+pub(super) fn press<S>(h: &mut egui_kittest::Harness<'_, S>, key: egui::Key) {
+    h.key_press(key);
+    h.run_steps(3);
+}
+
+/// Clicks the node labelled `label` and settles three frames.
+pub(super) fn click<S>(h: &mut egui_kittest::Harness<'_, S>, label: &str) {
+    h.get_by_label(label).click();
+    h.run_steps(3);
+}
+
 #[test]
 fn now_is_visible_hover_is_inert_and_click_selects_a_state() {
     let root = tempfile::tempdir().unwrap();
@@ -50,15 +62,12 @@ fn now_is_visible_hover_is_inert_and_click_selects_a_state() {
     h.hover_at(root_row.rect().center());
     h.run_steps(3);
     assert_eq!(text(h.state()), "two");
-    h.get_by_label("Empty document").click();
-    h.run_steps(3);
+    click(&mut h, "Empty document");
     assert_eq!(text(h.state()), "");
     assert!(h.query_by_label("Now · Empty document").is_some());
-    h.key_press(egui::Key::ArrowRight);
-    h.run_steps(3);
+    press(&mut h, egui::Key::ArrowRight);
     assert_eq!(text(h.state()), "base");
-    h.key_press(egui::Key::Escape);
-    h.run_steps(3);
+    press(&mut h, egui::Key::Escape);
     assert!(!h.state().state.dialogs.text_history.is_open());
     assert_eq!(text(h.state()), "base");
 }
@@ -214,8 +223,7 @@ fn timeline_shows_edits_from_unapplied_branches_without_baseline_rows() {
         0,
     );
     let mut h = app_ui_harness(app);
-    h.get_by_label("Timeline").click();
-    h.run_steps(3);
+    click(&mut h, "Timeline");
     assert!(h.query_by_label("Now · Empty document").is_none());
     h.get_by_label("Replace with \"changed\" · undone.txt")
         .click();
@@ -228,8 +236,7 @@ fn timeline_shows_edits_from_unapplied_branches_without_baseline_rows() {
             .unwrap()
             .all_files
     );
-    h.get_by_label("Inspect branches for undone.txt").click();
-    h.run_steps(3);
+    click(&mut h, "Inspect branches for undone.txt");
     assert!(
         !h.ctx
             .data(|d| d.get_temp::<HistoryUi>(state_key()))
@@ -269,13 +276,11 @@ fn scrubber_transport_moves_real_now_and_open_history_keeps_it() {
         assert!(h.ctx.memory(|m| m.has_focus(scrubber::focus_id())));
     }
     assert!(h.query_by_label("Close scrubber").is_none());
-    h.get_by_label("Open in History").click();
-    h.run_steps(3);
+    click(&mut h, "Open in History");
     assert!(h.state().state.dialogs.text_history.is_open());
     assert!(!h.state().state.dialogs.history_scrubber.is_open());
     assert_eq!(text(h.state()), "one");
-    h.key_press(egui::Key::Escape);
-    h.run_steps(3);
+    press(&mut h, egui::Key::Escape);
     assert_eq!(text(h.state()), "one");
 }
 
@@ -313,8 +318,7 @@ fn scrubber_hover_is_inert_and_drag_updates_editor_before_release() {
     h.run_steps(3);
     assert!(!history_scrubbing(&h.ctx, h.state()));
     assert_eq!(text(h.state()), "two");
-    h.key_press(egui::Key::Escape);
-    h.run_steps(3);
+    press(&mut h, egui::Key::Escape);
     assert!(!h.state().state.dialogs.history_scrubber.is_open());
     assert_eq!(text(h.state()), "two");
 }
@@ -345,8 +349,7 @@ fn scrubber_drag_cancels_on_file_switch_even_without_an_initial_seek() {
     assert!(!history_scrubbing(&h.ctx, h.state()));
     h.drop_at(thumb);
     h.run_steps(3);
-    h.get_by_label("Go to start (Home)").click();
-    h.run_steps(3);
+    click(&mut h, "Go to start (Home)");
     assert_eq!(text(h.state()), "");
 }
 
@@ -354,8 +357,7 @@ fn scrubber_drag_cancels_on_file_switch_even_without_an_initial_seek() {
 fn editing_from_scrubber_preserves_first_event_and_old_continuation() {
     let root = tempfile::tempdir().unwrap();
     let mut h = app_ui_harness(scrubber_app(root.path()));
-    h.get_by_label("Go to start (Home)").click();
-    h.run_steps(3);
+    click(&mut h, "Go to start (Home)");
     h.event(egui::Event::Text("X".into()));
     h.run_steps(3);
     assert_eq!(text(h.state()), "X");
@@ -461,8 +463,7 @@ fn file_picker_search_and_enter_restore_history_navigation_focus() {
     let id = other.id;
     add_tab(&mut app, other);
     let mut h = app_ui_harness(app);
-    h.get_by_label("Choose history file").click();
-    h.run_steps(3);
+    click(&mut h, "Choose history file");
     h.event(egui::Event::Text("other".into()));
     h.run_steps(3);
     assert!(egui::Popup::is_any_open(&h.ctx));
@@ -470,14 +471,12 @@ fn file_picker_search_and_enter_restore_history_navigation_focus() {
         h.query_by_role_and_label(egui::accesskit::Role::Button, "other.txt")
             .is_some()
     );
-    h.key_press(egui::Key::Enter);
-    h.run_steps(3);
+    press(&mut h, egui::Key::Enter);
     assert!(!egui::Popup::is_any_open(&h.ctx));
     assert_eq!(active_buffer(h.state()), Some(id));
     assert_eq!(text(h.state()), "other text");
     assert!(h.ctx.memory(|m| m.has_focus(focus_id())));
-    h.key_press(egui::Key::Home);
-    h.run_steps(3);
+    press(&mut h, egui::Key::Home);
     assert_eq!(text(h.state()), "");
 }
 
@@ -524,8 +523,7 @@ fn picker_escape_and_outside_dismissal_keep_history_and_restore_navigation() {
     let root = tempfile::tempdir().unwrap();
     let mut h = app_ui_harness(app(root.path()));
     for escape in [true, false] {
-        h.get_by_label("Choose history file").click();
-        h.run_steps(3);
+        click(&mut h, "Choose history file");
         h.event(egui::Event::Text("missing file".into()));
         h.run_steps(3);
         if escape {
@@ -552,8 +550,7 @@ fn picker_escape_and_outside_dismissal_keep_history_and_restore_navigation() {
                 .is_empty()
         );
         assert!(h.ctx.memory(|m| m.has_focus(focus_id())));
-        h.key_press(egui::Key::Home);
-        h.run_steps(3);
+        press(&mut h, egui::Key::Home);
         assert_eq!(text(h.state()), "");
     }
 }
@@ -570,8 +567,7 @@ fn selecting_current_file_keeps_caret_and_visible_row_click_does_not_recenter() 
     view.set_cursor_range_anchored(buffer, selection);
     view.set_pending_cursor_range_anchored(buffer, selection);
     h.run_steps(3);
-    h.get_by_label("Choose history file").click();
-    h.run_steps(3);
+    click(&mut h, "Choose history file");
     h.get_by_role_and_label(egui::accesskit::Role::Button, "note.txt")
         .click();
     h.run_steps(3);
@@ -586,11 +582,9 @@ fn selecting_current_file_keeps_caret_and_visible_row_click_does_not_recenter() 
             .cursor_range,
         Some(selection)
     );
-    h.get_by_label("This file").click();
-    h.run_steps(3);
+    click(&mut h, "This file");
     let row = h.get_by_label("Empty document").rect();
-    h.get_by_label("Empty document").click();
-    h.run_steps(3);
+    click(&mut h, "Empty document");
     assert_eq!(
         h.get_by_label("Now · Empty document").rect().top(),
         row.top()
@@ -607,13 +601,10 @@ fn forget_is_named_per_visible_file_and_is_reset_by_filter_or_close() {
         BufferState::new("other.txt".into(), "other".into(), None),
     );
     let mut h = app_ui_harness(app);
-    h.get_by_label("This file").click();
-    h.run_steps(3);
-    h.get_by_label("Forget history for note.txt").click();
-    h.run_steps(3);
+    click(&mut h, "This file");
+    click(&mut h, "Forget history for note.txt");
     assert!(h.query_by_label("Forget history for note.txt?").is_some());
-    h.get_by_label("Timeline").click();
-    h.run_steps(3);
+    click(&mut h, "Timeline");
     assert!(h.query_by_label("Forget this file's history").is_none());
     assert!(h.query_by_label("Forget history for note.txt").is_none());
     assert!(
@@ -630,17 +621,14 @@ fn forget_is_named_per_visible_file_and_is_reset_by_filter_or_close() {
             .search
             .clear();
     });
-    h.get_by_label("This file").click();
-    h.run_steps(3);
-    h.get_by_label("Forget history for note.txt").click();
-    h.run_steps(3);
+    click(&mut h, "This file");
+    click(&mut h, "Forget history for note.txt");
     let before = h
         .ctx
         .data(|d| d.get_temp::<egui::Rect>(rect_key()))
         .unwrap()
         .height();
-    h.key_press(egui::Key::Escape);
-    h.run_steps(3);
+    press(&mut h, egui::Key::Escape);
     h.state_mut().state.dialogs.text_history.open();
     h.run_steps(3);
     assert!(h.query_by_label("Forget this file's history").is_none());
@@ -759,8 +747,7 @@ fn confirmation_resizes_its_footer_without_resizing_history_or_leaving_a_gap() {
         .ctx
         .data(|d| d.get_temp::<egui::Rect>(rect_key()))
         .unwrap();
-    h.get_by_label("Forget history for note.txt").click();
-    h.run_steps(3);
+    click(&mut h, "Forget history for note.txt");
     assert!(h.ctx.data(|d| d.get_temp::<f32>(key)).unwrap() > normal);
     assert!(
         (h.ctx
@@ -771,8 +758,7 @@ fn confirmation_resizes_its_footer_without_resizing_history_or_leaving_a_gap() {
         .abs()
             < 1.0
     );
-    h.get_by_label("Cancel").click();
-    h.run_steps(3);
+    click(&mut h, "Cancel");
     assert!((h.ctx.data(|d| d.get_temp::<f32>(key)).unwrap() - normal).abs() < 1.0);
 }
 

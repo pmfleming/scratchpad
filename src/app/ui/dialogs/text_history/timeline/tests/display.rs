@@ -1,6 +1,8 @@
 use super::super::{RowState, model, paint_row, presentation};
 use crate::app::{
-    services::session_store::timeline::TimelineRow, theme, ui::dialogs::text_history::tests::app,
+    services::session_store::timeline::TimelineRow,
+    theme,
+    ui::dialogs::text_history::tests::{app, click},
 };
 use eframe::egui;
 use egui_kittest::kittest::Queryable;
@@ -111,7 +113,6 @@ fn rail_uses_accent_color_and_continues_through_activity_rows() {
         .unwrap();
     assert!(line[0].y < circle.center.y);
     assert!(line[1].y > circle.center.y);
-    h.get_by_label("Opened · note.txt").click();
-    h.run_steps(3);
+    click(&mut h, "Opened · note.txt");
     assert!(h.query_by_label("Now for note.txt").is_none());
 }

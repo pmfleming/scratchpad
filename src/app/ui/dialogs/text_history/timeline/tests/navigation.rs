@@ -2,7 +2,7 @@ use super::super::{ROW_HEIGHT, shared};
 use crate::app::{
     app_state::{
         ScratchpadApp,
-        test_support::{add_tab, app_ui_harness},
+        test_support::{Painted, add_tab, app_ui_harness},
     },
     domain::{BufferState, WorkspaceTab},
     services::session_store::{CapturedClosedTab, SessionPersistRequest},
@@ -29,29 +29,28 @@ fn settle(h: &mut egui_kittest::Harness<'_, ScratchpadApp>) {
     panic!("Timeline did not settle");
 }
 
-#[test]
-fn endpoints_and_now_scroll_across_pages_without_navigating_or_selecting() {
-    let root = tempfile::tempdir().unwrap();
-    let app = app(root.path());
+/// Saves the session of `app` with a closed tab of `closed.txt` holding
+/// `edits` history entries after its first text.
+fn archive_closed_file(app: &ScratchpadApp, edits: usize) {
     let mut other = BufferState::new("closed.txt".into(), "start".into(), None);
-    for i in 0..220 {
+    for i in 0..edits {
         other
             .document_mut()
             .replace_exact_with_history(&format!("closed edit {i}"));
     }
-    let mut save = SessionPersistRequest::capture(app.tab_manager.tabs.as_slice(), 0, 16.0, false);
-    save.closed_tabs
-        .push(CapturedClosedTab::capture(&WorkspaceTab::new(other), None));
-    app.state
-        .persistence
-        .session_store
-        .persist_request(save)
-        .unwrap();
-    let mut h = app_ui_harness(app);
-    h.get_by_label("Timeline").click();
-    settle(&mut h);
-    let before = text(h.state());
-    let now = super::super::navigation::active_now(h.state()).unwrap().id;
+    let tabs = app.tab_manager.tabs.as_slice();
+    let mut save = SessionPersistRequest::capture(tabs, 0, 16.0, false);
+    let closed = CapturedClosedTab::capture(&WorkspaceTab::new(other), None);
+    save.closed_tabs.push(closed);
+    let store = &app.state.persistence.session_store;
+    store.persist_request(save).unwrap();
+}
+
+/// One "Go to latest event" above one "Go to oldest event" in the same
+/// column, joined by a connector line, each with its double-caret icon;
+/// no Latest label and no Now marker for note.txt. The latest control's
+/// rectangle.
+fn assert_endpoint_controls(h: &egui_kittest::Harness<'_, ScratchpadApp>) -> egui::Rect {
     assert!(h.query_by_label("Latest").is_none());
     assert_eq!(h.query_all_by_label("Go to latest event").count(), 1);
     assert_eq!(h.query_all_by_label("Go to oldest event").count(), 1);
@@ -64,22 +63,38 @@ fn endpoints_and_now_scroll_across_pages_without_navigating_or_selecting() {
         top.center() + egui::vec2(0.0, 8.0),
         bottom.center() - egui::vec2(0.0, 8.0),
     ];
-    assert!(h.output().shapes.iter().any(|s| {
+    let shapes = &h.output().shapes;
+    assert!(shapes.iter().any(|s| {
         matches!(&s.shape, egui::Shape::LineSegment { points, .. } if *points == connector)
     }));
+    let painted = Painted::of(shapes);
     for icon in [
         egui_phosphor::CARET_DOUBLE_UP,
         egui_phosphor::CARET_DOUBLE_DOWN,
     ] {
-        assert!(
-            h.output()
-                .shapes
-                .iter()
-                .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text()==icon))
-        );
+        let mut texts = painted.texts.iter();
+        assert!(texts.any(|(_, t)| t.galley.text() == icon), "{icon}");
     }
-    h.get_by_label("Go to oldest event").click();
-    settle(&mut h);
+    top
+}
+
+/// Clicks `label` and waits for the timeline to settle.
+fn click_settled(h: &mut egui_kittest::Harness<'_, ScratchpadApp>, label: &str) {
+    h.get_by_label(label).click();
+    settle(h);
+}
+
+#[test]
+fn endpoints_and_now_scroll_across_pages_without_navigating_or_selecting() {
+    let root = tempfile::tempdir().unwrap();
+    let app = app(root.path());
+    archive_closed_file(&app, 220);
+    let mut h = app_ui_harness(app);
+    click_settled(&mut h, "Timeline");
+    let before = text(h.state());
+    let now = super::super::navigation::active_now(h.state()).unwrap().id;
+    let top = assert_endpoint_controls(&h);
+    click_settled(&mut h, "Go to oldest event");
     {
         let state = shared(&h.ctx);
         let state = state.lock().unwrap();
@@ -88,25 +103,19 @@ fn endpoints_and_now_scroll_across_pages_without_navigating_or_selecting() {
         assert!(state.offset + state.viewport_height >= state.rows.len() as f32 * ROW_HEIGHT - 0.5);
     }
     assert_eq!(text(h.state()), before);
-    h.get_by_label("Go to latest event").click();
-    settle(&mut h);
+    click_settled(&mut h, "Go to latest event");
     h.run_steps(3);
     assert_eq!(shared(&h.ctx).lock().unwrap().offset, 0.0);
-    h.get_by_label("Go to Now").click();
-    settle(&mut h);
+    click_settled(&mut h, "Go to Now");
     h.run_steps(3);
     assert!(h.query_by_label("Now for note.txt").is_some());
     assert!(h.query_by_label("Go to Now").is_none());
     assert_eq!(text(h.state()), before);
-    assert_eq!(
-        super::super::navigation::active_now(h.state()).unwrap().id,
-        now
-    );
+    let active = super::super::navigation::active_now(h.state()).unwrap();
+    assert_eq!(active.id, now);
     assert!(shared(&h.ctx).lock().unwrap().selected.is_none());
-    for shape in &h.output().shapes {
-        if let egui::Shape::Circle(circle) = &shape.shape {
-            assert!((circle.center.x - top.center().x).abs() < 0.5);
-        }
+    for circle in Painted::of(&h.output().shapes).circles {
+        assert!((circle.center.x - top.center().x).abs() < 0.5);
     }
 }
 

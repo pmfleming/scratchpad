@@ -1,5 +1,5 @@
 use super::super::{focus_id, scrubber};
-use super::{app, text};
+use super::{app, click, text};
 use crate::app::{
     app_state::{ScratchpadApp, test_support::app_ui_harness},
     domain::{BufferState, CursorRange, WorkspaceTab},
@@ -36,8 +36,7 @@ fn distant_history_edits_stay_visible_while_history_or_scrubber_keeps_focus() {
         if mode == "Scrubber" {
             h.get_by_label("Previous change (←)").click();
         } else if mode == "Timeline" {
-            h.get_by_label("Timeline").click();
-            h.run_steps(3);
+            click(&mut h, "Timeline");
             h.key_press(egui::Key::End);
         } else {
             h.key_press(egui::Key::ArrowLeft);

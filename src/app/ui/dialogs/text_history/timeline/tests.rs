@@ -4,77 +4,76 @@ use super::{
     Action, ROW_HEIGHT, RowState, State, apply, model, paint_row, presentation, row_change,
 };
 use crate::app::{
-    app_state::test_support::{add_tab, app_ui_harness},
+    app_state::{
+        ScratchpadApp,
+        test_support::{add_tab, app_ui_harness},
+    },
     domain::{
         BufferState, CharCursor, CursorRange, WorkspaceTab,
         buffer::{OperationRecord, TextDocumentEditOperation},
     },
     services::session_store::timeline::{TimelineKind, TimelineRow},
     theme,
-    ui::dialogs::text_history::tests::{app, text},
+    ui::dialogs::text_history::tests::{app, click, press, text},
 };
 use eframe::egui;
 use egui_kittest::kittest::Queryable;
+
+/// The active buffer of `app`.
+fn active(app: &mut ScratchpadApp) -> &mut BufferState {
+    app.tab_manager
+        .active_tab_mut()
+        .unwrap()
+        .active_buffer_mut()
+}
+
+/// Types `ch` at `at` as one edit operation, as the editor records it.
+fn type_char(app: &mut ScratchpadApp, at: usize, ch: &str) {
+    let doc = active(app).document_mut();
+    doc.insert_direct(at, ch);
+    let cursor = |at| CursorRange::one(CharCursor::new(at));
+    doc.push_edit_operation(OperationRecord {
+        previous_cursor: cursor(at),
+        next_cursor: cursor(at + 1),
+        edits: vec![TextDocumentEditOperation {
+            start_char: at,
+            deleted_text: String::new(),
+            inserted_text: ch.into(),
+            deleted_spans: Vec::new(),
+        }],
+    });
+}
+
+/// Typing coalesces into one row whose identity stays and whose cursor
+/// moves forward each time; navigating the history changes nothing.
+fn assert_typing_keeps_one_row(app: &mut ScratchpadApp, index: &mut model::LiveRows) {
+    let mut identity = None;
+    let mut previous = 0;
+    for (at, ch) in ["a", "b", "c"].into_iter().enumerate() {
+        type_char(app, at, ch);
+        assert!(index.update(app, "").1, "{ch}");
+        assert_eq!(index.rows.len(), 1, "{ch}");
+        let row = index.rows.values().next().unwrap();
+        assert_eq!(*identity.get_or_insert(row.id()), row.id(), "{ch}");
+        assert!(row.cursor.sequence > previous, "{ch}");
+        previous = row.cursor.sequence;
+    }
+    active(app).navigate_history(0).unwrap();
+    assert!(!index.update(app, "").1);
+    assert_eq!(index.rows.len(), 1);
+}
 
 #[test]
 fn live_index_moves_coalesced_edits_without_changing_row_identity_or_tracking_navigation() {
     let root = tempfile::tempdir().unwrap();
     let mut app = app(root.path());
-    app.tab_manager.set_tabs(
-        vec![WorkspaceTab::new(BufferState::new(
-            "typing.txt".into(),
-            String::new(),
-            None,
-        ))],
-        0,
-    );
+    let typing = BufferState::new("typing.txt".into(), String::new(), None);
+    app.tab_manager.set_tabs(vec![WorkspaceTab::new(typing)], 0);
     let mut index = model::LiveRows::default();
-    let mut identity = None;
-    let mut previous = 0;
-    for (at, ch) in ["a", "b", "c"].into_iter().enumerate() {
-        let doc = app
-            .tab_manager
-            .active_tab_mut()
-            .unwrap()
-            .active_buffer_mut()
-            .document_mut();
-        doc.insert_direct(at, ch);
-        doc.push_edit_operation(OperationRecord {
-            previous_cursor: CursorRange::one(CharCursor::new(at)),
-            next_cursor: CursorRange::one(CharCursor::new(at + 1)),
-            edits: vec![TextDocumentEditOperation {
-                start_char: at,
-                deleted_text: String::new(),
-                inserted_text: ch.into(),
-                deleted_spans: Vec::new(),
-            }],
-        });
-        assert!(index.update(&app, "").1);
-        assert_eq!(index.rows.len(), 1);
-        let row = index.rows.values().next().unwrap();
-        if let Some(id) = &identity {
-            assert_eq!(row.id(), *id);
-        } else {
-            identity = Some(row.id());
-        }
-        assert!(row.cursor.sequence > previous);
-        previous = row.cursor.sequence;
-    }
-    app.tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut()
-        .navigate_history(0)
-        .unwrap();
-    assert!(!index.update(&app, "").1);
-    assert_eq!(index.rows.len(), 1);
-
+    assert_typing_keeps_one_row(&mut app, &mut index);
+    // A rename moves the row; the filter matches the new name only.
     let path = root.path().join("renamed.txt");
-    let buffer = app
-        .tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut();
+    let buffer = active(&mut app);
     buffer.name = "renamed.txt".into();
     buffer.set_path(Some(path.clone()));
     assert!(index.update(&app, "").1);
@@ -86,30 +85,17 @@ fn live_index_moves_coalesced_edits_without_changing_row_identity_or_tracking_na
     assert!(index.rows.is_empty());
     assert!(index.update(&app, "renamed").1);
     assert_eq!(index.rows.len(), 1);
-
-    app.tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut()
-        .is_loading_preview = true;
+    // A loading preview retires the row until it is loaded again.
+    active(&mut app).is_loading_preview = true;
     let (loaded, changed) = index.update(&app, "renamed");
     assert!(changed && loaded.is_empty() && index.rows.is_empty());
     assert_eq!(index.retired.len(), 1);
-    app.tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut()
-        .is_loading_preview = false;
+    active(&mut app).is_loading_preview = false;
     assert!(index.update(&app, "renamed").1);
     assert_eq!(index.rows.len(), 1);
     assert!(!index.update(&app, "renamed").1);
-
-    app.tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut()
-        .document_mut()
-        .clear_operation_history();
+    // A cleared history leaves no row.
+    active(&mut app).document_mut().clear_operation_history();
     assert!(index.update(&app, "renamed").1);
     assert!(index.rows.is_empty());
 }
@@ -124,14 +110,12 @@ fn timeline_keyboard_selects_across_files_and_first_typed_event_reaches_editor()
         .replace_exact_with_history("other edited");
     add_tab(&mut app, other);
     let mut h = app_ui_harness(app);
-    h.get_by_label("Timeline").click();
-    h.run_steps(3);
+    click(&mut h, "Timeline");
     h.get_by_label("Replace with \"other edited\" · other.txt")
         .click();
     h.run_steps(3);
     assert_eq!(text(h.state()), "other edited");
-    h.key_press(egui::Key::End);
-    h.run_steps(3);
+    press(&mut h, egui::Key::End);
     assert_eq!(text(h.state()), "one");
     assert_eq!(
         h.state().tab_manager.tabs.as_slice()[1]
@@ -139,8 +123,7 @@ fn timeline_keyboard_selects_across_files_and_first_typed_event_reaches_editor()
             .text(),
         "other edited"
     );
-    h.key_press(egui::Key::Enter);
-    h.run_steps(3);
+    press(&mut h, egui::Key::Enter);
     assert_eq!(text(h.state()), "one");
     h.event(egui::Event::Text("X".into()));
     h.run_steps(3);
@@ -239,8 +222,7 @@ fn informational_rows_are_static_and_keyboard_selection_skips_them() {
     );
     app.state.persistence.pending_activity.push(event);
     let mut h = app_ui_harness(app);
-    h.get_by_label("Timeline").click();
-    h.run_steps(3);
+    click(&mut h, "Timeline");
     assert!(
         h.query_by_role_and_label(egui::accesskit::Role::Button, "Opened · note.txt")
             .is_none()
@@ -248,14 +230,11 @@ fn informational_rows_are_static_and_keyboard_selection_skips_them() {
     h.get_by_label("Opened · note.txt").hover();
     h.run_steps(3);
     assert_eq!(text(h.state()), "two");
-    h.get_by_label("Opened · note.txt").click();
-    h.run_steps(3);
+    click(&mut h, "Opened · note.txt");
     assert_eq!(text(h.state()), "two");
-    h.key_press(egui::Key::End);
-    h.run_steps(3);
+    press(&mut h, egui::Key::End);
     assert_eq!(text(h.state()), "one");
-    h.key_press(egui::Key::Home);
-    h.run_steps(3);
+    press(&mut h, egui::Key::Home);
     assert_eq!(text(h.state()), "two");
 }
 
