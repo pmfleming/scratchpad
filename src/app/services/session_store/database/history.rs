@@ -1,6 +1,6 @@
 //! Typed history and logical spans. Derived navigation flags are never stored.
 use super::history_rows::HistoryRows;
-use super::rows::{byte_span, document_row, group_by_id, signed, unsigned};
+use super::rows::{byte_span, checked_boolean, document_row, group_by_id, signed, unsigned};
 use super::{Database, error, invalid, quarantine::damaged};
 #[cfg(test)]
 use crate::app::domain::PersistedHistoryEntry;
@@ -269,15 +269,16 @@ impl PreparedHistoryEntry {
 
 fn decode_history_row(r: &turso::Row) -> io::Result<(PieceHistoryEntry, Option<Vec<u8>>)> {
     let num = |i| unsigned(r.get::<i64>(i).map_err(error)?);
+    let flag = |i| -> io::Result<bool> { checked_boolean(num(i)?, "invalid history boolean") };
     let selection = |base| -> io::Result<CursorRange> {
         Ok(CursorRange {
             primary: CharCursor {
                 index: usize::try_from(num(base)?).map_err(invalid)?,
-                prefer_next_row: bool_field(num(base + 1)?)?,
+                prefer_next_row: flag(base + 1)?,
             },
             secondary: CharCursor {
                 index: usize::try_from(num(base + 2)?).map_err(invalid)?,
-                prefer_next_row: bool_field(num(base + 3)?)?,
+                prefer_next_row: flag(base + 3)?,
             },
         })
     };
@@ -289,7 +290,7 @@ fn decode_history_row(r: &turso::Row) -> io::Result<(PieceHistoryEntry, Option<V
         source: super::document_rows::parse_enum(r.get::<String>(4).map_err(error)?)?,
         summary: r.get(5).map_err(error)?,
         flags: PieceHistoryFlags {
-            replayable: bool_field(num(6)?)?,
+            replayable: flag(6)?,
             undone: false,
         },
         previous_selection: selection(7)?,
@@ -577,14 +578,6 @@ impl Database {
         self.execute_cached("DELETE FROM history_nodes WHERE temp_id=? AND node_id<>0 AND node_id NOT IN (SELECT seq FROM history WHERE temp_id=?)",params![id,id]).await
     }
 }
-fn bool_field(n: u64) -> io::Result<bool> {
-    match n {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(invalid("invalid history boolean")),
-    }
-}
-
 type HistoryRow = (PieceHistoryEntry, Option<Vec<u8>>);
 
 /// Attaches each entry's packed or row spans. Every span must belong to an entry.

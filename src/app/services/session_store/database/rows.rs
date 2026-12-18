@@ -44,10 +44,15 @@ pub(super) fn unsigned(value: i64) -> io::Result<u64> {
     u64::try_from(value).map_err(invalid)
 }
 pub(super) fn boolean(value: i64) -> io::Result<bool> {
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(invalid("invalid metadata boolean")),
+    checked_boolean(value, "invalid metadata boolean")
+}
+/// A stored flag: 0 is false, 1 is true, and any other value is invalid data
+/// reported as `message`.
+pub(super) fn checked_boolean(value: impl TryInto<u8>, message: &str) -> io::Result<bool> {
+    match value.try_into() {
+        Ok(0) => Ok(false),
+        Ok(1) => Ok(true),
+        _ => Err(invalid(message)),
     }
 }
 
