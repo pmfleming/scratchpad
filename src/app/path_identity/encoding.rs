@@ -52,34 +52,34 @@ pub(crate) fn decode(text: &str) -> io::Result<PathBuf> {
     {
         use std::{ffi::OsString, os::unix::ffi::OsStringExt};
         let hex = tagged.strip_prefix("unix:").ok_or_else(bad)?;
-        if !hex.is_ascii() || hex.len() % 2 != 0 {
-            return Err(bad());
-        }
-        let bytes = (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| bad()))
-            .collect::<io::Result<Vec<_>>>()?;
-        if bytes.contains(&0) {
-            return Err(bad());
-        }
+        let bytes = hex_units(hex, 2, u8::from_str_radix).ok_or_else(bad)?;
         Ok(OsString::from_vec(bytes).into())
     }
     #[cfg(windows)]
     {
         use std::{ffi::OsString, os::windows::ffi::OsStringExt};
         let hex = tagged.strip_prefix("windows:").ok_or_else(bad)?;
-        if !hex.is_ascii() || hex.len() % 4 != 0 {
-            return Err(bad());
-        }
-        let units = (0..hex.len())
-            .step_by(4)
-            .map(|i| u16::from_str_radix(&hex[i..i + 4], 16).map_err(|_| bad()))
-            .collect::<io::Result<Vec<_>>>()?;
-        if units.contains(&0) {
-            return Err(bad());
-        }
+        let units = hex_units(hex, 4, u16::from_str_radix).ok_or_else(bad)?;
         Ok(OsString::from_wide(&units).into())
     }
+}
+
+/// Reads `hex` as units of `width` hexadecimal digits each. None when it is
+/// not a whole number of units, or holds a zero unit (NUL cannot occur in a
+/// pathname).
+fn hex_units<T: Default + PartialEq>(
+    hex: &str,
+    width: usize,
+    parse: fn(&str, u32) -> Result<T, std::num::ParseIntError>,
+) -> Option<Vec<T>> {
+    if !hex.is_ascii() || !hex.len().is_multiple_of(width) {
+        return None;
+    }
+    let units = (0..hex.len())
+        .step_by(width)
+        .map(|i| parse(&hex[i..i + width], 16).ok())
+        .collect::<Option<Vec<_>>>()?;
+    (!units.contains(&T::default())).then_some(units)
 }
 
 #[allow(clippy::ref_option)] // Signature required by serde's `with` adapter.
@@ -121,6 +121,8 @@ mod tests {
             "\0oops",
             "\0scratchpad-native-path-v1:unix:zz",
             "\0scratchpad-native-path-v1:unix:00",
+            "\0scratchpad-native-path-v1:unix:616",
+            "\0scratchpad-native-path-v1:unix:a\u{e9}b",
         ] {
             assert!(decode(invalid).is_err());
         }
