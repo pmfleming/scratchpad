@@ -30,6 +30,7 @@ pub enum TableShape {
 }
 
 impl TableShape {
+    #[cfg(test)]
     pub const ALL: [Self; 3] = [Self::Rows40Cols8, Self::Rows80Cols4, Self::Rows100Cols3];
 
     /// Rows (header and delimiter included), columns, and chars per cell.

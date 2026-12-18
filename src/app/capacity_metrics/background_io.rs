@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use super::{CapacityMetricsSnapshot, load_counter, reset_counter, saturating_u64, update_max};
+use super::{load_counter, reset_counter, saturating_u64, update_max};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct BackgroundIoLaneMetricsSnapshot {
@@ -33,32 +33,6 @@ static REQUESTS: [AtomicU64; LANE_COUNT] = [const { AtomicU64::new(0) }; LANE_CO
 static ACTIVE_NS: [AtomicU64; LANE_COUNT] = [const { AtomicU64::new(0) }; LANE_COUNT];
 static MAX_QUEUE_DEPTH: [AtomicU64; LANE_COUNT] = [const { AtomicU64::new(0) }; LANE_COUNT];
 static SATURATION_COUNT: [AtomicU64; LANE_COUNT] = [const { AtomicU64::new(0) }; LANE_COUNT];
-
-impl CapacityMetricsSnapshot {
-    #[must_use]
-    pub fn background_io_lane(&self, lane: BackgroundIoLane) -> BackgroundIoLaneMetricsSnapshot {
-        match lane {
-            BackgroundIoLane::Path => BackgroundIoLaneMetricsSnapshot {
-                requests: self.background_io_path_requests,
-                active_ns: self.background_io_path_active_ns,
-                max_queue_depth: self.background_io_path_max_queue_depth,
-                saturation_count: self.background_io_path_saturation_count,
-            },
-            BackgroundIoLane::Session => BackgroundIoLaneMetricsSnapshot {
-                requests: self.background_io_session_requests,
-                active_ns: self.background_io_session_active_ns,
-                max_queue_depth: self.background_io_session_max_queue_depth,
-                saturation_count: self.background_io_session_saturation_count,
-            },
-            BackgroundIoLane::Analysis => BackgroundIoLaneMetricsSnapshot {
-                requests: self.background_io_analysis_requests,
-                active_ns: self.background_io_analysis_active_ns,
-                max_queue_depth: self.background_io_analysis_max_queue_depth,
-                saturation_count: self.background_io_analysis_saturation_count,
-            },
-        }
-    }
-}
 
 pub(super) fn reset() {
     REQUESTS

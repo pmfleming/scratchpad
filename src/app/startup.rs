@@ -33,6 +33,7 @@ impl Default for StartupOptions {
 }
 
 impl StartupOptions {
+    #[cfg(test)]
     #[must_use]
     pub fn clean() -> Self {
         Self {

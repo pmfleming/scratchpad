@@ -121,6 +121,7 @@ impl CanonicalPathKey {
         &self.requested
     }
 
+    #[cfg(test)]
     #[must_use]
     pub fn resolution(&self) -> PathResolution {
         self.resolution

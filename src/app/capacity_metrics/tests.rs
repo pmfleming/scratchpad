@@ -1,3 +1,4 @@
+use super::background_io::BackgroundIoLaneMetricsSnapshot;
 use super::metrics_test_guard;
 use super::{
     BackgroundIoLane, CapacityMetricsSnapshot, FramePhase, capacity_metrics_snapshot,
@@ -95,4 +96,30 @@ fn markdown_work_counters_report_only_work_done_since_a_snapshot() {
             .iter()
             .all(|(_, count)| *count == 0)
     );
+}
+
+impl CapacityMetricsSnapshot {
+    #[must_use]
+    fn background_io_lane(&self, lane: BackgroundIoLane) -> BackgroundIoLaneMetricsSnapshot {
+        match lane {
+            BackgroundIoLane::Path => BackgroundIoLaneMetricsSnapshot {
+                requests: self.background_io_path_requests,
+                active_ns: self.background_io_path_active_ns,
+                max_queue_depth: self.background_io_path_max_queue_depth,
+                saturation_count: self.background_io_path_saturation_count,
+            },
+            BackgroundIoLane::Session => BackgroundIoLaneMetricsSnapshot {
+                requests: self.background_io_session_requests,
+                active_ns: self.background_io_session_active_ns,
+                max_queue_depth: self.background_io_session_max_queue_depth,
+                saturation_count: self.background_io_session_saturation_count,
+            },
+            BackgroundIoLane::Analysis => BackgroundIoLaneMetricsSnapshot {
+                requests: self.background_io_analysis_requests,
+                active_ns: self.background_io_analysis_active_ns,
+                max_queue_depth: self.background_io_analysis_max_queue_depth,
+                saturation_count: self.background_io_analysis_saturation_count,
+            },
+        }
+    }
 }

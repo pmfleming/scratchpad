@@ -239,6 +239,7 @@ pub enum EditorFrameInteraction {
 }
 
 impl EditorFrameInteraction {
+    #[cfg(test)]
     pub const ALL: [Self; 4] = [
         Self::Scroll,
         Self::Typing,
