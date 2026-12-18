@@ -145,62 +145,22 @@ impl PieceTreeLite {
         tail: Option<(usize, String)>,
         bytes: &[u8],
     ) -> io::Result<Self> {
-        if bytes.len() < 24 || !(bytes.len() - 24).is_multiple_of(56) {
+        let Some((header, records)) = bytes
+            .split_first_chunk::<24>()
+            .filter(|(_, records)| records.len().is_multiple_of(56))
+        else {
             return Err(io::Error::other("invalid piece metadata length"));
-        }
-        let value = |offset| {
-            usize::try_from(u64::from_le_bytes(
-                bytes[offset..offset + 8]
-                    .try_into()
-                    .expect("eight byte header"),
-            ))
-            .map_err(io::Error::other)
         };
-        if value(0)? != 1 {
+        let [version, original_length, add_length] = le_fields(header)?;
+        if version != 1 {
             return Err(io::Error::other("invalid piece metadata version"));
         }
         let storage =
-            PieceTreeStorage::restore_storage(store, blocks, tail, value(8)?, value(16)?)?;
-        let bytes = &bytes[24..];
-        let mut pieces = Vec::with_capacity(bytes.len() / 56);
-        for record in bytes.as_chunks::<56>().0 {
-            let fields = record
-                .as_chunks::<8>()
-                .0
-                .iter()
-                .map(|&b| usize::try_from(u64::from_le_bytes(b)).map_err(io::Error::other))
-                .collect::<io::Result<Vec<_>>>()?;
-            let buffer = match fields[0] {
-                0 => PieceBuffer::Original,
-                1 => PieceBuffer::Add,
-                _ => return Err(io::Error::other("invalid piece buffer")),
-            };
-            let piece = Piece {
-                buffer,
-                start_byte: fields[1],
-                byte_len: fields[2],
-                char_len: fields[3],
-                newline_count: fields[4],
-                is_ascii: fields[5] == 1,
-                ends_with_lf: fields[6] == 1,
-            };
-            if fields[6] > 1
-                || fields[5] > 1
-                || piece.byte_len == 0
-                || piece.char_len == 0
-                || piece.char_len > piece.byte_len
-                || piece.newline_count > piece.char_len
-                || (piece.is_ascii && piece.char_len != piece.byte_len)
-                || !storage.contains_span(ByteSpan {
-                    buffer,
-                    start_byte: piece.start_byte as u64,
-                    byte_len: piece.byte_len as u64,
-                    char_len: piece.char_len as u64,
-                })
-            {
-                return Err(io::Error::other("invalid piece metrics or storage range"));
-            }
-            pieces.push(piece);
+            PieceTreeStorage::restore_storage(store, blocks, tail, original_length, add_length)?;
+        let records = records.as_chunks::<56>().0;
+        let mut pieces = Vec::with_capacity(records.len());
+        for record in records {
+            pieces.push(restore_piece(&storage, record)?);
         }
         let mut tree = Self {
             storage,
@@ -217,4 +177,58 @@ impl PieceTreeLite {
     pub(crate) fn contains_history_span(&self, span: ByteSpan) -> bool {
         self.storage.contains_span(span)
     }
+}
+
+/// The little-endian `u64` fields of `bytes`, each narrowed to `usize`.
+#[inline]
+fn le_fields<const N: usize, const B: usize>(bytes: &[u8; B]) -> io::Result<[usize; N]> {
+    let mut fields = [0; N];
+    for (field, chunk) in fields.iter_mut().zip(bytes.as_chunks::<8>().0) {
+        *field = usize::try_from(u64::from_le_bytes(*chunk)).map_err(io::Error::other)?;
+    }
+    Ok(fields)
+}
+
+/// One encoded piece, checked against its own metrics and `storage`.
+#[inline]
+fn restore_piece(storage: &PieceTreeStorage, record: &[u8; 56]) -> io::Result<Piece> {
+    let [
+        buffer,
+        start_byte,
+        byte_len,
+        char_len,
+        newline_count,
+        is_ascii,
+        ends_with_lf,
+    ] = le_fields(record)?;
+    let buffer = match buffer {
+        0 => PieceBuffer::Original,
+        1 => PieceBuffer::Add,
+        _ => return Err(io::Error::other("invalid piece buffer")),
+    };
+    let piece = Piece {
+        buffer,
+        start_byte,
+        byte_len,
+        char_len,
+        newline_count,
+        is_ascii: is_ascii == 1,
+        ends_with_lf: ends_with_lf == 1,
+    };
+    if ends_with_lf > 1
+        || is_ascii > 1
+        || !consistent_metrics(&piece)
+        || !storage.contains_span(piece.byte_span())
+    {
+        return Err(io::Error::other("invalid piece metrics or storage range"));
+    }
+    Ok(piece)
+}
+
+/// Whether a piece's counts can describe one nonempty run of text.
+fn consistent_metrics(piece: &Piece) -> bool {
+    piece.char_len > 0
+        && piece.char_len <= piece.byte_len
+        && piece.newline_count <= piece.char_len
+        && (!piece.is_ascii || piece.char_len == piece.byte_len)
 }
