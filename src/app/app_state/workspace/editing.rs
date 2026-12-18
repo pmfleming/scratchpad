@@ -305,10 +305,7 @@ fn cut_active_view_selection(
             MenuTableOutcome::Refused => return None,
             MenuTableOutcome::Plain => cut_selected_text(buffer, current_selection)?,
         };
-    view.set_cursor_range_anchored(buffer, next_selection);
-    view.set_pending_cursor_range_anchored(buffer, next_selection);
-    view.request_cursor_reveal(CursorRevealMode::KeepVisible);
-    buffer.active_selection = None;
+    place_caret_after_selection_edit(buffer, view, next_selection);
     Some((next_selection, selected_text))
 }
 
@@ -326,11 +323,21 @@ fn delete_active_view_selection(
         MenuTableOutcome::Refused => return None,
         MenuTableOutcome::Plain => delete_selected_text(buffer, current_selection)?,
     };
-    view.set_cursor_range_anchored(buffer, next_selection);
-    view.set_pending_cursor_range_anchored(buffer, next_selection);
+    place_caret_after_selection_edit(buffer, view, next_selection);
+    Some(next_selection)
+}
+
+/// Puts the caret where a cut or delete left it, keeps it in view and ends
+/// the buffer's active selection.
+fn place_caret_after_selection_edit(
+    buffer: &mut BufferState,
+    view: &mut EditorViewState,
+    selection: CursorRange,
+) {
+    view.set_cursor_range_anchored(buffer, selection);
+    view.set_pending_cursor_range_anchored(buffer, selection);
     view.request_cursor_reveal(CursorRevealMode::KeepVisible);
     buffer.active_selection = None;
-    Some(next_selection)
 }
 
 /// Every text edit must invalidate derived state before advancing the search selection.
