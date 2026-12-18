@@ -6,8 +6,6 @@ use crate::app::services::{
     chunk_store::{ChunkReference, ChunkStoreHandle, Metadata},
     session_store::model::SessionTab,
 };
-#[cfg(test)]
-use std::collections::HashMap;
 use std::{collections::HashSet, io, sync::Arc};
 use turso::params;
 
@@ -259,23 +257,6 @@ impl Database {
             decode_storage_block(r, 0, &store, owner)
         }).await.map_err(|e|damaged(id,e))?;
         restore_tree(id, store, bytes, &pieces, blocks, self.read_tail(id).await?).map(Some)
-    }
-    /// Materialization is reserved for explicit recovery export and test probes.
-    #[cfg(test)]
-    pub(super) async fn read_all_contents(&self) -> io::Result<HashMap<String, String>> {
-        let mut contents = HashMap::new();
-        for id in self.string_set("SELECT id FROM document_pieces").await? {
-            let tree = self
-                .read_reference_tree(&id)
-                .await?
-                .ok_or_else(|| damaged(&id, "missing text metadata"))?;
-            let mut text = String::with_capacity(tree.len_bytes());
-            for span in tree.try_spans_for_range(0..tree.len_chars()) {
-                text.push_str(&span.map_err(|e| damaged(&id, e))?.text);
-            }
-            contents.insert(id, text);
-        }
-        Ok(contents)
     }
     pub(super) async fn validate_tab_text(&self, tabs: &[SessionTab]) -> io::Result<()> {
         if let Some(buffer) = tabs

@@ -108,21 +108,6 @@ pub(super) struct StoredSession {
     pub quarantined: HashSet<String>,
     pub profile: super::SessionRestoreProfile,
 }
-#[cfg(test)]
-impl StoredSession {
-    pub(crate) fn text_contents(&self) -> HashMap<String, String> {
-        self.manifest
-            .tabs
-            .iter()
-            .flat_map(|t| &t.buffers)
-            .filter_map(|b| {
-                b.history_document
-                    .as_ref()
-                    .map(|d| (b.temp_id.clone(), d.try_extract_text().unwrap()))
-            })
-            .collect()
-    }
-}
 #[derive(Default)]
 struct ContentInventory {
     buffers: HashSet<String>,

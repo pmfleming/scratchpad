@@ -97,6 +97,7 @@ pub enum TabDisplayMode {
 }
 
 impl TabDisplayMode {
+    #[cfg(test)]
     pub const ALL: [Self; 3] = [Self::Hidden, Self::Character, Self::Tablines];
 }
 

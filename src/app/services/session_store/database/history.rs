@@ -4,8 +4,6 @@ use super::rows::{
     CheckedRow, byte_span, checked_boolean, document_row, group_by_id, signed, unsigned,
 };
 use super::{Database, error, invalid, quarantine::damaged};
-#[cfg(test)]
-use crate::app::domain::PersistedHistoryEntry;
 use crate::app::domain::buffer::{
     ByteSpan, PieceBuffer, PieceHistoryEdit, PieceHistoryEdits, PieceHistoryEntry,
     PieceHistoryFlags, PieceTreeLite,
@@ -130,34 +128,6 @@ pub(super) fn fingerprints(
             }
         })
         .collect()
-}
-
-#[cfg(test)]
-pub(super) fn validate(entries: &[PersistedHistoryEntry]) -> io::Result<()> {
-    let mut previous = 0;
-    for entry in entries {
-        if entry.id <= previous
-            || i64::try_from(entry.id).is_err()
-            || i64::try_from(entry.global_seq).is_err()
-            || entry.global_seq == 0
-            || !entry.payloads_valid()
-        {
-            return Err(invalid("invalid exported history payload or sequence"));
-        }
-        previous = entry.id;
-    }
-    let current: Vec<_> = entries.iter().filter(|e| e.current).collect();
-    let tips: Vec<_> = entries.iter().filter(|e| e.selected_tip).collect();
-    if current.len() > 1 || tips.len() > 1 || (!entries.is_empty() && tips.is_empty()) {
-        return Err(invalid("invalid history cursor"));
-    }
-    crate::app::domain::buffer::edit_tree::EditTree::restore(
-        entries.iter().map(|e| (e.id, e.parent_id)),
-        current.first().map_or(0, |e| e.id),
-        tips.first().map_or(0, |e| e.id),
-    )
-    .ok_or_else(|| invalid("invalid history tree"))?;
-    Ok(())
 }
 /// One stored span row: `[edit, role, part, start_char, buffer, start_byte,
 /// byte_len, char_len]`. Role 0 is a deleted span and role 1 the inserted span.
@@ -506,35 +476,6 @@ impl Database {
                 Ok((id, entries))
             })
             .collect()
-    }
-    #[cfg(test)]
-    pub(super) async fn read_history_document(&self, id: &str) -> io::Result<Option<TextDocument>> {
-        let Some(tree) = self.read_reference_tree(id).await? else {
-            return Ok(None);
-        };
-        if self
-            .query_collect(
-                "SELECT 1 FROM document_history WHERE temp_id=?",
-                [id],
-                |r| r.get::<i64>(0).map_err(error),
-            )
-            .await?
-            .len()
-            != 1
-        {
-            return Err(damaged(id, "missing history position"));
-        }
-        let (now, tip, _, _) = self.read_history_positions(id).await?;
-        let entries = self.read_reference_entries(id).await?;
-        TextDocument::from_references(tree, entries, now, tip)
-            .map(Some)
-            .map_err(|e| damaged(id, e))
-    }
-    #[cfg(test)]
-    pub(super) async fn read_history(&self, id: &str) -> io::Result<Vec<PersistedHistoryEntry>> {
-        self.read_history_document(id)
-            .await?
-            .map_or(Ok(Vec::new()), |d| d.try_exported_history())
     }
     pub(super) async fn read_histories(&self, tabs: &mut [SessionTab]) -> io::Result<()> {
         let mut buffers: Vec<_> = tabs

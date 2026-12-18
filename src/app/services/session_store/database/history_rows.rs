@@ -24,7 +24,7 @@ impl HistoryRows {
     }
     #[cfg(test)]
     fn from_exported(rows: Vec<PersistedHistoryEntry>) -> io::Result<Self> {
-        super::history::validate(&rows)?;
+        super::test_fixture::validate(&rows)?;
         let mut document = TextDocument::new(String::new());
         if !document.restore_exported_history(rows) {
             return Err(super::invalid("invalid exported history"));

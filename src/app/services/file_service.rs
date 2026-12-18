@@ -86,6 +86,7 @@ pub struct FileVisibleWindow {
     pub loaded_bytes: usize,
     pub encoding_name: String,
     pub has_bom: bool,
+    #[cfg(test)]
     pub complete: bool,
 }
 

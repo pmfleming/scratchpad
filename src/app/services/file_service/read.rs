@@ -163,6 +163,7 @@ pub(super) fn read_first_visible_window(
         loaded_bytes,
         encoding_name: encoding.name().to_owned(),
         has_bom,
+        #[cfg(test)]
         complete,
     })
 }

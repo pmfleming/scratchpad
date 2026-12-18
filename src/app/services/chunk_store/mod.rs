@@ -682,6 +682,7 @@ impl Chunk {
         }
     }
     /// Whether this handle represents an empty body.
+    #[cfg(test)]
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len == 0

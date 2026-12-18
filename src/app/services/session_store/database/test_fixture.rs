@@ -1,9 +1,12 @@
 //! Shared fixtures for the session database tests.
-use super::{Database, ReadScope};
+use super::quarantine::damaged;
+use super::{Database, ReadScope, StoredSession, error, invalid};
 use crate::app::domain::{BufferState, CharCursor, CursorRange, WorkspaceTab};
+use crate::app::domain::{PersistedHistoryEntry, TextDocument};
 use crate::app::services::session_store::{SessionPersistRequest, SessionStore};
 use futures_lite::future::block_on;
 use std::collections::HashMap;
+use std::io;
 
 pub(super) fn tab(text: &str) -> WorkspaceTab {
     WorkspaceTab::new(BufferState::new("note".into(), text.into(), None))
@@ -118,4 +121,94 @@ impl SessionStore {
         let tab = self.restore_closed_tab(&archive.token).unwrap();
         tab.active_buffer().text()
     }
+}
+
+impl Database {
+    /// Materialization is reserved for explicit recovery export and test probes.
+    pub(super) async fn read_all_contents(&self) -> io::Result<HashMap<String, String>> {
+        let mut contents = HashMap::new();
+        for id in self.string_set("SELECT id FROM document_pieces").await? {
+            let tree = self
+                .read_reference_tree(&id)
+                .await?
+                .ok_or_else(|| damaged(&id, "missing text metadata"))?;
+            let mut text = String::with_capacity(tree.len_bytes());
+            for span in tree.try_spans_for_range(0..tree.len_chars()) {
+                text.push_str(&span.map_err(|e| damaged(&id, e))?.text);
+            }
+            contents.insert(id, text);
+        }
+        Ok(contents)
+    }
+
+    pub(super) async fn read_history_document(&self, id: &str) -> io::Result<Option<TextDocument>> {
+        let Some(tree) = self.read_reference_tree(id).await? else {
+            return Ok(None);
+        };
+        if self
+            .query_collect(
+                "SELECT 1 FROM document_history WHERE temp_id=?",
+                [id],
+                |r| r.get::<i64>(0).map_err(error),
+            )
+            .await?
+            .len()
+            != 1
+        {
+            return Err(damaged(id, "missing history position"));
+        }
+        let (now, tip, _, _) = self.read_history_positions(id).await?;
+        let entries = self.read_reference_entries(id).await?;
+        TextDocument::from_references(tree, entries, now, tip)
+            .map(Some)
+            .map_err(|e| damaged(id, e))
+    }
+
+    pub(super) async fn read_history(&self, id: &str) -> io::Result<Vec<PersistedHistoryEntry>> {
+        self.read_history_document(id)
+            .await?
+            .map_or(Ok(Vec::new()), |d| d.try_exported_history())
+    }
+}
+
+impl StoredSession {
+    pub(crate) fn text_contents(&self) -> HashMap<String, String> {
+        self.manifest
+            .tabs
+            .iter()
+            .flat_map(|t| &t.buffers)
+            .filter_map(|b| {
+                b.history_document
+                    .as_ref()
+                    .map(|d| (b.temp_id.clone(), d.try_extract_text().unwrap()))
+            })
+            .collect()
+    }
+}
+
+pub(super) fn validate(entries: &[PersistedHistoryEntry]) -> io::Result<()> {
+    let mut previous = 0;
+    for entry in entries {
+        if entry.id <= previous
+            || i64::try_from(entry.id).is_err()
+            || i64::try_from(entry.global_seq).is_err()
+            || entry.global_seq == 0
+            || !entry.payloads_valid()
+        {
+            return Err(invalid("invalid exported history payload or sequence"));
+        }
+        previous = entry.id;
+    }
+    let current: Vec<_> = entries.iter().filter(|e| e.current).collect();
+    let tips: Vec<_> = entries.iter().filter(|e| e.selected_tip).collect();
+    if current.len() > 1 || tips.len() > 1 || (!entries.is_empty() && tips.is_empty()) {
+        return Err(invalid("invalid history cursor"));
+    }
+    crate::app::domain::buffer::edit_tree::EditTree::restore(
+        entries.iter().map(|e| (e.id, e.parent_id)),
+        current.first().map_or(0, |e| e.id),
+        tips.first().map_or(0, |e| e.id),
+    )
+    .ok_or_else(|| invalid("invalid history tree"))?;
+    Ok(())
 }
