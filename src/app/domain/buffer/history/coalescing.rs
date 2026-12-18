@@ -18,6 +18,11 @@ fn is_hard_divider(ch: char) -> bool {
     matches!(ch, '.' | '?' | '!' | '\n' | '\r')
 }
 
+/// A pure deletion of no hard divider.
+fn is_soft_deletion(edit: &TextDocumentEditOperation) -> bool {
+    edit.inserted_text.is_empty() && !edit.deleted_text.chars().any(is_hard_divider)
+}
+
 fn is_soft_divider(ch: char) -> bool {
     matches!(ch, ',' | ';' | ':' | '-')
 }
@@ -104,11 +109,7 @@ fn coalesce_into_inserted_text(
     // This preserves scripted/local-correction batches where the editor keeps
     // cursor continuity while deleting the character immediately before the
     // burst. Natural click/arrow movement still starts a new history entry.
-    if incoming_edit.inserted_text.is_empty()
-        && deleted_len == 1
-        && incoming_end == inserted_start
-        && !incoming_edit.deleted_text.chars().any(is_hard_divider)
-    {
+    if deleted_len == 1 && incoming_end == inserted_start && is_soft_deletion(incoming_edit) {
         latest_edit.start_char = incoming_edit.start_char;
         latest_edit.deleted_text =
             format!("{}{}", incoming_edit.deleted_text, latest_edit.deleted_text);
