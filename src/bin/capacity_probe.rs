@@ -10,7 +10,7 @@ use scratchpad::app::ui::editor_content::{EditorHighlightStyle, build_layouter};
 use scratchpad::profile::process_metrics::{ProcessMeasurement, ProcessSnapshot, process_snapshot};
 use scratchpad::profile::support::{build_tabs, search_capacity_program, split_tabs_once};
 use scratchpad::profile::{
-    GB, KB, MB, human_bytes, panic_payload_message as panic_message,
+    GB, KB, MB, ManyFileFirstVisibleProfile, human_bytes, panic_payload_message as panic_message,
     run_many_file_first_visible_profile,
 };
 use serde::Serialize;
@@ -205,87 +205,93 @@ fn emit_large_file_first_visible_sweep() {
         let setup_elapsed_ns = setup_start.elapsed().as_nanos();
         for repeat_index in 0..MEASUREMENT_REPETITIONS {
             if selected(descriptor.scenario) {
-                started(
-                    &StepDescriptor {
-                        scenario: descriptor.scenario,
-                        scenario_label: descriptor.scenario_label,
-                        workload_family: descriptor.workload_family,
-                        step_index,
-                        workload_value: file_bytes,
-                        workload_unit: descriptor.workload_unit,
-                        workload_label: (descriptor.workload_label)(file_bytes),
-                    },
+                emit_first_render_step(
+                    &descriptor,
+                    step_index,
+                    file_bytes,
                     repeat_index,
+                    setup_elapsed_ns,
+                    &path,
                 );
-                reset_capacity_metrics();
-                memory_budget::reset();
-                let process_before = process_snapshot();
-                let (elapsed_ns, primitives) =
-                    scratchpad::profile::run_file_first_render_preparation(&path);
-                black_box(primitives);
-                emit_recorded_step(
-                StepDescriptor {
-                    scenario: descriptor.scenario,
-                    scenario_label: descriptor.scenario_label,
-                    workload_family: descriptor.workload_family,
-                    step_index,
-                    workload_value: file_bytes,
-                    workload_unit: descriptor.workload_unit,
-                    workload_label: (descriptor.workload_label)(file_bytes),
-                },
+            }
+            emit_large_file_index_step(
+                step_index,
+                file_bytes,
                 repeat_index,
                 setup_elapsed_ns,
-                RecordedTiming {
-                    elapsed_ns,
-                    background_completion_ns: None,
-                    completed_workload_value: None,
-                    process_before,
-                },
-                "open_path_to_first_tessellation",
-                Some(
-                    "Warm OS cache fixture; app setup and teardown excluded; GPU/present excluded"
-                        .into(),
-                ),
+                &path,
             );
-            }
-            let fresh_import = selected("large_file_background_index_ceiling")
-                .then(|| tempfile::tempdir().unwrap());
-            let previous_store = fresh_import.as_ref().map(|directory| {
-                CAPACITY_STORE.with(|slot| {
-                    slot.replace(Some(
-                        scratchpad::app::services::session_store::SessionStore::new(
-                            directory.path().join("store"),
-                        ),
-                    ))
-                })
-            });
-            emit_prepared_step(
-                StepDescriptor {
-                    scenario: "large_file_background_index_ceiling",
-                    scenario_label: "Large-file background indexing sweep",
-                    workload_family: "file-load",
-                    step_index,
-                    workload_value: file_bytes,
-                    workload_unit: descriptor.workload_unit,
-                    workload_label: (descriptor.workload_label)(file_bytes),
-                },
-                repeat_index,
-                setup_elapsed_ns,
-                || {
-                    let content = read_stored_file(&path);
-                    black_box(
-                        content.document.piece_tree().len_bytes()
-                            + content.document.piece_tree().metrics().newlines,
-                    )
-                },
-            );
-            if let Some(previous) = previous_store {
-                CAPACITY_STORE.with(|slot| drop(slot.replace(previous)));
-            }
         }
     }
 
     let _ = std::fs::remove_dir_all(root);
+}
+
+/// Opens `path` in a fresh app through its first tessellated frame.
+fn emit_first_render_step(
+    descriptor: &SweepDescriptor,
+    step_index: usize,
+    file_bytes: usize,
+    repeat_index: usize,
+    setup_elapsed_ns: u128,
+    path: &Path,
+) {
+    started(&descriptor.step(step_index, file_bytes), repeat_index);
+    reset_capacity_metrics();
+    memory_budget::reset();
+    let process_before = process_snapshot();
+    let (elapsed_ns, primitives) = scratchpad::profile::run_file_first_render_preparation(path);
+    black_box(primitives);
+    emit_recorded_step(
+        descriptor.step(step_index, file_bytes),
+        repeat_index,
+        setup_elapsed_ns,
+        RecordedTiming {
+            elapsed_ns,
+            background_completion_ns: None,
+            completed_workload_value: None,
+            process_before,
+        },
+        "open_path_to_first_tessellation",
+        Some("Warm OS cache fixture; app setup and teardown excluded; GPU/present excluded".into()),
+    );
+}
+
+/// Indexes `path` into the probe's store, a fresh one when the index
+/// scenario was selected on its own.
+fn emit_large_file_index_step(
+    step_index: usize,
+    file_bytes: usize,
+    repeat_index: usize,
+    setup_elapsed_ns: u128,
+    path: &Path,
+) {
+    let fresh_import =
+        selected("large_file_background_index_ceiling").then(|| tempfile::tempdir().unwrap());
+    let previous_store = fresh_import.as_ref().map(|directory| {
+        CAPACITY_STORE.with(|slot| {
+            slot.replace(Some(
+                scratchpad::app::services::session_store::SessionStore::new(
+                    directory.path().join("store"),
+                ),
+            ))
+        })
+    });
+    emit_prepared_step(
+        LARGE_FILE_INDEX_SWEEP.step(step_index, file_bytes),
+        repeat_index,
+        setup_elapsed_ns,
+        || {
+            let content = read_stored_file(path);
+            black_box(
+                content.document.piece_tree().len_bytes()
+                    + content.document.piece_tree().metrics().newlines,
+            )
+        },
+    );
+    if let Some(previous) = previous_store {
+        CAPACITY_STORE.with(|slot| drop(slot.replace(previous)));
+    }
 }
 
 fn emit_file_size_sweep() {
@@ -340,15 +346,7 @@ fn emit_tab_count_sweep() {
             manager.set_tabs(build_tabs(tab_count, TAB_BYTES_PER_BUFFER), 0);
             let setup_elapsed_ns = setup_start.elapsed().as_nanos();
             emit_prepared_step(
-                StepDescriptor {
-                    scenario: descriptor.scenario,
-                    scenario_label: descriptor.scenario_label,
-                    workload_family: descriptor.workload_family,
-                    step_index,
-                    workload_value: tab_count,
-                    workload_unit: descriptor.workload_unit,
-                    workload_label: (descriptor.workload_label)(tab_count),
-                },
+                descriptor.step(step_index, tab_count),
                 repeat_index,
                 setup_elapsed_ns,
                 || black_box(run_tab_capacity_cycle(&mut manager)),
@@ -360,113 +358,139 @@ fn emit_tab_count_sweep() {
 fn emit_many_file_first_visible_sweep() {
     let root = unique_probe_root("many-file-first-visible");
     std::fs::create_dir_all(&root).expect("create many-file fixture root");
-    let background = selected("many_file_background_hydration_ceiling")
-        && !selected("many_file_first_visible_ceiling");
-    let descriptor = SweepDescriptor::count(
-        if background {
-            "many_file_background_hydration_ceiling"
-        } else {
-            "many_file_first_visible_ceiling"
-        },
-        "Many-file first-visible workspace sweep",
-        "files",
-        files_label,
-    );
+    let sweep = ManyFileSweep::selected();
 
     for (step_index, file_count) in [2_048usize, 10_000, 50_000].into_iter().enumerate() {
         let fixture_root = root.join(format!("files_{file_count}"));
         let setup_start = Instant::now();
-        std::fs::create_dir_all(&fixture_root).expect("create many-file fixture directory");
-        let paths = (0..file_count)
-            .map(|index| {
-                let path = fixture_root.join(format!("file_{index}.txt"));
-                std::fs::write(&path, format!("visible file {index}\n"))
-                    .expect("write many-file fixture");
-                path
-            })
-            .collect::<Vec<_>>();
+        let paths = write_many_file_fixture(&fixture_root, file_count);
         let setup_elapsed_ns = setup_start.elapsed().as_nanos();
 
         for repeat_index in 0..MEASUREMENT_REPETITIONS {
-            reset_capacity_metrics();
-            memory_budget::reset();
-            let process_before = process_snapshot();
-            started(
-                &StepDescriptor {
-                    scenario: descriptor.scenario,
-                    scenario_label: descriptor.scenario_label,
-                    workload_family: descriptor.workload_family,
-                    step_index,
-                    workload_value: file_count,
-                    workload_unit: descriptor.workload_unit,
-                    workload_label: (descriptor.workload_label)(file_count),
-                },
-                repeat_index,
-            );
-            let profile = run_many_file_first_visible_profile(paths.clone());
-            black_box(profile.active_buffer_bytes + profile.tab_count_after_completion);
-            emit_recorded_step(
-                StepDescriptor {
-                    scenario: descriptor.scenario,
-                    scenario_label: descriptor.scenario_label,
-                    workload_family: descriptor.workload_family,
-                    step_index,
-                    workload_value: file_count,
-                    workload_unit: descriptor.workload_unit,
-                    workload_label: (descriptor.workload_label)(file_count),
-                },
+            sweep.emit_step(
+                step_index,
+                file_count,
                 repeat_index,
                 setup_elapsed_ns,
-                RecordedTiming {
-                    elapsed_ns: if background {
-                        profile.background_completion_ns
-                    } else {
-                        profile.first_visible_ns
-                    },
-                    background_completion_ns: Some(profile.background_completion_ns),
-                    completed_workload_value: Some(profile.installed_file_count),
-                    process_before: process_before.clone(),
-                },
-                if background {
-                    "production_open_paths_background_completion"
-                } else {
-                    "open_paths_to_first_tessellation_before_background_completion"
-                },
-                Some(format!(
-                    "background completion {:.3} ms; {} tabs installed",
-                    profile.background_completion_ns as f64 / 1_000_000.0,
-                    profile.tab_count_after_completion
-                )),
+                &paths,
             );
-            if selected("many_file_first_visible_ceiling")
-                && selected("many_file_background_hydration_ceiling")
-            {
-                emit_recorded_step(
-                    StepDescriptor {
-                        scenario: "many_file_background_hydration_ceiling",
-                        scenario_label: "Production many-file background completion",
-                        workload_family: "many-files",
-                        step_index,
-                        workload_value: file_count,
-                        workload_unit: "files",
-                        workload_label: files_label(file_count),
-                    },
-                    repeat_index,
-                    setup_elapsed_ns,
-                    RecordedTiming {
-                        elapsed_ns: profile.background_completion_ns,
-                        background_completion_ns: None,
-                        completed_workload_value: Some(profile.installed_file_count),
-                        process_before,
-                    },
-                    "production_open_paths_background_completion",
-                    None,
-                );
-            }
         }
     }
 
     let _ = std::fs::remove_dir_all(root);
+}
+
+/// `file_count` one-line files in a new directory.
+fn write_many_file_fixture(fixture_root: &Path, file_count: usize) -> Vec<PathBuf> {
+    std::fs::create_dir_all(fixture_root).expect("create many-file fixture directory");
+    (0..file_count)
+        .map(|index| {
+            let path = fixture_root.join(format!("file_{index}.txt"));
+            std::fs::write(&path, format!("visible file {index}\n"))
+                .expect("write many-file fixture");
+            path
+        })
+        .collect::<Vec<_>>()
+}
+
+/// The many-file sweep reports first-visible time, or background completion
+/// when only the hydration scenario was selected; with both selected, each
+/// repetition also reports background completion as its own scenario.
+struct ManyFileSweep {
+    descriptor: SweepDescriptor,
+    background: bool,
+}
+
+impl ManyFileSweep {
+    fn selected() -> Self {
+        let background = selected("many_file_background_hydration_ceiling")
+            && !selected("many_file_first_visible_ceiling");
+        let descriptor = SweepDescriptor::count(
+            if background {
+                "many_file_background_hydration_ceiling"
+            } else {
+                "many_file_first_visible_ceiling"
+            },
+            "Many-file first-visible workspace sweep",
+            "files",
+            files_label,
+        );
+        Self {
+            descriptor,
+            background,
+        }
+    }
+
+    /// Opens every file in a fresh app and reports one repetition.
+    fn emit_step(
+        &self,
+        step_index: usize,
+        file_count: usize,
+        repeat_index: usize,
+        setup_elapsed_ns: u128,
+        paths: &[PathBuf],
+    ) {
+        reset_capacity_metrics();
+        memory_budget::reset();
+        let process_before = process_snapshot();
+        started(&self.descriptor.step(step_index, file_count), repeat_index);
+        let profile = run_many_file_first_visible_profile(paths.to_vec());
+        black_box(profile.active_buffer_bytes + profile.tab_count_after_completion);
+        emit_recorded_step(
+            self.descriptor.step(step_index, file_count),
+            repeat_index,
+            setup_elapsed_ns,
+            self.timing(&profile, process_before.clone()),
+            self.measurement_scope(),
+            Some(format!(
+                "background completion {:.3} ms; {} tabs installed",
+                profile.background_completion_ns as f64 / 1_000_000.0,
+                profile.tab_count_after_completion
+            )),
+        );
+        if selected("many_file_first_visible_ceiling")
+            && selected("many_file_background_hydration_ceiling")
+        {
+            emit_recorded_step(
+                MANY_FILE_HYDRATION_SWEEP.step(step_index, file_count),
+                repeat_index,
+                setup_elapsed_ns,
+                RecordedTiming {
+                    elapsed_ns: profile.background_completion_ns,
+                    background_completion_ns: None,
+                    completed_workload_value: Some(profile.installed_file_count),
+                    process_before,
+                },
+                "production_open_paths_background_completion",
+                None,
+            );
+        }
+    }
+
+    fn timing(
+        &self,
+        profile: &ManyFileFirstVisibleProfile,
+        process_before: ProcessSnapshot,
+    ) -> RecordedTiming {
+        RecordedTiming {
+            elapsed_ns: if self.background {
+                profile.background_completion_ns
+            } else {
+                profile.first_visible_ns
+            },
+            background_completion_ns: Some(profile.background_completion_ns),
+            completed_workload_value: Some(profile.installed_file_count),
+            process_before,
+        }
+    }
+
+    fn measurement_scope(&self) -> &'static str {
+        if self.background {
+            "production_open_paths_background_completion"
+        } else {
+            "open_paths_to_first_tessellation_before_background_completion"
+        }
+    }
 }
 
 fn emit_search_file_size_sweep() {
@@ -632,7 +656,36 @@ impl SweepDescriptor {
             workload_label,
         }
     }
+
+    /// The sweep's descriptor for one workload value.
+    fn step(&self, step_index: usize, workload_value: usize) -> StepDescriptor {
+        StepDescriptor {
+            scenario: self.scenario,
+            scenario_label: self.scenario_label,
+            workload_family: self.workload_family,
+            step_index,
+            workload_value,
+            workload_unit: self.workload_unit,
+            workload_label: (self.workload_label)(workload_value),
+        }
+    }
 }
+
+const LARGE_FILE_INDEX_SWEEP: SweepDescriptor = SweepDescriptor {
+    scenario: "large_file_background_index_ceiling",
+    scenario_label: "Large-file background indexing sweep",
+    workload_family: "file-load",
+    workload_unit: "bytes",
+    workload_label: human_bytes,
+};
+
+const MANY_FILE_HYDRATION_SWEEP: SweepDescriptor = SweepDescriptor {
+    scenario: "many_file_background_hydration_ceiling",
+    scenario_label: "Production many-file background completion",
+    workload_family: "many-files",
+    workload_unit: "files",
+    workload_label: files_label,
+};
 
 fn emit_prepared_sweep<T, const N: usize>(
     descriptor: SweepDescriptor,
@@ -641,15 +694,7 @@ fn emit_prepared_sweep<T, const N: usize>(
     run: impl Fn(T) -> usize,
 ) {
     for (step_index, workload_value) in values.into_iter().enumerate() {
-        let step = StepDescriptor {
-            scenario: descriptor.scenario,
-            scenario_label: descriptor.scenario_label,
-            workload_family: descriptor.workload_family,
-            step_index,
-            workload_value,
-            workload_unit: descriptor.workload_unit,
-            workload_label: (descriptor.workload_label)(workload_value),
-        };
+        let step = descriptor.step(step_index, workload_value);
         for repeat_index in 0..MEASUREMENT_REPETITIONS {
             let setup_start = Instant::now();
             let workload = prepare(workload_value);
