@@ -8,9 +8,9 @@ pub(super) struct Action {
     pub focus: bool,
 }
 
-fn jump_button(
+fn jump_button<T>(
     ui: &mut egui::Ui,
-    output: &egui::scroll_area::ScrollAreaOutput<()>,
+    output: &egui::scroll_area::ScrollAreaOutput<T>,
     now: usize,
     scroll_key: egui::Id,
     hidden: bool,
@@ -75,12 +75,9 @@ pub(super) fn show(
     height: f32,
 ) -> Action {
     let mut action = Action::default();
-    let Some(buffer) = app
-        .tab_manager
-        .tabs
-        .as_slice()
-        .iter()
-        .find_map(|tab| state.selected.and_then(|id| tab.buffer_by_id(id)))
+    let Some(buffer) = state
+        .selected
+        .and_then(|id| app.tab_manager.buffer_by_id(id))
     else {
         ui.label(if state.pending_file.is_some() {
             "Opening document…"
@@ -92,42 +89,38 @@ pub(super) fn show(
     let tree = tree_list::prepare(ui.ctx(), buffer);
     let now = tree.now_index(buffer);
     let scroll_key = egui::Id::unique(("history.list", false));
-    let selected_key = scroll_key.with("selected");
-    let selection_changed =
-        ui.ctx().data(|d| d.get_temp::<Option<u64>>(selected_key)) != Some(state.selected);
-    let jump = ui
-        .ctx()
-        .data_mut(|d| d.remove_temp::<bool>(scroll_key.with("jump")))
-        .unwrap_or(false);
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(selected_key, state.selected));
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt(scroll_key)
         .max_height(height)
         .auto_shrink([false, false]);
-    if (tree.changed || selection_changed || jump)
-        && let Some(now) = now
-    {
-        let previous = ui
-            .ctx()
-            .data(|d| d.get_temp::<(f32, f32)>(scroll_key.with("viewport")));
-        if let Some(offset) = follow_offset(now, height, previous, jump || selection_changed) {
-            scroll = scroll.vertical_scroll_offset(offset);
-        }
+    if let Some(offset) = follow(
+        ui.ctx(),
+        scroll_key,
+        state.selected,
+        (tree.changed, now),
+        height,
+    ) {
+        scroll = scroll.vertical_scroll_offset(offset);
     }
     let output = ui
         .scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             scroll.show_rows(ui, style::ROW_HEIGHT, tree.len(), |ui, range| {
-                for index in range.clone() {
-                    if tree_list::show_row(ui, buffer, &tree, index, range.clone()) {
-                        action.navigate = Some((buffer.id, tree.view_id(index)));
-                        action.focus = true;
+                range.clone().fold(None, |clicked, index| {
+                    let row = tree_list::show_row(ui, buffer, &tree, index, range.clone());
+                    if row {
+                        Some(tree.view_id(index))
+                    } else {
+                        clicked
                     }
-                }
+                })
             })
         })
         .inner;
+    if let Some(node) = output.inner {
+        action.navigate = Some((buffer.id, node));
+        action.focus = true;
+    }
     ui.ctx().data_mut(|d| {
         d.insert_temp(
             scroll_key.with("viewport"),
@@ -141,6 +134,26 @@ pub(super) fn show(
         tree_list::reveal_now(ui.ctx(), buffer);
     }
     action
+}
+
+/// Where to scroll so that Now stays in view after the history changed, and is
+/// centred after another file was chosen or Now's jump button was clicked.
+fn follow(
+    ctx: &egui::Context,
+    scroll_key: egui::Id,
+    selected: Option<u64>,
+    (changed, now): (bool, Option<usize>),
+    height: f32,
+) -> Option<f32> {
+    let selected_key = scroll_key.with("selected");
+    let selection_changed = ctx.data(|d| d.get_temp::<Option<u64>>(selected_key)) != Some(selected);
+    let jump = ctx
+        .data_mut(|d| d.remove_temp::<bool>(scroll_key.with("jump")))
+        .unwrap_or(false);
+    ctx.data_mut(|d| d.insert_temp(selected_key, selected));
+    let now = now.filter(|_| changed || selection_changed || jump)?;
+    let previous = ctx.data(|d| d.get_temp::<(f32, f32)>(scroll_key.with("viewport")));
+    follow_offset(now, height, previous, jump || selection_changed)
 }
 
 fn follow_offset(

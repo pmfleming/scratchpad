@@ -385,12 +385,9 @@ pub(super) fn picker(
     app: &ScratchpadApp,
     state: &mut HistoryUi,
 ) -> Option<ArchivedFile> {
-    let buffer = app
-        .tab_manager
-        .tabs
-        .as_slice()
-        .iter()
-        .find_map(|tab| state.selected.and_then(|id| tab.buffer_by_id(id)));
+    let buffer = state
+        .selected
+        .and_then(|id| app.tab_manager.buffer_by_id(id));
     let button = selector(ui, buffer);
     let button = button.on_hover_text(buffer.map_or_else(String::new, BufferState::path_or_name));
     let was_open = egui::Popup::is_id_open(ui.ctx(), picker_id());

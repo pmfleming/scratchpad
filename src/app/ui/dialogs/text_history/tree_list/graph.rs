@@ -1,5 +1,5 @@
 use super::{Arc, BufferState, Edge, Prepared, egui};
-use crate::app::theme;
+use crate::app::{domain::TextDocument, theme};
 use std::ops::Range;
 
 #[derive(Clone)]
@@ -22,54 +22,73 @@ pub(super) fn paint(
     let step = (96.0 / view.tree.max_lane.max(1) as f32).min(12.0);
     let x = |lane| rect.left() + 11.0 + lane as f32 * step;
     let document = buffer.document();
-    let color = |id| {
-        if document.is_history_node_applied(id) {
-            theme::tab_selected_accent(ui)
-        } else if document.is_on_history_route(id) {
-            theme::text_muted(ui)
-        } else {
-            theme::border(ui)
-        }
-    };
     for edge in edges.iter().filter(|e| e.a <= index && e.b >= index) {
-        // An edge starts at its child's dot and bends into its parent's lane at the parent.
-        let top = if index == edge.a {
-            rect.center().y
-        } else {
-            rect.top()
-        };
-        let (bottom, bottom_lane) = if index == edge.b {
-            (rect.center().y, edge.parent_lane)
-        } else {
-            (rect.bottom(), edge.lane)
-        };
-        ui.painter().line_segment(
-            [
-                egui::pos2(x(edge.lane), top),
-                egui::pos2(x(bottom_lane), bottom),
-            ],
-            egui::Stroke::new(1.5, color(edge.id)),
-        );
+        let stroke = egui::Stroke::new(1.5, color(ui, document, edge.id));
+        ui.painter()
+            .line_segment(segment(edge, index, rect, x), stroke);
     }
     let row = &view.tree.rows[view.indices[index]];
-    let center = egui::pos2(x(row.lane), rect.center().y);
-    let painter = ui.painter();
-    if row.id == document.history_now() {
-        painter.circle_filled(
-            center,
-            7.0,
-            theme::tab_selected_accent(ui).gamma_multiply(0.28),
-        );
-        painter.circle_filled(center, 4.0, color(row.id));
+    paint_dot(
+        ui,
+        document,
+        egui::pos2(x(row.lane), rect.center().y),
+        row.id,
+    );
+    x(view.tree.max_lane) - rect.left() + 9.0
+}
+
+/// An edge starts at its child's dot and bends into its parent's lane at the parent.
+fn segment(
+    edge: &Edge,
+    index: usize,
+    rect: egui::Rect,
+    x: impl Fn(usize) -> f32,
+) -> [egui::Pos2; 2] {
+    let top = if index == edge.a {
+        rect.center().y
     } else {
-        let fill = if document.is_history_node_applied(row.id) {
-            color(row.id)
+        rect.top()
+    };
+    let (bottom, bottom_lane) = if index == edge.b {
+        (rect.center().y, edge.parent_lane)
+    } else {
+        (rect.bottom(), edge.lane)
+    };
+    [
+        egui::pos2(x(edge.lane), top),
+        egui::pos2(x(bottom_lane), bottom),
+    ]
+}
+
+fn color(ui: &egui::Ui, document: &TextDocument, id: u64) -> egui::Color32 {
+    if document.is_history_node_applied(id) {
+        theme::tab_selected_accent(ui)
+    } else if document.is_on_history_route(id) {
+        theme::text_muted(ui)
+    } else {
+        theme::border(ui)
+    }
+}
+
+fn paint_dot(ui: &egui::Ui, document: &TextDocument, center: egui::Pos2, id: u64) {
+    let painter = ui.painter();
+    if id == document.history_now() {
+        let halo = theme::tab_selected_accent(ui).gamma_multiply(0.28);
+        painter.circle_filled(center, 7.0, halo);
+        painter.circle_filled(center, 4.0, color(ui, document, id));
+    } else {
+        let fill = if document.is_history_node_applied(id) {
+            color(ui, document, id)
         } else {
             ui.visuals().panel_fill
         };
-        painter.circle(center, 3.0, fill, egui::Stroke::new(1.5, color(row.id)));
+        painter.circle(
+            center,
+            3.0,
+            fill,
+            egui::Stroke::new(1.5, color(ui, document, id)),
+        );
     }
-    x(view.tree.max_lane) - rect.left() + 9.0
 }
 
 /// The edges crossing the visible rows, cached until the rows or the graph change.

@@ -115,17 +115,7 @@ pub(super) fn show_row(
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, current, &label)
     });
-    if current {
-        ui.painter()
-            .rect_filled(rect, 0, theme::tab_selected_bg(ui));
-        ui.painter().rect_filled(
-            egui::Rect::from_min_size(rect.min, egui::vec2(2.0, rect.height())),
-            0,
-            theme::tab_selected_accent(ui),
-        );
-    } else if response.hovered() {
-        ui.painter().rect_filled(rect, 0, theme::action_bg(ui));
-    }
+    paint_fill(ui, rect, current, response.hovered());
     let gutter = graph::paint(ui, buffer, prepared, index, visible, rect);
     let icon_rect = egui::Rect::from_min_size(
         egui::pos2(rect.left() + gutter, rect.top()),
@@ -139,24 +129,29 @@ pub(super) fn show_row(
     };
     let right = metadata(ui, buffer, prepared, index, &response, change.edited_at);
     let (right, toggle) = branch_button(ui, buffer, prepared, index, rect, right);
-    change.paint_title(
-        ui,
-        egui::Rect::from_min_max(
-            egui::pos2(icon_rect.right() + 2.0, rect.top()),
-            egui::pos2(right, rect.bottom()),
-        ),
-        color,
+    let title = egui::Rect::from_min_max(
+        egui::pos2(icon_rect.right() + 2.0, rect.top()),
+        egui::pos2(right, rect.bottom()),
     );
-    let hover = if change.edited_at == 0 {
-        change.title
-    } else {
-        format!(
-            "{}\n{}",
-            change.title,
-            presentation::full_time(change.edited_at)
-        )
+    change.paint_title(ui, title, color);
+    let hover = match change.edited_at {
+        0 => change.title,
+        edited_at => format!("{}\n{}", change.title, presentation::full_time(edited_at)),
     };
     response.on_hover_text(hover).clicked() && !toggle
+}
+
+/// Now's row is filled and marked at its left edge; another row is filled when hovered.
+fn paint_fill(ui: &egui::Ui, rect: egui::Rect, current: bool, hovered: bool) {
+    if current {
+        let marker = egui::Rect::from_min_size(rect.min, egui::vec2(2.0, rect.height()));
+        ui.painter()
+            .rect_filled(rect, 0, theme::tab_selected_bg(ui));
+        ui.painter()
+            .rect_filled(marker, 0, theme::tab_selected_accent(ui));
+    } else if hovered {
+        ui.painter().rect_filled(rect, 0, theme::action_bg(ui));
+    }
 }
 
 fn metadata(
@@ -237,49 +232,39 @@ fn branch_button(
     prepared: &Prepared,
     index: usize,
     rect: egui::Rect,
-    mut right: f32,
+    right: f32,
 ) -> (f32, bool) {
     let view = &prepared.view;
     let row = &view.tree.rows[view.indices[index]];
-    let mut toggle = false;
-    if row.fork {
-        let branch = egui::Rect::from_center_size(
-            egui::pos2(right - 22.0, rect.center().y),
-            egui::vec2(44.0, 22.0),
-        );
-        let collapsed = view.collapsed.contains(&row.id);
-        let icon = if collapsed {
-            egui_phosphor::CARET_RIGHT
-        } else {
-            egui_phosphor::CARET_DOWN
-        };
-        let caption = style::icon_label(
-            ui,
-            icon,
-            &format!("{}", row.end - view.tree.positions[&row.id] + 1),
-            11.0,
-        );
-        let button = widget_ids::scope(ui, ("history.branch", buffer.id, row.id), |ui| {
-            ui.put(branch, egui::Button::new(caption).frame(collapsed))
-        })
-        .inner;
-        let description = if collapsed {
-            "Expand branch"
-        } else {
-            "Collapse branch"
-        };
-        button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, description));
-        toggle = button.on_hover_text(description).clicked();
-        if toggle {
-            let mut collapsed = view.collapsed.clone();
-            if !collapsed.remove(&row.id) {
-                collapsed.insert(row.id);
-            }
-            ui.ctx()
-                .data_mut(|d| d.insert_temp(cache::key(buffer).with("collapsed"), collapsed));
-            ui.ctx().memory_mut(|m| m.request_focus(super::focus_id()));
-        }
-        right -= 50.0;
+    if !row.fork {
+        return (right, false);
     }
-    (right, toggle)
+    let branch = egui::Rect::from_center_size(
+        egui::pos2(right - 22.0, rect.center().y),
+        egui::vec2(44.0, 22.0),
+    );
+    let collapsed = view.collapsed.contains(&row.id);
+    let (icon, description) = if collapsed {
+        (egui_phosphor::CARET_RIGHT, "Expand branch")
+    } else {
+        (egui_phosphor::CARET_DOWN, "Collapse branch")
+    };
+    let count = row.end - view.tree.positions[&row.id] + 1;
+    let caption = style::icon_label(ui, icon, &count.to_string(), 11.0);
+    let button = widget_ids::scope(ui, ("history.branch", buffer.id, row.id), |ui| {
+        ui.put(branch, egui::Button::new(caption).frame(collapsed))
+    })
+    .inner;
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, description));
+    let toggle = button.on_hover_text(description).clicked();
+    if toggle {
+        let mut collapsed = view.collapsed.clone();
+        if !collapsed.remove(&row.id) {
+            collapsed.insert(row.id);
+        }
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(cache::key(buffer).with("collapsed"), collapsed));
+        ui.ctx().memory_mut(|m| m.request_focus(super::focus_id()));
+    }
+    (right - 50.0, toggle)
 }

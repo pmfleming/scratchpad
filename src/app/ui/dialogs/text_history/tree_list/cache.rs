@@ -83,31 +83,30 @@ fn assign_lanes(
     let mut lanes = 1;
     for index in 0..rows.len() {
         // Lanes whose subtree ended above this row are free again.
-        while occupied
-            .peek()
-            .is_some_and(|Reverse((end, _))| *end < index)
+        while let Some(&Reverse((end, lane))) = occupied.peek()
+            && end < index
         {
-            if let Some(Reverse((_, lane))) = occupied.pop() {
-                free.insert(lane);
-            }
+            occupied.pop();
+            free.insert(lane);
         }
-        let Some(next) = children.get(&rows[index].id) else {
-            continue;
-        };
         let parent_lane = rows[index].lane;
-        for (n, child) in next.iter().enumerate() {
-            let child_index = positions[child];
-            let lane = if n == 0 {
+        for (n, child) in children
+            .get(&rows[index].id)
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            let child = &mut rows[positions[child]];
+            child.lane = if n == 0 {
                 parent_lane
             } else {
                 let lane = free.pop_first().unwrap_or_else(|| {
                     lanes += 1;
                     lanes - 1
                 });
-                occupied.push(Reverse((rows[child_index].end, lane)));
+                occupied.push(Reverse((child.end, lane)));
                 lane
             };
-            rows[child_index].lane = lane;
         }
     }
     lanes
@@ -115,70 +114,71 @@ fn assign_lanes(
 
 pub(super) fn prepare(ctx: &egui::Context, buffer: &BufferState) -> Prepared {
     let key = key(buffer);
-    let token = buffer.document().history_token();
+    let document = buffer.document();
+    let token = document.history_token();
     let changed = ctx.data(|d| d.get_temp::<HistoryToken>(key.with("token"))) != Some(token);
     let tree = tree(ctx, buffer);
     let mut collapsed = ctx
         .data(|d| d.get_temp::<HashSet<u64>>(key.with("collapsed")))
         .unwrap_or_default();
+    // After navigation, a collapsed branch that Now has entered opens again.
     collapsed.retain(|id| {
-        tree.positions.contains_key(id)
-            && (!changed || !buffer.document().is_history_node_applied(*id))
+        tree.positions.contains_key(id) && !(changed && document.is_history_node_applied(*id))
     });
     ctx.data_mut(|d| {
         d.insert_temp(key.with("collapsed"), collapsed.clone());
         d.insert_temp(key.with("token"), token);
     });
     let previous = ctx.data(|d| d.get_temp::<Arc<ViewRows>>(key.with("view")));
-    let view = if let Some(view) =
-        previous.filter(|view| Arc::ptr_eq(&view.tree, &tree) && view.collapsed == collapsed)
+    let view = match previous
+        .filter(|view| Arc::ptr_eq(&view.tree, &tree) && view.collapsed == collapsed)
     {
-        view
-    } else {
-        let mut indices = Vec::new();
-        let mut i = 0;
-        while i < tree.rows.len() {
-            indices.push(i);
-            i = if collapsed.contains(&tree.rows[i].id) {
-                tree.rows[i].end + 1
-            } else {
-                i + 1
-            };
+        Some(view) => view,
+        None => {
+            let view = Arc::new(view_rows(tree, collapsed));
+            ctx.data_mut(|d| d.insert_temp(key.with("view"), view.clone()));
+            view
         }
-        indices.reverse();
-        let positions: HashMap<_, _> = indices
-            .iter()
-            .enumerate()
-            .map(|(i, &row)| (tree.rows[row].id, i))
-            .collect();
-        let edges = indices
-            .iter()
-            .enumerate()
-            .filter_map(|(a, &i)| {
-                let row = &tree.rows[i];
-                if row.id == 0 {
-                    return None;
-                }
-                let b = *positions.get(&row.parent)?;
-                Some(Edge {
-                    id: row.id,
-                    a,
-                    b,
-                    lane: row.lane,
-                    parent_lane: tree.rows[tree.positions[&row.parent]].lane,
-                })
-            })
-            .collect::<Vec<_>>()
-            .into();
-        let view = Arc::new(ViewRows {
-            collapsed,
-            tree,
-            indices,
-            positions,
-            edges,
-        });
-        ctx.data_mut(|d| d.insert_temp(key.with("view"), view.clone()));
-        view
     };
     Prepared { view, changed }
+}
+
+/// The rows outside collapsed branches, newest first, and the edges between them.
+fn view_rows(tree: Arc<TreeRows>, collapsed: HashSet<u64>) -> ViewRows {
+    let mut indices = Vec::new();
+    let mut i = 0;
+    while i < tree.rows.len() {
+        indices.push(i);
+        let skip = collapsed.contains(&tree.rows[i].id);
+        i = if skip { tree.rows[i].end + 1 } else { i + 1 };
+    }
+    indices.reverse();
+    let positions: HashMap<_, _> = indices
+        .iter()
+        .enumerate()
+        .map(|(i, &row)| (tree.rows[row].id, i))
+        .collect();
+    let edges = indices
+        .iter()
+        .enumerate()
+        .filter(|&(_, &i)| tree.rows[i].id != 0)
+        .filter_map(|(a, &i)| {
+            let row = &tree.rows[i];
+            Some(Edge {
+                id: row.id,
+                a,
+                b: *positions.get(&row.parent)?,
+                lane: row.lane,
+                parent_lane: tree.rows[tree.positions[&row.parent]].lane,
+            })
+        })
+        .collect::<Vec<_>>()
+        .into();
+    ViewRows {
+        collapsed,
+        tree,
+        indices,
+        positions,
+        edges,
+    }
 }
