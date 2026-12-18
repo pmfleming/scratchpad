@@ -41,7 +41,7 @@ pub(super) fn search_field(ui: &mut egui::Ui, query: &mut String) -> egui::Respo
 }
 
 pub(super) fn record_settings_control_box(label: impl Into<String>, rect: egui::Rect) {
-    layout_state::record_settings_control_box(label, rect);
+    layout_state::record_settings_box(layout_state::SettingsBox::Control, label, rect);
 }
 
 /// The only framed level in settings. Searching temporarily reveals a category

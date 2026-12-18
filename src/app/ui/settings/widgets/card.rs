@@ -13,7 +13,11 @@ pub(in crate::app::ui::settings) fn settings_card_frame(
         ui.set_width((width - 38.0).max(0.0));
         contents(ui);
     });
-    super::layout_state::record_settings_card_box("settings_card_frame", response.response.rect);
+    super::layout_state::record_settings_box(
+        super::layout_state::SettingsBox::Card,
+        "settings_card_frame",
+        response.response.rect,
+    );
 }
 
 /// Both previews share font, palette, highlight, padding, wrapping and

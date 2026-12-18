@@ -43,40 +43,35 @@ pub(in crate::app::ui::settings) fn settings_control_measurements()
     SETTINGS_CONTROL_MEASUREMENTS.with(|measurements| measurements.borrow().clone())
 }
 
-pub(super) fn record_settings_control_box(label: impl Into<String>, rect: egui::Rect) {
-    #[cfg(test)]
-    record_measurement(&SETTINGS_CONTROL_MEASUREMENTS, label, rect);
-
-    #[cfg(not(test))]
-    let _ = (label, rect);
+/// Which test store a settings box measurement goes to.
+#[derive(Clone, Copy)]
+pub(super) enum SettingsBox {
+    Control,
+    Card,
 }
 
-pub(super) fn record_settings_card_box(label: impl Into<String>, rect: egui::Rect) {
+/// Records a settings box for layout tests; nothing is recorded outside tests.
+pub(super) fn record_settings_box(kind: SettingsBox, label: impl Into<String>, rect: egui::Rect) {
     #[cfg(test)]
-    record_measurement(&SETTINGS_CARD_MEASUREMENTS, label, rect);
-
-    #[cfg(not(test))]
-    let _ = (label, rect);
-}
-
-#[cfg(test)]
-fn record_measurement(
-    measurements: &'static std::thread::LocalKey<
-        std::cell::RefCell<Vec<SettingsControlMeasurement>>,
-    >,
-    label: impl Into<String>,
-    rect: egui::Rect,
-) {
-    measurements.with(|measurements| {
-        measurements.borrow_mut().push(SettingsControlMeasurement {
-            label: label.into(),
-            rect,
-            width: rect.width(),
-            center_x: rect.center().x,
-            center_y: rect.center().y,
-            right_x: rect.right(),
+    {
+        let measurements = match kind {
+            SettingsBox::Control => &SETTINGS_CONTROL_MEASUREMENTS,
+            SettingsBox::Card => &SETTINGS_CARD_MEASUREMENTS,
+        };
+        measurements.with(|measurements| {
+            measurements.borrow_mut().push(SettingsControlMeasurement {
+                label: label.into(),
+                rect,
+                width: rect.width(),
+                center_x: rect.center().x,
+                center_y: rect.center().y,
+                right_x: rect.right(),
+            });
         });
-    });
+    }
+
+    #[cfg(not(test))]
+    let _ = (kind, label, rect);
 }
 
 pub(super) fn active_settings_control_lane() -> Option<egui::Rect> {
