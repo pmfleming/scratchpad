@@ -36,51 +36,85 @@ fn ui_theme_color(ui: &egui::Ui, dark: Color32, light: Color32) -> Color32 {
     theme_color(ui.visuals().dark_mode, dark, light)
 }
 
-macro_rules! ui_theme_fn {
-    ($name:ident, $dark:ident, $light:ident) => {
-        pub fn $name(ui: &egui::Ui) -> Color32 {
-            ui_theme_color(ui, $dark, $light)
-        }
-    };
+#[must_use]
+pub fn header_bg(ui: &egui::Ui) -> Color32 {
+    ui_theme_color(ui, HEADER_BG, HEADER_BG_LIGHT)
 }
 
-macro_rules! visuals_theme_fn {
-    ($name:ident, $dark:ident, $light:ident) => {
-        pub fn $name(visuals: &egui::Visuals) -> Color32 {
-            theme_color(visuals.dark_mode, $dark, $light)
-        }
-    };
+#[must_use]
+pub fn tab_active_bg(ui: &egui::Ui) -> Color32 {
+    ui_theme_color(ui, TAB_ACTIVE_BG, TAB_ACTIVE_BG_LIGHT)
 }
 
-ui_theme_fn!(header_bg, HEADER_BG, HEADER_BG_LIGHT);
-ui_theme_fn!(tab_active_bg, TAB_ACTIVE_BG, TAB_ACTIVE_BG_LIGHT);
-ui_theme_fn!(tab_hover_bg, TAB_HOVER_BG, TAB_HOVER_BG_LIGHT);
-ui_theme_fn!(tab_selected_bg, TAB_SELECTED_BG, TAB_SELECTED_BG_LIGHT);
-ui_theme_fn!(
-    tab_selected_accent,
-    TAB_SELECTED_ACCENT,
-    TAB_SELECTED_ACCENT_LIGHT
-);
-ui_theme_fn!(action_bg, ACTION_BG, ACTION_BG_LIGHT);
-ui_theme_fn!(action_hover_bg, ACTION_HOVER_BG, ACTION_HOVER_BG_LIGHT);
-ui_theme_fn!(border, BORDER, BORDER_LIGHT);
-ui_theme_fn!(text_primary, TEXT_PRIMARY, TEXT_PRIMARY_LIGHT);
-ui_theme_fn!(text_muted, TEXT_MUTED, TEXT_MUTED_LIGHT);
-ui_theme_fn!(diff_add, DIFF_ADD, DIFF_ADD_LIGHT);
-ui_theme_fn!(diff_del, DIFF_DEL, DIFF_DEL_LIGHT);
+#[must_use]
+pub fn tab_hover_bg(ui: &egui::Ui) -> Color32 {
+    ui_theme_color(ui, TAB_HOVER_BG, TAB_HOVER_BG_LIGHT)
+}
 
-visuals_theme_fn!(
-    tab_active_bg_for_visuals,
-    TAB_ACTIVE_BG,
-    TAB_ACTIVE_BG_LIGHT
-);
-visuals_theme_fn!(border_for_visuals, BORDER, BORDER_LIGHT);
-visuals_theme_fn!(
-    tab_selected_bg_for_visuals,
-    TAB_SELECTED_BG,
-    TAB_SELECTED_BG_LIGHT
-);
-visuals_theme_fn!(text_primary_for_visuals, TEXT_PRIMARY, TEXT_PRIMARY_LIGHT);
+#[must_use]
+pub fn tab_selected_bg(ui: &egui::Ui) -> Color32 {
+    ui_theme_color(ui, TAB_SELECTED_BG, TAB_SELECTED_BG_LIGHT)
+}
+
+#[must_use]
+pub fn tab_selected_accent(ui: &egui::Ui) -> Color32 {
+    ui_theme_color(ui, TAB_SELECTED_ACCENT, TAB_SELECTED_ACCENT_LIGHT)
+}
+
+#[must_use]
+pub fn action_bg(ui: &egui::Ui) -> Color32 {
+    ui_theme_color(ui, ACTION_BG, ACTION_BG_LIGHT)
+}
+
+#[must_use]
+pub fn action_hover_bg(ui: &egui::Ui) -> Color32 {
+    ui_theme_color(ui, ACTION_HOVER_BG, ACTION_HOVER_BG_LIGHT)
+}
+
+#[must_use]
+pub fn border(ui: &egui::Ui) -> Color32 {
+    ui_theme_color(ui, BORDER, BORDER_LIGHT)
+}
+
+#[must_use]
+pub fn text_primary(ui: &egui::Ui) -> Color32 {
+    ui_theme_color(ui, TEXT_PRIMARY, TEXT_PRIMARY_LIGHT)
+}
+
+#[must_use]
+pub fn text_muted(ui: &egui::Ui) -> Color32 {
+    ui_theme_color(ui, TEXT_MUTED, TEXT_MUTED_LIGHT)
+}
+
+#[must_use]
+pub fn diff_add(ui: &egui::Ui) -> Color32 {
+    ui_theme_color(ui, DIFF_ADD, DIFF_ADD_LIGHT)
+}
+
+#[must_use]
+pub fn diff_del(ui: &egui::Ui) -> Color32 {
+    ui_theme_color(ui, DIFF_DEL, DIFF_DEL_LIGHT)
+}
+
+#[must_use]
+pub fn tab_active_bg_for_visuals(visuals: &egui::Visuals) -> Color32 {
+    theme_color(visuals.dark_mode, TAB_ACTIVE_BG, TAB_ACTIVE_BG_LIGHT)
+}
+
+#[must_use]
+pub fn border_for_visuals(visuals: &egui::Visuals) -> Color32 {
+    theme_color(visuals.dark_mode, BORDER, BORDER_LIGHT)
+}
+
+#[must_use]
+pub fn tab_selected_bg_for_visuals(visuals: &egui::Visuals) -> Color32 {
+    theme_color(visuals.dark_mode, TAB_SELECTED_BG, TAB_SELECTED_BG_LIGHT)
+}
+
+#[must_use]
+pub fn text_primary_for_visuals(visuals: &egui::Visuals) -> Color32 {
+    theme_color(visuals.dark_mode, TEXT_PRIMARY, TEXT_PRIMARY_LIGHT)
+}
 
 pub const HEADER_CONTROL_HEIGHT: f32 = 30.0;
 pub const HEADER_VERTICAL_PADDING: f32 = 2.0;
