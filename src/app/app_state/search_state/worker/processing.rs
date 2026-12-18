@@ -68,31 +68,49 @@ pub(crate) fn process_search_request_with_partials(
         return None;
     }
     if program.result_limit_exceeded() {
-        let program = SearchProgram::compile(program.query(), program.options()).ok()?;
-        let mut previews = SearchResultAccumulator::default();
-        let mut remaining = limit;
-        for target in overflow_targets.unwrap_or_default() {
-            if remaining == 0 {
-                break;
-            }
-            let ranges = super::super::fragments::search_target_prefix(
-                &target.document_snapshot,
-                target.search_range.clone(),
-                &program,
-                generation,
-                latest_generation,
-                remaining,
-            )?;
-            remaining -= ranges.len();
-            previews.push_target_matches(&target, &ranges);
-        }
-        let mut result = previews.finish(generation);
-        result.status = SearchStatus::Error(SEARCH_RESULT_LIMIT_MESSAGE.into());
-        return Some(result);
+        return overflow_preview(
+            &program,
+            overflow_targets.unwrap_or_default(),
+            limit,
+            generation,
+            latest_generation,
+        );
     }
     processed?;
 
     (latest_generation.load(Ordering::Relaxed) == generation).then(|| results.finish(generation))
+}
+
+/// Over the result limit: the first `limit` matches in target order, for
+/// display beside the limit error.
+fn overflow_preview(
+    program: &SearchProgram,
+    targets: Vec<SearchTargetSnapshot>,
+    limit: usize,
+    generation: u64,
+    latest_generation: &AtomicU64,
+) -> Option<SearchResult> {
+    let program = SearchProgram::compile(program.query(), program.options()).ok()?;
+    let mut previews = SearchResultAccumulator::default();
+    let mut remaining = limit;
+    for target in targets {
+        if remaining == 0 {
+            break;
+        }
+        let ranges = super::super::fragments::search_target_prefix(
+            &target.document_snapshot,
+            target.search_range.clone(),
+            &program,
+            generation,
+            latest_generation,
+            remaining,
+        )?;
+        remaining -= ranges.len();
+        previews.push_target_matches(&target, &ranges);
+    }
+    let mut result = previews.finish(generation);
+    result.status = SearchStatus::Error(SEARCH_RESULT_LIMIT_MESSAGE.into());
+    Some(result)
 }
 
 fn process_search_targets_serial(
