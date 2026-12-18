@@ -37,11 +37,7 @@ impl TextDocument {
         if self.piece_tree().read_fault().is_some() {
             return Err(TextReplacementError::StorageUnreadable);
         }
-        if replacements.len() > 256
-            || replacements
-                .iter()
-                .any(|(range, text)| range.len() >= 64 * 1024 || text.len() >= 256 * 1024)
-        {
+        if is_bulk(replacements) {
             if line_ending.is_none() {
                 return Err(TextReplacementError::BulkRefused);
             }
@@ -203,6 +199,15 @@ pub(super) fn validate_replacements(
     }
 
     Ok(())
+}
+
+/// Too many or too large replacements to keep their text in the undo
+/// record: they are recorded by reference.
+fn is_bulk(replacements: TextReplacements<'_>) -> bool {
+    replacements.len() > 256
+        || replacements
+            .iter()
+            .any(|(range, text)| range.len() >= 64 * 1024 || text.len() >= 256 * 1024)
 }
 
 /// Stands in for another reader of the document's text recording a read
