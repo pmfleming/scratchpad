@@ -50,12 +50,6 @@ pub struct FenceEntry {
 }
 
 impl FenceEntry {
-    /// The fence state of the entry's line.
-    #[must_use]
-    pub fn state(&self) -> FenceState {
-        self.own.state()
-    }
-
     fn machine_after(&self) -> FenceMachine {
         self.after
     }

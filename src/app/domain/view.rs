@@ -106,7 +106,6 @@ pub struct EditorViewState {
     pub buffer_id: BufferId,
     zoom_factor: f32,
     pub show_line_numbers: bool,
-    pub right_to_left_reading_order: bool,
     pub editor_has_focus: bool,
     /// Input accepted while a bulk edit is prepared, replayed after publication.
     pub(crate) deferred_editor_events: Vec<egui::Event>,
@@ -170,7 +169,6 @@ impl EditorViewState {
             buffer_id,
             zoom_factor: default_zoom_factor(),
             show_line_numbers,
-            right_to_left_reading_order: false,
             editor_has_focus: false,
             deferred_editor_events: Vec::new(),
             latest_display_snapshot: None,

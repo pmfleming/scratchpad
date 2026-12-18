@@ -510,11 +510,6 @@ impl WorkspaceTabLayout {
     }
 
     #[must_use]
-    pub fn view_count(&self) -> usize {
-        self.views.len()
-    }
-
-    #[must_use]
     pub fn root_pane(&self) -> &PaneNode {
         &self.root_pane
     }

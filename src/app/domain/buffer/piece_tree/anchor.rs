@@ -73,16 +73,6 @@ impl AnchorOwner {
     pub const fn search_endpoint(id: u64) -> Self {
         Self::new(AnchorOwnerKind::SearchEndpoint, Some(id))
     }
-
-    #[must_use]
-    pub const fn kind(self) -> AnchorOwnerKind {
-        self.kind
-    }
-
-    #[must_use]
-    pub const fn id(self) -> Option<u64> {
-        self.id
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

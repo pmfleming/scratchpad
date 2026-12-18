@@ -4,7 +4,7 @@ use super::analysis::{
 use super::{
     BufferLength, BufferTextMetadata, DocumentSnapshot, EncodingSource, LineEndingStyle,
     TextArtifactSummary, TextDocument, TextDocumentOperationRecord, TextFormatMetadata,
-    TextHistoryApplyError, TextReplacementError, TextReplacements, buffer_text_metadata,
+    TextHistoryApplyError, TextReplacementError, TextReplacements,
     buffer_text_metadata_from_piece_tree,
 };
 use crate::app::CanonicalPathKey;
@@ -233,14 +233,6 @@ impl BufferState {
                 text_metadata_refresh_stale,
             },
         )
-    }
-
-    #[must_use]
-    pub fn restored(restored: RestoredBufferState) -> Self {
-        let mut format = restored.format;
-        let text_metadata = buffer_text_metadata(&restored.content, &mut format);
-        let restored = RestoredBufferState { format, ..restored };
-        Self::restored_with_text_metadata(restored, text_metadata)
     }
 
     pub(crate) fn restored_with_text_metadata(
