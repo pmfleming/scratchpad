@@ -11,47 +11,45 @@ use eframe::egui;
 fn editor_keeps_tab_and_pins_only_bounded_synchronous_input() {
     use super::editing::InputRead;
     use crate::app::domain::{PieceSource, buffer::BULK_TEXT_BYTES};
+    use egui::{Event, ImeEvent};
     assert!(editor_focus_lock_filter().tab);
-    let key = |pressed| egui::Event::Key {
+    let key = |pressed| Event::Key {
         key: egui::Key::Tab,
         physical_key: None,
         pressed,
         repeat: false,
         modifiers: egui::Modifiers::NONE,
     };
+    // Whether `events` are pinned on `buffer` for synchronous input.
+    let pinned = |events: &[Event], buffer: &BufferState, cursor: &CursorRange| {
+        InputRead::from_events(events)
+            .pin(buffer, cursor)
+            .map(|pin| pin.is_some())
+    };
     let buffer = BufferState::new("input".into(), "λ\nline".into(), None);
     let cursor = CursorRange::two(0, 2);
+    let preedit = ImeEvent::Preedit {
+        text: "λ".into(),
+        active_range_chars: None,
+    };
     for (event, pin) in [
-        (egui::Event::Text("λ".into()), true),
-        (egui::Event::Paste("small".into()), true),
-        (egui::Event::Copy, true),
-        (egui::Event::Cut, true),
+        (Event::Text("λ".into()), true),
+        (Event::Paste("small".into()), true),
+        (Event::Copy, true),
+        (Event::Cut, true),
         (key(true), true),
         (key(false), false),
-        (egui::Event::PointerGone, false),
-        (egui::Event::Ime(egui::ImeEvent::Commit("λ".into())), true),
-        (
-            egui::Event::Ime(egui::ImeEvent::Preedit {
-                text: "λ".into(),
-                active_range_chars: None,
-            }),
-            false,
-        ),
-        (egui::Event::Paste("x".repeat(BULK_TEXT_BYTES)), false),
+        (Event::PointerGone, false),
+        (Event::Ime(ImeEvent::Commit("λ".into())), true),
+        (Event::Ime(preedit), false),
+        (Event::Paste("x".repeat(BULK_TEXT_BYTES)), false),
     ] {
-        assert_eq!(
-            InputRead::from_events(&[event])
-                .pin(&buffer, &cursor)
-                .unwrap()
-                .is_some(),
-            pin
-        );
+        let label = format!("{event:?}");
+        assert_eq!(pinned(&[event], &buffer, &cursor).unwrap(), pin, "{label}");
     }
+    let quarter = BULK_TEXT_BYTES / 4;
     for (text, cursor) in [
-        (
-            "x".repeat(BULK_TEXT_BYTES / 4),
-            CursorRange::two(0, BULK_TEXT_BYTES / 4),
-        ),
+        ("x".repeat(quarter), CursorRange::two(0, quarter)),
         (
             "x".repeat(80_000),
             CursorRange::one(CharCursor::new(79_000)),
@@ -60,41 +58,26 @@ fn editor_keeps_tab_and_pins_only_bounded_synchronous_input() {
     ] {
         let buffer = BufferState::new("large".into(), text, None);
         assert!(
-            InputRead::from_events(&[key(true)])
-                .pin(&buffer, &cursor)
-                .unwrap()
-                .is_none()
+            !pinned(&[key(true)], &buffer, &cursor).unwrap(),
+            "{cursor:?}"
         );
     }
     let mut pending = buffer.clone();
-    assert!(pending.queue_text_preparation(
-        vec![(0..0, "pending".into())],
-        cursor,
-        None,
-        PieceSource::Paste,
-        None
-    ));
+    let insert = vec![(0..0, "pending".into())];
+    assert!(pending.queue_text_preparation(insert, cursor, None, PieceSource::Paste, None));
     assert!(
-        InputRead::from_events(&[egui::Event::Copy])
-            .pin(&pending, &cursor)
-            .unwrap()
-            .is_none()
+        !pinned(&[Event::Copy], &pending, &cursor).unwrap(),
+        "pending"
     );
     buffer
         .document()
         .piece_tree()
         .inject_read_failure_for_test();
     assert!(
-        InputRead::from_events(&[egui::Event::Copy])
-            .pin(&buffer, &cursor)
-            .is_err()
+        pinned(&[Event::Copy], &buffer, &cursor).is_err(),
+        "failed read"
     );
-    assert!(
-        InputRead::from_events(&[])
-            .pin(&buffer, &cursor)
-            .unwrap()
-            .is_none()
-    );
+    assert!(!pinned(&[], &buffer, &cursor).unwrap(), "no events");
 }
 
 #[test]
@@ -172,19 +155,11 @@ fn undo_after_control_char_edit_restores_document_text() {
 
 #[test]
 fn cursor_reveal_after_input_follows_edit_kind_and_drag_state() {
-    use CursorRevealMode::{KeepHorizontalVisible, KeepVisible};
+    use CursorRevealMode::{KeepHorizontalVisible as Sideways, KeepVisible};
     // (text, previous cursor, new cursor, word wrap, edited, dragging, expected)
     for (text, previous, current, word_wrap, changed, dragging, expected) in [
         // Same-line edits only need horizontal reveal unless lines wrap.
-        (
-            "alpha beta",
-            1,
-            2,
-            false,
-            true,
-            false,
-            Some(KeepHorizontalVisible),
-        ),
+        ("alpha beta", 1, 2, false, true, false, Some(Sideways)),
         ("alpha beta", 1, 2, true, true, false, Some(KeepVisible)),
         // Edits that move to another line and plain cursor moves reveal fully.
         ("alpha\nbeta", 4, 7, false, true, false, Some(KeepVisible)),
@@ -256,45 +231,27 @@ fn home_and_end_move_to_line_boundaries() {
     let font = egui::FontId::monospace(18.0);
     let ctx = egui::Context::default();
 
+    let one = |index| CursorRange::one(CharCursor::new(index));
+    let (none, shift) = (egui::Modifiers::NONE, egui::Modifiers::SHIFT);
+    let (home, end) = (Some(egui::Key::Home), Some(egui::Key::End));
     // Establish focus once; subsequent keys must work without requesting it again.
     for (key, modifiers, expected) in [
-        (
-            None,
-            egui::Modifiers::NONE,
-            CursorRange::one(CharCursor::new(8)),
-        ),
-        (
-            Some(egui::Key::Home),
-            egui::Modifiers::NONE,
-            CursorRange::one(CharCursor::new(6)),
-        ),
-        (
-            Some(egui::Key::End),
-            egui::Modifiers::SHIFT,
-            CursorRange::two(6, 11),
-        ),
-        (
-            Some(egui::Key::Home),
-            egui::Modifiers::NONE,
-            CursorRange::one(CharCursor::new(6)),
-        ),
-        (
-            Some(egui::Key::End),
-            egui::Modifiers::NONE,
-            CursorRange::one(CharCursor::new(11)),
-        ),
+        (None, none, one(8)),
+        (home, none, one(6)),
+        (end, shift, CursorRange::two(6, 11)),
+        (home, none, one(6)),
+        (end, none, one(11)),
     ] {
+        let event = |key| egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        let events = key.into_iter().map(event).collect();
         let input = egui::RawInput {
-            events: key
-                .into_iter()
-                .map(|key| egui::Event::Key {
-                    key,
-                    physical_key: Some(key),
-                    pressed: true,
-                    repeat: false,
-                    modifiers,
-                })
-                .collect(),
+            events,
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
