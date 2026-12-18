@@ -20,17 +20,12 @@ fn clean_and_dirty_observations_deduplicate_versions_and_keep_previous_states() 
     for dirty in [false, true] {
         let mut f = SavedBufferFixture::new("tracked.txt", "saved", "saved");
         if dirty {
-            let b = f.app.tab_manager.tabs.as_mut_slice()[0].active_buffer_mut();
-            b.document_mut().replace_exact_with_history("local");
-            b.is_dirty = true;
+            f.edit_locally("local");
         }
-        let now = f.app.tab_manager.tabs.as_slice()[0]
-            .active_buffer()
-            .document()
-            .history_now();
+        let now = f.buffer().document().history_now();
         std::fs::write(&f.path, "external version").unwrap();
         observe(&mut f);
-        let b = f.app.tab_manager.tabs.as_slice()[0].active_buffer();
+        let b = f.buffer();
         assert_eq!(b.text(), if dirty { "local" } else { "external version" });
         if dirty {
             assert_eq!(b.document().history_now(), now);
@@ -48,9 +43,7 @@ fn clean_and_dirty_observations_deduplicate_versions_and_keep_previous_states() 
         observe(&mut f);
         assert_eq!(rows(&f, ActivityKind::DiskConflict), usize::from(dirty));
         // Same contents, new metadata, including a synthetic timestamp-only touch.
-        f.app.tab_manager.tabs.as_mut_slice()[0]
-            .active_buffer_mut()
-            .disk_state = None;
+        f.buffer_mut().disk_state = None;
         observe(&mut f);
         assert_eq!(rows(&f, ActivityKind::DiskConflict), usize::from(dirty));
         std::fs::write(&f.path, "saved").unwrap();
@@ -59,7 +52,7 @@ fn clean_and_dirty_observations_deduplicate_versions_and_keep_previous_states() 
             rows(&f, ActivityKind::DiskConflict),
             if dirty { 2 } else { 0 }
         );
-        assert_eq!(std::fs::read_to_string(&f.path).unwrap(), "saved");
+        assert_eq!(f.disk(), "saved");
     }
 }
 
@@ -67,16 +60,14 @@ fn clean_and_dirty_observations_deduplicate_versions_and_keep_previous_states() 
 fn missing_once_then_returned_file_is_reconciled() {
     for dirty in [false, true] {
         let mut f = SavedBufferFixture::new("tracked.txt", "saved", "saved");
-        f.app.tab_manager.tabs.as_mut_slice()[0]
-            .active_buffer_mut()
-            .is_dirty = dirty;
+        f.buffer_mut().is_dirty = dirty;
         std::fs::remove_file(&f.path).unwrap();
         observe(&mut f);
         observe(&mut f);
         assert_eq!(rows(&f, ActivityKind::Missing), 1);
         std::fs::write(&f.path, "returned").unwrap();
         observe(&mut f);
-        let b = f.app.tab_manager.tabs.as_slice()[0].active_buffer();
+        let b = f.buffer();
         assert!(!b.observed_disk_missing);
         assert_eq!(b.text(), if dirty { "saved" } else { "returned" });
         assert_eq!(rows(&f, ActivityKind::DiskConflict), usize::from(dirty));
@@ -87,11 +78,9 @@ fn missing_once_then_returned_file_is_reconciled() {
 fn completed_own_save_uses_written_snapshot_even_when_local_work_continues() {
     let mut f = SavedBufferFixture::dirty("tracked.txt", "saved", "ours");
     assert!(FileController::save_file_at(&mut f.app, 0));
-    let b = f.app.tab_manager.tabs.as_mut_slice()[0].active_buffer_mut();
-    b.document_mut().replace_exact_with_history("later edit");
-    b.is_dirty = true;
+    f.edit_locally("later edit");
     wait_for_background_io(&mut f.app);
-    let b = f.app.tab_manager.tabs.as_slice()[0].active_buffer();
+    let b = f.buffer();
     assert_eq!(
         b.disk_content_digest,
         Some(blake3::hash(b"ours").to_hex().to_string())
@@ -99,10 +88,7 @@ fn completed_own_save_uses_written_snapshot_even_when_local_work_continues() {
     assert!(b.is_dirty);
     observe(&mut f);
     assert_eq!(rows(&f, ActivityKind::DiskConflict), 0);
-    assert_eq!(
-        f.app.tab_manager.tabs.as_slice()[0].active_buffer().text(),
-        "later edit"
-    );
+    assert_eq!(f.buffer().text(), "later edit");
 }
 
 #[test]
@@ -113,11 +99,9 @@ fn superseded_or_forgotten_observations_never_replace_local_text() {
     };
     for forget in [false, true] {
         let mut f = SavedBufferFixture::new("tracked.txt", "saved", "saved");
-        let action = PendingReloadBufferAction::new(
-            f.app.tab_manager.tabs.as_slice()[0].active_buffer(),
-            PendingReloadMode::ObserveDiskChange,
-        )
-        .unwrap();
+        let action =
+            PendingReloadBufferAction::new(f.buffer(), PendingReloadMode::ObserveDiskChange)
+                .unwrap();
         std::fs::write(&f.path, "external").unwrap();
         let observed = FileService::read_observed_file(&f.path).unwrap();
         let state = Some(observed.state.clone());
@@ -125,9 +109,7 @@ fn superseded_or_forgotten_observations_never_replace_local_text() {
         if forget {
             f.app.state.persistence.session_store.invalidate_history();
         } else {
-            f.app.tab_manager.tabs.as_mut_slice()[0]
-                .active_buffer_mut()
-                .observed_disk_digest = Some("newer version".into());
+            f.buffer_mut().observed_disk_digest = Some("newer version".into());
         }
         FileController::apply_async_reload_buffer_result(
             &mut f.app,
@@ -140,10 +122,7 @@ fn superseded_or_forgotten_observations_never_replace_local_text() {
                 result: Ok(loaded),
             }],
         );
-        assert_eq!(
-            f.app.tab_manager.tabs.as_slice()[0].active_buffer().text(),
-            "saved"
-        );
+        assert_eq!(f.buffer().text(), "saved");
         assert_eq!(rows(&f, ActivityKind::DiskConflict), 0);
     }
 }
@@ -152,9 +131,7 @@ fn superseded_or_forgotten_observations_never_replace_local_text() {
 fn startup_conflict_is_durable_and_not_recorded_again_on_restart() {
     use crate::app::{app_state::test_support::test_app, services::session_manager};
     let mut f = SavedBufferFixture::new("tracked.txt", "saved", "saved");
-    let b = f.app.tab_manager.tabs.as_mut_slice()[0].active_buffer_mut();
-    b.document_mut().replace_exact_with_history("local unsaved");
-    b.is_dirty = true;
+    f.edit_locally("local unsaved");
     session_manager::persist_session_now(&mut f.app).unwrap();
     std::fs::write(&f.path, "external").unwrap();
     let root = f.directory.path().to_path_buf();
@@ -185,14 +162,7 @@ fn startup_conflict_is_durable_and_not_recorded_again_on_restart() {
 fn timestamp_only_touch_is_ignored_but_same_size_new_contents_are_observed() {
     use std::time::{Duration, UNIX_EPOCH};
     let mut f = SavedBufferFixture::new("tracked.txt", "saved", "saved");
-    let b = f
-        .app
-        .tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut();
-    b.document_mut().replace_exact_with_history("local");
-    b.is_dirty = true;
+    f.edit_locally("local");
     let touch = |path: &std::path::Path, secs| {
         std::fs::File::options()
             .write(true)
@@ -210,31 +180,16 @@ fn timestamp_only_touch_is_ignored_but_same_size_new_contents_are_observed() {
     touch(&f.path, 1_700_000_002);
     observe(&mut f);
     assert_eq!(rows(&f, ActivityKind::DiskConflict), 1);
-    assert_eq!(
-        f.app
-            .tab_manager
-            .active_tab()
-            .unwrap()
-            .active_buffer()
-            .text(),
-        "local"
-    );
+    assert_eq!(f.buffer().text(), "local");
 }
 
 #[test]
 fn explicit_reload_of_saved_text_discards_local_work_without_an_external_label() {
     let mut f = SavedBufferFixture::new("tracked.txt", "saved", "saved");
-    let b = f
-        .app
-        .tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut();
-    b.document_mut().replace_exact_with_history("local");
-    b.is_dirty = true;
+    f.edit_locally("local");
     assert!(FileController::reload_buffer_from_disk(&mut f.app, 0));
     wait_for_background_io(&mut f.app);
-    let b = f.app.tab_manager.active_tab().unwrap().active_buffer();
+    let b = f.buffer();
     assert_eq!(b.text(), "saved");
     assert_eq!(
         b.document().history_entries().last().unwrap().source,
@@ -253,14 +208,10 @@ fn deferred_save_survives_superseded_observations_or_reports_failure() {
     };
     for case in ["epoch", "digest", "baseline", "renamed", "error", "empty"] {
         let mut f = SavedBufferFixture::new("tracked.txt", "saved", "saved");
-        let buffer = f.app.tab_manager.tabs.as_mut_slice()[0].active_buffer_mut();
-        buffer.document_mut().replace_exact_with_history("local");
-        buffer.is_dirty = true;
-        let mut action = PendingReloadBufferAction::new(
-            f.app.tab_manager.tabs.as_slice()[0].active_buffer(),
-            PendingReloadMode::ObserveDiskChange,
-        )
-        .unwrap();
+        f.edit_locally("local");
+        let mut action =
+            PendingReloadBufferAction::new(f.buffer(), PendingReloadMode::ObserveDiskChange)
+                .unwrap();
         action.expected_epoch = f.app.state.persistence.session_store.history_epoch();
         action.resume_save = Some(DeferredSave {
             encoding: Some("UTF-8".into()),
@@ -275,13 +226,12 @@ fn deferred_save_survives_superseded_observations_or_reports_failure() {
             }
             "digest" => action.expected_observed_digest = Some("obsolete observation".into()),
             "baseline" => {
-                f.app.tab_manager.tabs.as_mut_slice()[0]
-                    .active_buffer_mut()
-                    .disk_state = None;
+                f.buffer_mut().disk_state = None;
             }
-            "renamed" => f.app.tab_manager.tabs.as_mut_slice()[0]
-                .active_buffer_mut()
-                .set_path(Some(f.path.with_extension("renamed"))),
+            "renamed" => {
+                let renamed = f.path.with_extension("renamed");
+                f.buffer_mut().set_path(Some(renamed));
+            }
             _ => {}
         }
         let results = if case == "empty" {
@@ -302,7 +252,7 @@ fn deferred_save_survives_superseded_observations_or_reports_failure() {
         FileController::apply_async_reload_buffer_result(&mut f.app, action, results);
         wait_for_background_io(&mut f.app);
         if matches!(case, "renamed" | "error") {
-            assert_eq!(std::fs::read_to_string(&f.path).unwrap(), "saved", "{case}");
+            assert_eq!(f.disk(), "saved", "{case}");
             assert!(
                 f.app
                     .state
@@ -315,13 +265,8 @@ fn deferred_save_survives_superseded_observations_or_reports_failure() {
                 "{case}"
             );
         } else {
-            assert_eq!(std::fs::read_to_string(&f.path).unwrap(), "local", "{case}");
-            assert!(
-                !f.app.tab_manager.tabs.as_slice()[0]
-                    .active_buffer()
-                    .is_dirty,
-                "{case}"
-            );
+            assert_eq!(f.disk(), "local", "{case}");
+            assert!(!f.buffer().is_dirty, "{case}");
         }
     }
 }
@@ -337,7 +282,7 @@ fn saving_pasted_newlines_does_not_create_false_external_changes() {
     ] {
         for encoding_save in [false, true] {
             let mut f = SavedBufferFixture::new("newlines.txt", original, original);
-            let buffer = f.app.tab_manager.tabs.as_mut_slice()[0].active_buffer_mut();
+            let buffer = f.buffer_mut();
             let end = buffer.document().piece_tree().len_chars();
             buffer
                 .document_mut()
@@ -359,13 +304,11 @@ fn saving_pasted_newlines_does_not_create_false_external_changes() {
                 assert!(FileController::save_file_at(&mut f.app, 0));
             }
             wait_for_background_io(&mut f.app);
-            assert_eq!(std::fs::read_to_string(&f.path).unwrap(), expected);
+            assert_eq!(f.disk(), expected);
             // Force an observation, as if only the file timestamp changed.
-            f.app.tab_manager.tabs.as_mut_slice()[0]
-                .active_buffer_mut()
-                .disk_state = None;
+            f.buffer_mut().disk_state = None;
             observe(&mut f);
-            let buffer = f.app.tab_manager.tabs.as_slice()[0].active_buffer();
+            let buffer = f.buffer();
             assert_eq!(buffer.text(), expected);
             assert_eq!(buffer.document().history_entries().len(), history);
             assert!(!buffer.is_dirty);

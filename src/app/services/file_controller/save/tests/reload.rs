@@ -3,7 +3,107 @@ use crate::app::{
     app_state::{PendingReloadBufferAction, PendingReloadMode},
     services::background_io::LoadedPathResult,
 };
+use Delivered::{Empty, Error, Extra, One, WrongPath};
+use Meanwhile::{AnchorOnly, Close, Edit, NewBaseline, Nothing, Rename};
 
+/// What happens to the buffer between queuing a reload and its result.
+#[derive(Clone, Copy, Debug)]
+enum Meanwhile {
+    Nothing,
+    /// A new anchor: the tree's generation, not its text.
+    AnchorOnly,
+    /// Its text replaced, left dirty or not.
+    Edit(bool),
+    Rename,
+    /// Its tab closed.
+    Close,
+    /// Its disk baseline forgotten.
+    NewBaseline,
+}
+
+/// The results the reload delivers.
+#[derive(Clone, Copy, Debug)]
+enum Delivered {
+    /// The requested path, read.
+    One,
+    Error,
+    WrongPath,
+    Empty,
+    Extra,
+}
+
+/// The buffer's text afterwards; `None` when its tab was closed.
+const CASES: [(&str, Meanwhile, Delivered, Option<&str>); 11] = [
+    ("success", Nothing, One, Some("disk")),
+    ("anchor-only", AnchorOnly, One, Some("disk")),
+    ("edit", Edit(true), One, Some("new edit")),
+    ("edit-then-clean", Edit(false), One, Some("new edit")),
+    ("rename", Rename, One, Some("memory")),
+    ("closed", Close, One, None),
+    ("new-baseline", NewBaseline, One, Some("memory")),
+    ("error", Nothing, Error, Some("memory")),
+    ("wrong-path", Nothing, WrongPath, Some("memory")),
+    ("empty", Nothing, Empty, Some("memory")),
+    ("extra", Nothing, Extra, Some("memory")),
+];
+
+/// Makes `change` to the fixture's buffer (or its tab).
+fn happen(fixture: &mut SavedBufferFixture, change: Meanwhile) {
+    let renamed = fixture.path.with_extension("renamed");
+    let buffer = fixture.buffer_mut();
+    match change {
+        Meanwhile::Nothing => {}
+        Meanwhile::AnchorOnly => {
+            let snapshot = buffer.document_snapshot();
+            let tree = buffer.document_mut().piece_tree_mut();
+            tree.create_anchor(0, crate::app::domain::AnchorBias::Left);
+            assert_eq!(tree.generation(), snapshot.revision());
+        }
+        Meanwhile::Edit(dirty) => {
+            buffer.replace_text("new edit".into());
+            buffer.is_dirty = dirty;
+        }
+        Meanwhile::Rename => buffer.set_path(Some(renamed)),
+        Meanwhile::NewBaseline => buffer.disk_state = None,
+        Meanwhile::Close => fixture.app.tab_manager.set_tabs(Vec::new(), 0),
+    }
+}
+
+/// The load results `delivered` makes of a read of the fixture's file.
+fn deliver(
+    fixture: &SavedBufferFixture,
+    action: &PendingReloadBufferAction,
+    delivered: Delivered,
+) -> Vec<LoadedPathResult> {
+    let result = |path: std::path::PathBuf, read: bool| LoadedPathResult {
+        missing: false,
+        retained_tab: None,
+        path,
+        disk_state: action.previous_disk_state.clone(),
+        result: if read {
+            let text = "disk".into();
+            Ok(BufferState::new(
+                "tracked.txt".into(),
+                text,
+                Some(fixture.path.clone()),
+            ))
+        } else {
+            Err("read failed".into())
+        },
+    };
+    let path = fixture.path.clone();
+    match delivered {
+        Delivered::One => vec![result(path, true)],
+        Delivered::Error => vec![result(path, false)],
+        Delivered::WrongPath => vec![result(path.with_extension("wrong"), true)],
+        Delivered::Empty => vec![],
+        Delivered::Extra => vec![result(path.clone(), true), result(path, true)],
+    }
+}
+
+/// A reload result replaces a buffer only when it is the requested file's
+/// one result and the buffer is unchanged since the request: 11 cases in
+/// each of the three reload modes.
 #[test]
 fn pending_loads_only_replace_the_requested_unchanged_buffer() {
     for mode in [
@@ -11,89 +111,27 @@ fn pending_loads_only_replace_the_requested_unchanged_buffer() {
         PendingReloadMode::ObserveDiskChange,
         PendingReloadMode::ReopenWithEncoding,
     ] {
-        for case in [
-            "success",
-            "anchor-only",
-            "edit",
-            "edit-then-clean",
-            "rename",
-            "closed",
-            "new-baseline",
-            "error",
-            "wrong-path",
-            "empty",
-            "extra",
-        ] {
+        for (case, meanwhile, delivered, expected) in CASES {
+            let context = format!("{mode:?}/{case}");
             let mut fixture = SavedBufferFixture::new("tracked.txt", "disk", "memory");
-            let buffer = fixture.app.tab_manager.tabs.as_mut_slice()[0].active_buffer_mut();
-            let action = PendingReloadBufferAction::new(buffer, mode).unwrap();
-            match case {
-                "anchor-only" => {
-                    let snapshot = buffer.document_snapshot();
-                    let tree = buffer.document_mut().piece_tree_mut();
-                    tree.create_anchor(0, crate::app::domain::AnchorBias::Left);
-                    assert_eq!(tree.generation(), snapshot.revision());
-                }
-                "edit" | "edit-then-clean" => {
-                    buffer.replace_text("new edit".into());
-                    buffer.is_dirty = case == "edit";
-                }
-                "rename" => buffer.set_path(Some(fixture.path.with_extension("renamed"))),
-                "new-baseline" => buffer.disk_state = None,
-                _ => {}
-            }
-            if case == "closed" {
-                fixture.app.tab_manager.set_tabs(Vec::new(), 0);
-            }
-            let result = || LoadedPathResult {
-                missing: false,
-                retained_tab: None,
-                path: if case == "wrong-path" {
-                    fixture.path.with_extension("wrong")
-                } else {
-                    fixture.path.clone()
-                },
-                disk_state: action.previous_disk_state.clone(),
-                result: if case == "error" {
-                    Err("read failed".into())
-                } else {
-                    Ok(BufferState::new(
-                        "tracked.txt".into(),
-                        "disk".into(),
-                        Some(fixture.path.clone()),
-                    ))
-                },
-            };
-            let results = match case {
-                "empty" => vec![],
-                "extra" => vec![result(), result()],
-                _ => vec![result()],
-            };
+            let action = PendingReloadBufferAction::new(fixture.buffer_mut(), mode).unwrap();
+            happen(&mut fixture, meanwhile);
+            let results = deliver(&fixture, &action, delivered);
             let id = action.buffer_id;
             FileController::apply_async_reload_buffer_result(&mut fixture.app, action, results);
-            if case == "closed" {
+            let tabs = fixture.app.tab_manager.tabs.as_slice();
+            let Some(expected) = expected else {
                 assert!(
-                    fixture
-                        .app
-                        .tab_manager
-                        .tabs
-                        .as_slice()
-                        .iter()
-                        .all(|tab| tab.buffer_by_id(id).is_none())
+                    tabs.iter().all(|tab| tab.buffer_by_id(id).is_none()),
+                    "{context}"
                 );
                 continue;
-            }
-            let buffer = fixture.app.tab_manager.tabs.as_slice()[0].active_buffer();
-            let expected = match case {
-                "success" | "anchor-only" => "disk",
-                "edit" | "edit-then-clean" => "new edit",
-                _ => "memory",
             };
-            assert_eq!(buffer.text(), expected, "{mode:?}/{case}");
+            assert_eq!(fixture.buffer().text(), expected, "{context}");
             if case == "success" {
-                assert!(!buffer.is_dirty);
+                assert!(!fixture.buffer().is_dirty, "{context}");
             }
-            assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), "disk");
+            assert_eq!(fixture.disk(), "disk", "{context}");
         }
     }
 }
@@ -113,12 +151,12 @@ fn queued_reload_and_encoding_reopen_preserve_intervening_edits() {
             assert!(queue(&mut fixture.app));
             assert!(queue(&mut fixture.app), "pending request is deduplicated");
             if edit {
-                let buffer = fixture.app.tab_manager.tabs.as_mut_slice()[0].active_buffer_mut();
+                let buffer = fixture.buffer_mut();
                 buffer.replace_text("new edit".into());
                 buffer.is_dirty = true;
             }
             wait_for_background_io(&mut fixture.app);
-            let buffer = fixture.app.tab_manager.tabs.as_slice()[0].active_buffer();
+            let buffer = fixture.buffer();
             assert_eq!(buffer.text(), if edit { "new edit" } else { "disk" });
             assert_eq!(buffer.is_dirty, edit);
         }
@@ -139,13 +177,7 @@ fn reopening_unchanged_bytes_with_encoding_records_a_load_instead_of_external_ch
     f.app
         .tab_manager
         .set_tabs(vec![crate::app::domain::WorkspaceTab::new(buffer)], 0);
-    let previous = f
-        .app
-        .tab_manager
-        .active_tab()
-        .unwrap()
-        .active_buffer()
-        .text();
+    let previous = f.buffer().text();
     assert_ne!(previous, "café");
     assert!(FileController::reopen_buffer_with_encoding(
         &mut f.app,
@@ -153,7 +185,7 @@ fn reopening_unchanged_bytes_with_encoding_records_a_load_instead_of_external_ch
         "windows-1252"
     ));
     wait_for_background_io(&mut f.app);
-    let buffer = f.app.tab_manager.active_tab().unwrap().active_buffer();
+    let buffer = f.buffer();
     assert_eq!(buffer.text(), "café");
     assert_eq!(
         buffer.document().history_entries().last().unwrap().source,

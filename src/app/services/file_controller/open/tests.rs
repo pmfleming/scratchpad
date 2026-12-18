@@ -1,36 +1,58 @@
 use super::{FileController, LoadedPathResult, OpenBatchSummary, ScratchpadApp};
 use crate::app::app_state::test_support::{
-    disk_buffer, test_app_with_tabs, wait_for_background_io,
+    close_tab, disk_buffer, split_tab, test_app_with_tabs, wait_for_background_io, write_file,
 };
-use crate::app::domain::WorkspaceTab;
+use crate::app::domain::{BufferState, WorkspaceTab};
 use crate::app::services::file_service::FileService;
+use std::path::{Path, PathBuf};
 
-fn open_path_count(app: &ScratchpadApp, path: &std::path::Path) -> usize {
-    app.tab_manager
-        .tabs
-        .as_slice()
+/// Buffers anywhere in the app whose path is `path`.
+fn open_path_count(app: &ScratchpadApp, path: &Path) -> usize {
+    let tabs = app.tab_manager.tabs.as_slice();
+    let paths = tabs
         .iter()
         .flat_map(|tab| tab.buffers())
-        .filter(|buffer| {
-            buffer
-                .path
-                .as_deref()
-                .is_some_and(|candidate| crate::app::paths_match(candidate, path))
-        })
+        .filter_map(|b| b.path.as_deref());
+    paths
+        .filter(|candidate| crate::app::paths_match(candidate, path))
         .count()
 }
+
+/// An app in `root` with one untitled tab.
+fn untitled_app(root: &Path) -> ScratchpadApp {
+    test_app_with_tabs(root, vec![WorkspaceTab::untitled()])
+}
+
+/// `count` files `{prefix}_{i}.txt` in `root` holding `text(i)`.
+fn files(root: &Path, prefix: &str, count: usize, text: impl Fn(usize) -> String) -> Vec<PathBuf> {
+    (0..count)
+        .map(|i| write_file(root, &format!("{prefix}_{i}.txt"), &text(i)))
+        .collect()
+}
+
+fn active_buffer(app: &ScratchpadApp) -> &BufferState {
+    app.tab_manager.active_tab().unwrap().active_buffer()
+}
+
+/// A buffer of the file at `path`, as opened from disk.
+fn load(path: &Path) -> BufferState {
+    FileService::build_buffer_from_file_content(
+        path,
+        FileService::read_file(path).unwrap(),
+        Some(FileService::read_disk_state(path).unwrap()),
+    )
+}
+
+const LARGE: &str = "first visible then fully hydrated";
 
 #[test]
 fn open_selected_paths_async_deduplicates_pending_path() {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("opened.txt");
-    std::fs::write(&path, "opened").unwrap();
-    let mut app = test_app_with_tabs(directory.path(), vec![WorkspaceTab::untitled()]);
-
+    let path = write_file(directory.path(), "opened.txt", "opened");
+    let mut app = untitled_app(directory.path());
     FileController::open_selected_paths_async(&mut app, vec![path.clone()]);
     FileController::open_selected_paths_async(&mut app, vec![path.clone()]);
     wait_for_background_io(&mut app);
-
     assert_eq!(open_path_count(&app, &path), 1);
     assert!(app.state.pending_open_file_paths.is_empty());
 }
@@ -38,11 +60,10 @@ fn open_selected_paths_async_deduplicates_pending_path() {
 #[test]
 fn opening_hard_link_aliases_reserves_only_one_document() {
     let root = tempfile::tempdir().unwrap();
-    let original = root.path().join("original");
+    let original = write_file(root.path(), "original", "shared");
     let alias = root.path().join("alias");
-    std::fs::write(&original, "shared").unwrap();
     std::fs::hard_link(&original, &alias).unwrap();
-    let mut app = test_app_with_tabs(root.path(), vec![WorkspaceTab::untitled()]);
+    let mut app = untitled_app(root.path());
     FileController::open_selected_paths_async(&mut app, vec![original.clone(), alias]);
     wait_for_background_io(&mut app);
     assert_eq!(open_path_count(&app, &original), 1);
@@ -53,13 +74,11 @@ fn opening_hard_link_aliases_reserves_only_one_document() {
 #[test]
 fn pending_reservation_releases_original_spelling_after_symlink_change() {
     let root = tempfile::tempdir().unwrap();
-    let a = root.path().join("a");
-    let b = root.path().join("b");
+    let a = write_file(root.path(), "a", "a");
+    let b = write_file(root.path(), "b", "b");
     let link = root.path().join("link");
-    std::fs::write(&a, "a").unwrap();
-    std::fs::write(&b, "b").unwrap();
     std::os::unix::fs::symlink(&a, &link).unwrap();
-    let mut app = test_app_with_tabs(root.path(), vec![WorkspaceTab::untitled()]);
+    let mut app = untitled_app(root.path());
     assert!(FileController::reserve_pending_open_path(&mut app, &link));
     std::fs::remove_file(&link).unwrap();
     std::os::unix::fs::symlink(&b, &link).unwrap();
@@ -71,300 +90,226 @@ fn pending_reservation_releases_original_spelling_after_symlink_change() {
 #[test]
 fn large_file_stages_first_visible_window_before_background_hydration() {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("large.txt");
-    std::fs::write(&path, "first visible then fully hydrated").unwrap();
-    let mut app = test_app_with_tabs(directory.path(), vec![WorkspaceTab::untitled()]);
-
+    let path = write_file(directory.path(), "large.txt", LARGE);
+    let mut app = untitled_app(directory.path());
     FileController::open_selected_paths_async(&mut app, vec![path]);
-
-    let preview = app.tab_manager.active_tab().unwrap().active_buffer();
+    let preview = active_buffer(&app);
     assert_eq!(preview.text(), "first vi");
     assert!(preview.is_loading_preview);
-
     wait_for_background_io(&mut app);
-    let hydrated = app.tab_manager.active_tab().unwrap().active_buffer();
-    assert_eq!(hydrated.text(), "first visible then fully hydrated");
+    let hydrated = active_buffer(&app);
+    assert_eq!(hydrated.text(), LARGE);
     assert!(!hydrated.is_loading_preview);
 }
 
 #[test]
 fn cold_batch_reopening_both_paths_of_a_split_installs_each_document_once() {
+    use crate::app::services::session_store::activity::ActivityKind;
     use crate::app::services::session_store::{CapturedClosedTab, SessionPersistRequest};
     let root = tempfile::tempdir().unwrap();
-    let paths: Vec<_> = (0..4)
-        .map(|i| {
-            let path = root.path().join(format!("cold_{i}.txt"));
-            std::fs::write(&path, "one").unwrap();
-            path
-        })
-        .collect();
-    let mut app = test_app_with_tabs(root.path(), vec![WorkspaceTab::untitled()]);
-    let load = |path: &std::path::Path| {
-        FileService::build_buffer_from_file_content(
-            path,
-            FileService::read_file(path).unwrap(),
-            Some(FileService::read_disk_state(path).unwrap()),
-        )
-    };
-    let first = load(&paths[0]);
-    let second = load(&paths[1]);
+    let paths = files(root.path(), "cold", 4, |_| "one".into());
+    let mut app = untitled_app(root.path());
+    let (first, second) = (load(&paths[0]), load(&paths[1]));
     let ids = [first.temp_id.clone(), second.temp_id.clone()];
-    let mut split = WorkspaceTab::new(first);
-    split
-        .open_buffer_as_split(second, crate::app::domain::SplitAxis::Vertical, true, 0.5)
-        .unwrap();
+    let (split, _) = split_tab(first, second);
     let mut save = SessionPersistRequest::capture(app.tab_manager.tabs.as_slice(), 0, 16.0, false);
     save.closed_tabs
         .push(CapturedClosedTab::capture(&split, None));
-    app.state
-        .persistence
-        .session_store
-        .persist_request(save)
-        .unwrap();
+    let store = &app.state.persistence.session_store;
+    store.persist_request(save).unwrap();
     FileController::open_paths(&mut app, paths);
     wait_for_background_io(&mut app);
+    let tabs = app.tab_manager.tabs.as_slice();
     for id in ids {
-        assert_eq!(
-            app.tab_manager
-                .tabs
-                .as_slice()
-                .iter()
-                .flat_map(|tab| tab.buffers())
-                .filter(|buffer| buffer.temp_id == id)
-                .count(),
-            1
-        );
+        let buffers = tabs.iter().flat_map(|tab| tab.buffers());
+        assert_eq!(buffers.filter(|buffer| buffer.temp_id == id).count(), 1);
     }
-    assert_eq!(
-        app.state
-            .persistence
-            .pending_activity
-            .iter()
-            .filter(|event| event.kind
-                == crate::app::services::session_store::activity::ActivityKind::Opened)
-            .count(),
-        4
-    );
+    let activity = &app.state.persistence.pending_activity;
+    let opened = activity
+        .iter()
+        .filter(|event| event.kind == ActivityKind::Opened);
+    assert_eq!(opened.count(), 4);
 }
 
 #[test]
 fn closing_a_loading_preview_cancels_its_open_without_recording_lifecycle_activity() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("large.txt");
-    std::fs::write(&path, "first visible then fully hydrated").unwrap();
-    let mut app = test_app_with_tabs(root.path(), vec![WorkspaceTab::untitled()]);
+    let path = write_file(root.path(), "large.txt", LARGE);
+    let mut app = untitled_app(root.path());
     FileController::open_selected_paths_async(&mut app, vec![path.clone()]);
-    assert!(
-        app.tab_manager
-            .active_tab()
-            .unwrap()
-            .active_buffer()
-            .is_loading_preview
-    );
+    assert!(active_buffer(&app).is_loading_preview);
     let index = app.tab_manager.active_tab_index;
-    crate::app::app_state::workspace_controller::perform_close_tab_no_persist(&mut app, index);
-    wait_for_background_io(&mut app);
+    close_tab(&mut app, index);
     wait_for_background_io(&mut app);
     assert!(app.tab_manager.find_tab_by_path(&path).is_none());
     assert!(app.state.persistence.pending_activity.is_empty());
-    assert!(
-        app.state
-            .persistence
-            .session_store
-            .timeline_page(None, vec![], String::new())
-            .unwrap()
-            .rows
-            .is_empty()
-    );
+    let store = &app.state.persistence.session_store;
+    assert!(store.timeline_rows_for_test().is_empty());
 }
 
 #[test]
 fn large_open_batch_hydrates_most_recent_tab_in_background() {
     let directory = tempfile::tempdir().unwrap();
-    let paths = (0..super::LAZY_OPEN_BATCH_THRESHOLD)
-        .map(|index| {
-            let path = directory.path().join(format!("lazy_{index}.txt"));
-            std::fs::write(&path, format!("loaded {index}")).unwrap();
-            path
-        })
-        .collect::<Vec<_>>();
-    let mut app = test_app_with_tabs(directory.path(), vec![WorkspaceTab::untitled()]);
-
+    let count = super::LAZY_OPEN_BATCH_THRESHOLD;
+    let paths = files(directory.path(), "lazy", count, |i| format!("loaded {i}"));
+    let mut app = untitled_app(directory.path());
     FileController::open_selected_paths_async(&mut app, paths.clone());
-
     // The callback queues I/O; selected text arrives when the background load completes.
     wait_for_background_io(&mut app);
     let active_index = app.tab_manager.active_tab_index;
-    assert_eq!(
-        app.tab_manager.tabs.as_slice()[active_index]
-            .active_buffer()
-            .text(),
-        format!("loaded {}", paths.len() - 1)
-    );
-
+    let active = app.tab_manager.tabs.as_slice()[active_index].active_buffer();
+    assert_eq!(active.text(), format!("loaded {}", paths.len() - 1));
     wait_for_background_io(&mut app);
     assert!(app.state.pending_open_file_paths.is_empty());
     assert_eq!(app.tab_manager.cold_session_tabs().len(), paths.len() - 1);
-    let installed: Vec<_> = app
-        .tab_manager
-        .tabs
-        .as_slice()
-        .iter()
-        .filter_map(|tab| tab.active_buffer().path.as_ref())
-        .map(|path| path.file_name().unwrap().to_owned())
-        .collect();
-    assert_eq!(
-        installed,
+    let names = |paths: Vec<&PathBuf>| -> Vec<_> {
         paths
             .iter()
             .map(|path| path.file_name().unwrap().to_owned())
-            .collect::<Vec<_>>()
-    );
+            .collect()
+    };
+    let tabs = app.tab_manager.tabs.as_slice();
+    let installed = tabs
+        .iter()
+        .filter_map(|tab| tab.active_buffer().path.as_ref());
+    assert_eq!(names(installed.collect()), names(paths.iter().collect()));
     assert_eq!(
         app.tab_manager.active_tab_index,
         app.tab_manager.tabs.len() - 1
     );
 }
 
+/// Where the opened file already is when its load result arrives.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Opened {
+    /// Nowhere: the result opens a new tab.
+    New,
+    /// In a split second tab, loaded.
+    Existing,
+    /// In a split second tab, as a loading preview.
+    Preview,
+}
+
+/// The app's second tab, split, holding `buffer` with a display snapshot
+/// and anchored cursor in its active view.
+fn install_split(app: &mut ScratchpadApp, buffer: crate::app::domain::BufferState) {
+    let mut tab = WorkspaceTab::new(buffer);
+    tab.split_active_view(crate::app::domain::SplitAxis::Vertical)
+        .unwrap();
+    let view_id = tab.layout.active_view_id;
+    let (buffer, view) = tab.buffer_and_view_mut(view_id).unwrap();
+    view.set_cursor_range_anchored(buffer, crate::app::domain::CursorRange::default());
+    view.latest_display_snapshot_revision = Some(buffer.document_revision());
+    app.tab_manager
+        .set_tabs(vec![WorkspaceTab::untitled(), tab], 0);
+}
+
+/// Checks the tab the result installed or kept: active, the one buffer of
+/// the path, `expected` fully loaded; an existing buffer keeps its id and
+/// split, a preview's views drop their stale display state.
+fn assert_installed(
+    app: &mut ScratchpadApp,
+    path: &std::path::Path,
+    (opened, original_id, expected): (Opened, u64, &str),
+) {
+    assert_eq!(app.tab_manager.active_tab_index, 1, "{opened:?}");
+    assert_eq!(open_path_count(app, path), 1, "{opened:?}");
+    let tab = app.tab_manager.active_tab_mut().unwrap();
+    let buffer = tab.active_buffer();
+    assert_eq!(buffer.text(), expected, "{opened:?}");
+    assert!(!buffer.is_loading_preview, "{opened:?}");
+    assert!(!buffer.text_metadata_refresh_needed(), "{opened:?}");
+    if opened != Opened::New {
+        assert_eq!(buffer.id, original_id, "{opened:?}");
+        assert_eq!(tab.layout.views.len(), 2, "{opened:?}");
+    }
+    if opened == Opened::Preview {
+        for view in &mut tab.layout.views {
+            assert!(view.latest_display_snapshot_revision.is_none());
+            assert!(view.take_runtime_anchors_for_release().is_empty());
+        }
+    }
+}
+
 #[test]
 fn open_results_preserve_identity_release_reservations_and_handle_failures() {
-    for (mode, succeeds, counts, tab_count, expected_text) in [
-        ("new", true, (1, 0, 0), 2, Some("loaded")),
-        ("new", false, (0, 0, 1), 1, None),
-        ("existing", false, (0, 1, 0), 2, Some("original")),
-        ("preview", true, (1, 0, 0), 2, Some("loaded")),
-        ("preview", false, (0, 0, 1), 1, None),
+    // (opened, load succeeds, opened/duplicate/failure counts, tabs, text)
+    for (opened, succeeds, counts, tab_count, expected_text) in [
+        (Opened::New, true, (1, 0, 0), 2, Some("loaded")),
+        (Opened::New, false, (0, 0, 1), 1, None),
+        (Opened::Existing, false, (0, 1, 0), 2, Some("original")),
+        (Opened::Preview, true, (1, 0, 0), 2, Some("loaded")),
+        (Opened::Preview, false, (0, 0, 1), 1, None),
     ] {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("opened.txt");
-        std::fs::write(&path, "loaded").unwrap();
-        let mut app = test_app_with_tabs(directory.path(), vec![WorkspaceTab::untitled()]);
+        let path = write_file(directory.path(), "opened.txt", "loaded");
+        let mut app = untitled_app(directory.path());
         let mut buffer = disk_buffer(&path, "original");
-        buffer.is_loading_preview = mode == "preview";
+        buffer.is_loading_preview = opened == Opened::Preview;
         let original_id = buffer.id;
-        if mode != "new" {
-            let mut tab = WorkspaceTab::new(buffer);
-            tab.split_active_view(crate::app::domain::SplitAxis::Vertical)
-                .unwrap();
-            let view_id = tab.layout.active_view_id;
-            let (buffer, view) = tab.buffer_and_view_mut(view_id).unwrap();
-            view.set_cursor_range_anchored(buffer, crate::app::domain::CursorRange::default());
-            view.latest_display_snapshot_revision = Some(buffer.document_revision());
-            app.tab_manager
-                .set_tabs(vec![WorkspaceTab::untitled(), tab], 0);
+        if opened != Opened::New {
+            install_split(&mut app, buffer);
         }
-        app.state
-            .pending_open_file_paths
-            .insert(crate::app::CanonicalPathKey::from_path(&path));
+        let key = crate::app::CanonicalPathKey::from_path(&path);
+        app.state.pending_open_file_paths.insert(key);
         let mut loaded = disk_buffer(&path, "loaded");
         loaded.refresh_text_metadata_after_operation(None);
-        let mut summary = OpenBatchSummary::default();
-        FileController::process_open_tab_result(
-            &mut app,
-            &mut summary,
-            LoadedPathResult {
-                missing: false,
-                retained_tab: None,
-                disk_state: FileService::read_disk_state(&path).ok(),
-                result: if succeeds {
-                    Ok(loaded)
-                } else {
-                    Err("load failed".into())
-                },
-                path: path.clone(),
+        let result = LoadedPathResult {
+            missing: false,
+            retained_tab: None,
+            disk_state: FileService::read_disk_state(&path).ok(),
+            result: if succeeds {
+                Ok(loaded)
+            } else {
+                Err("load failed".into())
             },
+            path: path.clone(),
+        };
+        let mut summary = OpenBatchSummary::default();
+        FileController::process_open_tab_result(&mut app, &mut summary, result);
+        let found = (
+            summary.opened_count,
+            summary.duplicate_count,
+            summary.failure_count,
         );
+        assert_eq!(found, counts, "{opened:?}");
+        assert!(app.state.pending_open_file_paths.is_empty(), "{opened:?}");
         assert_eq!(
-            (
-                summary.opened_count,
-                summary.duplicate_count,
-                summary.failure_count
-            ),
-            counts,
-            "{mode}"
+            app.tab_manager.tabs.as_slice().len(),
+            tab_count,
+            "{opened:?}"
         );
-        assert!(app.state.pending_open_file_paths.is_empty());
-        assert_eq!(app.tab_manager.tabs.as_slice().len(), tab_count);
         wait_for_background_io(&mut app);
         if let Some(expected) = expected_text {
-            assert_eq!(app.tab_manager.active_tab_index, 1);
-            assert_eq!(open_path_count(&app, &path), 1);
-            let tab = app.tab_manager.active_tab_mut().unwrap();
-            assert_eq!(tab.active_buffer().text(), expected);
-            assert!(!tab.active_buffer().is_loading_preview);
-            assert!(!tab.active_buffer().text_metadata_refresh_needed());
-            if mode != "new" {
-                assert_eq!(tab.active_buffer().id, original_id);
-                assert_eq!(tab.layout.views.len(), 2);
-            }
-            if mode == "preview" {
-                for view in &mut tab.layout.views {
-                    assert!(view.latest_display_snapshot_revision.is_none());
-                    assert!(view.take_runtime_anchors_for_release().is_empty());
-                }
-            }
+            assert_installed(&mut app, &path, (opened, original_id, expected));
         }
     }
 }
 
 #[test]
 fn persisting_large_file_preview_keeps_retained_identity_and_history() {
-    use crate::app::services::session_manager;
+    use crate::app::services::{session_manager, session_store::RetainedTarget};
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("large.txt");
-    let text = "first visible then fully hydrated";
-    std::fs::write(&path, text).unwrap();
-    let mut app = test_app_with_tabs(
-        root.path(),
-        vec![WorkspaceTab::new(disk_buffer(&path, text))],
-    );
-    let id = app
-        .tab_manager
-        .active_tab()
-        .unwrap()
-        .active_buffer()
-        .temp_id
-        .clone();
+    let path = write_file(root.path(), "large.txt", LARGE);
+    let tabs = vec![WorkspaceTab::new(disk_buffer(&path, LARGE))];
+    let mut app = test_app_with_tabs(root.path(), tabs);
+    let id = active_buffer(&app).temp_id.clone();
     let store = app.state.persistence.session_store.clone();
     session_manager::persist_session_now(&mut app).unwrap();
     app.tab_manager.set_tabs(vec![], 0);
     session_manager::persist_session_now(&mut app).unwrap();
     FileController::open_selected_paths_async(&mut app, vec![path.clone()]);
-    let preview_id = app
-        .tab_manager
-        .active_tab()
-        .unwrap()
-        .active_buffer()
-        .temp_id
-        .clone();
+    let preview_id = active_buffer(&app).temp_id.clone();
     session_manager::persist_session_now(&mut app).unwrap();
     let retained = store.reopen_path_with_claimed(&path, &[]).unwrap().unwrap();
-    assert_eq!(retained.active_buffer().temp_id, id);
-    assert_eq!(retained.active_buffer().name, "large.txt");
-    assert!(
-        !retained
-            .active_buffer()
-            .document()
-            .history_entries()
-            .is_empty()
-    );
-    assert!(
-        store
-            .reopen_target(
-                crate::app::services::session_store::RetainedTarget::Document(preview_id),
-                &[]
-            )
-            .is_err()
-    );
+    let buffer = retained.active_buffer();
+    assert_eq!(buffer.temp_id, id);
+    assert_eq!(buffer.name, "large.txt");
+    assert!(!buffer.document().history_entries().is_empty());
+    let preview = RetainedTarget::Document(preview_id);
+    assert!(store.reopen_target(preview, &[]).is_err());
     wait_for_background_io(&mut app);
-    assert_eq!(
-        app.tab_manager
-            .active_tab()
-            .unwrap()
-            .active_buffer()
-            .temp_id,
-        id
-    );
+    assert_eq!(active_buffer(&app).temp_id, id);
 }
 
 #[test]
@@ -373,14 +318,8 @@ fn unavailable_store_opens_single_files_and_large_batches_from_disk() {
         for count in [1, super::LAZY_OPEN_BATCH_THRESHOLD] {
             let root = tempfile::tempdir().unwrap();
             std::fs::write(root.path().join("session"), "unavailable").unwrap();
-            let paths: Vec<_> = (0..count)
-                .map(|i| {
-                    let path = root.path().join(format!("file_{i}.txt"));
-                    std::fs::write(&path, format!("body {i}")).unwrap();
-                    path
-                })
-                .collect();
-            let mut app = test_app_with_tabs(root.path(), vec![WorkspaceTab::untitled()]);
+            let paths = files(root.path(), "file", count, |i| format!("body {i}"));
+            let mut app = untitled_app(root.path());
             assert!(app.state.persistence.session_store.writes_blocked());
             app.state.persistence.session_restore_failed = restore_failed;
             FileController::open_selected_paths_async(&mut app, paths.clone());
@@ -388,13 +327,9 @@ fn unavailable_store_opens_single_files_and_large_batches_from_disk() {
             assert!(app.tab_manager.cold_session_tabs().is_empty());
             for (i, path) in paths.iter().enumerate() {
                 let (index, view) = app.tab_manager.find_tab_by_path(path).unwrap();
-                assert_eq!(
-                    app.tab_manager.tabs.as_slice()[index]
-                        .buffer_for_view(view)
-                        .unwrap()
-                        .text(),
-                    format!("body {i}")
-                );
+                let tab = &app.tab_manager.tabs.as_slice()[index];
+                let text = tab.buffer_for_view(view).unwrap().text();
+                assert_eq!(text, format!("body {i}"));
             }
             assert!(app.state.pending_open_file_paths.is_empty());
         }

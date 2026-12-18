@@ -33,10 +33,29 @@ impl SavedBufferFixture {
 
     fn dirty(file_name: &str, disk_text: &str, buffer_text: &str) -> Self {
         let mut fixture = Self::new(file_name, disk_text, buffer_text);
-        fixture.app.tab_manager.tabs.as_mut_slice()[0]
-            .active_buffer_mut()
-            .is_dirty = true;
+        fixture.buffer_mut().is_dirty = true;
         fixture
+    }
+
+    /// The buffer of the fixture's only tab.
+    fn buffer(&self) -> &BufferState {
+        self.app.tab_manager.tabs.as_slice()[0].active_buffer()
+    }
+
+    fn buffer_mut(&mut self) -> &mut BufferState {
+        self.app.tab_manager.tabs.as_mut_slice()[0].active_buffer_mut()
+    }
+
+    /// The file's text on disk.
+    fn disk(&self) -> String {
+        std::fs::read_to_string(&self.path).unwrap()
+    }
+
+    /// Replaces the buffer's text by `text` as an unsaved local edit.
+    fn edit_locally(&mut self, text: &str) {
+        let buffer = self.buffer_mut();
+        buffer.document_mut().replace_exact_with_history(text);
+        buffer.is_dirty = true;
     }
 }
 
@@ -50,6 +69,20 @@ fn app_with_tabs(root: &std::path::Path, tabs: Vec<WorkspaceTab>) -> ScratchpadA
     app
 }
 
+/// Save As of tab `index` to `path`, as the dialog's answer does; whether
+/// the write was queued.
+fn save_as(app: &mut ScratchpadApp, index: usize, path: &std::path::Path) -> bool {
+    FileController::save_buffer_to_path(app, index, path.to_path_buf(), true, None)
+}
+
+fn buffer_at(app: &ScratchpadApp, index: usize) -> &BufferState {
+    app.tab_manager.tabs.as_slice()[index].active_buffer()
+}
+
+fn read(path: &std::path::Path) -> String {
+    std::fs::read_to_string(path).unwrap()
+}
+
 fn saved_buffer(name: &str, text: &str, path: PathBuf) -> BufferState {
     let mut buffer = BufferState::new(name.to_owned(), text.to_owned(), Some(path.clone()));
     buffer.sync_to_disk_state(FileService::read_disk_state(&path).ok());
@@ -61,22 +94,17 @@ fn saving_an_existing_path_or_confirmed_conflict_clears_only_the_written_dirty_s
     for overwrite in [false, true] {
         let mut fixture = SavedBufferFixture::dirty("tracked.txt", "original", "ours");
         let queued = if overwrite {
-            fixture.app.tab_manager.tabs.as_mut_slice()[0]
-                .active_buffer_mut()
-                .mark_conflict_on_disk(FileService::read_disk_state(&fixture.path).ok());
+            let state = FileService::read_disk_state(&fixture.path).ok();
+            fixture.buffer_mut().mark_conflict_on_disk(state);
             FileController::save_conflict_overwrite(&mut fixture.app, 0)
         } else {
             FileController::save_file_at(&mut fixture.app, 0)
         };
         assert!(queued, "overwrite={overwrite}");
-        assert!(
-            fixture.app.tab_manager.tabs.as_slice()[0]
-                .active_buffer()
-                .is_dirty
-        );
+        assert!(fixture.buffer().is_dirty);
         wait_for_background_io(&mut fixture.app);
-        assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), "ours");
-        let buffer = fixture.app.tab_manager.tabs.as_slice()[0].active_buffer();
+        assert_eq!(fixture.disk(), "ours");
+        let buffer = fixture.buffer();
         assert!(!buffer.is_dirty);
         assert_eq!(buffer.freshness, BufferFreshness::InSync);
         assert!(buffer.disk_state.is_some());
@@ -94,13 +122,8 @@ fn save_existing_path_stops_when_dirty_buffer_conflicts_with_disk() {
     assert!(!FileController::save_file_at(&mut fixture.app, 0));
     wait_for_background_io(&mut fixture.app);
 
-    assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), "theirs");
-    assert_eq!(
-        fixture.app.tab_manager.tabs.as_slice()[0]
-            .active_buffer()
-            .freshness,
-        BufferFreshness::ConflictOnDisk
-    );
+    assert_eq!(fixture.disk(), "theirs");
+    assert_eq!(fixture.buffer().freshness, BufferFreshness::ConflictOnDisk);
     assert_eq!(
         crate::app::app_state::workspace::pending_action(&fixture.app),
         Some(PendingAction::SaveConflict {
@@ -122,19 +145,9 @@ fn save_with_encoding_failure_leaves_file_and_buffer_state_unchanged() {
     ));
     wait_for_background_io(&mut fixture.app);
 
-    assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), "old");
-    assert!(
-        fixture.app.tab_manager.tabs.as_slice()[0]
-            .active_buffer()
-            .is_dirty
-    );
-    assert_eq!(
-        fixture.app.tab_manager.tabs.as_slice()[0]
-            .active_buffer()
-            .format
-            .encoding_name,
-        "UTF-8"
-    );
+    assert_eq!(fixture.disk(), "old");
+    assert!(fixture.buffer().is_dirty);
+    assert_eq!(fixture.buffer().format.encoding_name, "UTF-8");
 }
 
 #[test]
@@ -144,47 +157,26 @@ fn save_as_path_assignment_uses_written_disk_state() {
     let buffer = BufferState::new("Untitled".to_owned(), "content".to_owned(), None);
     let mut app = app_with_buffer(directory.path(), buffer);
 
-    assert!(FileController::save_buffer_to_path(
-        &mut app,
-        0,
-        path.clone(),
-        true,
-        None
-    ));
+    assert!(save_as(&mut app, 0, &path));
     wait_for_background_io(&mut app);
 
-    let buffer = app.tab_manager.tabs.as_slice()[0].active_buffer();
+    let buffer = buffer_at(&app, 0);
     assert_eq!(buffer.path.as_deref(), Some(path.as_path()));
     assert_eq!(buffer.name, "new-name.txt");
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), "content");
+    assert_eq!(read(&path), "content");
     assert!(buffer.disk_state.is_some());
 }
 
 #[test]
 fn save_as_to_own_path_preserves_ownership_after_replacement() {
     let mut fixture = SavedBufferFixture::dirty("own.txt", "old", "replacement");
-    let id = fixture.app.tab_manager.tabs.as_slice()[0]
-        .active_buffer()
-        .id;
-    assert!(FileController::save_buffer_to_path(
-        &mut fixture.app,
-        0,
-        fixture.path.clone(),
-        true,
-        None
-    ));
+    let id = fixture.buffer().id;
+    assert!(save_as(&mut fixture.app, 0, &fixture.path));
     wait_for_background_io(&mut fixture.app);
     let key = crate::app::CanonicalPathKey::from_path(&fixture.path);
     assert_eq!(fixture.app.tab_manager.path_owner(&key).unwrap().0, id);
-    assert_eq!(
-        std::fs::read_to_string(&fixture.path).unwrap(),
-        "replacement"
-    );
-    assert!(
-        !fixture.app.tab_manager.tabs.as_slice()[0]
-            .active_buffer()
-            .is_dirty
-    );
+    assert_eq!(fixture.disk(), "replacement");
+    assert!(!fixture.buffer().is_dirty);
 }
 
 #[test]
@@ -195,30 +187,15 @@ fn overlapping_save_as_is_rejected_before_writing_a_second_path() {
     let buffer = BufferState::new("Untitled".to_owned(), "content".to_owned(), None);
     let mut app = app_with_buffer(directory.path(), buffer);
 
-    assert!(FileController::save_buffer_to_path(
-        &mut app,
-        0,
-        first_path.clone(),
-        true,
-        None
-    ));
-    assert!(!FileController::save_buffer_to_path(
-        &mut app,
-        0,
-        second_path.clone(),
-        true,
-        None
-    ));
+    assert!(save_as(&mut app, 0, &first_path));
+    assert!(!save_as(&mut app, 0, &second_path));
     wait_for_background_io(&mut app);
 
     assert_eq!(
-        app.tab_manager.tabs.as_slice()[0]
-            .active_buffer()
-            .path
-            .as_deref(),
+        buffer_at(&app, 0).path.as_deref(),
         Some(first_path.as_path())
     );
-    assert_eq!(std::fs::read_to_string(first_path).unwrap(), "content");
+    assert_eq!(read(&first_path), "content");
     assert!(!second_path.exists());
 }
 
@@ -235,24 +212,15 @@ fn save_as_to_already_open_path_activates_existing_owner() {
     );
     let owner_view_id = app.tab_manager.tabs.as_slice()[1].layout.active_view_id();
 
-    assert!(!FileController::save_buffer_to_path(
-        &mut app,
-        0,
-        path.clone(),
-        true,
-        None
-    ));
+    assert!(!save_as(&mut app, 0, &path));
 
     assert_eq!(app.tab_manager.active_tab_index, 1);
     assert_eq!(
         app.tab_manager.tabs.as_slice()[1].layout.active_view_id(),
         owner_view_id
     );
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), "existing");
-    assert_eq!(
-        app.tab_manager.tabs.as_slice()[0].active_buffer().path,
-        None
-    );
+    assert_eq!(read(&path), "existing");
+    assert_eq!(buffer_at(&app, 0).path, None);
 }
 
 #[test]
@@ -271,18 +239,12 @@ fn save_as_and_rename_refuse_another_buffers_hard_link_alias() {
             WorkspaceTab::new(saved_buffer("owner.txt", "preserve", owner.clone())),
         ],
     );
-    assert!(!FileController::save_buffer_to_path(
-        &mut app,
-        0,
-        alias.clone(),
-        true,
-        None
-    ));
+    assert!(!save_as(&mut app, 0, &alias));
     assert_eq!(app.tab_manager.active_tab_index, 1);
     assert!(!FileController::rename_tab(&mut app, 0, "alias.txt"));
-    assert_eq!(std::fs::read_to_string(&owner).unwrap(), "preserve");
-    assert_eq!(std::fs::read_to_string(&alias).unwrap(), "preserve");
-    assert_eq!(std::fs::read_to_string(&source).unwrap(), "ours");
+    assert_eq!(read(&owner), "preserve");
+    assert_eq!(read(&alias), "preserve");
+    assert_eq!(read(&source), "ours");
 }
 
 #[test]
@@ -298,8 +260,8 @@ fn save_completion_keeps_dirty_state_when_buffer_changed_while_write_was_pending
     );
     wait_for_background_io(&mut fixture.app);
 
-    assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), "saved");
-    let buffer = fixture.app.tab_manager.tabs.as_slice()[0].active_buffer();
+    assert_eq!(fixture.disk(), "saved");
+    let buffer = fixture.buffer();
     assert_eq!(buffer.text(), "saveder");
     assert!(buffer.is_dirty);
     assert_eq!(buffer.freshness, BufferFreshness::InSync);
@@ -315,13 +277,8 @@ fn default_save_as_file_name_adds_txt_only_when_missing_extension() {
 #[test]
 fn save_as_copy_creates_a_distinct_document_and_keeps_the_conflicted_original() {
     let mut fixture = SavedBufferFixture::dirty("original.txt", "disk", "local");
-    fixture.app.tab_manager.tabs.as_mut_slice()[0]
-        .active_buffer_mut()
-        .markdown = true;
-    let original = fixture.app.tab_manager.tabs.as_slice()[0]
-        .active_buffer()
-        .temp_id
-        .clone();
+    fixture.buffer_mut().markdown = true;
+    let original = fixture.buffer().temp_id.clone();
     let path = fixture.directory.path().join("copy.txt");
     assert!(FileController::save_copy_to_path(
         &mut fixture.app,
@@ -329,8 +286,8 @@ fn save_as_copy_creates_a_distinct_document_and_keeps_the_conflicted_original() 
         path.clone()
     ));
     wait_for_background_io(&mut fixture.app);
-    assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), "disk");
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), "local");
+    assert_eq!(fixture.disk(), "disk");
+    assert_eq!(read(&path), "local");
     let source = fixture
         .app
         .tab_manager
@@ -362,9 +319,7 @@ fn save_with_encoding_can_add_and_remove_a_utf8_byte_order_mark() {
         (None, b"\xEF\xBB\xBFtext".as_slice()),
         (Some(false), b"text".as_slice()),
     ] {
-        fixture.app.tab_manager.tabs.as_mut_slice()[0]
-            .active_buffer_mut()
-            .is_dirty = true;
+        fixture.buffer_mut().is_dirty = true;
         assert!(FileController::save_file_with_encoding_at(
             &mut fixture.app,
             0,
@@ -374,10 +329,7 @@ fn save_with_encoding_can_add_and_remove_a_utf8_byte_order_mark() {
         wait_for_background_io(&mut fixture.app);
         assert_eq!(std::fs::read(&fixture.path).unwrap(), expected, "{bom:?}");
         assert_eq!(
-            fixture.app.tab_manager.tabs.as_slice()[0]
-                .active_buffer()
-                .format
-                .has_bom,
+            fixture.buffer().format.has_bom,
             expected.starts_with(b"\xEF\xBB\xBF")
         );
     }
@@ -441,7 +393,7 @@ fn chosen_path_saves_remembers_the_folder_and_closes_the_prompted_tab() {
     wait_for_background_io(&mut app);
 
     assert!(app.state.pending_save_dialog.is_none());
-    assert_eq!(std::fs::read_to_string(&target).unwrap(), "draft text");
+    assert_eq!(read(&target), "draft text");
     assert_eq!(app.tab_manager.pending_action, None);
     assert_eq!(app.tab_manager.tabs.as_slice().len(), 1);
     assert_eq!(
@@ -466,9 +418,9 @@ fn a_prompt_dismissed_while_the_dialog_was_open_is_not_acted_on() {
     poll(&mut app);
     wait_for_background_io(&mut app);
 
-    assert_eq!(std::fs::read_to_string(&target).unwrap(), "draft text");
+    assert_eq!(read(&target), "draft text");
     assert_eq!(app.tab_manager.tabs.as_slice().len(), 2);
-    let saved = app.tab_manager.tabs.as_slice()[0].active_buffer();
+    let saved = buffer_at(&app, 0);
     assert_eq!(saved.path.as_deref(), Some(target.as_path()));
     assert!(!saved.is_dirty);
 }
@@ -487,7 +439,7 @@ fn cancelling_keeps_the_prompt_and_the_document_unsaved() {
         app.tab_manager.pending_action,
         Some(PendingAction::CloseTab(0))
     );
-    let buffer = app.tab_manager.tabs.as_slice()[0].active_buffer();
+    let buffer = buffer_at(&app, 0);
     assert!(buffer.is_dirty && buffer.path.is_none());
     assert_eq!(app.state.app_settings.workspace.last_save_folder, None);
 }
@@ -508,7 +460,7 @@ fn save_all_waits_for_the_dialog_then_saves_the_rest_even_after_cancel() {
     crate::app::app_state::workspace_controller::save_all_files(&mut app);
     wait_for_background_io(&mut app);
     let later = directory.path().join("later.txt");
-    assert_eq!(std::fs::read_to_string(&later).unwrap(), "on disk");
+    assert_eq!(read(&later), "on disk");
     assert!(app.state.pending_save_dialog.is_some());
     assert_eq!(app.state.save_all_remaining, vec![view_of(&app, 1)]);
 
@@ -516,7 +468,7 @@ fn save_all_waits_for_the_dialog_then_saves_the_rest_even_after_cancel() {
     poll(&mut app);
     wait_for_background_io(&mut app);
 
-    assert_eq!(std::fs::read_to_string(&later).unwrap(), "later text");
+    assert_eq!(read(&later), "later text");
     assert!(app.state.save_all_remaining.is_empty());
-    assert!(app.tab_manager.tabs.as_slice()[0].active_buffer().is_dirty);
+    assert!(buffer_at(&app, 0).is_dirty);
 }
