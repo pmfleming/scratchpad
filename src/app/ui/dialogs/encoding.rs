@@ -266,17 +266,7 @@ fn row(
     if selected {
         ui.scroll_to_rect(rect, None);
     }
-    if selected || response.hovered() {
-        ui.painter().rect_filled(
-            rect,
-            0,
-            if selected {
-                theme::tab_selected_bg(ui)
-            } else {
-                theme::action_bg(ui)
-            },
-        );
-    }
+    theme::row_fill(ui, rect, selected, response.hovered());
     let inner = rect.shrink2(egui::vec2(10.0, 0.0));
     let mut right = inner.right();
     if current {

@@ -223,17 +223,7 @@ fn show_row(
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, entry.active, &label)
     });
-    if entry.active || response.hovered() {
-        ui.painter().rect_filled(
-            rect,
-            0,
-            if entry.active {
-                theme::tab_selected_bg(ui)
-            } else {
-                theme::action_bg(ui)
-            },
-        );
-    }
+    theme::row_fill(ui, rect, entry.active, response.hovered());
     let included = !app
         .state
         .search_state

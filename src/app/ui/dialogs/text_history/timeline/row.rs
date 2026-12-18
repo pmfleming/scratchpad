@@ -60,17 +60,7 @@ pub(super) fn paint_row(ui: &mut egui::Ui, row: &TimelineRow, state: &RowState) 
         egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, selected, &label)
     });
     describe_row(ui, &response, row, state);
-    if selected || response.hovered() {
-        ui.painter().rect_filled(
-            rect,
-            0,
-            if selected {
-                theme::tab_selected_bg(ui)
-            } else {
-                theme::action_bg(ui)
-            },
-        );
-    }
+    theme::row_fill(ui, rect, selected, response.hovered());
     paint_labels(ui, row, &response, state);
     let right = rect.right() - 80.0;
     let button = widget_ids::scope(ui, ("history.timeline.file", row.id()), |ui| {

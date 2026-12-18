@@ -143,17 +143,7 @@ pub(super) fn row(
     );
     response
         .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &file.name));
-    if response.hovered() || highlighted || selected {
-        ui.painter().rect_filled(
-            rect,
-            0,
-            if selected {
-                theme::tab_selected_bg(ui)
-            } else {
-                theme::action_bg(ui)
-            },
-        );
-    }
+    theme::row_fill(ui, rect, selected, response.hovered() || highlighted);
     let mut left = rect.left() + 8.0;
     style::text(
         ui,

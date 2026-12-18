@@ -353,6 +353,18 @@ pub(crate) fn badge_width(ui: &egui::Ui, label: &str) -> f32 {
         + 8.0
 }
 
+/// A list row's background when it is selected, or else hovered.
+pub(crate) fn row_fill(ui: &egui::Ui, rect: egui::Rect, selected: bool, hovered: bool) {
+    if selected || hovered {
+        let fill = if selected {
+            tab_selected_bg(ui)
+        } else {
+            action_bg(ui)
+        };
+        ui.painter().rect_filled(rect, 0, fill);
+    }
+}
+
 /// How a rail marker is drawn: the list's emphasis, a filled step, or an open step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RailDot {

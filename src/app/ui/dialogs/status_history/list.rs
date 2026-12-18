@@ -175,17 +175,7 @@ fn show_row(ui: &mut egui::Ui, row: &StatusRow, selected: bool, new_from: u64) -
             if new { " · New" } else { "" }
         ));
     });
-    if selected || response.hovered() {
-        ui.painter().rect_filled(
-            rect,
-            0,
-            if selected {
-                theme::tab_selected_bg(ui)
-            } else {
-                theme::action_bg(ui)
-            },
-        );
-    }
+    theme::row_fill(ui, rect, selected, response.hovered());
     let dot = if selected {
         theme::RailDot::Current
     } else if new {
