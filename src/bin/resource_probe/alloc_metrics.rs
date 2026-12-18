@@ -79,7 +79,7 @@ fn record_allocated_ptr(ptr: *mut u8, layout: Layout) -> *mut u8 {
     ptr
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize)]
 pub(super) struct AllocationSnapshot {
     pub(super) allocated_bytes: u64,
     pub(super) deallocated_bytes: u64,
