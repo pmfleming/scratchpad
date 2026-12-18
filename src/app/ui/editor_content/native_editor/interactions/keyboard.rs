@@ -111,11 +111,7 @@ fn handle_keyboard_events_with(
     for raw in events {
         // Table rules never act on a grid laid out before another edit of
         // this frame: the rest of the frame's events wait for the next one.
-        deferring = deferring
-            || pass
-                .tables
-                .as_mut()
-                .is_some_and(|tables| tables.must_defer(buffer, view));
+        deferring = deferring || pass.must_defer(buffer, view);
         if deferring || buffer.is_preparing_text() {
             view.deferred_editor_events.push(raw);
             continue;
@@ -139,12 +135,7 @@ fn handle_keyboard_events_with(
             &mut handle_movement_event,
         );
         if let Some(show) = scrubber_visibility {
-            use crate::app::domain::buffer::TextHistoryEvent;
-            buffer.note_text_history_event(if show {
-                TextHistoryEvent::Replay
-            } else {
-                TextHistoryEvent::Edit
-            });
+            note_scrubber_event(buffer, show);
         }
     }
     if deferring {
@@ -152,6 +143,25 @@ fn handle_keyboard_events_with(
     }
 
     changed
+}
+
+impl KeyboardPass<'_> {
+    fn must_defer(&mut self, buffer: &mut BufferState, view: &EditorViewState) -> bool {
+        self.tables
+            .as_mut()
+            .is_some_and(|tables| tables.must_defer(buffer, view))
+    }
+}
+
+/// Records whether the event shows the history scrubber (a replay) or hides
+/// it (an edit).
+fn note_scrubber_event(buffer: &mut BufferState, show: bool) {
+    use crate::app::domain::buffer::TextHistoryEvent;
+    buffer.note_text_history_event(if show {
+        TextHistoryEvent::Replay
+    } else {
+        TextHistoryEvent::Edit
+    });
 }
 
 struct EventTarget<'a> {
