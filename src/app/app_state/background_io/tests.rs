@@ -5,6 +5,7 @@ use super::{
 };
 use crate::app::app_state::PendingOpenTabsAction;
 use crate::app::app_state::test_support;
+use crate::app::app_state::test_support::buffer_mut as active_mut;
 use crate::app::domain::{BufferState, TabManager, TextFormatMetadata, WorkspaceTab};
 use crate::app::services::session_store::SessionStore;
 
@@ -18,6 +19,13 @@ fn app_with_buffer(buffer: BufferState) -> ScratchpadApp {
     let mut app = test_app();
     app.tab_manager = TabManager::for_test_tabs(vec![WorkspaceTab::new(buffer)]);
     app
+}
+
+fn pending(app: &ScratchpadApp, request: u64) -> bool {
+    app.state
+        .background_io
+        .pending_background_actions
+        .contains_key(&request)
 }
 
 #[test]
@@ -83,7 +91,7 @@ fn background_wait_reports_timeout_instead_of_claiming_completion() {
     let mut app = test_app();
     let timeout = std::time::Duration::ZERO;
     assert!(app.wait_for_background_io_idle_timeout(timeout));
-    app.state.background_io.pending_background_actions.insert(
+    app.state.background_io.insert_pending_background_action(
         999,
         PendingBackgroundAction::OpenTabs(PendingOpenTabsAction {
             accumulator: crate::app::services::file_controller::OpenBatchSummary::default(),
@@ -103,7 +111,7 @@ fn text_metadata_result_updates_matching_buffer_and_clears_pending_action() {
     let buffer_id = buffer.id;
     let revision = buffer.document_revision();
     let mut app = app_with_buffer(buffer);
-    app.state.background_io.pending_background_actions.insert(
+    app.state.background_io.insert_pending_background_action(
         42,
         PendingBackgroundAction::RefreshTextMetadata(PendingTextMetadataAction {
             buffer_id,
@@ -129,12 +137,7 @@ fn text_metadata_result_updates_matching_buffer_and_clears_pending_action() {
         )),
     );
 
-    assert!(
-        !app.state
-            .background_io
-            .pending_background_actions
-            .contains_key(&42)
-    );
+    assert!(!pending(&app, 42));
     assert_eq!(
         app.tab_manager.tabs.as_slice()[0]
             .active_buffer()
@@ -152,7 +155,7 @@ fn stale_encoding_compliance_result_clears_action_without_mutating_buffer() {
     let buffer_id = buffer.id;
     let stale_revision = buffer.document_revision().saturating_add(1);
     let mut app = app_with_buffer(buffer);
-    app.state.background_io.pending_background_actions.insert(
+    app.state.background_io.insert_pending_background_action(
         7,
         PendingBackgroundAction::RefreshEncodingCompliance(PendingEncodingComplianceAction {
             buffer_id,
@@ -163,12 +166,7 @@ fn stale_encoding_compliance_result_clears_action_without_mutating_buffer() {
 
     app.apply_encoding_compliance_refreshed_result(7, buffer_id, stale_revision, Ok(Some(true)));
 
-    assert!(
-        !app.state
-            .background_io
-            .pending_background_actions
-            .contains_key(&7)
-    );
+    assert!(!pending(&app, 7));
     assert!(
         !app.tab_manager.tabs.as_slice()[0]
             .active_buffer()
@@ -186,7 +184,7 @@ fn partial_open_tabs_result_keeps_action_until_terminal_result() {
         Some(path.clone()),
     );
     let mut app = test_app();
-    app.state.background_io.pending_background_actions.insert(
+    app.state.background_io.insert_pending_background_action(
         3,
         PendingBackgroundAction::OpenTabs(PendingOpenTabsAction {
             accumulator: crate::app::services::file_controller::OpenBatchSummary::default(),
@@ -205,12 +203,7 @@ fn partial_open_tabs_result_keeps_action_until_terminal_result() {
         true,
     );
 
-    assert!(
-        app.state
-            .background_io
-            .pending_background_actions
-            .contains_key(&3)
-    );
+    assert!(pending(&app, 3));
     assert_eq!(app.tab_manager.tabs.as_slice().len(), 2);
 }
 
@@ -253,7 +246,7 @@ fn progressive_session_hydration_replaces_matching_cold_shell_after_index_shift(
     let cold_payload = cold_payload.unwrap();
     app.tab_manager
         .set_cold_session_tab(1, cold_payload.clone());
-    app.state.background_io.pending_background_actions.insert(
+    app.state.background_io.insert_pending_background_action(
         77,
         PendingBackgroundAction::HydrateSessionTab(PendingSessionHydrationAction {
             progressive: true,
@@ -272,12 +265,7 @@ fn progressive_session_hydration_replaces_matching_cold_shell_after_index_shift(
     let (hydrated_tab, restore_status) = store.restore_cold_session_tab(cold_payload).unwrap();
     app.apply_session_tab_hydrated_result(77, 1, Ok((Box::new(hydrated_tab), restore_status)));
 
-    assert!(
-        !app.state
-            .background_io
-            .pending_background_actions
-            .contains_key(&77)
-    );
+    assert!(!pending(&app, 77));
     assert!(app.tab_manager.cold_session_tabs().is_empty());
     assert_eq!(
         app.tab_manager.tabs.as_slice()[2].active_buffer().text(),
@@ -293,7 +281,7 @@ fn failed_hydration_keeps_cold_recovery_payload() {
     );
     let expected_buffer_ids = cold_session_tab_buffer_ids(&cold);
     app.tab_manager.set_cold_session_tab(0, cold);
-    app.state.background_io.pending_background_actions.insert(
+    app.state.background_io.insert_pending_background_action(
         78,
         PendingBackgroundAction::HydrateSessionTab(PendingSessionHydrationAction {
             progressive: true,
@@ -307,12 +295,7 @@ fn failed_hydration_keeps_cold_recovery_payload() {
         "original"
     );
     assert!(app.state.status.current.is_some());
-    assert!(
-        !app.state
-            .background_io
-            .pending_background_actions
-            .contains_key(&78)
-    );
+    assert!(!pending(&app, 78));
 }
 
 #[test]
@@ -436,11 +419,7 @@ fn large_prepared_paste_publishes_atomically_and_undo_keeps_the_original_text() 
         "base"
     );
     assert!(app.wait_for_background_io_idle_timeout(std::time::Duration::from_secs(10)));
-    let buffer = app
-        .tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut();
+    let buffer = active_mut(&mut app);
     let normalized = crate::app::domain::buffer::normalize_inserted_text_line_endings(
         &text,
         buffer.format.preferred_line_ending_style(),
@@ -661,11 +640,7 @@ fn typing_keeps_one_encoding_check_per_buffer_and_checks_the_latest_revision() {
             } else {
                 "é"
             };
-            let buffer = app
-                .tab_manager
-                .active_tab_mut()
-                .unwrap()
-                .active_buffer_mut();
+            let buffer = active_mut(&mut app);
             let end = buffer.current_file_length().chars;
             let caret =
                 crate::app::domain::CursorRange::one(crate::app::domain::CharCursor::new(end));
