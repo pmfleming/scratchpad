@@ -21,6 +21,16 @@ fn app_with_buffer(buffer: BufferState) -> ScratchpadApp {
     app
 }
 
+/// A tab holding one unsaved buffer.
+fn tab(name: &str, text: &str) -> WorkspaceTab {
+    WorkspaceTab::new(BufferState::new(name.into(), text.into(), None))
+}
+
+/// The active buffer's text.
+fn active_text(app: &ScratchpadApp) -> String {
+    test_support::buffer(app).text()
+}
+
 fn pending(app: &ScratchpadApp, request: u64) -> bool {
     app.state
         .background_io
@@ -31,11 +41,7 @@ fn pending(app: &ScratchpadApp, request: u64) -> bool {
 #[test]
 fn forgetting_history_rejects_a_delayed_reopen_result() {
     let mut app = app_with_buffer(BufferState::new("live".into(), "live text".into(), None));
-    let closed = WorkspaceTab::new(BufferState::new(
-        "closed".into(),
-        "closed text".into(),
-        None,
-    ));
+    let closed = tab("closed", "closed text");
     let document = closed.active_buffer().temp_id.clone();
     app.state.background_io.insert_pending_background_action(
         731,
@@ -49,10 +55,7 @@ fn forgetting_history_rejects_a_delayed_reopen_result() {
     assert!(crate::app::app_state::workspace::mutation::clear_text_history(&mut app, &[live]));
     app.apply_retained_reopened_result(731, Ok((Box::new(closed), None)));
     assert_eq!(app.tab_manager.tabs.len(), 1);
-    assert_eq!(
-        app.tab_manager.active_tab().unwrap().active_buffer().text(),
-        "live text"
-    );
+    assert_eq!(active_text(&app), "live text");
 }
 
 #[test]
@@ -211,17 +214,11 @@ fn partial_open_tabs_result_keeps_action_until_terminal_result() {
 fn progressive_session_hydration_replaces_matching_cold_shell_after_index_shift() {
     let directory = tempfile::tempdir().unwrap();
     let store = SessionStore::new(directory.path().join("session"));
-    let visible = WorkspaceTab::new(BufferState::new(
-        "visible.txt".to_owned(),
-        "visible".to_owned(),
-        None,
-    ));
-    let hidden = WorkspaceTab::new(BufferState::new(
-        "hidden.txt".to_owned(),
-        "hidden body".to_owned(),
-        None,
-    ));
-    store.persist(&[visible, hidden], 0, 16.0, false).unwrap();
+    let tabs = [
+        tab("visible.txt", "visible"),
+        tab("hidden.txt", "hidden body"),
+    ];
+    store.persist(&tabs, 0, 16.0, false).unwrap();
 
     let mut streamed_tabs = Vec::new();
     let mut cold_payload = None;
@@ -254,14 +251,7 @@ fn progressive_session_hydration_replaces_matching_cold_shell_after_index_shift(
         }),
     );
 
-    app.tab_manager.insert_tab(
-        0,
-        WorkspaceTab::new(BufferState::new(
-            "new.txt".to_owned(),
-            "new".to_owned(),
-            None,
-        )),
-    );
+    app.tab_manager.insert_tab(0, tab("new.txt", "new"));
     let (hydrated_tab, restore_status) = store.restore_cold_session_tab(cold_payload).unwrap();
     app.apply_session_tab_hydrated_result(77, 1, Ok((Box::new(hydrated_tab), restore_status)));
 
@@ -380,29 +370,19 @@ fn timeline_cold_hydration_runs_conflict_search_and_restore_status_updates() {
         app.wait_for_background_io_idle();
         assert!(app.tab_manager.cold_session_tabs().is_empty());
         assert!(app.state.search_state.runtime.dirty);
+        let mut statuses = app.state.status.history.iter();
+        assert!(statuses.any(|entry| entry.text == "Hydration warning"));
+        let kind = if missing {
+            ActivityKind::Missing
+        } else {
+            ActivityKind::DiskConflict
+        };
+        let mut activity = app.state.persistence.pending_activity.iter();
         assert!(
-            app.state
-                .status
-                .history
-                .iter()
-                .any(|entry| entry.text == "Hydration warning")
+            activity.any(|event| event.kind == kind),
+            "missing: {missing}"
         );
-        assert!(
-            app.state
-                .persistence
-                .pending_activity
-                .iter()
-                .any(|event| event.kind
-                    == if missing {
-                        ActivityKind::Missing
-                    } else {
-                        ActivityKind::DiskConflict
-                    })
-        );
-        assert_eq!(
-            app.tab_manager.active_tab().unwrap().active_buffer().text(),
-            "local unsaved"
-        );
+        assert_eq!(active_text(&app), "local unsaved", "missing: {missing}");
     }
 }
 
@@ -414,10 +394,7 @@ fn large_prepared_paste_publishes_atomically_and_undo_keeps_the_original_text() 
     app.tab_manager.active_tab_mut().unwrap().layout.views_mut()[0].cursor_range = Some(selection);
     let text = "λ🦀\n".repeat(50_000);
     assert!(crate::app::app_state::workspace::editing::insert_text_in_active_view(&mut app, &text));
-    assert_eq!(
-        app.tab_manager.active_tab().unwrap().active_buffer().text(),
-        "base"
-    );
+    assert_eq!(active_text(&app), "base");
     assert!(app.wait_for_background_io_idle_timeout(std::time::Duration::from_secs(10)));
     let buffer = active_mut(&mut app);
     let normalized = crate::app::domain::buffer::normalize_inserted_text_line_endings(
@@ -505,27 +482,9 @@ fn large_prepared_paste_preserves_independent_split_carets() {
     let text = "λ".repeat(150_000);
     assert!(crate::app::app_state::workspace::editing::insert_text_in_active_view(&mut app, &text));
     assert!(app.wait_for_background_io_idle_timeout(std::time::Duration::from_secs(10)));
-    let tab = app.tab_manager.active_tab().unwrap();
-    assert_eq!(
-        tab.layout
-            .view(origin)
-            .unwrap()
-            .cursor_range
-            .unwrap()
-            .primary
-            .index,
-        150_000
-    );
-    assert_eq!(
-        tab.layout
-            .view(other)
-            .unwrap()
-            .cursor_range
-            .unwrap()
-            .primary
-            .index,
-        150_003
-    );
+    let layout = &app.tab_manager.active_tab().unwrap().layout;
+    let caret = |id| layout.view(id).unwrap().cursor_range.unwrap().primary.index;
+    assert_eq!((caret(origin), caret(other)), (150_000, 150_003));
 }
 
 #[test]
@@ -536,12 +495,8 @@ fn a_close_keeps_input_waiting_for_its_view_to_replay() {
         .push(eframe::egui::Event::Text("kept".into()));
     assert!(crate::app::services::session_manager::persist_tab_close(&mut app, 0).is_err());
     assert_eq!(app.tab_manager.tabs.len(), 1);
-    assert_eq!(
-        app.tab_manager.active_tab().unwrap().layout.views()[0]
-            .deferred_editor_events
-            .len(),
-        1
-    );
+    let view = &app.tab_manager.active_tab().unwrap().layout.views()[0];
+    assert_eq!(view.deferred_editor_events.len(), 1);
 }
 
 /// A store-bound buffer over `text`, encoded as windows-1252.
@@ -578,17 +533,14 @@ fn store_bound_cp1252_buffer(
 }
 
 fn pending_encoding_checks(app: &ScratchpadApp) -> usize {
-    app.state
-        .background_io
-        .pending_background_actions
-        .values()
-        .filter(|action| {
-            matches!(
-                action,
-                PendingBackgroundAction::RefreshEncodingCompliance(_)
-            )
-        })
-        .count()
+    let actions = app.state.background_io.pending_background_actions.values();
+    let check = |action: &&_| {
+        matches!(
+            action,
+            PendingBackgroundAction::RefreshEncodingCompliance(_)
+        )
+    };
+    actions.filter(check).count()
 }
 
 /// Serves every queued analysis request as the lane would and applies the
