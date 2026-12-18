@@ -155,32 +155,43 @@ impl FenceLineScanner {
                 self.pending_cr = false;
                 self.lone_cr |= byte != b'\n';
             }
-            if matches!(self.phase, Phase::Skip | Phase::OpenOnly) {
-                let rest = bytes.get(index..).unwrap_or_default();
-                let found = if has_cr {
-                    memchr::memchr2(b'\n', b'\r', rest)
-                } else {
-                    memchr::memchr(b'\n', rest)
-                };
-                let Some(offset) = found else {
-                    return ControlFlow::Continue(());
-                };
-                index += offset + 1;
-                if rest.get(offset) == Some(&b'\n') {
-                    on_line(self.finish_line())?;
-                } else {
-                    self.pending_cr = true;
-                }
-                continue;
-            }
-            index += 1;
-            match byte {
+            let Some((step, end)) = self.advance(byte, bytes, index, has_cr) else {
+                return ControlFlow::Continue(());
+            };
+            index += step;
+            match end {
                 b'\n' => on_line(self.finish_line())?,
                 b'\r' => self.pending_cr = true,
-                byte => self.push(byte),
+                _ => {}
             }
         }
         ControlFlow::Continue(())
+    }
+
+    /// One step from `bytes[index]` (`byte`): while skipping, to just past
+    /// the next line break (`None` when the bytes hold none); else over
+    /// `byte`, pushed unless it is a break. The step's length and last byte.
+    #[inline(always)]
+    fn advance(
+        &mut self,
+        byte: u8,
+        bytes: &[u8],
+        index: usize,
+        has_cr: bool,
+    ) -> Option<(usize, u8)> {
+        if matches!(self.phase, Phase::Skip | Phase::OpenOnly) {
+            let rest = bytes.get(index..).unwrap_or_default();
+            let offset = if has_cr {
+                memchr::memchr2(b'\n', b'\r', rest)
+            } else {
+                memchr::memchr(b'\n', rest)
+            }?;
+            return Some((offset + 1, rest.get(offset).copied().unwrap_or(b'\r')));
+        }
+        if !matches!(byte, b'\n' | b'\r') {
+            self.push(byte);
+        }
+        Some((1, byte))
     }
 
     /// Ends the pending line (end of text, or a `\n` seen by the caller) and
