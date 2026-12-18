@@ -49,11 +49,12 @@ fn replace(document: &mut TextDocument, replacements: &[(std::ops::Range<usize>,
 /// One of every kind of text mutation, each checked on its own. A kind the
 /// log can describe must never come back as a reset: a reset here means the
 /// mutation reached the text without being logged.
-fn run_every_edit_kind(document: &mut TextDocument) {
+fn run_every_edit_kind(document: &mut TextDocument, case: &str) {
     let mut fences = started(document);
     let mut expect = |document: &mut TextDocument, step: &str, outcome: FenceCatchUp| {
+        let step = format!("{case}: {step}");
         assert_eq!(
-            catch_up_and_check(&mut fences, document, step),
+            catch_up_and_check(&mut fences, document, &step),
             outcome,
             "{step}"
         );
@@ -129,24 +130,19 @@ fn run_every_edit_kind(document: &mut TextDocument) {
 }
 
 #[test]
-fn every_edit_kind_reaches_the_index_of_an_owned_document() {
+fn every_edit_kind_reaches_the_index_of_owned_lf_and_crlf_documents() {
     let _metrics = metrics_guard();
-    let mut document = TextDocument::new(sample_markdown(400, "\n"));
-    run_every_edit_kind(&mut document);
-}
-
-#[test]
-fn every_edit_kind_reaches_the_index_of_a_crlf_document() {
-    let _metrics = metrics_guard();
-    let mut document = TextDocument::new(sample_markdown(400, "\r\n"));
-    run_every_edit_kind(&mut document);
+    for (case, line_ending) in [("owned LF", "\n"), ("owned CRLF", "\r\n")] {
+        let mut document = TextDocument::new(sample_markdown(400, line_ending));
+        run_every_edit_kind(&mut document, case);
+    }
 }
 
 #[test]
 fn every_edit_kind_reaches_the_index_of_a_store_bound_document() {
     let _metrics = metrics_guard();
     let mut stored = store_document(&sample_markdown(400, "\n"));
-    run_every_edit_kind(&mut stored.document);
+    run_every_edit_kind(&mut stored.document, "store-bound");
 }
 
 #[test]
