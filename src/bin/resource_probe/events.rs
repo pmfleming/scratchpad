@@ -346,7 +346,7 @@ impl StepOutcome {
 }
 
 impl WorkloadSpec {
-    fn descriptor(self, step_index: usize, workload_value: usize) -> StepDescriptor {
+    pub(super) fn descriptor(self, step_index: usize, workload_value: usize) -> StepDescriptor {
         StepDescriptor {
             scenario: self.scenario,
             scenario_label: self.scenario_label,

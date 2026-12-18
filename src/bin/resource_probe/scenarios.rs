@@ -374,6 +374,64 @@ fn emit_tab_count_resource_tracking() {
     );
 }
 
+/// The tab-count phases, one per targeted path.
+const TAB_BUILD: WorkloadSpec = WorkloadSpec {
+    scenario: "tab_build_targeted",
+    scenario_label: "Tab build targeted path",
+    workload_family: "tab-management",
+    focus: "tab-build",
+    workload_unit: "tabs",
+};
+
+const TAB_SPLIT: WorkloadSpec = WorkloadSpec {
+    scenario: "tab_split_targeted",
+    scenario_label: "Tab split targeted path",
+    workload_family: "tab-management",
+    focus: "tab-split",
+    workload_unit: "tabs",
+};
+
+const TAB_COMBINE: WorkloadSpec = WorkloadSpec {
+    scenario: "tab_combine_targeted",
+    scenario_label: "Tab combine targeted path",
+    workload_family: "tab-management",
+    focus: "tab-combine",
+    workload_unit: "tabs",
+};
+
+/// The session persistence phases at each tab count.
+const SESSION_PERSIST: WorkloadSpec = WorkloadSpec {
+    scenario: "session_persist_cost",
+    scenario_label: "Session first save cost",
+    workload_family: "session-persistence",
+    focus: "session",
+    workload_unit: "tabs",
+};
+
+const SESSION_STEADY_PERSIST: WorkloadSpec = WorkloadSpec {
+    scenario: "session_steady_persist_cost",
+    scenario_label: "Session unchanged steady save",
+    workload_family: "session-persistence",
+    focus: "session",
+    workload_unit: "tabs",
+};
+
+const SESSION_RESTORE: WorkloadSpec = WorkloadSpec {
+    scenario: "session_restore_cost",
+    scenario_label: "Session restore cost",
+    workload_family: "session-persistence",
+    focus: "session",
+    workload_unit: "tabs",
+};
+
+const STARTUP_VISIBLE_RESTORE: WorkloadSpec = WorkloadSpec {
+    scenario: "startup_visible_restore_cost",
+    scenario_label: "Startup-visible session restore",
+    workload_family: "session-persistence",
+    focus: "startup-visible",
+    workload_unit: "tabs",
+};
+
 fn emit_targeted_tab_phase_probes() {
     if !super::any_selected(&[
         "tab_build_targeted",
@@ -384,46 +442,19 @@ fn emit_targeted_tab_phase_probes() {
     }
     for (step_index, tab_count) in [128usize, 512, 4_096, 10_000].into_iter().enumerate() {
         emit_prepared_step(
-            StepDescriptor {
-                scenario: "tab_build_targeted",
-                scenario_label: "Tab build targeted path",
-                workload_family: "tab-management",
-                focus: "tab-build",
-                step_index,
-                workload_value: tab_count,
-                workload_unit: "tabs",
-                workload_label: format!("{tab_count} tabs"),
-            },
+            TAB_BUILD.descriptor(step_index, tab_count),
             || super::prepare_tab_text(tab_count),
             super::run_tab_build_cycle,
         );
 
         emit_prepared_step(
-            StepDescriptor {
-                scenario: "tab_split_targeted",
-                scenario_label: "Tab split targeted path",
-                workload_family: "tab-management",
-                focus: "tab-split",
-                step_index,
-                workload_value: tab_count,
-                workload_unit: "tabs",
-                workload_label: format!("{tab_count} tabs"),
-            },
+            TAB_SPLIT.descriptor(step_index, tab_count),
             || build_tabs(tab_count, TAB_BYTES_PER_BUFFER),
             |tabs| StepOutcome::items(black_box(split_tabs_once(tabs))),
         );
 
         emit_prepared_step(
-            StepDescriptor {
-                scenario: "tab_combine_targeted",
-                scenario_label: "Tab combine targeted path",
-                workload_family: "tab-management",
-                focus: "tab-combine",
-                step_index,
-                workload_value: tab_count,
-                workload_unit: "tabs",
-                workload_label: format!("{tab_count} tabs"),
-            },
+            TAB_COMBINE.descriptor(step_index, tab_count),
             || {
                 let mut tabs = build_tabs(tab_count, TAB_BYTES_PER_BUFFER);
                 split_tabs_once(&mut tabs);
@@ -488,62 +519,25 @@ fn emit_session_persist_restore_costs() {
         if !super::selected("session_persist_cost") {
             store.persist(&tabs, 0, 14.0, true).unwrap();
         }
-        emit_step(
-            StepDescriptor {
-                scenario: "session_persist_cost",
-                scenario_label: "Session first save cost",
-                workload_family: "session-persistence",
-                focus: "session",
-                step_index,
-                workload_value: tab_count,
-                workload_unit: "tabs",
-                workload_label: format!("{tab_count} tabs"),
-            },
-            || run_session_persist_cycle(&store, &tabs),
-        );
+        emit_step(SESSION_PERSIST.descriptor(step_index, tab_count), || {
+            run_session_persist_cycle(&store, &tabs)
+        });
 
         emit_step(
-            StepDescriptor {
-                scenario: "session_steady_persist_cost",
-                scenario_label: "Session unchanged steady save",
-                workload_family: "session-persistence",
-                focus: "session",
-                step_index,
-                workload_value: tab_count,
-                workload_unit: "tabs",
-                workload_label: format!("{tab_count} tabs"),
-            },
+            SESSION_STEADY_PERSIST.descriptor(step_index, tab_count),
             || run_session_persist_cycle(&store, &tabs),
         );
 
         let mut restored = None;
         super::events::emit_prepared_operation(
-            StepDescriptor {
-                scenario: "session_restore_cost",
-                scenario_label: "Session restore cost",
-                workload_family: "session-persistence",
-                focus: "session",
-                step_index,
-                workload_value: tab_count,
-                workload_unit: "tabs",
-                workload_label: format!("{tab_count} tabs"),
-            },
+            SESSION_RESTORE.descriptor(step_index, tab_count),
             serde_json::json!({"store_prepared":true,"tab_count":tab_count,"bytes_per_buffer":SESSION_BYTES_PER_BUFFER}),
             || run_session_restore_cycle(&store, tab_count, &mut restored),
         );
         drop(restored); // Teardown follows the elapsed-time and retained-heap snapshots.
 
         emit_step(
-            StepDescriptor {
-                scenario: "startup_visible_restore_cost",
-                scenario_label: "Startup-visible session restore",
-                workload_family: "session-persistence",
-                focus: "startup-visible",
-                step_index,
-                workload_value: tab_count,
-                workload_unit: "tabs",
-                workload_label: format!("{tab_count} tabs"),
-            },
+            STARTUP_VISIBLE_RESTORE.descriptor(step_index, tab_count),
             || run_startup_visible_restore_cycle(&store),
         );
     }
