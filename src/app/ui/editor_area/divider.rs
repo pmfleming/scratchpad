@@ -4,10 +4,10 @@ use crate::app::ui::tile_header::{TILE_GAP, TileAction};
 use crate::app::ui::widget_ids;
 use eframe::egui;
 
-pub const DIVIDER_HIT_THICKNESS: f32 = 18.0;
-pub const DIVIDER_VISUAL_THICKNESS: f32 = 2.0;
+pub(crate) const DIVIDER_HIT_THICKNESS: f32 = 18.0;
+pub(crate) const DIVIDER_VISUAL_THICKNESS: f32 = 2.0;
 
-pub fn render_split_divider(
+pub(crate) fn render_split_divider(
     ui: &egui::Ui,
     rect: egui::Rect,
     axis: SplitAxis,
@@ -100,7 +100,11 @@ fn paint_divider_line(
 }
 
 #[must_use]
-pub fn split_rect(rect: egui::Rect, axis: SplitAxis, ratio: f32) -> (egui::Rect, egui::Rect) {
+pub(crate) fn split_rect(
+    rect: egui::Rect,
+    axis: SplitAxis,
+    ratio: f32,
+) -> (egui::Rect, egui::Rect) {
     match axis {
         SplitAxis::Vertical => {
             let gap_half = TILE_GAP * 0.5;

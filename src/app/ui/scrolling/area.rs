@@ -23,17 +23,17 @@ const WHEEL_ACCELERATION_CONFIG: ScrollAccelerationConfig = ScrollAccelerationCo
 };
 
 #[derive(Clone, Copy)]
-pub struct ScrollAreaOutput<R> {
-    pub inner: R,
-    pub state: ScrollState,
+pub(crate) struct ScrollAreaOutput<R> {
+    pub(crate) inner: R,
+    pub(crate) state: ScrollState,
     /// The viewport rect on screen (excluding scrollbar gutters).
-    pub inner_rect: Rect,
-    pub content_size: Vec2,
-    pub did_scroll: bool,
+    pub(crate) inner_rect: Rect,
+    pub(crate) content_size: Vec2,
+    pub(crate) did_scroll: bool,
 }
 
 /// Local replacement for `egui::ScrollArea` tailored to the editor.
-pub struct ScrollArea {
+pub(crate) struct ScrollArea {
     id: Id,
     interaction_id: Id,
     source: ScrollSource,
@@ -45,7 +45,7 @@ pub struct ScrollArea {
 }
 
 impl ScrollArea {
-    pub fn new(id: impl Into<Id>) -> Self {
+    pub(crate) fn new(id: impl Into<Id>) -> Self {
         let id = id.into();
         Self {
             id,
@@ -60,31 +60,31 @@ impl ScrollArea {
     }
 
     #[must_use]
-    pub fn source(mut self, source: ScrollSource) -> Self {
+    pub(crate) fn source(mut self, source: ScrollSource) -> Self {
         self.source = source;
         self
     }
 
     #[must_use]
-    pub fn interaction_id(mut self, id: impl Into<Id>) -> Self {
+    pub(crate) fn interaction_id(mut self, id: impl Into<Id>) -> Self {
         self.interaction_id = id.into();
         self
     }
 
     #[must_use]
-    pub fn scrollbar_x(mut self, p: ScrollbarPolicy) -> Self {
+    pub(crate) fn scrollbar_x(mut self, p: ScrollbarPolicy) -> Self {
         self.scrollbar_x = p;
         self
     }
 
     #[must_use]
-    pub fn scrollbar_y(mut self, p: ScrollbarPolicy) -> Self {
+    pub(crate) fn scrollbar_y(mut self, p: ScrollbarPolicy) -> Self {
         self.scrollbar_y = p;
         self
     }
 
     #[must_use]
-    pub fn eof_overscroll(mut self, on: bool) -> Self {
+    pub(crate) fn eof_overscroll(mut self, on: bool) -> Self {
         self.eof_overscroll = on;
         self
     }
@@ -92,13 +92,13 @@ impl ScrollArea {
     /// Keep text wrapping stable when the vertical scrollbar appears/disappears.
     /// Visibility and interaction still follow the scrollbar policy.
     #[must_use]
-    pub fn reserve_vertical_gutter(mut self, reserve: bool) -> Self {
+    pub(crate) fn reserve_vertical_gutter(mut self, reserve: bool) -> Self {
         self.reserve_vertical_gutter = reserve;
         self
     }
 
     #[must_use]
-    pub fn min_content_size(mut self, size: Vec2) -> Self {
+    pub(crate) fn min_content_size(mut self, size: Vec2) -> Self {
         self.min_content_size = size;
         self
     }
@@ -107,7 +107,7 @@ impl ScrollArea {
     /// `Ui`, the current scroll offset (pixels), and the visible viewport rect
     /// in content coordinates. Content size is taken from the inner Ui's
     /// `min_rect()` after the closure returns.
-    pub fn show_viewport<R>(
+    pub(crate) fn show_viewport<R>(
         self,
         ui: &mut Ui,
         add_contents: impl FnOnce(&mut Ui, Vec2, Rect) -> R,

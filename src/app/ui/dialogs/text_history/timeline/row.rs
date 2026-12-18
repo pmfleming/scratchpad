@@ -4,10 +4,10 @@ use super::{
 
 #[derive(Default)]
 pub(super) struct RowState {
-    pub selected: bool,
-    pub closed: bool,
-    pub current: bool,
-    pub previous_time: Option<u64>,
+    pub(crate) selected: bool,
+    pub(crate) closed: bool,
+    pub(crate) current: bool,
+    pub(crate) previous_time: Option<u64>,
 }
 
 pub(super) fn paint_row(ui: &mut egui::Ui, row: &TimelineRow, state: &RowState) -> Option<bool> {

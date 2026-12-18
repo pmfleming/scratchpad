@@ -2,7 +2,7 @@ use super::{SplitAxis, SplitPreviewOverlay, split_rect};
 use crate::app::theme::header_bg;
 use eframe::egui;
 
-pub fn paint_split_preview(ui: &egui::Ui, overlay: &SplitPreviewOverlay) {
+pub(crate) fn paint_split_preview(ui: &egui::Ui, overlay: &SplitPreviewOverlay) {
     let preview_shell_rect = overlay.tile_rect.shrink(1.0);
     ui.painter().rect_stroke(
         preview_shell_rect,
@@ -22,7 +22,7 @@ pub fn paint_split_preview(ui: &egui::Ui, overlay: &SplitPreviewOverlay) {
     }
 }
 
-pub fn build_preview_lines(content: &str) -> Vec<String> {
+pub(crate) fn build_preview_lines(content: &str) -> Vec<String> {
     let mut lines = content
         .lines()
         .take(4)

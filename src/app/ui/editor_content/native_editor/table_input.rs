@@ -58,7 +58,7 @@ pub(super) use edit::CellText;
 mod navigation;
 mod rows;
 
-pub use commands::{apply_table_command, table_commands_at_caret};
+pub(crate) use commands::{apply_table_command, table_commands_at_caret};
 
 use super::CursorRange;
 use crate::app::domain::markdown::{DocumentFences, GridRow, GridTable};
@@ -78,7 +78,7 @@ pub(super) struct TableContext<'a> {
 
 /// An edit the editor's context menu makes to a view's selection.
 #[derive(Clone, Copy, Debug)]
-pub enum MenuTableEdit<'t> {
+pub(crate) enum MenuTableEdit<'t> {
     Cut,
     Delete,
     /// Inserted text (a Unicode control character).
@@ -87,7 +87,7 @@ pub enum MenuTableEdit<'t> {
 
 /// What table rules made of a [`MenuTableEdit`].
 #[derive(Debug, PartialEq, Eq)]
-pub enum MenuTableOutcome {
+pub(crate) enum MenuTableOutcome {
     /// Not inside a grid cell: the menu's plain edit applies.
     Plain,
     /// It would have changed a row's cells: nothing was changed.
@@ -100,7 +100,7 @@ pub enum MenuTableOutcome {
 /// one cell of a grid the view drew for the current text. A stale drawing
 /// (the text changed since) refuses edits inside a pipe table rather than
 /// guess.
-pub fn table_edit_from_menu(
+pub(crate) fn table_edit_from_menu(
     buffer: &mut BufferState,
     view: &mut EditorViewState,
     fences: &mut DocumentFences,

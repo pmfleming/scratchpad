@@ -7,28 +7,28 @@ mod tests;
 use crate::app::domain::{SplitAxis, SplitPath, ViewId};
 use eframe::egui;
 
-pub const TILE_GAP: f32 = 6.0;
-pub const SPLIT_DRAG_THRESHOLD: f32 = 12.0;
+pub(crate) const TILE_GAP: f32 = 6.0;
+pub(crate) const SPLIT_DRAG_THRESHOLD: f32 = 12.0;
 
 #[derive(Clone, Copy)]
-pub struct SplitHandleDragState {
-    pub start_pos: egui::Pos2,
-    pub current_pos: egui::Pos2,
+pub(crate) struct SplitHandleDragState {
+    pub(crate) start_pos: egui::Pos2,
+    pub(crate) current_pos: egui::Pos2,
 }
 
-pub struct SplitPreviewOverlay {
-    pub axis: Option<SplitAxis>,
-    pub new_view_first: bool,
-    pub ratio: f32,
-    pub pointer_pos: egui::Pos2,
-    pub tile_rect: egui::Rect,
-    pub handle_anchor: egui::Pos2,
-    pub title: String,
-    pub preview_lines: Vec<String>,
+pub(crate) struct SplitPreviewOverlay {
+    pub(crate) axis: Option<SplitAxis>,
+    pub(crate) new_view_first: bool,
+    pub(crate) ratio: f32,
+    pub(crate) pointer_pos: egui::Pos2,
+    pub(crate) tile_rect: egui::Rect,
+    pub(crate) handle_anchor: egui::Pos2,
+    pub(crate) title: String,
+    pub(crate) preview_lines: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
-pub enum TileAction {
+pub(crate) enum TileAction {
     Activate(ViewId),
     Close(ViewId),
     Promote(ViewId),
@@ -43,7 +43,7 @@ pub enum TileAction {
     },
 }
 
-pub struct TileSplitHandler {
+pub(crate) struct TileSplitHandler {
     id: egui::Id,
     view_id: ViewId,
     tile_rect: egui::Rect,
@@ -51,7 +51,7 @@ pub struct TileSplitHandler {
 
 impl TileSplitHandler {
     #[must_use]
-    pub fn new(pane_path: &SplitPath, view_id: ViewId, tile_rect: egui::Rect) -> Self {
+    pub(crate) fn new(pane_path: &SplitPath, view_id: ViewId, tile_rect: egui::Rect) -> Self {
         Self {
             id: drag::split_drag_state_id(pane_path),
             view_id,
@@ -60,11 +60,11 @@ impl TileSplitHandler {
     }
 
     #[must_use]
-    pub fn is_dragging(&self, ui: &egui::Ui) -> bool {
+    pub(crate) fn is_dragging(&self, ui: &egui::Ui) -> bool {
         drag::split_drag_active(ui, self.id)
     }
 
-    pub fn handle_interaction(
+    pub(crate) fn handle_interaction(
         &self,
         ui: &mut egui::Ui,
         response: &egui::Response,
@@ -74,7 +74,7 @@ impl TileSplitHandler {
     }
 
     #[must_use]
-    pub fn make_preview(
+    pub(crate) fn make_preview(
         &self,
         state: SplitHandleDragState,
         title: String,
@@ -95,7 +95,7 @@ impl TileSplitHandler {
     }
 }
 
-pub fn paint_split_preview(ui: &egui::Ui, overlay: &SplitPreviewOverlay) {
+pub(crate) fn paint_split_preview(ui: &egui::Ui, overlay: &SplitPreviewOverlay) {
     preview::paint_split_preview(ui, overlay);
 }
 

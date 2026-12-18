@@ -3,7 +3,7 @@ use eframe::egui::Rangef;
 /// How a target rect should be aligned within the viewport when scrolled into
 /// view.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ScrollAlign {
+pub(crate) enum ScrollAlign {
     Center,
     /// Reveal with margin: scroll only the minimum amount needed to make the
     /// target visible, leaving the given pixel margin from the nearest edge.
@@ -24,7 +24,7 @@ impl ScrollAlign {
     /// current scroll offset; the visible window is
     /// `[current_offset, current_offset + viewport_size)`.
     #[must_use]
-    pub fn resolve(
+    pub(crate) fn resolve(
         self,
         target: Rangef,
         viewport_size: f32,
@@ -69,7 +69,7 @@ fn nearest(target: Rangef, viewport_size: f32, view_min: f32, view_max: f32, mar
 
 /// When the scrollbar should be drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum ScrollbarPolicy {
+pub(crate) enum ScrollbarPolicy {
     AlwaysVisible,
     #[default]
     VisibleWhenNeeded,

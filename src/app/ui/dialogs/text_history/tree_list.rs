@@ -44,7 +44,7 @@ struct ViewRows {
 }
 pub(super) struct Prepared {
     view: Arc<ViewRows>,
-    pub changed: bool,
+    pub(crate) changed: bool,
 }
 impl Prepared {
     pub(super) fn view_id(&self, index: usize) -> u64 {

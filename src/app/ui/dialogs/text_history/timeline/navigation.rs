@@ -7,7 +7,7 @@ pub(super) enum End {
 }
 
 pub(super) struct Now {
-    pub id: TimelineId,
+    pub(crate) id: TimelineId,
     baseline: Option<&'static str>,
 }
 

@@ -16,12 +16,12 @@ use eframe::egui::Galley;
 /// A visual row index after wrap/fold transformations. Distinct type from
 /// `LogicalLine` to prevent confusion at call sites.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub struct DisplayRow(pub u32);
+pub(crate) struct DisplayRow(pub(crate) u32);
 
 /// Snapshot of a buffer's wrap-aware display rows. Owned by a view; rebuilt
 /// whenever wrap width, font size, or content changes.
 #[derive(Clone)]
-pub struct DisplaySnapshot {
+pub(crate) struct DisplaySnapshot {
     row_height: f32,
     content_height: f32,
     /// Document display row represented by snapshot-local row 0.
@@ -38,7 +38,7 @@ impl DisplaySnapshot {
     /// Extract row metadata from the given galley. The galley itself is
     /// dropped at the end of this call -- only row metadata is retained.
     #[must_use]
-    pub fn from_galley(
+    pub(crate) fn from_galley(
         galley: &Galley,
         row_height: f32,
         char_offset_base: usize,
@@ -77,22 +77,22 @@ impl DisplaySnapshot {
     }
 
     #[must_use]
-    pub fn row_count(&self) -> u32 {
+    pub(crate) fn row_count(&self) -> u32 {
         self.row_logical_lines.len() as u32
     }
 
     #[must_use]
-    pub fn row_height(&self) -> f32 {
+    pub(crate) fn row_height(&self) -> f32 {
         self.row_height
     }
 
     #[must_use]
-    pub fn content_height(&self) -> f32 {
+    pub(crate) fn content_height(&self) -> f32 {
         self.content_height
     }
 
     #[must_use]
-    pub fn logical_line_for(&self, row: DisplayRow) -> Option<u32> {
+    pub(crate) fn logical_line_for(&self, row: DisplayRow) -> Option<u32> {
         self.row_logical_lines
             .get(row.0 as usize)
             .copied()
@@ -100,12 +100,12 @@ impl DisplaySnapshot {
     }
 
     #[must_use]
-    pub fn row_top(&self, row: DisplayRow) -> Option<f32> {
+    pub(crate) fn row_top(&self, row: DisplayRow) -> Option<f32> {
         self.row_tops.get(row.0 as usize).copied()
     }
 
     #[must_use]
-    pub fn row_char_range(&self, row: DisplayRow) -> Option<Range<u32>> {
+    pub(crate) fn row_char_range(&self, row: DisplayRow) -> Option<Range<u32>> {
         self.row_char_ranges.get(row.0 as usize).cloned()
     }
 
@@ -113,7 +113,7 @@ impl DisplaySnapshot {
     /// offset. Returns `None` when the offset is outside this snapshot's
     /// sliced char range.
     #[must_use]
-    pub fn row_for_char_offset(&self, char_offset: u32) -> Option<DisplayRow> {
+    pub(crate) fn row_for_char_offset(&self, char_offset: u32) -> Option<DisplayRow> {
         let first = self.row_char_ranges.first()?;
         let last = self.row_char_ranges.last()?;
         if char_offset < first.start || char_offset > last.end {
@@ -128,12 +128,12 @@ impl DisplaySnapshot {
 
     /// Document display row for a snapshot-local row.
     #[must_use]
-    pub fn document_row_for_snapshot_row(&self, row: DisplayRow) -> Option<f32> {
+    pub(crate) fn document_row_for_snapshot_row(&self, row: DisplayRow) -> Option<f32> {
         (row.0 < self.row_count()).then(|| self.display_row_base.saturating_add(row.0) as f32)
     }
 
     #[must_use]
-    pub fn row_for_document_row(&self, document_row: f32) -> Option<DisplayRow> {
+    pub(crate) fn row_for_document_row(&self, document_row: f32) -> Option<DisplayRow> {
         if !document_row.is_finite() || document_row < 0.0 {
             return None;
         }
@@ -143,7 +143,7 @@ impl DisplaySnapshot {
     }
 
     #[must_use]
-    pub fn document_row_for_char_offset(&self, char_offset: u32) -> Option<f32> {
+    pub(crate) fn document_row_for_char_offset(&self, char_offset: u32) -> Option<f32> {
         let row = self.row_for_char_offset(char_offset)?;
         self.document_row_for_snapshot_row(row)
     }
@@ -152,7 +152,7 @@ impl DisplaySnapshot {
     /// within that row. Useful for cursor-reveal computations driven by a
     /// piece-tree-backed `ScrollAnchor`.
     #[must_use]
-    pub fn pixel_y_for_char_offset(&self, char_offset: u32) -> Option<f32> {
+    pub(crate) fn pixel_y_for_char_offset(&self, char_offset: u32) -> Option<f32> {
         Some(self.document_row_for_char_offset(char_offset)? * self.row_height)
     }
 }

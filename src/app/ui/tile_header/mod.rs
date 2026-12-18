@@ -1,5 +1,5 @@
-pub mod control;
-pub mod split;
+pub(crate) mod control;
+pub(crate) mod split;
 
 use crate::app::app_state::ScratchpadApp;
 use crate::app::domain::{SplitPath, ViewId};
@@ -9,8 +9,10 @@ use crate::app::ui::transition;
 use crate::app::ui::widget_ids;
 use eframe::egui;
 
-pub use control::TileControl;
-pub use split::{SplitPreviewOverlay, TILE_GAP, TileAction, TileSplitHandler, paint_split_preview};
+pub(crate) use control::TileControl;
+pub(crate) use split::{
+    SplitPreviewOverlay, TILE_GAP, TileAction, TileSplitHandler, paint_split_preview,
+};
 
 pub(crate) struct TileHeaderRequest {
     pub(crate) tab_index: usize,

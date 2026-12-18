@@ -4,17 +4,17 @@ use crate::app::theme;
 use eframe::egui;
 
 pub(super) struct SettingsTypography {
-    pub description: f32,
+    pub(crate) description: f32,
 }
 
 pub(super) struct SettingsLayout {
-    pub card_max_width: f32,
-    pub section_gap: f32,
+    pub(crate) card_max_width: f32,
+    pub(crate) section_gap: f32,
 }
 pub(super) struct ControlMetrics {
-    pub column_width: f32,
-    pub gap: f32,
-    pub height: f32,
+    pub(crate) column_width: f32,
+    pub(crate) gap: f32,
+    pub(crate) height: f32,
 }
 #[derive(Clone, Copy)]
 struct SettingsPalette {

@@ -14,7 +14,7 @@ mod tests;
 /// The vertical position is stored as fractional display rows (locked v1
 /// decision). The horizontal position is stored as pixels.
 #[derive(Clone, Debug, Default)]
-pub struct ScrollManager {
+pub(crate) struct ScrollManager {
     /// Top-of-viewport anchor. Stable across edits and resizes.
     anchor: ScrollAnchor,
     /// Horizontal scroll offset, pixels.
@@ -27,59 +27,59 @@ pub struct ScrollManager {
 
 impl ScrollManager {
     #[must_use]
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     #[must_use]
-    pub fn anchor(&self) -> ScrollAnchor {
+    pub(crate) fn anchor(&self) -> ScrollAnchor {
         self.anchor
     }
 
     #[must_use]
-    pub fn horizontal_px(&self) -> f32 {
+    pub(crate) fn horizontal_px(&self) -> f32 {
         self.horizontal_px
     }
 
     #[must_use]
-    pub fn metrics(&self) -> ViewportMetrics {
+    pub(crate) fn metrics(&self) -> ViewportMetrics {
         self.metrics
     }
 
     #[must_use]
-    pub fn extent(&self) -> ContentExtent {
+    pub(crate) fn extent(&self) -> ContentExtent {
         self.extent
     }
 
-    pub fn set_metrics(&mut self, metrics: ViewportMetrics) {
+    pub(crate) fn set_metrics(&mut self, metrics: ViewportMetrics) {
         self.metrics = metrics;
     }
 
     /// Replace the current anchor wholesale. Used by the renderer when
     /// upgrading from a v1 logical anchor to a piece-tree-backed one.
-    pub fn replace_anchor(&mut self, anchor: ScrollAnchor) {
+    pub(crate) fn replace_anchor(&mut self, anchor: ScrollAnchor) {
         self.anchor = anchor;
     }
 
-    pub fn set_extent(&mut self, extent: ContentExtent) {
+    pub(crate) fn set_extent(&mut self, extent: ContentExtent) {
         self.extent = extent;
     }
 
     /// Total fractional display row at the top of the viewport. Useful for
     /// rendering and for converting to pixel offset for the underlying
     /// `ScrollArea`.
-    pub fn top_display_row(&self, anchor_to_row: impl Fn(ScrollAnchor) -> f32) -> f32 {
+    pub(crate) fn top_display_row(&self, anchor_to_row: impl Fn(ScrollAnchor) -> f32) -> f32 {
         anchor_to_row(self.anchor) + self.anchor.display_row_offset()
     }
 
     /// Convert top-of-viewport display row back into pixel offset for the
     /// pixel-level `ScrollArea`.
-    pub fn pixel_offset_y(&self, anchor_to_row: impl Fn(ScrollAnchor) -> f32) -> f32 {
+    pub(crate) fn pixel_offset_y(&self, anchor_to_row: impl Fn(ScrollAnchor) -> f32) -> f32 {
         self.top_display_row(anchor_to_row) * self.metrics.row_height
     }
 
     /// Apply a scroll intent. The single mutation entry point.
-    pub fn apply_intent(
+    pub(crate) fn apply_intent(
         &mut self,
         intent: ScrollIntent,
         anchor_to_row: impl Fn(ScrollAnchor) -> f32,
@@ -180,7 +180,7 @@ impl ScrollManager {
 /// wrap and folds. Returns the anchor's base row only; callers that need the
 /// top-of-viewport row add `display_row_offset` exactly once.
 #[must_use]
-pub fn naive_anchor_to_row(anchor: ScrollAnchor) -> f32 {
+pub(crate) fn naive_anchor_to_row(anchor: ScrollAnchor) -> f32 {
     match anchor {
         ScrollAnchor::Logical { logical_line, .. } => logical_line as f32,
         // For piece-backed anchors, the renderer should provide a display-map
@@ -191,7 +191,7 @@ pub fn naive_anchor_to_row(anchor: ScrollAnchor) -> f32 {
 }
 
 #[must_use]
-pub fn naive_row_to_anchor(row: f32) -> ScrollAnchor {
+pub(crate) fn naive_row_to_anchor(row: f32) -> ScrollAnchor {
     let line = row.max(0.0).floor() as u32;
     let frac = (row - line as f32).max(0.0);
     ScrollAnchor::Logical {
@@ -205,7 +205,7 @@ pub fn naive_row_to_anchor(row: f32) -> ScrollAnchor {
 /// through the active `DisplaySnapshot`. Returns the anchor's base row only;
 /// callers that need the top-of-viewport row add `display_row_offset` exactly
 /// once. Falls back to the top base row when a piece anchor cannot be resolved.
-pub fn display_aware_anchor_to_row<'a>(
+pub(crate) fn display_aware_anchor_to_row<'a>(
     snapshot: Option<&'a DisplaySnapshot>,
     resolve_piece: impl Fn(AnchorId) -> Option<usize> + 'a,
 ) -> impl Fn(ScrollAnchor) -> f32 + 'a {

@@ -6,7 +6,7 @@ use super::target::ScrollAlign;
 /// jumps flow through one resolution path on `ScrollManager`. There is no other
 /// way to mutate scroll state.
 #[derive(Clone, Copy, Debug)]
-pub enum ScrollIntent {
+pub(crate) enum ScrollIntent {
     /// Scrollbar drag or pixel restore, target offset in pixels.
     ScrollbarTo { axis: Axis, offset_pixels: f32 },
     /// Reveal a target rect with the given alignment. Used for cursor reveal,
@@ -19,7 +19,7 @@ pub enum ScrollIntent {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Axis {
+pub(crate) enum Axis {
     X,
     Y,
 }

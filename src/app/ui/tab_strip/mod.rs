@@ -1,10 +1,10 @@
-pub mod actions;
+pub(crate) mod actions;
 pub(crate) mod context_menu;
 mod entries;
-pub mod layout;
+pub(crate) mod layout;
 mod outcome;
 mod panels;
-pub mod tab_cell;
+pub(crate) mod tab_cell;
 mod top_drag;
 
 use crate::app::app_state::{ScratchpadApp, frame};

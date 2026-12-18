@@ -5,15 +5,15 @@ use super::{
 use std::ops::RangeInclusive;
 
 pub(in crate::app::ui::settings) struct ResetButton<'a> {
-    pub label: &'a str,
-    pub enabled: bool,
-    pub tooltip: &'a str,
+    pub(crate) label: &'a str,
+    pub(crate) enabled: bool,
+    pub(crate) tooltip: &'a str,
 }
 
 pub(in crate::app::ui::settings) struct NumericFormat {
-    pub show: fn(u64) -> String,
-    pub parse: fn(&str) -> Option<u64>,
-    pub current_text: Option<String>,
+    pub(crate) show: fn(u64) -> String,
+    pub(crate) parse: fn(&str) -> Option<u64>,
+    pub(crate) current_text: Option<String>,
 }
 
 impl NumericFormat {
@@ -29,17 +29,17 @@ impl NumericFormat {
 }
 
 pub(in crate::app::ui::settings) struct SliderRow<'a> {
-    pub range: RangeInclusive<u64>,
-    pub unit: &'a str,
-    pub reserve_reset: bool,
-    pub reset: Option<ResetButton<'a>>,
-    pub format: Option<NumericFormat>,
+    pub(crate) range: RangeInclusive<u64>,
+    pub(crate) unit: &'a str,
+    pub(crate) reserve_reset: bool,
+    pub(crate) reset: Option<ResetButton<'a>>,
+    pub(crate) format: Option<NumericFormat>,
 }
 
 #[derive(Default)]
 pub(in crate::app::ui::settings) struct SliderResponse {
-    pub changed: bool,
-    pub reset: bool,
+    pub(crate) changed: bool,
+    pub(crate) reset: bool,
 }
 
 /// Track / exact value / short unit have identical columns for every slider.

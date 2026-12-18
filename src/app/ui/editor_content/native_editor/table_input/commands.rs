@@ -28,7 +28,7 @@ use std::sync::Arc;
 /// The commands available at the view's caret, or `None` when the caret is
 /// not in a grid table the view drew for the current text (the menu then
 /// offers none).
-pub fn table_commands_at_caret(
+pub(crate) fn table_commands_at_caret(
     buffer: &mut BufferState,
     view: &EditorViewState,
     fences: &mut DocumentFences,
@@ -45,7 +45,7 @@ pub fn table_commands_at_caret(
 /// Applies `command` to the grid table at the view's caret, as one undo
 /// step, and moves the caret into the cell the command names. False, with
 /// nothing changed, if the command is not available there now.
-pub fn apply_table_command(
+pub(crate) fn apply_table_command(
     buffer: &mut BufferState,
     view: &mut EditorViewState,
     fences: &mut DocumentFences,

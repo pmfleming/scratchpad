@@ -5,7 +5,7 @@ use crate::app::ui::widget_ids::{self, WidgetRole};
 use eframe::egui;
 use std::time::Instant;
 
-pub fn render_line_number_gutter(
+pub(crate) fn render_line_number_gutter(
     ui: &mut egui::Ui,
     buffer: &BufferState,
     viewport: Option<egui::Rect>,

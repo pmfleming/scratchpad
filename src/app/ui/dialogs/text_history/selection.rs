@@ -64,7 +64,7 @@ pub(super) fn activate(ctx: &egui::Context, app: &mut ScratchpadApp, buffer: u64
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub(super) struct ArchivedFile {
-    pub temp_id: String,
+    pub(crate) temp_id: String,
 }
 
 pub(super) fn reopen(ctx: &egui::Context, app: &mut ScratchpadApp, file: ArchivedFile) {

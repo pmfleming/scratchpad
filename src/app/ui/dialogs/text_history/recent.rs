@@ -9,13 +9,13 @@ use eframe::egui;
 use egui_phosphor as icons;
 
 pub(super) struct File {
-    pub id: Option<u64>,
-    pub token: Option<ArchivedFile>,
-    pub label: String,
-    pub name: String,
-    pub folder: String,
-    pub edited: (u64, u64),
-    pub position: Option<(usize, usize)>,
+    pub(crate) id: Option<u64>,
+    pub(crate) token: Option<ArchivedFile>,
+    pub(crate) label: String,
+    pub(crate) name: String,
+    pub(crate) folder: String,
+    pub(crate) edited: (u64, u64),
+    pub(crate) position: Option<(usize, usize)>,
 }
 impl File {
     fn new(
@@ -123,7 +123,7 @@ pub(super) fn search(ui: &mut egui::Ui, state: &mut HistoryUi) -> egui::Response
 }
 
 pub(super) struct FileResponse {
-    pub selected: bool,
+    pub(crate) selected: bool,
 }
 
 pub(super) fn row(

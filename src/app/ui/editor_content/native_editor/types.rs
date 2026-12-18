@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::sync::Arc;
 
-pub type LayouterFn = Box<dyn FnMut(&egui::Ui, &str, f32) -> Arc<egui::Galley>>;
+pub(crate) type LayouterFn = Box<dyn FnMut(&egui::Ui, &str, f32) -> Arc<egui::Galley>>;
 
 #[derive(Clone, Copy)]
 pub struct EditorHighlightStyle {
@@ -41,38 +41,38 @@ impl EditorHighlightStyle {
 }
 
 #[derive(Clone, Copy)]
-pub struct TextEditOptions<'a> {
-    pub request_focus: bool,
-    pub word_wrap: bool,
-    pub right_to_left_reading_order: bool,
-    pub editor_font_id: &'a egui::FontId,
-    pub text_color: egui::Color32,
-    pub highlight_style: EditorHighlightStyle,
-    pub warm_layout_cache: bool,
-    pub indentation_style: IndentationStyle,
-    pub indentation_width: u8,
-    pub tab_display: TabDisplayMode,
+pub(crate) struct TextEditOptions<'a> {
+    pub(crate) request_focus: bool,
+    pub(crate) word_wrap: bool,
+    pub(crate) right_to_left_reading_order: bool,
+    pub(crate) editor_font_id: &'a egui::FontId,
+    pub(crate) text_color: egui::Color32,
+    pub(crate) highlight_style: EditorHighlightStyle,
+    pub(crate) warm_layout_cache: bool,
+    pub(crate) indentation_style: IndentationStyle,
+    pub(crate) indentation_width: u8,
+    pub(crate) tab_display: TabDisplayMode,
     /// `None` with Markdown off, which skips every Markdown code path.
-    pub markdown: Option<MarkdownLayout<'a>>,
+    pub(crate) markdown: Option<MarkdownLayout<'a>>,
     /// Where the editor starts inside the scroll content: the width of the
     /// line-number gutter and padding before it. Scroll offsets count from
     /// the content's edge, so caret reveals add it.
-    pub content_x_offset: f32,
+    pub(crate) content_x_offset: f32,
 }
 
 /// Markdown display of one view for one frame.
 #[derive(Clone, Copy)]
-pub struct MarkdownLayout<'a> {
-    pub style: MarkdownStyle,
+pub(crate) struct MarkdownLayout<'a> {
+    pub(crate) style: MarkdownStyle,
     /// The document's fence index, lent by the app for this frame. The editor
     /// catches it up with the frame's own edits before laying out again, and
     /// reads only the states of the lines it lays out.
-    pub fences: &'a RefCell<DocumentFences>,
+    pub(crate) fences: &'a RefCell<DocumentFences>,
 }
 
 impl<'a> TextEditOptions<'a> {
     #[must_use]
-    pub fn new(
+    pub(crate) fn new(
         request_focus: bool,
         word_wrap: bool,
         editor_font_id: &'a egui::FontId,
@@ -96,7 +96,7 @@ impl<'a> TextEditOptions<'a> {
     }
 
     #[must_use]
-    pub fn with_indentation(
+    pub(crate) fn with_indentation(
         mut self,
         indentation_style: IndentationStyle,
         indentation_width: u8,
@@ -109,7 +109,7 @@ impl<'a> TextEditOptions<'a> {
     }
 
     #[must_use]
-    pub fn with_layout_cache_warming(mut self, enabled: bool) -> Self {
+    pub(crate) fn with_layout_cache_warming(mut self, enabled: bool) -> Self {
         self.warm_layout_cache = enabled;
         self
     }

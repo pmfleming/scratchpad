@@ -5,7 +5,7 @@ const SPLIT_RATIO_MIN: f32 = 0.2;
 const SPLIT_RATIO_MAX: f32 = 0.8;
 const SPLIT_RATIO_CENTER_SNAP_BAND: f32 = 0.05;
 
-pub fn split_preview_spec(
+pub(crate) fn split_preview_spec(
     tile_rect: egui::Rect,
     start_pos: egui::Pos2,
     current_pos: egui::Pos2,
@@ -32,7 +32,11 @@ pub fn split_preview_spec(
     Some((axis, new_view_first, ratio))
 }
 
-pub fn split_rect(rect: egui::Rect, axis: SplitAxis, ratio: f32) -> (egui::Rect, egui::Rect) {
+pub(crate) fn split_rect(
+    rect: egui::Rect,
+    axis: SplitAxis,
+    ratio: f32,
+) -> (egui::Rect, egui::Rect) {
     match axis {
         SplitAxis::Horizontal => {
             let split_y = rect.top() + rect.height() * ratio;

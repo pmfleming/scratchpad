@@ -78,14 +78,14 @@ impl DocumentRows {
 /// navigation does not rebuild the index or touch any closed edit tree.
 #[derive(Default)]
 pub(super) struct LiveRows {
-    pub rows: BTreeMap<TimelineCursor, TimelineRow>,
-    pub retired: BTreeMap<TimelineCursor, TimelineRow>,
+    pub(crate) rows: BTreeMap<TimelineCursor, TimelineRow>,
+    pub(crate) retired: BTreeMap<TimelineCursor, TimelineRow>,
     documents: HashMap<String, DocumentRows>,
     search: String,
 }
 
 impl LiveRows {
-    pub fn contains(&self, id: &TimelineId) -> bool {
+    pub(crate) fn contains(&self, id: &TimelineId) -> bool {
         let TimelineId::Edit { document, node } = id else {
             return false;
         };
@@ -94,7 +94,7 @@ impl LiveRows {
             .is_some_and(|cache| cache.keys.contains_key(node))
     }
 
-    pub fn update(&mut self, app: &ScratchpadApp, search: &str) -> (Vec<String>, bool) {
+    pub(crate) fn update(&mut self, app: &ScratchpadApp, search: &str) -> (Vec<String>, bool) {
         let mut changed = false;
         if self.search != search {
             *self = Self {

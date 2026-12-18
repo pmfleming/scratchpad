@@ -49,16 +49,16 @@ fn auto_hide_visible(
 }
 
 pub(crate) struct HeaderLayout {
-    pub spacing: f32,
-    pub caption_controls_width: f32,
-    pub has_overflow: bool,
-    pub visible_strip_width: f32,
-    pub drag_width: f32,
-    pub tab_area_width: f32,
+    pub(crate) spacing: f32,
+    pub(crate) caption_controls_width: f32,
+    pub(crate) has_overflow: bool,
+    pub(crate) visible_strip_width: f32,
+    pub(crate) drag_width: f32,
+    pub(crate) tab_area_width: f32,
 }
 
 impl HeaderLayout {
-    pub fn measure(
+    pub(crate) fn measure(
         app: &ScratchpadApp,
         remaining_width: f32,
         spacing: f32,

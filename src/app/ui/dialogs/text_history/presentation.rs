@@ -11,10 +11,10 @@ use eframe::egui;
 use egui_phosphor as icons;
 
 pub(super) struct Change {
-    pub title: String,
-    pub icon: &'static str,
-    pub color: egui::Color32,
-    pub edited_at: u64,
+    pub(crate) title: String,
+    pub(crate) icon: &'static str,
+    pub(crate) color: egui::Color32,
+    pub(crate) edited_at: u64,
     whitespace: bool,
 }
 

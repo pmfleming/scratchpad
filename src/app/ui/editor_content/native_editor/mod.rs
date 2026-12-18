@@ -17,10 +17,8 @@ mod types;
 mod word_boundary;
 
 pub use highlighting::build_layouter;
-pub use types::{
-    CharCursor, CursorRange, EditOperation, EditorHighlightStyle, MarkdownLayout, OperationRecord,
-    TextEditOptions,
-};
+pub use types::{CharCursor, CursorRange, EditOperation, EditorHighlightStyle, OperationRecord};
+pub(crate) use types::{MarkdownLayout, TextEditOptions};
 
 use crate::app::domain::{BufferState, CursorRevealMode, EditorViewState};
 use crate::app::ui::scrolling::DisplaySnapshot;
@@ -37,7 +35,7 @@ use painting::{
     CursorPaintOutcome, EditorFrame, consume_cursor_reveal, paint_editor, publish_ime_output,
 };
 use std::sync::Arc;
-pub use table_input::{
+pub(crate) use table_input::{
     MenuTableEdit, MenuTableOutcome, apply_table_command, table_commands_at_caret,
     table_edit_from_menu,
 };
@@ -51,13 +49,13 @@ fn editor_focus_lock_filter() -> egui::EventFilter {
     }
 }
 
-pub struct EditorWidgetOutcome {
-    pub changed: bool,
-    pub focused: bool,
-    pub response: egui::Response,
+pub(crate) struct EditorWidgetOutcome {
+    pub(crate) changed: bool,
+    pub(crate) focused: bool,
+    pub(crate) response: egui::Response,
     /// With word wrap on, a grid table in the slice made the editor wider
     /// than the pane.
-    pub wider_than_pane: bool,
+    pub(crate) wider_than_pane: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -77,7 +75,7 @@ pub(crate) fn editor_widget_id(view_id: crate::app::domain::ViewId) -> egui::Id 
     layout::editor_interaction_id(view_id)
 }
 
-pub fn render_editor_text_edit(
+pub(crate) fn render_editor_text_edit(
     ui: &mut egui::Ui,
     buffer: &mut BufferState,
     view: &mut EditorViewState,
@@ -492,17 +490,17 @@ fn handle_focused_keyboard_input(
 }
 
 #[must_use]
-pub fn select_all_cursor(total_chars: usize) -> CursorRange {
+pub(crate) fn select_all_cursor(total_chars: usize) -> CursorRange {
     CursorRange::two(0, total_chars)
 }
 
 #[must_use]
-pub fn selected_text(buffer: &BufferState, cursor: CursorRange) -> Option<String> {
+pub(crate) fn selected_text(buffer: &BufferState, cursor: CursorRange) -> Option<String> {
     let range = types::selection_char_range(&cursor)?;
     Some(buffer.document().piece_tree().extract_range(range))
 }
 
-pub fn cut_selected_text(
+pub(crate) fn cut_selected_text(
     buffer: &mut BufferState,
     cursor: CursorRange,
 ) -> Option<(CursorRange, String)> {
@@ -511,7 +509,10 @@ pub fn cut_selected_text(
         .flatten()
 }
 
-pub fn delete_selected_text(buffer: &mut BufferState, cursor: CursorRange) -> Option<CursorRange> {
+pub(crate) fn delete_selected_text(
+    buffer: &mut BufferState,
+    cursor: CursorRange,
+) -> Option<CursorRange> {
     (!buffer.is_loading_preview && !cursor.is_empty())
         .then(|| editing::apply_delete_selection(buffer, &cursor))
         .flatten()

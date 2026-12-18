@@ -112,7 +112,7 @@ pub struct EditorViewState {
     /// Wrap-aware display-row snapshot derived from the most recently painted
     /// galley. Single source of truth for wrap-aware row data on the view.
     /// None until the first frame paints.
-    pub latest_display_snapshot: Option<DisplaySnapshot>,
+    pub(crate) latest_display_snapshot: Option<DisplaySnapshot>,
     /// Document revision tag for `latest_display_snapshot`; lets the
     /// `take_previous_snapshot`/restore dance only restore stale snapshots
     /// when the buffer hasn't changed under them.
@@ -130,14 +130,14 @@ pub struct EditorViewState {
     pub pending_cursor_range: Option<CursorRange>,
     /// Per-view scroll state. Single source of truth for scroll position,
     /// reveal requests, and viewport metrics.
-    pub scroll: ScrollManager,
+    pub(crate) scroll: ScrollManager,
     /// With word wrap on, the last frame's canvas was wider than the pane
     /// (a wide grid table, or kept while scrolled sideways): the tile keeps
     /// the sideways offset and shows the horizontal scrollbar. Frame state,
     /// not persisted.
     pub(crate) wrapped_canvas_wide: bool,
     /// Queued scroll intents to be applied on the next render frame.
-    pub pending_intents: Vec<ScrollIntent>,
+    pub(crate) pending_intents: Vec<ScrollIntent>,
     /// Pending cursor-reveal mode. Resolved into a `ScrollIntent::Reveal` by
     /// the renderer once the cursor's display rect is known.
     pending_cursor_reveal: Option<CursorRevealMode>,
@@ -247,7 +247,7 @@ impl EditorViewState {
     }
 
     /// Queue a scroll intent. Applied during the next render frame in order.
-    pub fn request_intent(&mut self, intent: ScrollIntent) {
+    pub(crate) fn request_intent(&mut self, intent: ScrollIntent) {
         self.pending_intents.push(intent);
     }
 

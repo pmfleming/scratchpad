@@ -20,14 +20,14 @@ mod source;
 mod state;
 mod target;
 
-pub use anchor::ScrollAnchor;
-pub use area::{ScrollArea, ScrollAreaOutput};
-pub use display::{DisplayRow, DisplaySnapshot};
-pub use intent::{Axis, ScrollIntent};
-pub use manager::{
+pub(crate) use anchor::ScrollAnchor;
+pub(crate) use area::{ScrollArea, ScrollAreaOutput};
+pub(crate) use display::{DisplayRow, DisplaySnapshot};
+pub(crate) use intent::{Axis, ScrollIntent};
+pub(crate) use manager::{
     ScrollManager, display_aware_anchor_to_row, naive_anchor_to_row, naive_row_to_anchor,
 };
-pub use metrics::{ContentExtent, ViewportMetrics};
-pub use source::ScrollSource;
-pub use state::ScrollState;
-pub use target::{ScrollAlign, ScrollbarPolicy};
+pub(crate) use metrics::{ContentExtent, ViewportMetrics};
+pub(crate) use source::ScrollSource;
+pub(crate) use state::ScrollState;
+pub(crate) use target::{ScrollAlign, ScrollbarPolicy};

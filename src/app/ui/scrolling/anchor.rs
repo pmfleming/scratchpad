@@ -21,7 +21,7 @@
 use crate::app::domain::buffer::AnchorId;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ScrollAnchor {
+pub(crate) enum ScrollAnchor {
     /// Stable piece-tree-backed anchor. Survives edits above the viewport.
     Piece {
         anchor: AnchorId,
@@ -43,14 +43,14 @@ impl Default for ScrollAnchor {
 }
 
 impl ScrollAnchor {
-    pub const TOP: Self = Self::Logical {
+    pub(crate) const TOP: Self = Self::Logical {
         logical_line: 0,
         byte_in_line: 0,
         display_row_offset: 0.0,
     };
 
     #[must_use]
-    pub fn display_row_offset(self) -> f32 {
+    pub(crate) fn display_row_offset(self) -> f32 {
         match self {
             Self::Piece {
                 display_row_offset, ..
@@ -62,7 +62,7 @@ impl ScrollAnchor {
     }
 
     #[must_use]
-    pub fn with_display_row_offset(self, offset: f32) -> Self {
+    pub(crate) fn with_display_row_offset(self, offset: f32) -> Self {
         match self {
             Self::Piece { anchor, .. } => Self::Piece {
                 anchor,
@@ -82,7 +82,7 @@ impl ScrollAnchor {
 
     /// Piece-tree anchor handle, when this is a piece-backed anchor.
     #[must_use]
-    pub fn piece_anchor(self) -> Option<AnchorId> {
+    pub(crate) fn piece_anchor(self) -> Option<AnchorId> {
         match self {
             Self::Piece { anchor, .. } => Some(anchor),
             Self::Logical { .. } => None,

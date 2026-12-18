@@ -1,5 +1,5 @@
-pub mod divider;
-pub mod tile;
+pub(crate) mod divider;
+pub(crate) mod tile;
 
 use crate::app::app_state::ScratchpadApp;
 use crate::app::commands::{AppCommand, WorkspaceCommand};
@@ -9,7 +9,7 @@ use crate::app::ui::tile_header::{self, SplitPreviewOverlay, TileAction};
 use crate::app::ui::widget_ids;
 use eframe::egui;
 
-pub use divider::{render_split_divider, split_rect};
+pub(crate) use divider::{render_split_divider, split_rect};
 use tile::{TileRenderRequest, TileRenderState};
 
 const SHIFT_SCROLL_FONT_SIZE_PX_PER_POINT: f32 = 48.0;

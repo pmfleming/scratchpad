@@ -8,38 +8,38 @@ use super::acceleration::ScrollAccelerationState;
 /// `ScrollManager`) translates between display rows / piece-tree anchors and
 /// the pixel offset stored here.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct ScrollState {
+pub(crate) struct ScrollState {
     /// Current scroll offset, in pixels. `(0,0)` is content origin.
-    pub offset: Vec2,
+    pub(crate) offset: Vec2,
     /// Last observed content size (pixels).
-    pub content_size: Vec2,
+    pub(crate) content_size: Vec2,
     /// Last observed inner viewport size (pixels, excluding scrollbars).
-    pub viewport_size: Vec2,
+    pub(crate) viewport_size: Vec2,
     /// Scrollbar drag state (per axis): origin pointer position when drag began,
     /// and the offset value at that moment. `None` when not dragging.
-    pub scrollbar_drag: [Option<ScrollbarDragState>; 2],
+    pub(crate) scrollbar_drag: [Option<ScrollbarDragState>; 2],
     pub(super) wheel_acceleration: [ScrollAccelerationState; 2],
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct ScrollbarDragState {
-    pub origin_pointer: Pos2,
-    pub origin_offset: f32,
+pub(crate) struct ScrollbarDragState {
+    pub(crate) origin_pointer: Pos2,
+    pub(crate) origin_offset: f32,
 }
 
 impl ScrollState {
     #[must_use]
-    pub fn load(ui: &Ui, id: Id) -> Self {
+    pub(crate) fn load(ui: &Ui, id: Id) -> Self {
         ui.ctx()
             .data(|d| d.get_temp::<Self>(id))
             .unwrap_or_default()
     }
 
-    pub fn store(self, ui: &Ui, id: Id) {
+    pub(crate) fn store(self, ui: &Ui, id: Id) {
         ui.ctx().data_mut(|d| d.insert_temp::<Self>(id, self));
     }
 
-    pub fn sanitize(&mut self) {
+    pub(crate) fn sanitize(&mut self) {
         self.offset = finite_vec2(self.offset);
         self.content_size = finite_vec2(self.content_size);
         self.viewport_size = finite_vec2(self.viewport_size);
@@ -48,7 +48,7 @@ impl ScrollState {
     /// Maximum permissible offset for the given content/viewport, including
     /// one viewport-height of vertical overscroll past EOF.
     #[must_use]
-    pub fn max_offset(content: Vec2, viewport: Vec2, eof_overscroll: bool) -> Vec2 {
+    pub(crate) fn max_offset(content: Vec2, viewport: Vec2, eof_overscroll: bool) -> Vec2 {
         let content = finite_vec2(content);
         let viewport = finite_vec2(viewport);
         let extra_y = if eof_overscroll { viewport.y } else { 0.0 };
@@ -58,7 +58,7 @@ impl ScrollState {
         )
     }
 
-    pub fn clamp_offset(&mut self, eof_overscroll: bool) {
+    pub(crate) fn clamp_offset(&mut self, eof_overscroll: bool) {
         self.sanitize();
         let max = Self::max_offset(self.content_size, self.viewport_size, eof_overscroll);
         self.offset.x = self.offset.x.clamp(0.0, max.x);

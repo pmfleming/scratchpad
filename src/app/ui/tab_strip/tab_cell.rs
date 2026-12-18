@@ -13,10 +13,10 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 pub(crate) struct TabPresentation {
-    pub display_name: String,
-    pub tooltip: String,
-    pub can_promote_all_files: bool,
-    pub attention_state: Option<TabAttentionState>,
+    pub(crate) display_name: String,
+    pub(crate) tooltip: String,
+    pub(crate) can_promote_all_files: bool,
+    pub(crate) attention_state: Option<TabAttentionState>,
 }
 
 pub(crate) fn tab_presentation(
@@ -66,21 +66,21 @@ fn storage_attention_tooltip(display_name: &str, tab: &WorkspaceTab) -> String {
 }
 
 pub(crate) struct TabCellProps<'a> {
-    pub display_name: &'a str,
-    pub tooltip: Option<String>,
-    pub can_promote_all_files: bool,
-    pub attention_state: Option<TabAttentionState>,
-    pub is_active: bool,
-    pub is_selected: bool,
-    pub pending_scroll_to_active: bool,
-    pub width: f32,
-    pub label_font_id: egui::FontId,
-    pub row_height: f32,
+    pub(crate) display_name: &'a str,
+    pub(crate) tooltip: Option<String>,
+    pub(crate) can_promote_all_files: bool,
+    pub(crate) attention_state: Option<TabAttentionState>,
+    pub(crate) is_active: bool,
+    pub(crate) is_selected: bool,
+    pub(crate) pending_scroll_to_active: bool,
+    pub(crate) width: f32,
+    pub(crate) label_font_id: egui::FontId,
+    pub(crate) row_height: f32,
 }
 
 pub(crate) struct TabCellOutcome {
-    pub interaction: TabInteraction,
-    pub rect: egui::Rect,
+    pub(crate) interaction: TabInteraction,
+    pub(crate) rect: egui::Rect,
 }
 
 #[derive(Clone, Copy)]

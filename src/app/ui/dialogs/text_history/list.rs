@@ -4,8 +4,8 @@ use eframe::egui;
 
 #[derive(Default)]
 pub(super) struct Action {
-    pub navigate: Option<(u64, u64)>,
-    pub focus: bool,
+    pub(crate) navigate: Option<(u64, u64)>,
+    pub(crate) focus: bool,
 }
 
 fn jump_button<T>(

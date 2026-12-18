@@ -9,12 +9,12 @@ thread_local! {
 #[cfg(test)]
 #[derive(Clone, Debug)]
 pub(in crate::app::ui::settings) struct SettingsControlMeasurement {
-    pub label: String,
-    pub rect: egui::Rect,
-    pub width: f32,
-    pub center_x: f32,
-    pub center_y: f32,
-    pub right_x: f32,
+    pub(crate) label: String,
+    pub(crate) rect: egui::Rect,
+    pub(crate) width: f32,
+    pub(crate) center_x: f32,
+    pub(crate) center_y: f32,
+    pub(crate) right_x: f32,
 }
 
 #[cfg(test)]

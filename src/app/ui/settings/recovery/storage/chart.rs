@@ -1,10 +1,10 @@
 use super::{SettingsUi, StorageUsage, egui, format_bytes, widget_ids};
 
 pub(super) struct Part {
-    pub label: &'static str,
-    pub bytes: u64,
-    pub color: egui::Color32,
-    pub help: &'static str,
+    pub(crate) label: &'static str,
+    pub(crate) bytes: u64,
+    pub(crate) color: egui::Color32,
+    pub(crate) help: &'static str,
 }
 
 pub(super) fn parts(ui: &egui::Ui, usage: &StorageUsage) -> [Part; 4] {

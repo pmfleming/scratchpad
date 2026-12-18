@@ -127,10 +127,10 @@ fn shared(ctx: &egui::Context) -> Arc<Mutex<State>> {
 
 #[derive(Clone)]
 pub(super) struct Action {
-    pub operation: Option<(u64, usize)>,
-    pub document: String,
-    pub node: Option<u64>,
-    pub inspect: bool,
+    pub(crate) operation: Option<(u64, usize)>,
+    pub(crate) document: String,
+    pub(crate) node: Option<u64>,
+    pub(crate) inspect: bool,
 }
 
 impl State {

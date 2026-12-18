@@ -3,20 +3,20 @@ use crate::app::domain::{SplitPath, ViewId};
 use crate::app::ui::widget_ids;
 use eframe::egui;
 
-pub fn split_drag_active_for_context(ctx: &egui::Context) -> bool {
+pub(crate) fn split_drag_active_for_context(ctx: &egui::Context) -> bool {
     ctx.data(|data| data.get_temp::<bool>(global_split_drag_state_id()))
         .unwrap_or(false)
 }
 
-pub fn split_drag_active(ui: &egui::Ui, id: egui::Id) -> bool {
+pub(crate) fn split_drag_active(ui: &egui::Ui, id: egui::Id) -> bool {
     split_drag_state(ui, id).is_some()
 }
 
-pub fn split_drag_state_id(pane_path: &SplitPath) -> egui::Id {
+pub(crate) fn split_drag_state_id(pane_path: &SplitPath) -> egui::Id {
     widget_ids::root_id(("split_handle_drag", pane_path))
 }
 
-pub fn handle_split_interaction(
+pub(crate) fn handle_split_interaction(
     ui: &mut egui::Ui,
     response: &egui::Response,
     id: egui::Id,

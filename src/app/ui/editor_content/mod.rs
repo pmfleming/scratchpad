@@ -1,5 +1,5 @@
 pub(crate) mod extent;
-pub mod gutter;
+pub(crate) mod gutter;
 pub mod native_editor;
 
 use crate::app::domain::{BufferState, EditorViewState};
@@ -7,11 +7,10 @@ use crate::app::ui::scrolling::DisplaySnapshot;
 use crate::app::ui::widget_ids;
 use eframe::egui;
 
-pub use gutter::render_line_number_gutter;
-pub(crate) use native_editor::forget_table_widths;
-pub use native_editor::{
-    CursorRange, EditorHighlightStyle, MarkdownLayout, TextEditOptions, build_layouter,
-    render_editor_text_edit,
+pub(crate) use gutter::render_line_number_gutter;
+pub use native_editor::{CursorRange, EditorHighlightStyle, build_layouter};
+pub(crate) use native_editor::{
+    MarkdownLayout, TextEditOptions, forget_table_widths, render_editor_text_edit,
 };
 
 pub(crate) struct EditorContentOutcome {

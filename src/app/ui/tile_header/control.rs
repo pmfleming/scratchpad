@@ -3,7 +3,7 @@ use crate::app::ui::transition;
 use crate::app::ui::widget_ids;
 use eframe::egui;
 
-pub struct TileControl<'a> {
+pub(crate) struct TileControl<'a> {
     label: &'a str,
     visibility: f32,
     font_size: f32,
@@ -12,7 +12,7 @@ pub struct TileControl<'a> {
 
 impl<'a> TileControl<'a> {
     #[must_use]
-    pub fn new(label: &'a str) -> Self {
+    pub(crate) fn new(label: &'a str) -> Self {
         Self {
             label,
             visibility: 1.0,
@@ -22,24 +22,29 @@ impl<'a> TileControl<'a> {
     }
 
     #[must_use]
-    pub fn visibility(mut self, visibility: f32) -> Self {
+    pub(crate) fn visibility(mut self, visibility: f32) -> Self {
         self.visibility = visibility;
         self
     }
 
     #[must_use]
-    pub fn font_size(mut self, font_size: f32) -> Self {
+    pub(crate) fn font_size(mut self, font_size: f32) -> Self {
         self.font_size = font_size;
         self
     }
 
     #[must_use]
-    pub fn tooltip(mut self, tooltip: &'a str) -> Self {
+    pub(crate) fn tooltip(mut self, tooltip: &'a str) -> Self {
         self.tooltip = Some(tooltip);
         self
     }
 
-    pub fn show(self, ui: &mut egui::Ui, rect: egui::Rect, sense: egui::Sense) -> egui::Response {
+    pub(crate) fn show(
+        self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        sense: egui::Sense,
+    ) -> egui::Response {
         let response = widget_ids::interact(
             ui,
             rect,
