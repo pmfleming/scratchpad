@@ -24,8 +24,19 @@ pub struct UiRenderFrameHarness {
     app: ScratchpadApp,
     ctx: egui::Context,
     frame: eframe::Frame,
-    session_root: std::path::PathBuf,
+    /// Declared after `app`, so it is removed after the app has shut down:
+    /// the app's last diagnostics would otherwise recreate it.
+    _session_root: OwnedSessionRoot,
     frame_index: usize,
+}
+
+/// A profile app's session directory, removed when dropped.
+struct OwnedSessionRoot(std::path::PathBuf);
+
+impl Drop for OwnedSessionRoot {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 impl UiRenderFrameHarness {
@@ -59,7 +70,7 @@ impl UiRenderFrameHarness {
             app,
             ctx,
             frame,
-            session_root,
+            _session_root: OwnedSessionRoot(session_root),
             frame_index: 0,
         }
     }
@@ -226,12 +237,6 @@ pub(super) fn store_backed_buffer_from_path(
     )
     .unwrap();
     FileService::build_buffer_from_file_content(path, content, None)
-}
-
-impl Drop for UiRenderFrameHarness {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.session_root);
-    }
 }
 
 pub fn run_ui_render_frame_profile(bytes: usize, iterations: usize) -> u128 {
