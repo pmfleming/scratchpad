@@ -3,12 +3,12 @@ use super::{Database, error, invalid, quarantine::damaged};
 use crate::app::domain::DocumentSnapshot;
 use crate::app::domain::buffer::{PieceBuffer, PieceTreeLite, StorageBlock};
 use crate::app::services::{
-    chunk_store::{ChunkReference, Metadata},
+    chunk_store::{ChunkReference, ChunkStoreHandle, Metadata},
     session_store::model::SessionTab,
 };
 #[cfg(test)]
 use std::collections::HashMap;
-use std::{collections::HashSet, io};
+use std::{collections::HashSet, io, sync::Arc};
 use turso::params;
 
 pub(super) type StoredPieceParts = (i64, Vec<u8>, Vec<blake3::Hash>);
@@ -19,10 +19,29 @@ pub(super) struct TailCheckpoint {
     len: usize,
     digest: blake3::Hash,
 }
+impl TailCheckpoint {
+    fn of(start: usize, text: &str) -> Self {
+        Self {
+            start,
+            len: text.len(),
+            digest: blake3::hash(text.as_bytes()),
+        }
+    }
+    /// Whether `text` at `start` extends the checkpointed tail unchanged.
+    fn extended_by(&self, start: usize, text: &str) -> bool {
+        start == self.start
+            && text.len() >= self.len
+            && blake3::hash(&text.as_bytes()[..self.len]) == self.digest
+    }
+}
+/// A stored text block: `(buffer, position, start_byte, chunk_id)`.
+type BlockRow = (i64, i64, i64, i64);
+/// A tail segment to store: `(start_byte, offset, body, digest)`.
+type TailRow = (usize, usize, Vec<u8>, [u8; 32]);
 pub(super) struct PreparedContent {
-    blocks: Vec<(i64, i64, i64, i64)>,
-    old_blocks: Vec<(i64, i64, i64, i64)>,
-    tail: Option<(usize, usize, Vec<u8>, [u8; 32])>,
+    blocks: Vec<BlockRow>,
+    old_blocks: Vec<BlockRow>,
+    tail: Option<TailRow>,
     replace_tail: bool,
     pub checkpoint: Option<TailCheckpoint>,
     pieces: Vec<(Vec<u8>, blake3::Hash)>,
@@ -31,6 +50,53 @@ pub(super) struct PreparedContent {
 }
 fn number(value: usize) -> io::Result<i64> {
     i64::try_from(value).map_err(invalid)
+}
+/// Block rows numbered per buffer. Every body must have committed in this
+/// database epoch.
+fn block_rows(blocks: Vec<StorageBlock>, store: &ChunkStoreHandle) -> io::Result<Vec<BlockRow>> {
+    let mut positions = [0i64; 2];
+    let mut rows = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        let buffer = usize::from(block.buffer == PieceBuffer::Add);
+        let reference = block
+            .chunk
+            .reference()
+            .ok_or_else(|| invalid("capture body did not commit"))?;
+        if reference.epoch.id != store.epoch().id {
+            return Err(invalid("chunk reference belongs to another database epoch"));
+        }
+        rows.push((
+            buffer as i64,
+            positions[buffer],
+            number(block.start)?,
+            reference.id,
+        ));
+        positions[buffer] += 1;
+    }
+    Ok(rows)
+}
+/// Splits a captured tail into the checkpoint to cache, the stored length it
+/// extends (if it does), and the segment to write: only the new bytes of an
+/// extending tail, or the whole tail, replacing the stored segments.
+fn prepare_tail(
+    tail: Option<(usize, Arc<String>)>,
+    old: Option<&TailCheckpoint>,
+) -> (Option<TailCheckpoint>, Option<usize>, Option<TailRow>) {
+    let checkpoint = tail
+        .as_ref()
+        .map(|(start, text)| TailCheckpoint::of(*start, text));
+    let append = tail
+        .as_ref()
+        .zip(old)
+        .filter(|((start, text), old)| old.extended_by(*start, text))
+        .map(|(_, old)| old.len);
+    let row = tail.map(|(start, text)| {
+        let offset = append.unwrap_or(0);
+        let body = text.as_bytes()[offset..].to_vec();
+        let digest = *blake3::hash(&body).as_bytes();
+        (start, offset, body, digest)
+    });
+    (checkpoint, append, row)
 }
 
 impl Database {
@@ -45,60 +111,10 @@ impl Database {
         while capture.blocks.iter().any(|b| b.chunk.reference().is_none()) {
             self.drain_chunk_batch().await?;
         }
-        let mut positions = [0i64; 2];
-        let mut blocks = Vec::with_capacity(capture.blocks.len());
-        for block in capture.blocks {
-            let buffer = usize::from(block.buffer == PieceBuffer::Add);
-            let reference = block
-                .chunk
-                .reference()
-                .ok_or_else(|| invalid("capture body did not commit"))?;
-            if reference.epoch.id != store.epoch().id {
-                return Err(invalid("chunk reference belongs to another database epoch"));
-            }
-            blocks.push((
-                buffer as i64,
-                positions[buffer],
-                number(block.start)?,
-                reference.id,
-            ));
-            positions[buffer] += 1;
-        }
-        let old_blocks = self.query_collect("SELECT buffer,position,start_byte,chunk_id FROM document_text WHERE temp_id=? ORDER BY buffer,position",[id],|r|Ok((r.get(0).map_err(error)?,r.get(1).map_err(error)?,r.get(2).map_err(error)?,r.get(3).map_err(error)?))).await?;
-        if !self.tail_cache.contains_key(id)
-            && let Some((start, text)) = self.read_tail(id).await?
-        {
-            self.tail_cache.insert(
-                id.to_owned(),
-                TailCheckpoint {
-                    start,
-                    len: text.len(),
-                    digest: blake3::hash(text.as_bytes()),
-                },
-            );
-        }
-        let old = self.tail_cache.get(id);
-        let checkpoint = capture.tail.as_ref().map(|(start, text)| TailCheckpoint {
-            start: *start,
-            len: text.len(),
-            digest: blake3::hash(text.as_bytes()),
-        });
-        let append = capture
-            .tail
-            .as_ref()
-            .zip(old)
-            .filter(|((start, text), old)| {
-                *start == old.start
-                    && text.len() >= old.len
-                    && blake3::hash(&text.as_bytes()[..old.len]) == old.digest
-            })
-            .map(|(_, old)| old.len);
-        let tail = capture.tail.map(|(start, text)| {
-            let offset = append.unwrap_or(0);
-            let body = text.as_bytes()[offset..].to_vec();
-            let digest = *blake3::hash(&body).as_bytes();
-            (start, offset, body, digest)
-        });
+        let blocks = block_rows(capture.blocks, &store)?;
+        let old_blocks = self.read_block_rows(id).await?;
+        self.cache_tail_checkpoint(id).await?;
+        let (checkpoint, append, tail) = prepare_tail(capture.tail, self.tail_cache.get(id));
         let old_pieces = self
             .read_piece_parts(id)
             .await?
@@ -119,11 +135,30 @@ impl Database {
             bytes: number(tree.len_bytes())?,
         })
     }
+    async fn read_block_rows(&self, id: &str) -> io::Result<Vec<BlockRow>> {
+        self.query_collect("SELECT buffer,position,start_byte,chunk_id FROM document_text WHERE temp_id=? ORDER BY buffer,position",[id],|r|Ok((r.get(0).map_err(error)?,r.get(1).map_err(error)?,r.get(2).map_err(error)?,r.get(3).map_err(error)?))).await
+    }
+    /// Caches the stored tail's checkpoint unless one is cached already.
+    async fn cache_tail_checkpoint(&mut self, id: &str) -> io::Result<()> {
+        if !self.tail_cache.contains_key(id)
+            && let Some((start, text)) = self.read_tail(id).await?
+        {
+            self.tail_cache
+                .insert(id.to_owned(), TailCheckpoint::of(start, &text));
+        }
+        Ok(())
+    }
     pub(super) async fn write_prepared_content(
         &self,
         id: &str,
         content: &PreparedContent,
     ) -> io::Result<()> {
+        self.write_block_rows(id, content).await?;
+        self.write_tail_row(id, content).await?;
+        self.write_piece_rows(id, content).await
+    }
+    /// Replaces the block rows after the prefix that is already stored.
+    async fn write_block_rows(&self, id: &str, content: &PreparedContent) -> io::Result<()> {
         let common = content
             .blocks
             .iter()
@@ -144,6 +179,9 @@ impl Database {
             )
             .await?;
         }
+        Ok(())
+    }
+    async fn write_tail_row(&self, id: &str, content: &PreparedContent) -> io::Result<()> {
         if content.replace_tail {
             self.execute_cached("DELETE FROM document_tail WHERE temp_id=?", [id])
                 .await?;
@@ -163,6 +201,10 @@ impl Database {
             )
             .await?;
         }
+        Ok(())
+    }
+    /// Writes the changed piece-map parts, the total length, and drops surplus parts.
+    async fn write_piece_rows(&self, id: &str, content: &PreparedContent) -> io::Result<()> {
         for (part, (body, digest)) in content.pieces.iter().enumerate() {
             if content.old_pieces.get(part) == Some(digest) {
                 continue;
@@ -318,13 +360,7 @@ pub(super) fn decode_piece_parts(
     let mut length = 0;
     for (index, (part, bytes, digest, body)) in rows.into_iter().enumerate() {
         let hash = blake3::hash(&body);
-        if part != number(index)?
-            || body.len() > 65536
-            || body.is_empty()
-            || (part > 0 && bytes != 0)
-            || bytes < 0
-            || hash.as_bytes().as_slice() != digest
-        {
+        if invalid_piece_part(index, (part, bytes), &digest, &body, &hash)? {
             return Err(damaged(
                 id,
                 "invalid piece metadata part, length or checksum",
@@ -337,6 +373,22 @@ pub(super) fn decode_piece_parts(
         hashes.push(hash);
     }
     Ok(Some((length, pieces, hashes)))
+}
+/// Whether a stored piece-map part is out of sequence, out of bounds, carries
+/// a length other than in part 0, or fails its checksum.
+fn invalid_piece_part(
+    index: usize,
+    (part, bytes): (i64, i64),
+    digest: &[u8],
+    body: &[u8],
+    hash: &blake3::Hash,
+) -> io::Result<bool> {
+    Ok(part != number(index)?
+        || body.len() > 65536
+        || body.is_empty()
+        || (part > 0 && bytes != 0)
+        || bytes < 0
+        || hash.as_bytes().as_slice() != digest)
 }
 
 pub(super) fn decode_storage_block(
@@ -418,4 +470,31 @@ pub(super) fn restore_tree_structure(
     let tree = PieceTreeLite::restore_references(store, blocks, tail, pieces)
         .map_err(|e| damaged(id, e))?;
     Ok(tree)
+}
+
+#[cfg(test)]
+mod tail_tests {
+    use super::{TailCheckpoint, prepare_tail};
+    use std::sync::Arc;
+
+    #[test]
+    fn an_extending_tail_appends_its_new_bytes_and_any_other_tail_replaces() {
+        let old = TailCheckpoint::of(4, "abc");
+        let tail = |start, text: &str| Some((start, Arc::new(text.to_owned())));
+        let (checkpoint, append, row) = prepare_tail(tail(4, "abcdef"), Some(&old));
+        assert_eq!(append, Some(3));
+        assert_eq!(checkpoint.map(|c| (c.start, c.len)), Some((4, 6)));
+        let (start, offset, body, digest) = row.unwrap();
+        assert_eq!((start, offset, body.as_slice()), (4, 3, &b"def"[..]));
+        assert_eq!(digest, *blake3::hash(b"def").as_bytes());
+        for (start, text) in [(4, "abXdef"), (5, "abcdef"), (4, "ab")] {
+            let (_, append, row) = prepare_tail(tail(start, text), Some(&old));
+            assert_eq!(append, None, "{start} {text}");
+            assert_eq!(
+                row.map(|row| (row.1, row.2)),
+                Some((0, text.as_bytes().to_vec()))
+            );
+        }
+        assert!(matches!(prepare_tail(None, Some(&old)), (None, None, None)));
+    }
 }
