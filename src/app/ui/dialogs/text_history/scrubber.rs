@@ -76,10 +76,7 @@ fn transport(ui: &mut egui::Ui, buffer: &BufferState) -> Option<u64> {
     let document = buffer.document();
     let route = document.history_route();
     let token = document.history_token();
-    let mut drag = ctx.data(|d| d.get_temp::<Drag>(drag_key()));
-    if let Some(drag) = &mut drag {
-        drag.cancelled |= drag.buffer != buffer.id || drag.token != token;
-    }
+    let drag = current_drag(&ctx, buffer.id, token);
     let enabled = drag.as_ref().is_none_or(|d| !d.cancelled);
     let mut position = document.operation_undo_depth();
     let (response, stepped) = ui
@@ -92,28 +89,33 @@ fn transport(ui: &mut egui::Ui, buffer: &BufferState) -> Option<u64> {
         ctx.memory_mut(|m| m.request_focus(focus_id()));
     }
     let changed = (response.changed() || stepped) && enabled;
-    let pointer_down = ctx.input(|i| i.pointer.any_down());
-    if enabled
-        && pointer_down
-        && (response.is_pointer_button_down_on() || changed)
-        && drag.is_none()
-    {
-        drag = Some(Drag {
-            buffer: buffer.id,
-            token,
-            cancelled: false,
-        });
-    }
-    ctx.data_mut(|d| {
-        if pointer_down {
-            if let Some(drag) = drag {
-                d.insert_temp(drag_key(), drag);
-            }
-        } else {
-            d.remove::<Drag>(drag_key());
-        }
-    });
+    let grabbed = enabled && (response.is_pointer_button_down_on() || changed);
+    let started = Drag {
+        buffer: buffer.id,
+        token,
+        cancelled: false,
+    };
+    store_drag(&ctx, drag.or_else(|| grabbed.then_some(started)));
     changed.then(|| position.checked_sub(1).map_or(0, |i| route[i]))
+}
+
+/// The drag in progress, cancelled once another document or history change moves Now.
+fn current_drag(ctx: &egui::Context, buffer: u64, token: HistoryToken) -> Option<Drag> {
+    let mut drag = ctx.data(|d| d.get_temp::<Drag>(drag_key()))?;
+    drag.cancelled |= drag.buffer != buffer || drag.token != token;
+    Some(drag)
+}
+
+/// A drag lasts while the pointer is down and ends when it is released.
+fn store_drag(ctx: &egui::Context, drag: Option<Drag>) {
+    let pointer_down = ctx.input(|i| i.pointer.any_down());
+    ctx.data_mut(|d| match drag {
+        _ if !pointer_down => d.remove::<Drag>(drag_key()),
+        Some(drag) => {
+            d.insert_temp(drag_key(), drag);
+        }
+        None => {}
+    });
 }
 
 fn apply_target(ctx: &egui::Context, app: &mut ScratchpadApp, id: u64, node: u64) {

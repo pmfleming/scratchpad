@@ -184,23 +184,20 @@ fn paint_labels(
     hovered: bool,
     selected: bool,
 ) {
-    let age = if file.token.is_some() {
-        if hovered {
-            "Reopen".into()
-        } else {
-            presentation::age(file.edited.0)
-        }
+    let age = if file.token.is_some() && hovered {
+        "Reopen".into()
     } else {
         presentation::age(file.edited.0)
     };
     let mut right = rect.right() - 8.0;
     if selected {
+        let check = egui::Rect::from_min_max(
+            egui::pos2(right - 16.0, rect.top()),
+            egui::pos2(right, rect.bottom()),
+        );
         style::text(
             ui,
-            egui::Rect::from_min_max(
-                egui::pos2(right - 16.0, rect.top()),
-                egui::pos2(right, rect.bottom()),
-            ),
+            check,
             icons::CHECK,
             13.0,
             theme::tab_selected_accent(ui),
@@ -208,66 +205,58 @@ fn paint_labels(
         right -= 22.0;
     }
     let metadata_width = if let Some((position, count)) = file.position {
-        style::text(
-            ui,
-            egui::Rect::from_min_max(
-                egui::pos2(right - 126.0, rect.top()),
-                egui::pos2(right - 64.0, rect.bottom()),
-            ),
-            &format!("{position} of {count}"),
-            11.0,
-            theme::text_muted(ui),
+        let place = egui::Rect::from_min_max(
+            egui::pos2(right - 126.0, rect.top()),
+            egui::pos2(right - 64.0, rect.bottom()),
         );
+        let text = format!("{position} of {count}");
+        style::text(ui, place, &text, 11.0, theme::text_muted(ui));
         132.0
     } else {
         66.0
     };
-    style::text(
-        ui,
-        egui::Rect::from_min_max(
-            egui::pos2(right - 60.0, rect.top()),
-            egui::pos2(right, rect.bottom()),
-        ),
-        &age,
-        11.0,
-        theme::text_muted(ui),
+    let age_rect = egui::Rect::from_min_max(
+        egui::pos2(right - 60.0, rect.top()),
+        egui::pos2(right, rect.bottom()),
     );
+    style::text(ui, age_rect, &age, 11.0, theme::text_muted(ui));
     let available = (right - metadata_width - left).max(0.0);
     let name_width = if file.folder.is_empty() {
         available
     } else {
         available * 0.65
     };
-    style::text(
-        ui,
-        egui::Rect::from_min_size(
-            egui::pos2(left, rect.top()),
-            egui::vec2(name_width, rect.height()),
-        ),
-        &file.name,
-        13.0,
-        if selected {
-            theme::tab_selected_accent(ui)
-        } else if file.token.is_some() {
-            theme::text_muted(ui)
-        } else {
-            theme::text_primary(ui)
-        },
-    );
-    style::text_end(
-        ui,
-        egui::Rect::from_min_max(
-            egui::pos2(left + name_width + 6.0, rect.top()),
-            egui::pos2(right - metadata_width, rect.bottom()),
-        ),
-        &file.folder,
-        11.0,
-        theme::text_muted(ui),
-    );
+    let color = match (selected, file.token.is_some()) {
+        (true, _) => theme::tab_selected_accent(ui),
+        (false, true) => theme::text_muted(ui),
+        (false, false) => theme::text_primary(ui),
+    };
+    let columns = (left, name_width, right - metadata_width);
+    name_and_folder(ui, rect, columns, (&file.name, color), &file.folder);
     if file.edited.0 != 0 {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_mins(1));
     }
+}
+
+/// A file name `name_width` wide from `left`, then its folder, cut at the start, up to `end`.
+fn name_and_folder(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    (left, name_width, end): (f32, f32, f32),
+    (name, color): (&str, egui::Color32),
+    folder: &str,
+) {
+    let name_rect = egui::Rect::from_min_size(
+        egui::pos2(left, rect.top()),
+        egui::vec2(name_width, rect.height()),
+    );
+    style::text(ui, name_rect, name, 13.0, color);
+    let folder_rect = egui::Rect::from_min_max(
+        egui::pos2(left + name_width + 6.0, rect.top()),
+        egui::pos2(end, rect.bottom()),
+    );
+    style::text_end(ui, folder_rect, folder, 11.0, theme::text_muted(ui));
 }
 
 fn short_folder(path: &std::path::Path) -> String {
@@ -295,53 +284,51 @@ fn selector(ui: &mut egui::Ui, buffer: Option<&BufferState>) -> egui::Response {
     );
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Choose history file"));
-    ui.painter().rect_filled(
-        rect,
-        0,
-        if response.hovered() {
-            theme::action_hover_bg(ui)
-        } else {
-            theme::action_bg(ui)
-        },
-    );
+    let fill = if response.hovered() {
+        theme::action_hover_bg(ui)
+    } else {
+        theme::action_bg(ui)
+    };
+    ui.painter().rect_filled(rect, 0, fill);
     let content = rect.shrink2(egui::vec2(10.0, 0.0));
-    style::text(ui, content, icons::FILE_TEXT, 14.0, theme::text_muted(ui));
-    style::text(
-        ui,
-        egui::Rect::from_min_max(
-            egui::pos2(content.right() - 14.0, content.top()),
-            content.max,
-        ),
-        icons::CARET_UP_DOWN,
-        13.0,
-        theme::text_muted(ui),
+    let muted = theme::text_muted(ui);
+    style::text(ui, content, icons::FILE_TEXT, 14.0, muted);
+    let caret = egui::Rect::from_min_max(
+        egui::pos2(content.right() - 14.0, content.top()),
+        content.max,
     );
+    style::text(ui, caret, icons::CARET_UP_DOWN, 13.0, muted);
     let count = buffer.map_or_else(String::new, |b| {
-        format!(
-            "{} of {}",
-            b.document().operation_undo_depth(),
-            b.document().history_route().len()
-        )
+        let document = b.document();
+        let route = document.history_route().len();
+        format!("{} of {route}", document.operation_undo_depth())
     });
     let count_width = ui
         .painter()
-        .layout_no_wrap(count.clone(), style::font(ui, 12.0), theme::text_muted(ui))
+        .layout_no_wrap(count.clone(), style::font(ui, 12.0), muted)
         .size()
         .x
         .min(content.width() * 0.4);
     let right = content.right() - 24.0;
-    style::text_right(
-        ui,
-        egui::Rect::from_min_max(
-            egui::pos2(right - count_width, rect.top()),
-            egui::pos2(right, rect.bottom()),
-        ),
-        &count,
-        12.0,
-        theme::text_muted(ui),
+    let count_rect = egui::Rect::from_min_max(
+        egui::pos2(right - count_width, rect.top()),
+        egui::pos2(right, rect.bottom()),
     );
+    style::text_right(ui, count_rect, &count, 12.0, muted);
+    selector_file(ui, buffer, rect, content.left(), right - count_width);
+    response
+}
+
+/// The chosen file's name, and its folder when it has one, from `left` to `end`.
+fn selector_file(
+    ui: &egui::Ui,
+    buffer: Option<&BufferState>,
+    rect: egui::Rect,
+    left: f32,
+    end: f32,
+) {
     let name = buffer.map_or("Choose a file", |b| b.name.as_str());
-    let available = (right - count_width - content.left() - 34.0).max(0.0);
+    let available = (end - left - 34.0).max(0.0);
     let folder = buffer
         .and_then(|b| b.path.as_ref())
         .and_then(|p| p.parent())
@@ -349,35 +336,14 @@ fn selector(ui: &mut egui::Ui, buffer: Option<&BufferState>) -> egui::Response {
     let name_width = if folder.is_empty() {
         available
     } else {
-        (ui.painter()
-            .layout_no_wrap(name.into(), style::font(ui, 13.0), theme::text_primary(ui))
-            .size()
-            .x
-            + 4.0)
-            .min(available * 0.72)
+        let font = style::font(ui, 13.0);
+        let name = ui
+            .painter()
+            .layout_no_wrap(name.into(), font, theme::text_primary(ui));
+        (name.size().x + 4.0).min(available * 0.72)
     };
-    let left = content.left() + 24.0;
-    style::text(
-        ui,
-        egui::Rect::from_min_size(
-            egui::pos2(left, rect.top()),
-            egui::vec2(name_width, rect.height()),
-        ),
-        name,
-        13.0,
-        theme::text_primary(ui),
-    );
-    style::text_end(
-        ui,
-        egui::Rect::from_min_max(
-            egui::pos2(left + name_width + 6.0, rect.top()),
-            egui::pos2(right - count_width - 10.0, rect.bottom()),
-        ),
-        &folder,
-        11.0,
-        theme::text_muted(ui),
-    );
-    response
+    let columns = (left + 24.0, name_width, end - 10.0);
+    name_and_folder(ui, rect, columns, (name, theme::text_primary(ui)), &folder);
 }
 
 pub(super) fn picker(

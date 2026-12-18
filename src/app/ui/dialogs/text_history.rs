@@ -104,16 +104,23 @@ fn history_ui(ctx: &egui::Context) -> Option<HistoryUi> {
     ctx.data(|d| d.get_temp::<HistoryUi>(state_key()))
 }
 
-pub(crate) fn handle_text_history_navigation(ctx: &egui::Context, app: &mut ScratchpadApp) {
+/// Whether History's rail (true) or the scrubber (false) has focus and may read keys.
+fn key_owner(ctx: &egui::Context, app: &ScratchpadApp) -> Option<bool> {
+    let focused = |id| ctx.memory(|m| m.has_focus(id));
     if keys_belong_elsewhere(ctx, app) {
-        return;
+        None
+    } else if app.state.dialogs.text_history.is_open() && focused(focus_id()) {
+        Some(true)
+    } else {
+        (app.state.dialogs.history_scrubber.is_open() && focused(scrubber::focus_id()))
+            .then_some(false)
     }
-    let rail = app.state.dialogs.text_history.is_open() && ctx.memory(|m| m.has_focus(focus_id()));
-    let scrub = app.state.dialogs.history_scrubber.is_open()
-        && ctx.memory(|m| m.has_focus(scrubber::focus_id()));
-    if !rail && !scrub {
+}
+
+pub(crate) fn handle_text_history_navigation(ctx: &egui::Context, app: &mut ScratchpadApp) {
+    let Some(rail) = key_owner(ctx, app) else {
         return;
-    }
+    };
     if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         if rail {
             close(ctx, app);
@@ -131,11 +138,9 @@ pub(crate) fn handle_text_history_navigation(ctx: &egui::Context, app: &mut Scra
         return;
     }
     // History follows its chosen file; the scrubber always follows the active one.
-    let selected = if rail {
-        history_ui(ctx).and_then(|s| s.selected)
-    } else {
-        None
-    };
+    let selected = rail
+        .then(|| history_ui(ctx).and_then(|s| s.selected))
+        .flatten();
     let Some(id) = selected.or_else(|| active_buffer(app)) else {
         return;
     };
