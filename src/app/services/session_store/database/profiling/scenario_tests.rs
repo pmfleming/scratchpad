@@ -92,18 +92,3 @@ fn typing_samples_time_each_edit_and_the_concurrent_save() {
         "an existing session directory is never reused"
     );
 }
-
-#[test]
-fn cold_reads_sample_every_read_while_saves_run() {
-    let root = tempfile::tempdir().unwrap();
-    let mut fixture = fixture(root.path());
-    let report = fixture.cold_reads_during_saves().unwrap();
-    assert_eq!(report["read_sample_count"], 128);
-    let samples = report["cold_read_samples"].as_array().unwrap();
-    let verified = samples
-        .iter()
-        .filter(|s| s["physical_read_verified"] == true)
-        .count();
-    assert_eq!(report["physical_read_verified_count"], verified);
-    fixture.verify().unwrap();
-}

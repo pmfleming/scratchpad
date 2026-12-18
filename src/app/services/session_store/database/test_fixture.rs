@@ -130,23 +130,9 @@ pub(super) fn closing(closed: &[&WorkspaceTab]) -> SessionPersistRequest {
     request
 }
 /// Closes `db` and opens the database in `root` again, as a restart does.
-/// A process that another test spawns at that moment holds a copy of the
-/// lock file's descriptor until it executes, so a refused lock is retried
-/// for a while; any other error, or a lock still held then, fails.
 pub(super) async fn reopen(db: Database, root: &tempfile::TempDir) -> Database {
     drop(db);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    loop {
-        match Database::open(root.path()).await {
-            Err(error)
-                if error.to_string().contains("would block")
-                    && std::time::Instant::now() < deadline =>
-            {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            opened => return opened.unwrap(),
-        }
-    }
+    Database::open(root.path()).await.unwrap()
 }
 /// The rows of `from`: a table, with a `WHERE` clause or not.
 pub(super) async fn count(db: &Database, from: &str) -> i64 {
