@@ -6,14 +6,14 @@ use super::{
 use crate::app::domain::{CharCursor, CursorRange};
 
 impl PieceHistoryEntry {
-    pub fn is_undone(&self) -> bool {
+    pub(crate) fn is_undone(&self) -> bool {
         self.flags.undone
     }
 }
 
 impl PersistedHistoryEdit {
     #[must_use]
-    pub fn has_all_payloads(&self) -> bool {
+    pub(crate) fn has_all_payloads(&self) -> bool {
         match self {
             Self::Inserted {
                 inserted_payload, ..
@@ -31,7 +31,10 @@ impl PersistedHistoryEdit {
 
     /// Reconstruct a piece-tree edit. `append_text` is the caller's
     /// span-allocator (typically `tree.append_history_text(text, source)`).
-    pub fn into_piece(self, mut append_text: impl FnMut(&str) -> ByteSpan) -> PieceHistoryEdit {
+    pub(crate) fn into_piece(
+        self,
+        mut append_text: impl FnMut(&str) -> ByteSpan,
+    ) -> PieceHistoryEdit {
         let span_or_empty = |payload: Option<String>, append: &mut dyn FnMut(&str) -> ByteSpan| {
             payload.as_deref().map_or_else(empty_byte_span, append)
         };
@@ -75,7 +78,7 @@ impl PersistedHistoryEdit {
 impl PersistedHistoryEntry {
     /// Validate the complete reversible payload before importing any spans.
     #[must_use]
-    pub fn payloads_valid(&self) -> bool {
+    pub(crate) fn payloads_valid(&self) -> bool {
         let mut parts = Vec::new();
         for edit in &self.edits {
             let pairs = match edit {
@@ -113,7 +116,7 @@ impl PersistedHistoryEntry {
         self.flags.replayable && fingerprint_parts(parts) == self.fingerprint
     }
 
-    pub fn has_all_payloads(&self) -> bool {
+    pub(crate) fn has_all_payloads(&self) -> bool {
         self.edits
             .iter()
             .all(PersistedHistoryEdit::has_all_payloads)

@@ -4,7 +4,7 @@ use crate::app::domain::{BufferId, EditorViewState, PaneNode, ViewId, tab_suppor
 use std::collections::{HashMap, HashSet};
 
 impl WorkspaceTab {
-    pub fn promote_view_to_new_tab(&mut self, view_id: ViewId) -> Option<WorkspaceTab> {
+    pub(crate) fn promote_view_to_new_tab(&mut self, view_id: ViewId) -> Option<WorkspaceTab> {
         if !summary::can_promote_view(self, view_id) {
             return None;
         }
@@ -29,7 +29,7 @@ impl WorkspaceTab {
     }
 
     #[must_use]
-    pub fn into_tabs_per_file(self) -> Vec<WorkspaceTab> {
+    pub(crate) fn into_tabs_per_file(self) -> Vec<WorkspaceTab> {
         let WorkspaceTab {
             buffers, layout, ..
         } = self;

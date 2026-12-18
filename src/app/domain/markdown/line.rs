@@ -2,7 +2,7 @@
 
 /// The character a code fence is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum FenceChar {
+pub(crate) enum FenceChar {
     Backtick,
     Tilde,
 }
@@ -10,7 +10,7 @@ pub enum FenceChar {
 impl FenceChar {
     #[cfg(test)]
     #[must_use]
-    pub const fn as_char(self) -> char {
+    pub(crate) const fn as_char(self) -> char {
         match self {
             Self::Backtick => '`',
             Self::Tilde => '~',
@@ -34,19 +34,19 @@ impl FenceChar {
 /// but spaces or tabs follows the run (`can_close`). A backtick line whose
 /// info string contains a backtick is not a fence line at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FenceMarker {
-    pub marker: FenceChar,
+pub(crate) struct FenceMarker {
+    pub(crate) marker: FenceChar,
     /// Length of the run of fence characters.
-    pub length: usize,
+    pub(crate) length: usize,
     /// Nothing but spaces or tabs follows the run.
-    pub can_close: bool,
+    pub(crate) can_close: bool,
 }
 
 impl FenceMarker {
     /// True when this line closes a fence opened with `marker` and a run of
     /// `open_length` characters.
     #[must_use]
-    pub fn closes(&self, marker: FenceChar, open_length: usize) -> bool {
+    pub(crate) fn closes(&self, marker: FenceChar, open_length: usize) -> bool {
         self.can_close && self.marker == marker && self.length >= open_length
     }
 }
@@ -55,7 +55,7 @@ impl FenceMarker {
 /// of indentation, one to six `#`, then a space, a tab or the end of the line.
 /// A trailing line ending (`\n`, `\r\n`) is ignored.
 #[must_use]
-pub fn heading_level(line: &str) -> Option<u8> {
+pub(crate) fn heading_level(line: &str) -> Option<u8> {
     let bytes = super::line_content(line).as_bytes();
     let indent = bytes.iter().take_while(|byte| **byte == b' ').count();
     if indent > 3 {
@@ -79,7 +79,7 @@ pub fn heading_level(line: &str) -> Option<u8> {
 /// [`FenceMarker`]. A trailing line ending is ignored.
 #[cfg(test)]
 #[must_use]
-pub fn fence_marker(line: &str) -> Option<FenceMarker> {
+pub(crate) fn fence_marker(line: &str) -> Option<FenceMarker> {
     line_class(line).top_level_fence()
 }
 

@@ -53,7 +53,7 @@ pub struct PieceTreeSlice<'a> {
 }
 
 impl PieceTreeLite {
-    pub fn pin_lines(&self, lines: Range<usize>) -> io::Result<super::TextPin> {
+    pub(crate) fn pin_lines(&self, lines: Range<usize>) -> io::Result<super::TextPin> {
         if self.len_chars() == 0 {
             return Ok(super::TextPin::default());
         }
@@ -75,7 +75,7 @@ impl PieceTreeLite {
         }
         Ok(pin)
     }
-    pub fn try_line_index_at_offset(&self, offset: usize) -> io::Result<usize> {
+    pub(crate) fn try_line_index_at_offset(&self, offset: usize) -> io::Result<usize> {
         let offset = offset.min(self.len_chars());
         let _pin = self.pin_range(offset..offset)?;
         Ok(self.line_index_at_offset(offset))
@@ -83,7 +83,7 @@ impl PieceTreeLite {
 
     /// [`Self::line_info`] with the text it reads pinned first: an error, not a
     /// panic, when that text is not in memory and cannot be read.
-    pub fn try_line_info(&self, line: usize) -> io::Result<super::PieceTreeLineInfo> {
+    pub(crate) fn try_line_info(&self, line: usize) -> io::Result<super::PieceTreeLineInfo> {
         let _pin = self.pin_lines(line..line)?;
         Ok(self.line_info(line))
     }
@@ -202,7 +202,7 @@ impl PieceTreeLite {
 
     /// The spans of `range`, from text already in memory only: `None` stands
     /// for a span that is not resident, which is neither read nor faulted.
-    pub fn resident_spans(
+    pub(crate) fn resident_spans(
         &self,
         range: Range<usize>,
     ) -> impl Iterator<Item = Option<PieceTreeSpan<'_>>> {
@@ -221,7 +221,7 @@ impl PieceTreeLite {
     /// The line holding `offset`, if the text that finding it needs is in
     /// memory; reads and faults nothing otherwise.
     #[must_use]
-    pub fn resident_line_index_at_offset(&self, offset: usize) -> Option<usize> {
+    pub(crate) fn resident_line_index_at_offset(&self, offset: usize) -> Option<usize> {
         let offset = offset.min(self.len_chars());
         let _pin = self
             .pin_range_with(offset..offset, |span| {
@@ -240,7 +240,7 @@ impl PieceTreeLite {
         }
         Ok(pin)
     }
-    pub fn pin_range(&self, range: Range<usize>) -> io::Result<super::TextPin> {
+    pub(crate) fn pin_range(&self, range: Range<usize>) -> io::Result<super::TextPin> {
         self.pin_range_with(range, |span| self.storage.pin_span(span, true))
     }
 
@@ -289,7 +289,7 @@ impl PieceTreeLite {
         }
     }
 
-    pub fn read_fault(&self) -> Option<String> {
+    pub(crate) fn read_fault(&self) -> Option<String> {
         self.storage.read_fault()
     }
     pub(crate) fn pin_history_spans(

@@ -41,14 +41,14 @@ pub(crate) struct PrepareTextRequest {
     cell_text: bool,
 }
 pub(crate) struct PreparedText {
-    pub changes_document: bool,
+    pub(crate) changes_document: bool,
     base: HistoryToken,
-    pub document: TextDocument,
-    pub format: TextFormatMetadata,
-    pub metadata: BufferTextMetadata,
-    pub selection: CursorRange,
-    pub origin_view: Option<u64>,
-    pub previous: CursorRange,
+    pub(crate) document: TextDocument,
+    pub(crate) format: TextFormatMetadata,
+    pub(crate) metadata: BufferTextMetadata,
+    pub(crate) selection: CursorRange,
+    pub(crate) origin_view: Option<u64>,
+    pub(crate) previous: CursorRange,
     changes: Vec<(Range<usize>, usize)>,
     event: super::TextHistoryEvent,
 }
@@ -326,7 +326,7 @@ impl BufferState {
         Ok(self)
     }
     #[must_use]
-    pub fn is_preparing_text(&self) -> bool {
+    pub(crate) fn is_preparing_text(&self) -> bool {
         self.preparation.is_some()
     }
     pub(crate) fn queue_text_preparation(

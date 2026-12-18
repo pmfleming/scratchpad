@@ -2,52 +2,52 @@
 //! Cached routes make adjacent undo/redo constant-time without scanning siblings.
 use std::collections::BTreeMap;
 
-pub type NodeId = u64;
-pub const ROOT: NodeId = 0;
+pub(crate) type NodeId = u64;
+pub(crate) const ROOT: NodeId = 0;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EditTree {
+pub(crate) struct EditTree {
     parents: BTreeMap<NodeId, (NodeId, usize)>,
     route: Vec<NodeId>,
     position: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Navigation {
-    pub undo: Vec<NodeId>,
-    pub redo: Vec<NodeId>,
+pub(crate) struct Navigation {
+    pub(crate) undo: Vec<NodeId>,
+    pub(crate) redo: Vec<NodeId>,
     route: Option<Vec<NodeId>>,
     position: usize,
 }
 
 impl EditTree {
     #[must_use]
-    pub fn now(&self) -> NodeId {
+    pub(crate) fn now(&self) -> NodeId {
         self.position.checked_sub(1).map_or(ROOT, |i| self.route[i])
     }
 
     #[must_use]
-    pub fn tip(&self) -> NodeId {
+    pub(crate) fn tip(&self) -> NodeId {
         self.route.last().copied().unwrap_or(ROOT)
     }
 
     #[must_use]
-    pub fn route(&self) -> &[NodeId] {
+    pub(crate) fn route(&self) -> &[NodeId] {
         &self.route
     }
 
     #[must_use]
-    pub fn position(&self) -> usize {
+    pub(crate) fn position(&self) -> usize {
         self.position
     }
 
     #[must_use]
-    pub fn parent(&self, id: NodeId) -> Option<NodeId> {
+    pub(crate) fn parent(&self, id: NodeId) -> Option<NodeId> {
         self.parents.get(&id).map(|&(parent, _)| parent)
     }
 
     #[must_use]
-    pub fn is_on_route(&self, id: NodeId) -> bool {
+    pub(crate) fn is_on_route(&self, id: NodeId) -> bool {
         id == ROOT
             || self
                 .parents
@@ -56,7 +56,7 @@ impl EditTree {
     }
 
     #[must_use]
-    pub fn is_applied(&self, id: NodeId) -> bool {
+    pub(crate) fn is_applied(&self, id: NodeId) -> bool {
         id == ROOT
             || self.parents.get(&id).is_some_and(|&(_, depth)| {
                 depth <= self.position && self.route.get(depth - 1) == Some(&id)
@@ -64,17 +64,17 @@ impl EditTree {
     }
 
     #[must_use]
-    pub fn redo_target(&self) -> Option<NodeId> {
+    pub(crate) fn redo_target(&self) -> Option<NodeId> {
         self.route.get(self.position).copied()
     }
 
     #[cfg(test)]
-    pub fn links(&self) -> impl Iterator<Item = (NodeId, NodeId)> + '_ {
+    pub(crate) fn links(&self) -> impl Iterator<Item = (NodeId, NodeId)> + '_ {
         self.parents.iter().map(|(&id, &(parent, _))| (id, parent))
     }
 
     /// IDs increase globally within this tree, including after branching.
-    pub fn append(&mut self, id: NodeId) -> bool {
+    pub(crate) fn append(&mut self, id: NodeId) -> bool {
         if id == ROOT
             || self
                 .parents
@@ -92,7 +92,7 @@ impl EditTree {
 
     /// Remove only the most recently allocated leaf when an open typing group
     /// cancels itself. Navigation seals groups, so shared ancestors never enter here.
-    pub fn cancel_open_leaf(&mut self, id: NodeId) -> bool {
+    pub(crate) fn cancel_open_leaf(&mut self, id: NodeId) -> bool {
         if self.now() != id
             || self.tip() != id
             || self.parents.last_key_value().map(|(&last, _)| last) != Some(id)
@@ -117,7 +117,7 @@ impl EditTree {
 
     /// Compute a transition before changing text or the current cursor.
     #[must_use]
-    pub fn navigation(&self, target: NodeId) -> Option<Navigation> {
+    pub(crate) fn navigation(&self, target: NodeId) -> Option<Navigation> {
         let depth = if target == ROOT {
             0
         } else {
@@ -169,7 +169,7 @@ impl EditTree {
         descendants.last().copied()
     }
 
-    pub fn commit(&mut self, navigation: Navigation) {
+    pub(crate) fn commit(&mut self, navigation: Navigation) {
         if let Some(route) = navigation.route {
             self.route = route;
         }
@@ -177,7 +177,7 @@ impl EditTree {
     }
 
     /// Restore only validated, parent-before-child links and a consistent cursor.
-    pub fn restore(
+    pub(crate) fn restore(
         links: impl IntoIterator<Item = (NodeId, NodeId)>,
         now: NodeId,
         tip: NodeId,

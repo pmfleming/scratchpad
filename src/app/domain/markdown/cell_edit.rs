@@ -18,7 +18,7 @@ use std::ops::Range;
 /// `\n`) becomes one space, and each pipe not already escaped within `text`
 /// is escaped. A typed pipe is therefore written `\|`.
 #[must_use]
-pub fn cell_text(text: &str) -> Cow<'_, str> {
+pub(crate) fn cell_text(text: &str) -> Cow<'_, str> {
     if !text
         .bytes()
         .any(|byte| matches!(byte, b'|' | b'\n' | b'\r'))
@@ -50,7 +50,7 @@ pub fn cell_text(text: &str) -> Cow<'_, str> {
 /// holds only one half of an escaped pipe: a backslash and the pipe after it
 /// go together.
 #[must_use]
-pub fn widen_over_escapes(line: &str, range: Range<usize>) -> Range<usize> {
+pub(crate) fn widen_over_escapes(line: &str, range: Range<usize>) -> Range<usize> {
     if range.is_empty() {
         return range;
     }
@@ -75,7 +75,7 @@ pub fn widen_over_escapes(line: &str, range: Range<usize>) -> Range<usize> {
 /// those after the edit moved by its length. `range` must lie inside cell
 /// `column` (between its pipes) and `text` must not hold a line break.
 #[must_use]
-pub fn keeps_cells(row: &GridRow, column: usize, range: Range<usize>, text: &str) -> bool {
+pub(crate) fn keeps_cells(row: &GridRow, column: usize, range: Range<usize>, text: &str) -> bool {
     let Some(cell) = row.cells().get(column) else {
         return false;
     };
@@ -133,7 +133,7 @@ pub fn keeps_cells(row: &GridRow, column: usize, range: Range<usize>, text: &str
 /// line break and no unescaped pipe, so the only boundary it can move is the
 /// pipe right after `range`: it must stay escaped, or unescaped, as it was.
 #[must_use]
-pub fn keeps_cells_by_ends(
+pub(crate) fn keeps_cells_by_ends(
     row: &GridRow,
     column: usize,
     range: Range<usize>,
@@ -159,7 +159,7 @@ pub fn keeps_cells_by_ends(
 /// empty range one char in (after one padding space), or at its start when
 /// it is empty.
 #[must_use]
-pub fn cell_content(row: &GridRow, column: usize) -> Option<Range<usize>> {
+pub(crate) fn cell_content(row: &GridRow, column: usize) -> Option<Range<usize>> {
     let cell = row.cells().get(column)?;
     let text = row.cell_text(column)?;
     let blank = |ch: char| ch == ' ' || ch == '\t';
@@ -177,7 +177,7 @@ pub fn cell_content(row: &GridRow, column: usize) -> Option<Range<usize>> {
 /// A new body row of `columns` empty cells, each two spaces wide, so the
 /// caret can sit between its padding spaces.
 #[must_use]
-pub fn empty_row(columns: usize) -> String {
+pub(crate) fn empty_row(columns: usize) -> String {
     let mut row = String::with_capacity(empty_row_len(columns));
     row.push('|');
     for _ in 0..columns {
@@ -188,13 +188,13 @@ pub fn empty_row(columns: usize) -> String {
 
 /// Bytes (and chars) of [`empty_row`]`(columns)`.
 #[must_use]
-pub fn empty_row_len(columns: usize) -> usize {
+pub(crate) fn empty_row_len(columns: usize) -> usize {
     1 + columns * 3
 }
 
 /// The line-local char where an empty cell of [`empty_row`] puts the caret.
 #[must_use]
-pub fn empty_row_caret(column: usize) -> usize {
+pub(crate) fn empty_row_caret(column: usize) -> usize {
     2 + column * 3
 }
 

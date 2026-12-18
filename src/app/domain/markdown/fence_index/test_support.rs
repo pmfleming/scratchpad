@@ -5,7 +5,7 @@ use super::{FenceEntry, FenceIndex, FenceIndexStatus, FenceMachine, FenceState, 
 impl FenceIndex {
     /// Fence state of `line`; a binary search over the fence lines.
     #[must_use]
-    pub fn state_at(&self, line: usize) -> FenceState {
+    pub(crate) fn state_at(&self, line: usize) -> FenceState {
         if line >= self.frontier {
             return FenceState::Unknown;
         }
@@ -19,25 +19,25 @@ impl FenceIndex {
     }
 
     /// The fence lines above the frontier, in line order.
-    pub fn entries(&self) -> impl Iterator<Item = FenceEntry> + '_ {
+    pub(crate) fn entries(&self) -> impl Iterator<Item = FenceEntry> + '_ {
         self.entries.iter()
     }
 
     /// Entries it has room for, which it charges for.
     #[must_use]
-    pub fn entry_capacity(&self) -> usize {
+    pub(crate) fn entry_capacity(&self) -> usize {
         self.entries.capacity()
     }
 
     /// Changes whenever any answer of [`Self::state_at`] may have changed:
     /// edits, scan progress, resets. Unique across all indexes.
     #[must_use]
-    pub fn generation(&self) -> u64 {
+    pub(crate) fn generation(&self) -> u64 {
         self.generation
     }
 
     /// Forgets everything: every line unknown, any scan cancelled.
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.cancel_scan();
         self.entries.clear();
         self.charge();

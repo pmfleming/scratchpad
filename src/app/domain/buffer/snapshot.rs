@@ -71,12 +71,12 @@ impl DocumentSnapshot {
     }
 
     #[must_use]
-    pub fn revision(&self) -> u64 {
+    pub(crate) fn revision(&self) -> u64 {
         self.revision
     }
 
     #[must_use]
-    pub fn piece_tree(&self) -> &PieceTreeLite {
+    pub(crate) fn piece_tree(&self) -> &PieceTreeLite {
         self.piece_tree.as_ref()
     }
 
@@ -104,36 +104,36 @@ impl DocumentSnapshot {
     }
 
     #[must_use]
-    pub fn line_info(&self, line_index: usize) -> PieceTreeLineInfo {
+    pub(crate) fn line_info(&self, line_index: usize) -> PieceTreeLineInfo {
         self.piece_tree.line_info(line_index)
     }
 
     #[must_use]
-    pub fn line_index_at_offset(&self, offset_chars: usize) -> usize {
+    pub(crate) fn line_index_at_offset(&self, offset_chars: usize) -> usize {
         self.piece_tree.line_index_at_offset(offset_chars)
     }
 
     #[must_use]
-    pub fn normalize_char_range(&self, range_chars: Range<usize>) -> Range<usize> {
+    pub(crate) fn normalize_char_range(&self, range_chars: Range<usize>) -> Range<usize> {
         self.piece_tree.normalize_char_range(range_chars)
     }
 
     #[must_use]
-    pub fn flatten_text(&self) -> String {
+    pub(crate) fn flatten_text(&self) -> String {
         let text = self.piece_tree.extract_text();
         capacity_metrics::record_full_text_flatten(text.len());
         text
     }
 
     #[must_use]
-    pub fn flatten_range(&self, range_chars: Range<usize>) -> String {
+    pub(crate) fn flatten_range(&self, range_chars: Range<usize>) -> String {
         let text = self.piece_tree.extract_range(range_chars);
         capacity_metrics::record_range_flatten(text.len());
         text
     }
 
     #[must_use]
-    pub fn extract_text(&self) -> String {
+    pub(crate) fn extract_text(&self) -> String {
         self.flatten_text()
     }
 
@@ -180,7 +180,7 @@ impl DocumentSnapshot {
 
     /// A bounded search window on the background reader, without changing the
     /// viewport cache. The returned shared/owned text is its own read pin.
-    pub fn try_search_text(
+    pub(crate) fn try_search_text(
         &self,
         range: Option<Range<usize>>,
     ) -> std::io::Result<(super::piece_tree::PieceTreeText<'_>, usize)> {

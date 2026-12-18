@@ -34,23 +34,24 @@ pub(crate) use self::{
     table::ColumnAlignment,
     table_locator::MAX_TABLE_COLUMNS,
 };
-pub use cell_edit::{
+pub(crate) use cell_edit::{
     cell_content, cell_text, empty_row, empty_row_caret, keeps_cells, keeps_cells_by_ends,
     widen_over_escapes,
 };
-pub use document_fences::DocumentFences;
-pub use fence_edit::{EditedSpan, FenceEdit};
-pub use fence_index::{FenceEntry, FenceIndex, FenceIndexStatus, FenceLayoutKey, FenceState};
-pub(crate) use fence_line::FenceLineScanner;
-pub use fence_line::LineClass;
-pub(crate) use fence_scan::BATCH_MAX_ENTRIES;
-pub use fence_scan::{
-    FENCE_SCAN_STEP_BYTES, FenceScanBatch, FenceScanJob, FenceScanStats, FenceScanStatus,
+pub(crate) use document_fences::DocumentFences;
+pub(crate) use fence_edit::{EditedSpan, FenceEdit};
+pub(crate) use fence_index::{
+    FenceEntry, FenceIndex, FenceIndexStatus, FenceLayoutKey, FenceState,
 };
-pub use line::{FenceChar, FenceMarker, heading_level};
-pub use table::{TableCell, table_delimiter, table_row};
+pub(crate) use fence_line::{FenceLineScanner, LineClass};
+pub(crate) use fence_scan::{
+    BATCH_MAX_ENTRIES, FENCE_SCAN_STEP_BYTES, FenceScanBatch, FenceScanJob, FenceScanStats,
+    FenceScanStatus,
+};
+pub(crate) use line::{FenceChar, FenceMarker, heading_level};
+pub(crate) use table::{TableCell, table_delimiter, table_row};
 pub use table_commands::{CellIndex, CommandTarget, TableCommand, TableCommandSet};
-pub use table_locator::{
+pub(crate) use table_locator::{
     GridRow, GridTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_ROWS, SliceLines,
 };
 

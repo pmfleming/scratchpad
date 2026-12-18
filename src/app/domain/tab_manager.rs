@@ -13,7 +13,7 @@ pub(crate) enum DisplayTabSlot {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PendingAction {
+pub(crate) enum PendingAction {
     CloseTab(usize),
     CloseView { tab_index: usize, view_id: ViewId },
     SaveConflict { tab_index: usize, view_id: ViewId },
@@ -22,8 +22,8 @@ pub enum PendingAction {
 #[derive(Clone)]
 pub struct TabManager {
     pub tabs: Vec<WorkspaceTab>,
-    pub active_tab_index: usize,
-    pub pending_action: Option<PendingAction>,
+    pub(crate) active_tab_index: usize,
+    pub(crate) pending_action: Option<PendingAction>,
     pub(crate) session_dirty: bool,
     pub(crate) pending_scroll_to_active: bool,
     pub(crate) path_index_generation: u64,
@@ -68,11 +68,11 @@ impl TabManager {
     }
 
     #[must_use]
-    pub fn active_tab(&self) -> Option<&WorkspaceTab> {
+    pub(crate) fn active_tab(&self) -> Option<&WorkspaceTab> {
         self.tabs.get(self.active_tab_index)
     }
 
-    pub fn active_tab_mut(&mut self) -> Option<&mut WorkspaceTab> {
+    pub(crate) fn active_tab_mut(&mut self) -> Option<&mut WorkspaceTab> {
         self.tabs.get_mut(self.active_tab_index)
     }
 
@@ -84,7 +84,7 @@ impl TabManager {
         self.active_tab_index = index;
     }
 
-    pub fn mark_session_dirty(&mut self) {
+    pub(crate) fn mark_session_dirty(&mut self) {
         self.session_dirty = true;
     }
 
@@ -92,7 +92,7 @@ impl TabManager {
         self.session_dirty = false;
     }
 
-    pub fn evict_inactive_tab_state(&mut self) {
+    pub(crate) fn evict_inactive_tab_state(&mut self) {
         // Restores, imports, transfers and buffer/path changes rebuild this index.
         // Only the active tab acquires render state between these events.
         let key = (self.path_index_generation, self.active_tab_index);
@@ -109,7 +109,7 @@ impl TabManager {
     }
 
     #[cfg(test)]
-    pub fn append_tab(&mut self, tab: WorkspaceTab) {
+    pub(crate) fn append_tab(&mut self, tab: WorkspaceTab) {
         self.tabs.push(tab);
         self.active_tab_index = self.tabs.len() - 1;
         self.index_tab_buffers(self.active_tab_index);
@@ -125,7 +125,7 @@ impl TabManager {
         self.tabs.len() > previous_len
     }
 
-    pub fn insert_tab(&mut self, index: usize, tab: WorkspaceTab) {
+    pub(crate) fn insert_tab(&mut self, index: usize, tab: WorkspaceTab) {
         let index = index.min(self.tabs.len());
         self.tabs.insert(index, tab);
         self.active_tab_index = index;
@@ -138,11 +138,11 @@ impl TabManager {
     }
 
     #[cfg(test)]
-    pub fn create_untitled_tab(&mut self) {
+    pub(crate) fn create_untitled_tab(&mut self) {
         self.append_tab(WorkspaceTab::untitled());
     }
 
-    pub fn close_tab_internal(&mut self, index: usize) {
+    pub(crate) fn close_tab_internal(&mut self, index: usize) {
         let removed = self.tabs.remove(index);
         self.remove_tab_buffers(&removed);
         self.cold_session_tabs.remove(&index);
@@ -228,7 +228,7 @@ impl TabManager {
     }
 
     #[must_use]
-    pub fn find_tab_by_path(&self, candidate: &std::path::Path) -> Option<(usize, ViewId)> {
+    pub(crate) fn find_tab_by_path(&self, candidate: &std::path::Path) -> Option<(usize, ViewId)> {
         let key = CanonicalPathKey::from_path(candidate);
         self.find_tab_by_path_key(&key)
     }
@@ -300,7 +300,7 @@ impl TabManager {
         index < self.tabs.len()
     }
 
-    pub fn rebuild_buffer_tab_index(&mut self) {
+    pub(crate) fn rebuild_buffer_tab_index(&mut self) {
         self.path_index_generation = next_path_index_generation();
         self.buffer_tab_index.clear();
         self.path_tab_index.clear();
@@ -374,7 +374,7 @@ impl TabManager {
     }
 
     #[must_use]
-    pub fn tab_index_for_buffer(&self, buffer_id: BufferId) -> Option<usize> {
+    pub(crate) fn tab_index_for_buffer(&self, buffer_id: BufferId) -> Option<usize> {
         self.buffer_tab_index.get(&buffer_id).copied()
     }
 

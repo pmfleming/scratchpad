@@ -8,13 +8,13 @@ use crate::app::services::chunk_store::{Chunk, ChunkStoreHandle, Utf8Chunks};
 
 #[derive(Clone)]
 pub(crate) struct StorageBlock {
-    pub buffer: PieceBuffer,
-    pub start: usize,
-    pub chunk: Arc<Chunk>,
+    pub(crate) buffer: PieceBuffer,
+    pub(crate) start: usize,
+    pub(crate) chunk: Arc<Chunk>,
 }
 pub(crate) struct StorageCapture {
-    pub blocks: Vec<StorageBlock>,
-    pub tail: Option<(usize, Arc<String>)>,
+    pub(crate) blocks: Vec<StorageBlock>,
+    pub(crate) tail: Option<(usize, Arc<String>)>,
 }
 impl PieceTreeStorage {
     pub(crate) fn copy_to_store(

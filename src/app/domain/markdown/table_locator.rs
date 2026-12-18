@@ -33,7 +33,7 @@ mod coverage;
 mod grid;
 mod read;
 
-pub use grid::{
+pub(crate) use grid::{
     GridRow, GridTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
 };
 
@@ -51,15 +51,15 @@ use std::sync::Arc;
 
 /// The visible slice a lookup is about: whole lines of the document.
 #[derive(Clone, Copy, Debug)]
-pub struct SliceLines<'a> {
+pub(crate) struct SliceLines<'a> {
     /// The lines, `\n`-separated, the last without its line break.
-    pub text: &'a str,
+    pub(crate) text: &'a str,
     /// Document line of the first line of `text`.
-    pub first_line: usize,
+    pub(crate) first_line: usize,
 }
 
 #[derive(Default)]
-pub struct TableLocator {
+pub(crate) struct TableLocator {
     coverage: LineCoverage,
     tables: CachedTables,
     charged_bytes: usize,
@@ -90,7 +90,7 @@ impl SliceText<'_> {
 
 impl TableLocator {
     #[must_use]
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
@@ -99,7 +99,7 @@ impl TableLocator {
     /// leaves that table plain source. A slice that runs past the document's
     /// last line cannot be the document's text (it was cut with a stale line
     /// count): it finds nothing and changes nothing.
-    pub fn grid_tables(
+    pub(crate) fn grid_tables(
         &mut self,
         tree: &PieceTreeLite,
         fences: &FenceIndex,
@@ -134,7 +134,7 @@ impl TableLocator {
     /// The grid table holding document line `line`, if any: what input asks
     /// before it applies table rules. Reads the line (and its block, when it
     /// is not cached) as a one-line slice.
-    pub fn table_at_line(
+    pub(crate) fn table_at_line(
         &mut self,
         tree: &PieceTreeLite,
         fences: &FenceIndex,
@@ -159,7 +159,7 @@ impl TableLocator {
     }
 
     /// Follows one edit of the document (see the module documentation).
-    pub fn apply_edit(&mut self, edit: &FenceEdit) {
+    pub(crate) fn apply_edit(&mut self, edit: &FenceEdit) {
         match *edit {
             FenceEdit::Lines {
                 first_line,
@@ -179,7 +179,7 @@ impl TableLocator {
 
     /// Forgets every result, as if no lookup had been made (first-display
     /// measurement).
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.tables.clear();
         self.coverage.clear();
         self.charge();
@@ -187,14 +187,14 @@ impl TableLocator {
 
     /// The grid tables it holds.
     #[must_use]
-    pub fn cached_tables(&self) -> usize {
+    pub(crate) fn cached_tables(&self) -> usize {
         self.tables.len()
     }
 
     /// Bytes this locator charges to the memory budget.
     #[cfg(test)]
     #[must_use]
-    pub fn charged_bytes(&self) -> usize {
+    pub(crate) fn charged_bytes(&self) -> usize {
         self.charged_bytes
     }
 

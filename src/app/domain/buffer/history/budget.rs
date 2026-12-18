@@ -44,7 +44,7 @@ fn cached_default(
 
 impl TextHistoryBudget {
     #[must_use]
-    pub fn derive_from_available_memory() -> Self {
+    pub(crate) fn derive_from_available_memory() -> Self {
         let available = available_memory_bytes().unwrap_or(2 * 1024 * MIB);
         let aggregate = clamp_u64(available / 50, 16 * MIB, 512 * MIB);
         let per_file = clamp_u64(aggregate / 8, 4 * MIB, 64 * MIB);
@@ -56,7 +56,7 @@ impl TextHistoryBudget {
     }
 
     #[must_use]
-    pub fn sanitized(mut self) -> Self {
+    pub(crate) fn sanitized(mut self) -> Self {
         self.per_file_byte_budget = self.per_file_byte_budget.clamp(MIB, 1024 * MIB);
         self.aggregate_byte_budget = self.aggregate_byte_budget.clamp(4 * MIB, 4096 * MIB);
         self

@@ -9,32 +9,32 @@ use std::ops::Range;
 /// including any padding spaces and escaped pipes. Ranges are into the line
 /// passed to the classifier, in bytes and in chars (the editor's offsets).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TableCell {
-    pub bytes: Range<usize>,
-    pub chars: Range<usize>,
+pub(crate) struct TableCell {
+    pub(crate) bytes: Range<usize>,
+    pub(crate) chars: Range<usize>,
 }
 
 /// A line containing at least one unescaped pipe.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TableRow {
-    pub cells: Vec<TableCell>,
+pub(crate) struct TableRow {
+    pub(crate) cells: Vec<TableCell>,
     /// The first non-blank character is a pipe.
-    pub leading_pipe: bool,
+    pub(crate) leading_pipe: bool,
     /// The last non-blank character is a pipe (not the same one as the
     /// leading pipe).
-    pub trailing_pipe: bool,
+    pub(crate) trailing_pipe: bool,
 }
 
 impl TableRow {
     /// Both outer pipes are present, as strict table eligibility requires.
     #[must_use]
-    pub fn has_outer_pipes(&self) -> bool {
+    pub(crate) fn has_outer_pipes(&self) -> bool {
         self.leading_pipe && self.trailing_pipe
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ColumnAlignment {
+pub(crate) enum ColumnAlignment {
     /// `---`
     Default,
     /// `:--`
@@ -48,9 +48,9 @@ pub enum ColumnAlignment {
 /// A row whose every cell is a run of hyphens with optional alignment colons
 /// and surrounding blanks.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TableDelimiter {
-    pub row: TableRow,
-    pub alignments: Vec<ColumnAlignment>,
+pub(crate) struct TableDelimiter {
+    pub(crate) row: TableRow,
+    pub(crate) alignments: Vec<ColumnAlignment>,
 }
 
 /// The cells of `line`, if it contains at least one unescaped pipe and is not
@@ -60,7 +60,7 @@ pub struct TableDelimiter {
 /// in cmark-gfm; code spans do not protect pipes. A trailing line ending is
 /// ignored.
 #[must_use]
-pub fn table_row(line: &str) -> Option<TableRow> {
+pub(crate) fn table_row(line: &str) -> Option<TableRow> {
     let content = super::line_content(line);
     let bytes = content.as_bytes();
     let start = bytes
@@ -95,7 +95,7 @@ pub fn table_row(line: &str) -> Option<TableRow> {
 /// The delimiter row in `line`, if it is one: every cell, trimmed of spaces
 /// and tabs, is `:?-+:?`.
 #[must_use]
-pub fn table_delimiter(line: &str) -> Option<TableDelimiter> {
+pub(crate) fn table_delimiter(line: &str) -> Option<TableDelimiter> {
     let row = table_row(line)?;
     let content = super::line_content(line);
     let alignments = row

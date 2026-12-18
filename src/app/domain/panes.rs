@@ -11,7 +11,7 @@ pub enum SplitAxis {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum PaneBranch {
+pub(crate) enum PaneBranch {
     First,
     Second,
 }
@@ -24,7 +24,7 @@ pub enum TileDirection {
     Down,
 }
 
-pub type SplitPath = Vec<PaneBranch>;
+pub(crate) type SplitPath = Vec<PaneBranch>;
 
 #[derive(Clone, PartialEq)]
 pub enum PaneNode {
@@ -46,14 +46,14 @@ impl PaneNode {
     }
 
     #[must_use]
-    pub fn leaf_count(&self) -> usize {
+    pub(crate) fn leaf_count(&self) -> usize {
         match self {
             Self::Leaf { .. } => 1,
             Self::Split { first, second, .. } => first.leaf_count() + second.leaf_count(),
         }
     }
 
-    pub fn remove_view(&mut self, target: ViewId) -> bool {
+    pub(crate) fn remove_view(&mut self, target: ViewId) -> bool {
         if let Some(replacement) = self.replacement_after_removing_leaf(target) {
             *self = replacement;
             return true;
@@ -67,7 +67,7 @@ impl PaneNode {
         }
     }
 
-    pub fn retain_views(&mut self, valid_view_ids: &HashSet<ViewId>) -> bool {
+    pub(crate) fn retain_views(&mut self, valid_view_ids: &HashSet<ViewId>) -> bool {
         match self {
             Self::Leaf { view_id } => valid_view_ids.contains(view_id),
             Self::Split { first, second, .. } => {
@@ -90,7 +90,7 @@ impl PaneNode {
         }
     }
 
-    pub fn collect_view_ids(&self, output: &mut HashSet<ViewId>) {
+    pub(crate) fn collect_view_ids(&self, output: &mut HashSet<ViewId>) {
         match self {
             Self::Leaf { view_id } => {
                 output.insert(*view_id);
@@ -102,7 +102,7 @@ impl PaneNode {
         }
     }
 
-    pub fn collect_view_ids_in_order(&self, output: &mut Vec<ViewId>) {
+    pub(crate) fn collect_view_ids_in_order(&self, output: &mut Vec<ViewId>) {
         match self {
             Self::Leaf { view_id } => output.push(*view_id),
             Self::Split { first, second, .. } => {
@@ -123,7 +123,7 @@ impl PaneNode {
     }
 
     #[must_use]
-    pub fn first_view_id(&self) -> ViewId {
+    pub(crate) fn first_view_id(&self) -> ViewId {
         match self {
             Self::Leaf { view_id } => *view_id,
             Self::Split { first, .. } => first.first_view_id(),
@@ -131,7 +131,7 @@ impl PaneNode {
     }
 
     #[must_use]
-    pub fn shallowest_leaf(&self) -> (ViewId, usize) {
+    pub(crate) fn shallowest_leaf(&self) -> (ViewId, usize) {
         self.shallowest_leaf_at_depth(0)
     }
 

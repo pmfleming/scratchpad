@@ -4,17 +4,17 @@ use crate::app::capacity_metrics;
 use std::ops::Range;
 
 /// Most rows a grid table may have, header and delimiter rows included.
-pub const MAX_TABLE_ROWS: usize = 100;
+pub(crate) const MAX_TABLE_ROWS: usize = 100;
 /// Most columns a grid table may have.
-pub const MAX_TABLE_COLUMNS: usize = 8;
+pub(crate) const MAX_TABLE_COLUMNS: usize = 8;
 /// Most cells (rows × columns) a grid table may have.
-pub const MAX_TABLE_CELLS: usize = 320;
+pub(crate) const MAX_TABLE_CELLS: usize = 320;
 /// Most bytes of text a grid table may have, line breaks included.
-pub const MAX_TABLE_BYTES: usize = 8 * 1024;
+pub(crate) const MAX_TABLE_BYTES: usize = 8 * 1024;
 
 /// One row of a grid table: its line's text and cells.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GridRow {
+pub(crate) struct GridRow {
     /// The line without its line ending (`\n`, or `\r\n`).
     text: String,
     /// The line ends with `\r` before its `\n`.
@@ -29,7 +29,7 @@ impl GridRow {
     /// The row in `line` (without its `\n`), if it is a strict row: a pipe
     /// first and last, with nothing around them, and at least one cell.
     #[must_use]
-    pub fn parse(line: &str) -> Option<Self> {
+    pub(crate) fn parse(line: &str) -> Option<Self> {
         let (text, crlf) = match line.strip_suffix('\r') {
             Some(text) => (text, true),
             None => (line, false),
@@ -46,38 +46,38 @@ impl GridRow {
     }
 
     #[must_use]
-    pub fn text(&self) -> &str {
+    pub(crate) fn text(&self) -> &str {
         &self.text
     }
 
     #[must_use]
-    pub fn cells(&self) -> &[TableCell] {
+    pub(crate) fn cells(&self) -> &[TableCell] {
         &self.cells
     }
 
     /// The text of cell `column`, as written (padding included).
     #[must_use]
-    pub fn cell_text(&self, column: usize) -> Option<&str> {
+    pub(crate) fn cell_text(&self, column: usize) -> Option<&str> {
         let cell = self.cells.get(column)?;
         self.text.get(cell.bytes.clone())
     }
 
     /// Chars of the line without its line ending.
     #[must_use]
-    pub fn char_len(&self) -> usize {
+    pub(crate) fn char_len(&self) -> usize {
         self.cells.last().map_or(0, |cell| cell.chars.end + 1)
     }
 
     /// The line ends with `\r\n`.
     #[must_use]
-    pub fn crlf(&self) -> bool {
+    pub(crate) fn crlf(&self) -> bool {
         self.crlf
     }
 
     /// The cell holding line-local char `column`: a position from just after
     /// a cell's opening pipe to just before its closing pipe (both included).
     #[must_use]
-    pub fn cell_at_char(&self, column: usize) -> Option<usize> {
+    pub(crate) fn cell_at_char(&self, column: usize) -> Option<usize> {
         self.cells
             .iter()
             .position(|cell| cell.chars.start <= column && column <= cell.chars.end)
@@ -103,7 +103,7 @@ impl GridRow {
 /// first line is a header row, second a delimiter row, and every line a
 /// strict row with the same number of cells, within the caps.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GridTable {
+pub(crate) struct GridTable {
     first_line: usize,
     rows: Vec<GridRow>,
     columns: usize,
@@ -176,36 +176,36 @@ impl GridTable {
 
     /// Document line of the header row.
     #[must_use]
-    pub fn first_line(&self) -> usize {
+    pub(crate) fn first_line(&self) -> usize {
         self.first_line
     }
 
     /// Document lines of the table.
     #[must_use]
-    pub fn lines(&self) -> Range<usize> {
+    pub(crate) fn lines(&self) -> Range<usize> {
         self.first_line..self.first_line + self.rows.len()
     }
 
     /// The rows: header, delimiter, then body rows.
     #[must_use]
-    pub fn rows(&self) -> &[GridRow] {
+    pub(crate) fn rows(&self) -> &[GridRow] {
         &self.rows
     }
 
     /// The row at document line `line`.
     #[must_use]
-    pub fn row_at_line(&self, line: usize) -> Option<&GridRow> {
+    pub(crate) fn row_at_line(&self, line: usize) -> Option<&GridRow> {
         self.rows.get(line.checked_sub(self.first_line)?)
     }
 
     #[must_use]
-    pub fn columns(&self) -> usize {
+    pub(crate) fn columns(&self) -> usize {
         self.columns
     }
 
     /// Bytes of the table's text, line breaks included.
     #[must_use]
-    pub fn bytes(&self) -> usize {
+    pub(crate) fn bytes(&self) -> usize {
         self.bytes
     }
 

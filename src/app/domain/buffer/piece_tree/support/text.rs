@@ -2,10 +2,10 @@ use super::super::{PREVIEW_MAX_CHARS, PieceTreeMetrics};
 use memchr::memchr_iter;
 
 pub(in crate::app::domain::buffer::piece_tree) struct PieceTextMetrics {
-    pub byte_len: usize,
-    pub char_len: usize,
-    pub newline_count: usize,
-    pub is_ascii: bool,
+    pub(crate) byte_len: usize,
+    pub(crate) char_len: usize,
+    pub(crate) newline_count: usize,
+    pub(crate) is_ascii: bool,
 }
 
 pub(in crate::app::domain::buffer::piece_tree) fn measure_text(text: &str) -> PieceTextMetrics {

@@ -26,8 +26,8 @@ pub type ViewId = u64;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SearchHighlightState {
-    pub ranges: Vec<Range<usize>>,
-    pub active_range_index: Option<usize>,
+    pub(crate) ranges: Vec<Range<usize>>,
+    pub(crate) active_range_index: Option<usize>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub struct SearchReplacementPreview {
 
 impl SearchReplacementPreview {
     #[must_use]
-    pub fn new(mut entries: Vec<SearchReplacementPreviewEntry>) -> Self {
+    pub(crate) fn new(mut entries: Vec<SearchReplacementPreviewEntry>) -> Self {
         use std::hash::{Hash, Hasher};
         entries.sort_by_key(|entry| entry.range.start);
         let mut hash = std::collections::hash_map::DefaultHasher::new();
@@ -50,19 +50,19 @@ impl SearchReplacementPreview {
     }
 
     #[must_use]
-    pub fn entries(&self) -> &[SearchReplacementPreviewEntry] {
+    pub(crate) fn entries(&self) -> &[SearchReplacementPreviewEntry] {
         &self.entries
     }
     #[must_use]
-    pub fn signature(&self) -> u64 {
+    pub(crate) fn signature(&self) -> u64 {
         self.signature
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SearchReplacementPreviewEntry {
-    pub range: Range<usize>,
-    pub replacement: String,
+    pub(crate) range: Range<usize>,
+    pub(crate) replacement: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,13 +73,13 @@ struct PublishedImeOutput {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImePreeditState {
-    pub text: String,
-    pub active_range_chars: Option<Range<usize>>,
+    pub(crate) text: String,
+    pub(crate) active_range_chars: Option<Range<usize>>,
 }
 
 impl ImePreeditState {
     #[must_use]
-    pub fn new(text: String, active_range_chars: Option<Range<usize>>) -> Self {
+    pub(crate) fn new(text: String, active_range_chars: Option<Range<usize>>) -> Self {
         Self {
             text,
             active_range_chars,
@@ -103,10 +103,10 @@ pub enum CursorRevealMode {
 #[derive(Clone)]
 pub struct EditorViewState {
     pub id: ViewId,
-    pub buffer_id: BufferId,
+    pub(crate) buffer_id: BufferId,
     zoom_factor: f32,
-    pub show_line_numbers: bool,
-    pub editor_has_focus: bool,
+    pub(crate) show_line_numbers: bool,
+    pub(crate) editor_has_focus: bool,
     /// Input accepted while a bulk edit is prepared, replayed after publication.
     pub(crate) deferred_editor_events: Vec<egui::Event>,
     /// Wrap-aware display-row snapshot derived from the most recently painted
@@ -116,18 +116,18 @@ pub struct EditorViewState {
     /// Document revision tag for `latest_display_snapshot`; lets the
     /// `take_previous_snapshot`/restore dance only restore stale snapshots
     /// when the buffer hasn't changed under them.
-    pub latest_display_snapshot_revision: Option<u64>,
-    pub layout_cache: LayoutCache,
+    pub(crate) latest_display_snapshot_revision: Option<u64>,
+    pub(crate) layout_cache: LayoutCache,
     /// With Markdown on: the grid tables this view last drew, and the
     /// document revision they were laid out for. Edits made from outside the
     /// editor (the context menu) consult it before table rules apply.
     pub(crate) drawn_grids: Option<(u64, std::sync::Arc<PartedLayout>)>,
-    pub cursor_range: Option<CursorRange>,
+    pub(crate) cursor_range: Option<CursorRange>,
     /// Pixel-space horizontal goal retained across consecutive vertical cursor
     /// movements. This is view-local because the same buffer can be shown at
     /// different widths and with independent carets.
     cursor_horizontal_goal: Option<f32>,
-    pub pending_cursor_range: Option<CursorRange>,
+    pub(crate) pending_cursor_range: Option<CursorRange>,
     /// Per-view scroll state. Single source of truth for scroll position,
     /// reveal requests, and viewport metrics.
     pub(crate) scroll: ScrollManager,
@@ -141,9 +141,9 @@ pub struct EditorViewState {
     /// Pending cursor-reveal mode. Resolved into a `ScrollIntent::Reveal` by
     /// the renderer once the cursor's display rect is known.
     pending_cursor_reveal: Option<CursorRevealMode>,
-    pub ime_preedit: Option<ImePreeditState>,
-    pub search_highlights: SearchHighlightState,
-    pub search_replacement_preview: Option<SearchReplacementPreview>,
+    pub(crate) ime_preedit: Option<ImePreeditState>,
+    pub(crate) search_highlights: SearchHighlightState,
+    pub(crate) search_replacement_preview: Option<SearchReplacementPreview>,
     anchors: EditorViewAnchorState,
     pub(crate) caret_animation: CaretAnimationState,
     published_ime_output: Option<PublishedImeOutput>,
@@ -192,12 +192,12 @@ impl EditorViewState {
     }
 
     #[must_use]
-    pub fn new(buffer_id: BufferId) -> Self {
+    pub(crate) fn new(buffer_id: BufferId) -> Self {
         Self::with_id(next_view_id(), buffer_id, false)
     }
 
     #[must_use]
-    pub fn restored(id: ViewId, buffer_id: BufferId, show_line_numbers: bool) -> Self {
+    pub(crate) fn restored(id: ViewId, buffer_id: BufferId, show_line_numbers: bool) -> Self {
         register_existing_view_id(id);
         Self::with_id(id, buffer_id, show_line_numbers)
     }
@@ -212,7 +212,10 @@ impl EditorViewState {
     /// logical anchor each frame, dropping its `AnchorId`; without an
     /// explicit release here the piece tree's anchor registry would grow
     /// unbounded). The `display_row_offset` is preserved across the upgrade.
-    pub fn upgrade_scroll_anchor_to_piece(&mut self, buffer: &mut crate::app::domain::BufferState) {
+    pub(crate) fn upgrade_scroll_anchor_to_piece(
+        &mut self,
+        buffer: &mut crate::app::domain::BufferState,
+    ) {
         if matches!(self.scroll.anchor(), ScrollAnchor::Piece { .. }) {
             return;
         }
@@ -253,7 +256,7 @@ impl EditorViewState {
 
     /// Request the cursor be revealed on the next render. `Center` dominates
     /// `KeepVisible` if both are requested before the next frame.
-    pub fn request_cursor_reveal(&mut self, mode: CursorRevealMode) {
+    pub(crate) fn request_cursor_reveal(&mut self, mode: CursorRevealMode) {
         self.pending_cursor_reveal = Some(merged_cursor_reveal_request(
             self.pending_cursor_reveal,
             mode,
@@ -261,17 +264,17 @@ impl EditorViewState {
     }
 
     #[must_use]
-    pub fn cursor_reveal_mode(&self) -> Option<CursorRevealMode> {
+    pub(crate) fn cursor_reveal_mode(&self) -> Option<CursorRevealMode> {
         self.pending_cursor_reveal
     }
 
-    pub fn clear_cursor_reveal(&mut self) {
+    pub(crate) fn clear_cursor_reveal(&mut self) {
         self.pending_cursor_reveal = None;
     }
 
     /// Take the view-owned piece anchor so its buffer can release it before
     /// this view is cleared, closed, or detached from the buffer context.
-    pub fn take_piece_anchor_for_release(&mut self) -> Option<AnchorId> {
+    pub(crate) fn take_piece_anchor_for_release(&mut self) -> Option<AnchorId> {
         let anchor = self.anchors.last_piece_anchor.take()?;
         if self.scroll.anchor().piece_anchor() == Some(anchor) {
             self.scroll.replace_anchor(ScrollAnchor::TOP);
@@ -279,7 +282,7 @@ impl EditorViewState {
         Some(anchor)
     }
 
-    pub fn take_runtime_anchors_for_release(&mut self) -> Vec<AnchorId> {
+    pub(crate) fn take_runtime_anchors_for_release(&mut self) -> Vec<AnchorId> {
         let mut anchors = Vec::new();
         if let Some(anchor) = self.take_piece_anchor_for_release() {
             anchors.push(anchor);
@@ -297,7 +300,7 @@ impl EditorViewState {
         anchors
     }
 
-    pub fn resolve_anchored_ranges(&mut self, buffer: &crate::app::domain::BufferState) {
+    pub(crate) fn resolve_anchored_ranges(&mut self, buffer: &crate::app::domain::BufferState) {
         if let Some(cursor_range) =
             resolve_cursor_anchor_range(self.anchors.cursor_anchor_range, buffer)
         {
@@ -311,7 +314,7 @@ impl EditorViewState {
         self.resolve_search_highlight_anchors(buffer);
     }
 
-    pub fn sync_cursor_anchors_from_ranges(
+    pub(crate) fn sync_cursor_anchors_from_ranges(
         &mut self,
         buffer: &mut crate::app::domain::BufferState,
     ) {
@@ -329,7 +332,7 @@ impl EditorViewState {
         );
     }
 
-    pub fn set_cursor_range_anchored(
+    pub(crate) fn set_cursor_range_anchored(
         &mut self,
         buffer: &mut crate::app::domain::BufferState,
         cursor_range: CursorRange,
@@ -366,7 +369,7 @@ impl EditorViewState {
         self.cursor_horizontal_goal = None;
     }
 
-    pub fn set_pending_cursor_range_anchored(
+    pub(crate) fn set_pending_cursor_range_anchored(
         &mut self,
         buffer: &mut crate::app::domain::BufferState,
         cursor_range: CursorRange,
@@ -381,7 +384,7 @@ impl EditorViewState {
         );
     }
 
-    pub fn set_search_highlights_anchored(
+    pub(crate) fn set_search_highlights_anchored(
         &mut self,
         buffer: &mut crate::app::domain::BufferState,
         highlights: SearchHighlightState,
@@ -424,14 +427,17 @@ impl EditorViewState {
         self.anchors.resolved_search_token = Some(buffer.document().history_token());
     }
 
-    pub fn clear_search_highlights_for_release(&mut self) -> Vec<AnchorId> {
+    pub(crate) fn clear_search_highlights_for_release(&mut self) -> Vec<AnchorId> {
         self.search_highlights.ranges.clear();
         self.search_highlights.active_range_index = None;
         self.search_replacement_preview = None;
         take_search_anchors(&mut self.anchors.search_highlight_anchors)
     }
 
-    pub fn set_search_replacement_preview(&mut self, preview: Option<SearchReplacementPreview>) {
+    pub(crate) fn set_search_replacement_preview(
+        &mut self,
+        preview: Option<SearchReplacementPreview>,
+    ) {
         self.search_replacement_preview = preview;
     }
 
@@ -443,7 +449,7 @@ impl EditorViewState {
     /// owning buffer. Use [`Self::editor_pixel_offset_resolved`] from a
     /// renderer that has buffer access for correct piece-anchor results.
     #[must_use]
-    pub fn editor_pixel_offset(&self) -> egui::Vec2 {
+    pub(crate) fn editor_pixel_offset(&self) -> egui::Vec2 {
         let metrics = self.scroll.metrics();
         let anchor = self.scroll.anchor();
         // For the v1 logical fallback we can compute pixel offset locally;
@@ -469,7 +475,7 @@ impl EditorViewState {
     /// renderer boundaries where the buffer is available so anchor stickiness
     /// is preserved across edits above the viewport.
     #[must_use]
-    pub fn editor_pixel_offset_resolved(
+    pub(crate) fn editor_pixel_offset_resolved(
         &self,
         buffer: &crate::app::domain::BufferState,
     ) -> egui::Vec2 {
@@ -484,7 +490,7 @@ impl EditorViewState {
     /// Update the per-view scroll position from a pixel offset (e.g. coming
     /// out of the underlying egui ScrollArea). Resolves through the scroll
     /// manager's intent path for consistency.
-    pub fn set_editor_pixel_offset(&mut self, offset: egui::Vec2) {
+    pub(crate) fn set_editor_pixel_offset(&mut self, offset: egui::Vec2) {
         use crate::app::ui::scrolling::{Axis, naive_anchor_to_row, naive_row_to_anchor};
         self.scroll.apply_intent(
             ScrollIntent::ScrollbarTo {
@@ -507,7 +513,7 @@ impl EditorViewState {
     /// Update the per-view scroll position from a pixel offset while using
     /// the latest display snapshot to seed a piece-tree-backed vertical
     /// anchor. Falls back to logical mapping until a snapshot is available.
-    pub fn set_editor_pixel_offset_resolved(
+    pub(crate) fn set_editor_pixel_offset_resolved(
         &mut self,
         buffer: &mut crate::app::domain::BufferState,
         offset: egui::Vec2,
@@ -590,7 +596,7 @@ impl EditorViewState {
         );
     }
 
-    pub fn mark_ime_output(&mut self, rect: egui::Rect, cursor_rect: egui::Rect) -> bool {
+    pub(crate) fn mark_ime_output(&mut self, rect: egui::Rect, cursor_rect: egui::Rect) -> bool {
         let next = PublishedImeOutput { rect, cursor_rect };
         if self.published_ime_output == Some(next) {
             return false;
@@ -600,7 +606,7 @@ impl EditorViewState {
         true
     }
 
-    pub fn clear_ime_output(&mut self) {
+    pub(crate) fn clear_ime_output(&mut self) {
         self.published_ime_output = None;
     }
 }
@@ -619,7 +625,7 @@ fn merged_cursor_reveal_request(
         _ => CursorRevealMode::KeepHorizontalVisible,
     }
 }
-pub fn next_view_id() -> ViewId {
+pub(crate) fn next_view_id() -> ViewId {
     NEXT_VIEW_ID.fetch_add(1, Ordering::Relaxed)
 }
 
@@ -627,32 +633,32 @@ pub(crate) fn register_existing_view_id(id: ViewId) {
     NEXT_VIEW_ID.fetch_max(id.saturating_add(1), Ordering::Relaxed);
 }
 
-pub const MIN_ZOOM_FACTOR: f32 = 0.25;
-pub const MAX_ZOOM_FACTOR: f32 = 4.0;
+pub(crate) const MIN_ZOOM_FACTOR: f32 = 0.25;
+pub(crate) const MAX_ZOOM_FACTOR: f32 = 4.0;
 
 #[must_use]
-pub const fn default_zoom_factor() -> f32 {
+pub(crate) const fn default_zoom_factor() -> f32 {
     1.0
 }
 
 impl EditorViewState {
     #[must_use]
-    pub fn zoom_factor(&self) -> f32 {
+    pub(crate) fn zoom_factor(&self) -> f32 {
         self.zoom_factor
     }
 
     #[must_use]
-    pub fn zoom_label(&self) -> String {
+    pub(crate) fn zoom_label(&self) -> String {
         format!("{:.0}%", self.zoom_factor * 100.0)
     }
 
     #[must_use]
-    pub fn effective_font_size(&self, base_size: f32) -> f32 {
+    pub(crate) fn effective_font_size(&self, base_size: f32) -> f32 {
         base_size * self.zoom_factor
     }
 
     /// Zoom belongs to a view, never to its buffer or the global font setting.
-    pub fn set_zoom_factor(&mut self, factor: f32) -> bool {
+    pub(crate) fn set_zoom_factor(&mut self, factor: f32) -> bool {
         let factor = if factor.is_finite() {
             factor.clamp(MIN_ZOOM_FACTOR, MAX_ZOOM_FACTOR)
         } else {

@@ -62,7 +62,7 @@ impl BufferState {
 
 #[derive(Clone)]
 pub struct BufferState {
-    pub id: BufferId,
+    pub(crate) id: BufferId,
     document: TextDocument,
     pub name: String,
     pub(crate) storage_attention: Option<StorageAttention>,
@@ -71,22 +71,22 @@ pub struct BufferState {
     pub(crate) path: Option<PathBuf>,
     pub(crate) path_key: Option<CanonicalPathKey>,
     pub is_dirty: bool,
-    pub is_settings_file: bool,
+    pub(crate) is_settings_file: bool,
     /// True while this buffer contains only the bounded first-visible prefix of
     /// a large file and full hydration is still running.
-    pub is_loading_preview: bool,
+    pub(crate) is_loading_preview: bool,
     pub(crate) pending_source_check: bool,
-    pub show_control_chars: bool,
+    pub(crate) show_control_chars: bool,
     /// Markdown display (heading colour) for this document. Off by default
     /// for every file; switched per tab and kept in the session.
-    pub markdown: bool,
-    pub right_to_left_reading_order: bool,
+    pub(crate) markdown: bool,
+    pub(crate) right_to_left_reading_order: bool,
     pub temp_id: String,
-    pub artifact_summary: TextArtifactSummary,
-    pub format: TextFormatMetadata,
-    pub disk_state: Option<DiskFileState>,
+    pub(crate) artifact_summary: TextArtifactSummary,
+    pub(crate) format: TextFormatMetadata,
+    pub(crate) disk_state: Option<DiskFileState>,
     /// Digest of decoded text at the last successful disk synchronization.
-    pub disk_content_digest: Option<String>,
+    pub(crate) disk_content_digest: Option<String>,
     /// Last disk version actually read; differs from the saved baseline during a conflict.
     pub(crate) observed_disk_digest: Option<String>,
     pub(crate) observed_disk_missing: bool,
@@ -96,8 +96,8 @@ pub struct BufferState {
     pub(crate) replacement_ready: bool,
     pub(crate) prepared_history_base: Option<super::HistoryToken>,
     pub freshness: BufferFreshness,
-    pub active_selection: Option<Range<usize>>,
-    pub has_non_compliant_characters: bool,
+    pub(crate) active_selection: Option<Range<usize>>,
+    pub(crate) has_non_compliant_characters: bool,
     refresh: BufferRefreshState,
     preparation: Option<preparation::Preparation>,
 }
@@ -135,25 +135,25 @@ struct BufferBuildState {
 }
 
 pub struct RestoredBufferState {
-    pub id: BufferId,
-    pub name: String,
-    pub content: String,
-    pub path: Option<PathBuf>,
-    pub is_dirty: bool,
-    pub temp_id: String,
-    pub format: TextFormatMetadata,
-    pub disk_state: Option<DiskFileState>,
-    pub freshness: BufferFreshness,
-    pub show_control_chars: bool,
-    pub markdown: bool,
-    pub right_to_left_reading_order: bool,
+    pub(crate) id: BufferId,
+    pub(crate) name: String,
+    pub(crate) content: String,
+    pub(crate) path: Option<PathBuf>,
+    pub(crate) is_dirty: bool,
+    pub(crate) temp_id: String,
+    pub(crate) format: TextFormatMetadata,
+    pub(crate) disk_state: Option<DiskFileState>,
+    pub(crate) freshness: BufferFreshness,
+    pub(crate) show_control_chars: bool,
+    pub(crate) markdown: bool,
+    pub(crate) right_to_left_reading_order: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BufferViewStatus {
-    pub cursor_line: Option<usize>,
-    pub cursor_column: Option<usize>,
-    pub selection_chars: usize,
+    pub(crate) cursor_line: Option<usize>,
+    pub(crate) cursor_column: Option<usize>,
+    pub(crate) selection_chars: usize,
 }
 
 impl BufferState {
@@ -170,7 +170,7 @@ impl BufferState {
     }
 
     #[must_use]
-    pub fn with_encoding(
+    pub(crate) fn with_encoding(
         name: String,
         content: String,
         path: Option<PathBuf>,
@@ -296,7 +296,7 @@ impl BufferState {
     }
 
     #[must_use]
-    pub fn preview_for_match(&self, range: &Range<usize>) -> (usize, usize, String) {
+    pub(crate) fn preview_for_match(&self, range: &Range<usize>) -> (usize, usize, String) {
         super::piece_tree::preview::preview_for_match(self.document.piece_tree(), range)
     }
 
@@ -306,7 +306,7 @@ impl BufferState {
     }
 
     #[must_use]
-    pub fn document_revision(&self) -> u64 {
+    pub(crate) fn document_revision(&self) -> u64 {
         self.document.piece_tree().generation()
     }
 
@@ -325,7 +325,7 @@ impl BufferState {
     }
 
     #[must_use]
-    pub fn view_status(&self, cursor_range: Option<CursorRange>) -> BufferViewStatus {
+    pub(crate) fn view_status(&self, cursor_range: Option<CursorRange>) -> BufferViewStatus {
         let (cursor_line, cursor_column, selection_chars) =
             cursor_range.map_or((None, None, 0), |range| {
                 let position = super::piece_tree::query::char_position(
@@ -347,16 +347,16 @@ impl BufferState {
     }
 
     #[cfg(test)]
-    pub fn replace_text(&mut self, text: String) {
+    pub(crate) fn replace_text(&mut self, text: String) {
         self.document.replace_text(text);
         self.refresh_text_metadata();
     }
 
-    pub fn mark_as_loading_preview(&mut self) {
+    pub(crate) fn mark_as_loading_preview(&mut self) {
         self.is_loading_preview = true;
     }
 
-    pub fn replace_from_loaded_buffer(&mut self, loaded: BufferState) -> bool {
+    pub(crate) fn replace_from_loaded_buffer(&mut self, loaded: BufferState) -> bool {
         let source = if self
             .disk_content_digest
             .as_ref()
@@ -433,12 +433,12 @@ impl BufferState {
         self.name = format!("{} ({label})", self.name);
     }
 
-    pub fn set_path(&mut self, path: Option<PathBuf>) {
+    pub(crate) fn set_path(&mut self, path: Option<PathBuf>) {
         self.path_key = path.as_deref().map(CanonicalPathKey::from_path);
         self.path = path;
     }
 
-    pub fn replace_format_without_text_change(&mut self, format: TextFormatMetadata) {
+    pub(crate) fn replace_format_without_text_change(&mut self, format: TextFormatMetadata) {
         self.format = format;
         self.sync_document_preferred_line_ending();
         self.refresh.encoding_compliance_stale = true;
@@ -495,11 +495,11 @@ impl BufferState {
         self.document.validate_char_replacements(replacements)
     }
 
-    pub fn undo_last_text_operation(&mut self) -> Option<CursorRange> {
+    pub(crate) fn undo_last_text_operation(&mut self) -> Option<CursorRange> {
         self.replay_text_operation(true)
     }
 
-    pub fn redo_last_text_operation(&mut self) -> Option<CursorRange> {
+    pub(crate) fn redo_last_text_operation(&mut self) -> Option<CursorRange> {
         self.replay_text_operation(false)
     }
 
@@ -538,7 +538,7 @@ impl BufferState {
     }
 
     #[must_use]
-    pub fn display_name(&self) -> String {
+    pub(crate) fn display_name(&self) -> String {
         self.name.clone()
     }
 
@@ -551,7 +551,7 @@ impl BufferState {
     }
 
     #[must_use]
-    pub fn overflow_context_label(&self) -> Option<String> {
+    pub(crate) fn overflow_context_label(&self) -> Option<String> {
         self.path.as_ref().map(|path| path.display().to_string())
     }
 
@@ -656,19 +656,19 @@ impl BufferState {
         self.set_disk_state(disk_state, BufferFreshness::InSync);
     }
 
-    pub fn mark_stale_on_disk(&mut self, disk_state: Option<DiskFileState>) {
+    pub(crate) fn mark_stale_on_disk(&mut self, disk_state: Option<DiskFileState>) {
         self.set_disk_state(disk_state, BufferFreshness::StaleOnDisk);
     }
 
-    pub fn mark_conflict_on_disk(&mut self, disk_state: Option<DiskFileState>) {
+    pub(crate) fn mark_conflict_on_disk(&mut self, disk_state: Option<DiskFileState>) {
         self.set_disk_state(disk_state, BufferFreshness::ConflictOnDisk);
     }
 
-    pub fn mark_missing_on_disk(&mut self) {
+    pub(crate) fn mark_missing_on_disk(&mut self) {
         self.freshness = BufferFreshness::MissingOnDisk;
     }
 
-    pub fn mark_dirty_after_local_edit(&mut self) {
+    pub(crate) fn mark_dirty_after_local_edit(&mut self) {
         let navigating = self
             .refresh
             .pending_text_history_event
@@ -695,7 +695,7 @@ impl BufferState {
     }
 
     #[must_use]
-    pub fn disk_status_message(&self) -> Option<String> {
+    pub(crate) fn disk_status_message(&self) -> Option<String> {
         let state = match self.freshness {
             BufferFreshness::InSync => return None,
             BufferFreshness::AutoReloaded => "was reloaded after it changed on disk.",
@@ -736,7 +736,7 @@ impl BufferState {
     /// brought the document to its current state, oriented the way it was
     /// applied. Each state is accounted for once: a second call for the same
     /// state (a caller and its finalisation both refreshing) does nothing.
-    pub fn refresh_text_metadata_after_operation(
+    pub(crate) fn refresh_text_metadata_after_operation(
         &mut self,
         operation: Option<&TextDocumentOperationRecord>,
     ) {
@@ -769,16 +769,20 @@ impl BufferState {
     }
 
     #[must_use]
-    pub fn encoding_compliance_refresh_needed(&self) -> bool {
+    pub(crate) fn encoding_compliance_refresh_needed(&self) -> bool {
         self.refresh.encoding_compliance_stale
     }
 
     #[must_use]
-    pub fn text_metadata_refresh_needed(&self) -> bool {
+    pub(crate) fn text_metadata_refresh_needed(&self) -> bool {
         self.refresh.text_metadata_refresh_stale
     }
 
-    pub fn apply_encoding_compliance_refresh(&mut self, revision: u64, has_non_compliant: bool) {
+    pub(crate) fn apply_encoding_compliance_refresh(
+        &mut self,
+        revision: u64,
+        has_non_compliant: bool,
+    ) {
         if self.document_revision() != revision {
             return;
         }
@@ -786,7 +790,7 @@ impl BufferState {
         self.refresh.encoding_compliance_stale = false;
     }
 
-    pub fn apply_text_metadata_refresh(
+    pub(crate) fn apply_text_metadata_refresh(
         &mut self,
         revision: u64,
         artifact_summary: TextArtifactSummary,

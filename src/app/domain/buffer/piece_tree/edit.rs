@@ -141,7 +141,7 @@ impl PieceTreeLite {
     }
 
     #[must_use]
-    pub fn text_for_span(&self, span: ByteSpan) -> PieceTreeText<'_> {
+    pub(crate) fn text_for_span(&self, span: ByteSpan) -> PieceTreeText<'_> {
         self.storage.text_for_span(span)
     }
 

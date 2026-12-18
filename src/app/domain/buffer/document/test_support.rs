@@ -12,16 +12,16 @@ use std::sync::Arc;
 
 impl TextDocument {
     #[must_use]
-    pub fn history_revision_counter(&self) -> u64 {
+    pub(crate) fn history_revision_counter(&self) -> u64 {
         self.history.revision_counter
     }
 
     #[must_use]
-    pub fn exported_history(&self) -> Vec<PersistedHistoryEntry> {
+    pub(crate) fn exported_history(&self) -> Vec<PersistedHistoryEntry> {
         self.try_exported_history().unwrap()
     }
 
-    pub fn restore_exported_history(&mut self, entries: Vec<PersistedHistoryEntry>) -> bool {
+    pub(crate) fn restore_exported_history(&mut self, entries: Vec<PersistedHistoryEntry>) -> bool {
         if entries.is_empty() {
             return true;
         }
@@ -72,7 +72,7 @@ impl TextDocument {
         true
     }
 
-    pub fn replace_text(&mut self, text: String) {
+    pub(crate) fn replace_text(&mut self, text: String) {
         let store = self.piece_tree().store().cloned();
         self.identity = next_document_identity();
         self.content.piece_tree = Arc::new(PieceTreeLite::from_string(text));
@@ -86,7 +86,7 @@ impl TextDocument {
     }
 
     /// Push a native operation record for undo/redo.
-    pub fn push_edit_operation(&mut self, record: OperationRecord) {
+    pub(crate) fn push_edit_operation(&mut self, record: OperationRecord) {
         self.push_edit_operation_with_source(record, PieceSource::Edit);
     }
 

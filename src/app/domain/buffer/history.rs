@@ -13,7 +13,7 @@ use crate::app::domain::CursorRange;
 use smallvec::SmallVec;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub type PieceHistoryEdits = SmallVec<[PieceHistoryEdit; 1]>;
+pub(crate) type PieceHistoryEdits = SmallVec<[PieceHistoryEdit; 1]>;
 
 static NEXT_TEXT_HISTORY_GLOBAL_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -24,13 +24,13 @@ pub(crate) const TEXT_HISTORY_PREVIEW_MAX_CHARS: usize = 80;
 pub(crate) const TEXT_HISTORY_ROOT_CHECKPOINT_MIN_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct PieceHistoryFlags {
-    pub undone: bool,
-    pub replayable: bool,
+pub(crate) struct PieceHistoryFlags {
+    pub(crate) undone: bool,
+    pub(crate) replayable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PieceHistoryEdit {
+pub(crate) enum PieceHistoryEdit {
     Inserted {
         start_char: u64,
         span: ByteSpan,
@@ -48,20 +48,20 @@ pub enum PieceHistoryEdit {
 
 #[derive(Clone, Debug)]
 pub struct PieceHistoryEntry {
-    pub id: u64,
-    pub parent_id: u64,
-    pub edited_at: u64,
-    pub global_seq: u64,
+    pub(crate) id: u64,
+    pub(crate) parent_id: u64,
+    pub(crate) edited_at: u64,
+    pub(crate) global_seq: u64,
     pub source: PieceSource,
-    pub summary: String,
-    pub edits: PieceHistoryEdits,
-    pub flags: PieceHistoryFlags,
-    pub previous_selection: CursorRange,
-    pub next_selection: CursorRange,
+    pub(crate) summary: String,
+    pub(crate) edits: PieceHistoryEdits,
+    pub(crate) flags: PieceHistoryFlags,
+    pub(crate) previous_selection: CursorRange,
+    pub(crate) next_selection: CursorRange,
 }
 
 impl PieceHistoryEdit {
-    pub fn start_char(&self) -> u64 {
+    pub(crate) fn start_char(&self) -> u64 {
         match self {
             Self::Inserted { start_char, .. }
             | Self::Deleted { start_char, .. }
@@ -69,7 +69,7 @@ impl PieceHistoryEdit {
         }
     }
 
-    pub fn deleted_spans(&self) -> &[ByteSpan] {
+    pub(crate) fn deleted_spans(&self) -> &[ByteSpan] {
         match self {
             Self::Inserted { .. } => &[],
             Self::Deleted { spans, .. } => spans,
@@ -77,7 +77,7 @@ impl PieceHistoryEdit {
         }
     }
 
-    pub fn inserted_span(&self) -> Option<ByteSpan> {
+    pub(crate) fn inserted_span(&self) -> Option<ByteSpan> {
         match self {
             Self::Inserted { span, .. } => Some(*span),
             Self::Deleted { .. } => None,
@@ -87,7 +87,7 @@ impl PieceHistoryEdit {
 
     /// All byte spans this edit references, in fingerprint order
     /// (deleted spans first, then any inserted span).
-    pub fn spans(&self) -> impl Iterator<Item = ByteSpan> + '_ {
+    pub(crate) fn spans(&self) -> impl Iterator<Item = ByteSpan> + '_ {
         self.deleted_spans()
             .iter()
             .copied()
@@ -98,16 +98,16 @@ impl PieceHistoryEdit {
 /// Exact, bounded payload used only for history labels, never replay.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HistoryPreview {
-    pub inserted: bool,
-    pub text: String,
+    pub(crate) inserted: bool,
+    pub(crate) text: String,
 }
 
 impl HistoryPreview {
-    pub const MAX_BYTES: u64 = 256;
+    pub(crate) const MAX_BYTES: u64 = 256;
 
     /// Summaries flatten line endings, so whitespace must be read from the span.
     /// Ordinary text and multi-range edits need no payload for their labels.
-    pub fn needed(source: PieceSource, summary: &str) -> bool {
+    pub(crate) fn needed(source: PieceSource, summary: &str) -> bool {
         if matches!(source, PieceSource::Load | PieceSource::External) {
             return false;
         }
@@ -138,7 +138,7 @@ impl PieceHistoryEntry {
         })
     }
 
-    pub fn byte_cost(&self) -> usize {
+    pub(crate) fn byte_cost(&self) -> usize {
         let edit_bytes: usize = self
             .edits
             .iter()
@@ -235,10 +235,10 @@ pub struct OperationRecord {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct TextDocumentOperationRecord {
-    pub previous_selection: CursorRange,
-    pub next_selection: CursorRange,
-    pub edits: Vec<TextDocumentEditOperation>,
+pub(crate) struct TextDocumentOperationRecord {
+    pub(crate) previous_selection: CursorRange,
+    pub(crate) next_selection: CursorRange,
+    pub(crate) edits: Vec<TextDocumentEditOperation>,
 }
 
 pub(crate) fn deleted_spans_or_payload(
@@ -312,42 +312,42 @@ pub enum PieceSource {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ByteSpan {
-    pub buffer: PieceBuffer,
-    pub start_byte: u64,
-    pub byte_len: u64,
-    pub char_len: u64,
+    pub(crate) buffer: PieceBuffer,
+    pub(crate) start_byte: u64,
+    pub(crate) byte_len: u64,
+    pub(crate) char_len: u64,
 }
 
 impl ByteSpan {
-    pub fn byte_end(self) -> u64 {
+    pub(crate) fn byte_end(self) -> u64 {
         self.start_byte.saturating_add(self.byte_len)
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct PersistedCursorRange {
-    pub primary_index: usize,
-    pub primary_prefer_next_row: bool,
-    pub secondary_index: usize,
-    pub secondary_prefer_next_row: bool,
+pub(crate) struct PersistedCursorRange {
+    pub(crate) primary_index: usize,
+    pub(crate) primary_prefer_next_row: bool,
+    pub(crate) secondary_index: usize,
+    pub(crate) secondary_prefer_next_row: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PersistedHistoryEntry {
-    pub id: u64,
-    pub parent_id: u64,
-    pub edited_at: u64,
-    pub current: bool,
-    pub selected_tip: bool,
-    pub global_seq: u64,
-    pub source: PieceSource,
-    pub fingerprint: u64,
+    pub(crate) id: u64,
+    pub(crate) parent_id: u64,
+    pub(crate) edited_at: u64,
+    pub(crate) current: bool,
+    pub(crate) selected_tip: bool,
+    pub(crate) global_seq: u64,
+    pub(crate) source: PieceSource,
+    pub(crate) fingerprint: u64,
     #[serde(default)]
-    pub summary: String,
-    pub flags: PieceHistoryFlags,
-    pub previous_selection: PersistedCursorRange,
-    pub next_selection: PersistedCursorRange,
-    pub edits: Vec<PersistedHistoryEdit>,
+    pub(crate) summary: String,
+    pub(crate) flags: PieceHistoryFlags,
+    pub(crate) previous_selection: PersistedCursorRange,
+    pub(crate) next_selection: PersistedCursorRange,
+    pub(crate) edits: Vec<PersistedHistoryEdit>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -373,7 +373,7 @@ pub enum PersistedHistoryEdit {
 }
 
 impl PersistedHistoryEdit {
-    pub fn payload_bytes(&self) -> usize {
+    pub(crate) fn payload_bytes(&self) -> usize {
         match self {
             Self::Inserted {
                 inserted_payload, ..
@@ -405,7 +405,7 @@ impl PersistedHistoryEntry {
 impl PieceHistoryEdit {
     /// Build a persisted form. `text_for_span` is the caller's view onto a
     /// byte span (typically `tree.text_for_span(...)`).
-    pub fn to_persisted(
+    pub(crate) fn to_persisted(
         &self,
         mut text_for_span: impl FnMut(ByteSpan) -> String,
     ) -> PersistedHistoryEdit {

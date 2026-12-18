@@ -25,12 +25,12 @@ impl<'a> PieceTreeCharCursor<'a> {
     }
 
     #[must_use]
-    pub fn position(&self) -> usize {
+    pub(crate) fn position(&self) -> usize {
         self.position
     }
 
     #[must_use]
-    pub fn peek_next(&mut self) -> Option<char> {
+    pub(crate) fn peek_next(&mut self) -> Option<char> {
         self.ensure_next_piece()?;
         self.text
             .as_deref()?
@@ -40,7 +40,7 @@ impl<'a> PieceTreeCharCursor<'a> {
     }
 
     #[must_use]
-    pub fn peek_previous(&mut self) -> Option<char> {
+    pub(crate) fn peek_previous(&mut self) -> Option<char> {
         self.ensure_previous_piece()?;
         self.text
             .as_deref()?
@@ -49,7 +49,7 @@ impl<'a> PieceTreeCharCursor<'a> {
             .next_back()
     }
 
-    pub fn next_char(&mut self) -> Option<char> {
+    pub(crate) fn next_char(&mut self) -> Option<char> {
         let ch = self.peek_next()?;
         self.byte_offset += ch.len_utf8();
         self.position += 1;

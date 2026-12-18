@@ -14,7 +14,7 @@ pub struct WorkspaceTab {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TabAttentionState {
+pub(crate) enum TabAttentionState {
     AutoEdit,
     Dirty,
     DiskProblem,
@@ -43,7 +43,7 @@ impl WorkspaceTab {
     }
 
     #[must_use]
-    pub fn restored(
+    pub(crate) fn restored(
         buffer: BufferState,
         views: Vec<EditorViewState>,
         root_pane: PaneNode,
@@ -53,7 +53,7 @@ impl WorkspaceTab {
     }
 
     #[must_use]
-    pub fn restored_with_buffers(
+    pub(crate) fn restored_with_buffers(
         buffer: BufferState,
         extra_buffers: Vec<BufferState>,
         views: Vec<EditorViewState>,
@@ -70,7 +70,7 @@ impl WorkspaceTab {
     }
 
     #[must_use]
-    pub fn untitled() -> Self {
+    pub(crate) fn untitled() -> Self {
         Self::new(BufferState::new("Untitled".to_owned(), String::new(), None))
     }
 
@@ -95,7 +95,7 @@ impl WorkspaceTab {
 
     /// Makes a view of `buffer_id` active unless that buffer already is;
     /// `false` when no view in this tab shows it.
-    pub fn activate_buffer(&mut self, buffer_id: BufferId) -> bool {
+    pub(crate) fn activate_buffer(&mut self, buffer_id: BufferId) -> bool {
         if self.active_buffer().id != buffer_id {
             let Some(view_id) = self.first_view_for_buffer(buffer_id) else {
                 return false;
@@ -106,7 +106,7 @@ impl WorkspaceTab {
     }
 
     #[must_use]
-    pub fn first_view_for_buffer(&self, buffer_id: BufferId) -> Option<ViewId> {
+    pub(crate) fn first_view_for_buffer(&self, buffer_id: BufferId) -> Option<ViewId> {
         self.layout
             .views()
             .iter()
@@ -247,32 +247,32 @@ impl WorkspaceTab {
         self.buffers.all()
     }
 
-    pub fn buffers_mut(&mut self) -> impl Iterator<Item = &mut BufferState> {
+    pub(crate) fn buffers_mut(&mut self) -> impl Iterator<Item = &mut BufferState> {
         self.buffers.all_mut()
     }
 
     #[must_use]
-    pub fn buffer_by_id(&self, buffer_id: BufferId) -> Option<&BufferState> {
+    pub(crate) fn buffer_by_id(&self, buffer_id: BufferId) -> Option<&BufferState> {
         self.buffers.by_id(buffer_id)
     }
 
-    pub fn buffer_by_id_mut(&mut self, buffer_id: BufferId) -> Option<&mut BufferState> {
+    pub(crate) fn buffer_by_id_mut(&mut self, buffer_id: BufferId) -> Option<&mut BufferState> {
         self.buffers.by_id_mut(buffer_id)
     }
 
     #[must_use]
-    pub fn buffer_for_view(&self, view_id: ViewId) -> Option<&BufferState> {
+    pub(crate) fn buffer_for_view(&self, view_id: ViewId) -> Option<&BufferState> {
         let view = self.layout.view(view_id)?;
         self.buffer_by_id(view.buffer_id)
     }
 
     #[must_use]
-    pub fn is_last_view_for_buffer(&self, view_id: ViewId) -> Option<bool> {
+    pub(crate) fn is_last_view_for_buffer(&self, view_id: ViewId) -> Option<bool> {
         let buffer_id = self.layout.view(view_id)?.buffer_id;
         Some(self.layout.view_count_for_buffer(buffer_id) <= 1)
     }
 
-    pub fn buffer_and_view_mut(
+    pub(crate) fn buffer_and_view_mut(
         &mut self,
         view_id: ViewId,
     ) -> Option<(&mut BufferState, &mut EditorViewState)> {
@@ -335,12 +335,12 @@ impl WorkspaceTab {
 #[derive(Clone)]
 pub struct WorkspaceTabBuffers {
     pub buffer: BufferState,
-    pub extra_buffers: Vec<BufferState>,
+    pub(crate) extra_buffers: Vec<BufferState>,
 }
 
 impl WorkspaceTabBuffers {
     #[must_use]
-    pub fn new(buffer: BufferState) -> Self {
+    pub(crate) fn new(buffer: BufferState) -> Self {
         Self {
             buffer,
             extra_buffers: Vec::new(),
@@ -348,7 +348,7 @@ impl WorkspaceTabBuffers {
     }
 
     #[must_use]
-    pub fn restored(buffer: BufferState, extra_buffers: Vec<BufferState>) -> Self {
+    pub(crate) fn restored(buffer: BufferState, extra_buffers: Vec<BufferState>) -> Self {
         Self {
             buffer,
             extra_buffers,
@@ -356,24 +356,24 @@ impl WorkspaceTabBuffers {
     }
 
     #[must_use]
-    pub fn active(&self) -> &BufferState {
+    pub(crate) fn active(&self) -> &BufferState {
         &self.buffer
     }
 
-    pub fn active_mut(&mut self) -> &mut BufferState {
+    pub(crate) fn active_mut(&mut self) -> &mut BufferState {
         &mut self.buffer
     }
 
-    pub fn all(&self) -> impl Iterator<Item = &BufferState> {
+    pub(crate) fn all(&self) -> impl Iterator<Item = &BufferState> {
         std::iter::once(&self.buffer).chain(self.extra_buffers.iter())
     }
 
-    pub fn all_mut(&mut self) -> impl Iterator<Item = &mut BufferState> {
+    pub(crate) fn all_mut(&mut self) -> impl Iterator<Item = &mut BufferState> {
         std::iter::once(&mut self.buffer).chain(self.extra_buffers.iter_mut())
     }
 
     #[must_use]
-    pub fn by_id(&self, buffer_id: BufferId) -> Option<&BufferState> {
+    pub(crate) fn by_id(&self, buffer_id: BufferId) -> Option<&BufferState> {
         self.active_matches_id(buffer_id)
             .then_some(&self.buffer)
             .or_else(|| {
@@ -383,7 +383,7 @@ impl WorkspaceTabBuffers {
             })
     }
 
-    pub fn by_id_mut(&mut self, buffer_id: BufferId) -> Option<&mut BufferState> {
+    pub(crate) fn by_id_mut(&mut self, buffer_id: BufferId) -> Option<&mut BufferState> {
         if self.active_matches_id(buffer_id) {
             Some(&mut self.buffer)
         } else {
@@ -393,17 +393,17 @@ impl WorkspaceTabBuffers {
         }
     }
 
-    pub fn push_if_missing(&mut self, buffer: BufferState) {
+    pub(crate) fn push_if_missing(&mut self, buffer: BufferState) {
         if self.by_id(buffer.id).is_none() {
             self.extra_buffers.push(buffer);
         }
     }
 
-    pub fn push_extra(&mut self, buffer: BufferState) {
+    pub(crate) fn push_extra(&mut self, buffer: BufferState) {
         self.extra_buffers.push(buffer);
     }
 
-    pub fn sync_active_buffer_to(&mut self, active_buffer_id: BufferId) -> bool {
+    pub(crate) fn sync_active_buffer_to(&mut self, active_buffer_id: BufferId) -> bool {
         if self.buffer.id == active_buffer_id {
             return true;
         }
@@ -417,12 +417,12 @@ impl WorkspaceTabBuffers {
         true
     }
 
-    pub fn prune_to_buffer_ids(&mut self, referenced_buffer_ids: &HashSet<BufferId>) {
+    pub(crate) fn prune_to_buffer_ids(&mut self, referenced_buffer_ids: &HashSet<BufferId>) {
         self.extra_buffers
             .retain(|buffer| referenced_buffer_ids.contains(&buffer.id));
     }
 
-    pub fn take_by_id(
+    pub(crate) fn take_by_id(
         &mut self,
         buffer_id: BufferId,
         replacement_buffer_id: BufferId,
@@ -444,7 +444,7 @@ impl WorkspaceTabBuffers {
     }
 
     #[must_use]
-    pub fn into_parts(self) -> (BufferState, Vec<BufferState>) {
+    pub(crate) fn into_parts(self) -> (BufferState, Vec<BufferState>) {
         (self.buffer, self.extra_buffers)
     }
 
@@ -468,7 +468,7 @@ pub struct WorkspaceTabLayout {
 
 impl WorkspaceTabLayout {
     #[must_use]
-    pub fn new(buffer_id: BufferId) -> Self {
+    pub(crate) fn new(buffer_id: BufferId) -> Self {
         let initial_view = EditorViewState::new(buffer_id);
         let active_view_id = initial_view.id;
         Self {
@@ -479,7 +479,7 @@ impl WorkspaceTabLayout {
     }
 
     #[must_use]
-    pub fn restored(
+    pub(crate) fn restored(
         views: Vec<EditorViewState>,
         root_pane: PaneNode,
         active_view_id: ViewId,
@@ -492,52 +492,52 @@ impl WorkspaceTabLayout {
     }
 
     #[must_use]
-    pub fn active_view_id(&self) -> ViewId {
+    pub(crate) fn active_view_id(&self) -> ViewId {
         self.active_view_id
     }
 
-    pub fn set_active_view_id(&mut self, view_id: ViewId) {
+    pub(crate) fn set_active_view_id(&mut self, view_id: ViewId) {
         self.active_view_id = view_id;
     }
 
     #[must_use]
-    pub fn views(&self) -> &[EditorViewState] {
+    pub(crate) fn views(&self) -> &[EditorViewState] {
         &self.views
     }
 
-    pub fn views_mut(&mut self) -> &mut [EditorViewState] {
+    pub(crate) fn views_mut(&mut self) -> &mut [EditorViewState] {
         &mut self.views
     }
 
     #[must_use]
-    pub fn root_pane(&self) -> &PaneNode {
+    pub(crate) fn root_pane(&self) -> &PaneNode {
         &self.root_pane
     }
 
     #[must_use]
-    pub fn contains_view(&self, view_id: ViewId) -> bool {
+    pub(crate) fn contains_view(&self, view_id: ViewId) -> bool {
         self.root_pane.contains_view(view_id)
     }
 
     #[must_use]
-    pub fn leaf_count(&self) -> usize {
+    pub(crate) fn leaf_count(&self) -> usize {
         self.root_pane.leaf_count()
     }
 
     #[must_use]
-    pub fn line_numbers_visible(&self) -> bool {
+    pub(crate) fn line_numbers_visible(&self) -> bool {
         self.active_view()
             .is_some_and(|view| view.show_line_numbers)
     }
 
-    pub fn set_line_numbers_visible(&mut self, visible: bool) {
+    pub(crate) fn set_line_numbers_visible(&mut self, visible: bool) {
         for view in &mut self.views {
             view.show_line_numbers = visible;
         }
     }
 
     #[must_use]
-    pub fn view_count_for_buffer(&self, buffer_id: BufferId) -> usize {
+    pub(crate) fn view_count_for_buffer(&self, buffer_id: BufferId) -> usize {
         self.views
             .iter()
             .filter(|view| view.buffer_id == buffer_id)
@@ -545,7 +545,7 @@ impl WorkspaceTabLayout {
     }
 
     #[must_use]
-    pub fn active_view(&self) -> Option<&EditorViewState> {
+    pub(crate) fn active_view(&self) -> Option<&EditorViewState> {
         self.view(self.active_view_id)
     }
 
@@ -555,32 +555,35 @@ impl WorkspaceTabLayout {
         self.views.iter().find(|view| view.id == view_id)
     }
 
-    pub fn view_mut(&mut self, view_id: ViewId) -> Option<&mut EditorViewState> {
+    pub(crate) fn view_mut(&mut self, view_id: ViewId) -> Option<&mut EditorViewState> {
         count_view_lookup();
         self.views.iter_mut().find(|view| view.id == view_id)
     }
 
     #[must_use]
-    pub fn ordered_view_ids(&self) -> Vec<ViewId> {
+    pub(crate) fn ordered_view_ids(&self) -> Vec<ViewId> {
         let mut ordered = Vec::new();
         self.root_pane.collect_view_ids_in_order(&mut ordered);
         ordered
     }
 
-    pub fn reset_to_single_view(&mut self, buffer_id: BufferId) {
+    pub(crate) fn reset_to_single_view(&mut self, buffer_id: BufferId) {
         let initial_view = EditorViewState::new(buffer_id);
         self.active_view_id = initial_view.id;
         self.root_pane = PaneNode::leaf(initial_view.id);
         self.views = vec![initial_view];
     }
 
-    pub fn retain_views_for_buffer_ids(&mut self, valid_buffer_ids: &HashSet<BufferId>) -> bool {
+    pub(crate) fn retain_views_for_buffer_ids(
+        &mut self,
+        valid_buffer_ids: &HashSet<BufferId>,
+    ) -> bool {
         self.views
             .retain(|view| valid_buffer_ids.contains(&view.buffer_id));
         !self.views.is_empty()
     }
 
-    pub fn repair_root_pane_for_current_views(&mut self) -> bool {
+    pub(crate) fn repair_root_pane_for_current_views(&mut self) -> bool {
         let valid_view_ids = self
             .views
             .iter()
@@ -595,13 +598,13 @@ impl WorkspaceTabLayout {
         !self.views.is_empty()
     }
 
-    pub fn ensure_active_view_is_present(&mut self) {
+    pub(crate) fn ensure_active_view_is_present(&mut self) {
         if !self.root_pane.contains_view(self.active_view_id) {
             self.active_view_id = self.root_pane.first_view_id();
         }
     }
 
-    pub fn remove_view(&mut self, view_id: ViewId) -> bool {
+    pub(crate) fn remove_view(&mut self, view_id: ViewId) -> bool {
         if !self.root_pane.remove_view(view_id) {
             return false;
         }
@@ -613,7 +616,7 @@ impl WorkspaceTabLayout {
         true
     }
 
-    pub fn insert_split_view(
+    pub(crate) fn insert_split_view(
         &mut self,
         target_view_id: ViewId,
         axis: crate::app::domain::SplitAxis,
@@ -641,7 +644,7 @@ impl WorkspaceTabLayout {
     }
 
     #[must_use]
-    pub fn into_parts(self) -> (Vec<EditorViewState>, PaneNode, ViewId) {
+    pub(crate) fn into_parts(self) -> (Vec<EditorViewState>, PaneNode, ViewId) {
         (self.views, self.root_pane, self.active_view_id)
     }
 }

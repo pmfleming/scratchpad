@@ -111,15 +111,15 @@ impl PieceTreeLite {
 const LINE_SAMPLE_STRIDE: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PieceTreeCharPosition {
-    pub offset_chars: usize,
-    pub line_index: usize,
-    pub column_index: usize,
+pub(crate) struct PieceTreeCharPosition {
+    pub(crate) offset_chars: usize,
+    pub(crate) line_index: usize,
+    pub(crate) column_index: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PieceTreeLineInfo {
-    pub line_index: usize,
+    pub(crate) line_index: usize,
     pub start_char: usize,
     pub char_len: usize,
 }
@@ -200,23 +200,23 @@ impl AsRef<str> for PieceTreeText<'_> {
 #[derive(Clone, Debug)]
 pub struct PieceTreeSpan<'a> {
     pub text: PieceTreeText<'a>,
-    pub char_start: usize,
-    pub char_len: usize,
+    pub(crate) char_start: usize,
+    pub(crate) char_len: usize,
     #[cfg(test)]
-    pub byte_span: ByteSpan,
+    pub(crate) byte_span: ByteSpan,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PieceTreeMetrics {
-    pub bytes: usize,
-    pub chars: usize,
+    pub(crate) bytes: usize,
+    pub(crate) chars: usize,
     pub newlines: usize,
     pub pieces: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PieceBuffer {
+pub(crate) enum PieceBuffer {
     Original,
     Add,
 }
@@ -301,7 +301,7 @@ fn build_line_samples(text: &str, is_ascii: bool) -> Arc<Vec<PieceLineSample>> {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct PieceTreeLeaf {
+pub(crate) struct PieceTreeLeaf {
     leaf_id: LeafId,
     pieces: Vec<Piece>,
     metrics: PieceTreeMetrics,
@@ -345,7 +345,7 @@ impl PieceTreeLeaf {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct PieceTreeInternalNode {
+pub(crate) struct PieceTreeInternalNode {
     leaves: Vec<PieceTreeLeaf>,
     metrics: PieceTreeMetrics,
     leaf_start_chars: Vec<usize>,
@@ -377,7 +377,7 @@ impl PieceTreeInternalNode {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct PieceTreeRoot {
+pub(crate) struct PieceTreeRoot {
     nodes: Vec<PieceTreeInternalNode>,
     metrics: PieceTreeMetrics,
     node_metric_index: NodeMetricIndex,
@@ -534,7 +534,7 @@ impl PieceTreeLite {
     }
 
     #[must_use]
-    pub fn generation(&self) -> u64 {
+    pub(crate) fn generation(&self) -> u64 {
         self.runtime.generation()
     }
 
@@ -575,7 +575,7 @@ impl PieceTreeLite {
     }
 
     #[must_use]
-    pub fn normalize_char_range(&self, range_chars: Range<usize>) -> Range<usize> {
+    pub(crate) fn normalize_char_range(&self, range_chars: Range<usize>) -> Range<usize> {
         let start = range_chars.start.min(self.len_chars());
         let end = range_chars.end.min(self.len_chars());
         if start <= end { start..end } else { end..start }
@@ -587,7 +587,7 @@ impl PieceTreeLite {
     }
 
     #[must_use]
-    pub fn char_at(&self, offset_chars: usize) -> Option<char> {
+    pub(crate) fn char_at(&self, offset_chars: usize) -> Option<char> {
         let _pin = self
             .pin_range(offset_chars.min(self.len_chars())..offset_chars.min(self.len_chars()))
             .ok()?;
@@ -620,7 +620,7 @@ impl PieceTreeLite {
     }
 
     #[must_use]
-    pub fn line_lookup(&self, target_line: usize) -> (usize, usize) {
+    pub(crate) fn line_lookup(&self, target_line: usize) -> (usize, usize) {
         if self.len_chars() == 0 {
             return (0, 0);
         }
@@ -631,7 +631,7 @@ impl PieceTreeLite {
     }
 
     #[must_use]
-    pub fn line_index_at_offset(&self, offset_chars: usize) -> usize {
+    pub(crate) fn line_index_at_offset(&self, offset_chars: usize) -> usize {
         if self.len_chars() == 0 {
             return 0;
         }
@@ -688,7 +688,7 @@ impl PieceTreeLite {
     }
 
     #[must_use]
-    pub fn extract_text(&self) -> String {
+    pub(crate) fn extract_text(&self) -> String {
         // Fast path: no edits have been made, original covers the whole buffer.
         if self.storage.add_is_empty()
             && self.root.metrics.bytes == self.storage.original_len()
@@ -700,7 +700,7 @@ impl PieceTreeLite {
     }
 
     #[must_use]
-    pub fn borrow_range(&self, range_chars: Range<usize>) -> Option<PieceTreeText<'_>> {
+    pub(crate) fn borrow_range(&self, range_chars: Range<usize>) -> Option<PieceTreeText<'_>> {
         let normalized = self.normalize_char_range(range_chars);
         if normalized.is_empty() {
             return Some(PieceTreeText::borrowed(""));
@@ -724,7 +724,7 @@ impl PieceTreeLite {
     }
 
     #[must_use]
-    pub fn extract_range_with_capacity(
+    pub(crate) fn extract_range_with_capacity(
         &self,
         range_chars: Range<usize>,
         capacity: usize,
@@ -737,7 +737,7 @@ impl PieceTreeLite {
     }
 
     #[must_use]
-    pub fn extract_range_bounded(
+    pub(crate) fn extract_range_bounded(
         &self,
         range_chars: Range<usize>,
         max_chars: usize,

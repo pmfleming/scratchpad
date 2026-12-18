@@ -25,11 +25,11 @@ use std::time::{Duration, Instant};
 /// piece tree, publishing checks) vanish, small enough that a step takes
 /// about a millisecond, so cancellation and other analysis requests wait at
 /// most that long.
-pub const FENCE_SCAN_STEP_BYTES: usize = 1024 * 1024;
+pub(crate) const FENCE_SCAN_STEP_BYTES: usize = 1024 * 1024;
 
 /// Most frequent publication of progress. Each publication wakes the UI for
 /// one frame.
-pub const FENCE_SCAN_PUBLISH_INTERVAL: Duration = Duration::from_millis(50);
+pub(crate) const FENCE_SCAN_PUBLISH_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Most entries in one batch. A step stops at the line that fills it and
 /// publishes it (the next step resumes at the next line), so a pathological
@@ -73,7 +73,7 @@ impl FenceScanControl {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FenceScanStatus {
+pub(crate) enum FenceScanStatus {
     /// More batches follow.
     Running,
     /// The batch reaches the end of the document.
@@ -90,18 +90,18 @@ pub enum FenceScanStatus {
 
 /// Timing of the steps a batch covers, for measurement.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FenceScanStats {
-    pub steps: u64,
-    pub bytes: u64,
-    pub lines: u64,
-    pub total_step_ns: u64,
-    pub max_step_ns: u64,
-    pub max_step_bytes: u64,
+pub(crate) struct FenceScanStats {
+    pub(crate) steps: u64,
+    pub(crate) bytes: u64,
+    pub(crate) lines: u64,
+    pub(crate) total_step_ns: u64,
+    pub(crate) max_step_ns: u64,
+    pub(crate) max_step_bytes: u64,
 }
 
 impl FenceScanStats {
     /// Adds the steps of `other`.
-    pub fn merge(&mut self, other: &Self) {
+    pub(crate) fn merge(&mut self, other: &Self) {
         self.steps += other.steps;
         self.bytes = self.bytes.saturating_add(other.bytes);
         self.lines = self.lines.saturating_add(other.lines);
@@ -124,16 +124,16 @@ impl FenceScanStats {
 /// Lines `from_line..to_line` (the job's numbering) are now known; `entries`
 /// are the fence lines among them.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FenceScanBatch {
-    pub job_id: u64,
-    pub from_line: usize,
-    pub to_line: usize,
-    pub entries: Vec<FenceEntry>,
+pub(crate) struct FenceScanBatch {
+    pub(crate) job_id: u64,
+    pub(crate) from_line: usize,
+    pub(crate) to_line: usize,
+    pub(crate) entries: Vec<FenceEntry>,
     /// The machine entering `to_line`, exactly (entries store states
     /// canonical, without a container's blank-line flag).
     pub(crate) end_machine: FenceMachine,
-    pub status: FenceScanStatus,
-    pub stats: FenceScanStats,
+    pub(crate) status: FenceScanStatus,
+    pub(crate) stats: FenceScanStats,
 }
 
 impl FenceScanBatch {
@@ -154,14 +154,14 @@ impl FenceScanBatch {
 }
 
 /// What one step produced.
-pub struct FenceScanStep {
+pub(crate) struct FenceScanStep {
     /// A batch to deliver to the index, when one is due.
-    pub batch: Option<FenceScanBatch>,
+    pub(crate) batch: Option<FenceScanBatch>,
     /// The job has ended; drop it.
-    pub finished: bool,
+    pub(crate) finished: bool,
 }
 
-pub struct FenceScanJob {
+pub(crate) struct FenceScanJob {
     id: u64,
     control: Arc<FenceScanControl>,
     snapshot: DocumentSnapshot,
@@ -217,13 +217,13 @@ impl FenceScanJob {
 
     #[cfg(test)]
     #[must_use]
-    pub fn id(&self) -> u64 {
+    pub(crate) fn id(&self) -> u64 {
         self.id
     }
 
     /// Runs one bounded step of at most `step_bytes` (plus the rest of the
     /// piece the budget ends in).
-    pub fn step(&mut self, step_bytes: usize) -> FenceScanStep {
+    pub(crate) fn step(&mut self, step_bytes: usize) -> FenceScanStep {
         if self.finished {
             return FenceScanStep {
                 batch: None,

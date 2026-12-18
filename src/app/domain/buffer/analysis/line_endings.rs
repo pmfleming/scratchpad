@@ -13,7 +13,7 @@ pub enum LineEndingStyle {
 
 impl LineEndingStyle {
     #[must_use]
-    pub fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::None => "None",
             Self::Lf => "LF",
@@ -24,7 +24,7 @@ impl LineEndingStyle {
     }
 
     #[must_use]
-    pub fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::None | Self::Lf | Self::Mixed => "\n",
             Self::Crlf => "\r\n",
@@ -35,9 +35,9 @@ impl LineEndingStyle {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LineEndingCounts {
-    pub lf: usize,
-    pub crlf: usize,
-    pub cr: usize,
+    pub(crate) lf: usize,
+    pub(crate) crlf: usize,
+    pub(crate) cr: usize,
 }
 
 impl LineEndingCounts {

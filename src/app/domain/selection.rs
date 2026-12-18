@@ -3,8 +3,8 @@ use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CharCursor {
-    pub index: usize,
-    pub prefer_next_row: bool,
+    pub(crate) index: usize,
+    pub(crate) prefer_next_row: bool,
 }
 
 impl CharCursor {
@@ -19,8 +19,8 @@ impl CharCursor {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CursorRange {
-    pub primary: CharCursor,
-    pub secondary: CharCursor,
+    pub(crate) primary: CharCursor,
+    pub(crate) secondary: CharCursor,
 }
 
 impl CursorRange {
@@ -41,19 +41,19 @@ impl CursorRange {
     }
 
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.primary.index == self.secondary.index
     }
 
     #[must_use]
-    pub fn sorted_indices(&self) -> (usize, usize) {
+    pub(crate) fn sorted_indices(&self) -> (usize, usize) {
         let a = self.primary.index;
         let b = self.secondary.index;
         (a.min(b), a.max(b))
     }
 
     #[must_use]
-    pub fn as_sorted_char_range(&self) -> Range<usize> {
+    pub(crate) fn as_sorted_char_range(&self) -> Range<usize> {
         let (start, end) = self.sorted_indices();
         start..end
     }

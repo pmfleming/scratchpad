@@ -9,7 +9,7 @@ use std::sync::Arc;
 /// The fence index and table locator of one document with Markdown on, and
 /// how far into the document's edit log they have caught up. See
 /// `TextDocument::take_fence_edits`.
-pub struct DocumentFences {
+pub(crate) struct DocumentFences {
     index: FenceIndex,
     tables: TableLocator,
     log_token: u64,
@@ -19,7 +19,7 @@ pub struct DocumentFences {
 
 /// What [`DocumentFences::catch_up`] found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FenceCatchUp {
+pub(crate) enum FenceCatchUp {
     /// The document had not changed.
     Current,
     /// The logged edits were applied.
@@ -33,7 +33,7 @@ impl DocumentFences {
     /// An empty index for `document`, which from now on logs its edits.
     #[cfg(test)]
     #[must_use]
-    pub fn start(document: &mut TextDocument) -> Self {
+    pub(crate) fn start(document: &mut TextDocument) -> Self {
         Self::start_watched(document, None)
     }
 
@@ -49,7 +49,7 @@ impl DocumentFences {
     }
 
     #[must_use]
-    pub fn index(&self) -> &FenceIndex {
+    pub(crate) fn index(&self) -> &FenceIndex {
         &self.index
     }
 
@@ -58,7 +58,7 @@ impl DocumentFences {
     }
 
     #[must_use]
-    pub fn tables(&self) -> &TableLocator {
+    pub(crate) fn tables(&self) -> &TableLocator {
         &self.tables
     }
 
@@ -69,7 +69,7 @@ impl DocumentFences {
 
     /// The grid tables with a line in `slice`, for the document as of the
     /// last [`Self::catch_up`]. See [`TableLocator::grid_tables`].
-    pub fn grid_tables(
+    pub(crate) fn grid_tables(
         &mut self,
         tree: &PieceTreeLite,
         slice: SliceLines<'_>,
@@ -79,14 +79,18 @@ impl DocumentFences {
 
     /// The grid table holding document line `line`, for the document as of
     /// the last [`Self::catch_up`]. See [`TableLocator::table_at_line`].
-    pub fn table_at_line(&mut self, tree: &PieceTreeLite, line: usize) -> Option<Arc<GridTable>> {
+    pub(crate) fn table_at_line(
+        &mut self,
+        tree: &PieceTreeLite,
+        line: usize,
+    ) -> Option<Arc<GridTable>> {
         self.tables.table_at_line(tree, &self.index, line)
     }
 
     /// Applies the edits `document` logged since the last call, so the index
     /// and the table locator describe the document as it is now. O(1) when
     /// the document has not changed.
-    pub fn catch_up(&mut self, document: &mut TextDocument) -> FenceCatchUp {
+    pub(crate) fn catch_up(&mut self, document: &mut TextDocument) -> FenceCatchUp {
         let (taken, token) = document.take_fence_edits(self.log_token, self.watch.as_ref());
         self.log_token = token;
         let outcome = match &taken {

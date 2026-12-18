@@ -21,27 +21,27 @@ use std::ops::ControlFlow;
 
 /// Most chars read on each side of an edit to find the ends of the edited
 /// lines (about one chunk of text at most).
-pub const EDIT_LINE_PROBE_CHARS: usize = 4096;
+pub(crate) const EDIT_LINE_PROBE_CHARS: usize = 4096;
 
 /// Most inserted bytes classified on the UI thread; a larger insertion is
 /// rescanned in the background.
-pub const EDIT_INSERTED_BYTES: usize = 64 * 1024;
+pub(crate) const EDIT_INSERTED_BYTES: usize = 64 * 1024;
 
 /// One replacement, as applied to the document.
 #[derive(Clone, Copy, Debug)]
-pub struct EditedSpan<'a> {
+pub(crate) struct EditedSpan<'a> {
     /// Char offset where text was removed and inserted.
-    pub start_char: usize,
+    pub(crate) start_char: usize,
     /// The removed text, or `None` when it is not in memory (a large edit
     /// recorded by reference).
-    pub removed_text: Option<&'a str>,
+    pub(crate) removed_text: Option<&'a str>,
     /// The inserted text exactly as it is now in the document (after line
     /// ending normalisation).
-    pub inserted_text: &'a str,
+    pub(crate) inserted_text: &'a str,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FenceEdit {
+pub(crate) enum FenceEdit {
     /// Lines `first_line ..= first_line + removed_breaks` of the old document
     /// were replaced by `new_lines.len()` lines (at least one), classified.
     Lines {
@@ -60,14 +60,14 @@ pub enum FenceEdit {
 
 impl FenceEdit {
     #[must_use]
-    pub fn rescan_from(first_line: usize) -> Self {
+    pub(crate) fn rescan_from(first_line: usize) -> Self {
         Self::Rescan { first_line }
     }
 
     /// Whether the edit changes the line count, so that applying it moves
     /// every later line of the index.
     #[must_use]
-    pub fn moves_lines(&self) -> bool {
+    pub(crate) fn moves_lines(&self) -> bool {
         match self {
             Self::Lines {
                 removed_breaks,
@@ -81,7 +81,7 @@ impl FenceEdit {
     /// Describes one edit. `tree` is the document right after this edit and
     /// before any other.
     #[must_use]
-    pub fn after_edit(tree: &PieceTreeLite, edit: EditedSpan<'_>) -> Self {
+    pub(crate) fn after_edit(tree: &PieceTreeLite, edit: EditedSpan<'_>) -> Self {
         let Some(first_line) = tree.resident_line_index_at_offset(edit.start_char) else {
             return Self::rescan_from(0);
         };
@@ -93,7 +93,7 @@ impl FenceEdit {
     /// them touched (text before the smallest start offset is unchanged).
     #[cfg(test)]
     #[must_use]
-    pub fn after_edits(tree: &PieceTreeLite, edits: &[EditedSpan<'_>]) -> Self {
+    pub(crate) fn after_edits(tree: &PieceTreeLite, edits: &[EditedSpan<'_>]) -> Self {
         if let [edit] = edits {
             return Self::after_edit(tree, *edit);
         }
@@ -122,7 +122,7 @@ impl FenceEdit {
     /// follow it. The inserted text is read back from memory; more than
     /// [`EDIT_INSERTED_BYTES`] of it, or text not resident, gives a rescan.
     #[must_use]
-    pub fn after_change(
+    pub(crate) fn after_change(
         tree: &PieceTreeLite,
         start_char: usize,
         removed_breaks: Option<usize>,
@@ -145,7 +145,7 @@ impl FenceEdit {
     /// line breaks were removed at `start_char` and `inserted` now follows it.
     /// `tree` is the document right after this edit and before any other.
     #[must_use]
-    pub fn after_lines_change(
+    pub(crate) fn after_lines_change(
         tree: &PieceTreeLite,
         start_char: usize,
         removed_breaks: usize,

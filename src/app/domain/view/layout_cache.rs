@@ -8,53 +8,53 @@ use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct LayoutCacheKey {
-    pub revision: u64,
-    pub char_range: Range<usize>,
-    pub font_family: egui::FontFamily,
-    pub font_size_bits: u32,
-    pub wrap_width_bits: u32,
-    pub word_wrap: bool,
-    pub show_control_chars: bool,
-    pub right_to_left_reading_order: bool,
-    pub text_color: egui::Color32,
-    pub dark_mode: bool,
-    pub selection_highlight: Option<Range<usize>>,
-    pub search_highlights: SearchHighlightState,
-    pub replacement_preview_signature: u64,
+    pub(crate) revision: u64,
+    pub(crate) char_range: Range<usize>,
+    pub(crate) font_family: egui::FontFamily,
+    pub(crate) font_size_bits: u32,
+    pub(crate) wrap_width_bits: u32,
+    pub(crate) word_wrap: bool,
+    pub(crate) show_control_chars: bool,
+    pub(crate) right_to_left_reading_order: bool,
+    pub(crate) text_color: egui::Color32,
+    pub(crate) dark_mode: bool,
+    pub(crate) selection_highlight: Option<Range<usize>>,
+    pub(crate) search_highlights: SearchHighlightState,
+    pub(crate) replacement_preview_signature: u64,
     /// `None` with Markdown off (and for slices Markdown does not colour).
-    pub markdown: Option<MarkdownLayoutKey>,
+    pub(crate) markdown: Option<MarkdownLayoutKey>,
 }
 
 /// What a Markdown layout of a slice depends on besides its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct MarkdownLayoutKey {
-    pub style: MarkdownStyle,
+    pub(crate) style: MarkdownStyle,
     /// What the fence states of the slice's lines depend on, so scan progress
     /// elsewhere in the document keeps the entry.
-    pub fences: FenceLayoutKey,
+    pub(crate) fences: FenceLayoutKey,
     /// The same for every line a grid table in the slice could reach.
-    pub table_fences: FenceLayoutKey,
+    pub(crate) table_fences: FenceLayoutKey,
     /// Grid columns are aligned for one scale.
-    pub pixels_per_point_bits: u32,
+    pub(crate) pixels_per_point_bits: u32,
     /// The table budget's relief generation: a slice laid out while the
     /// budget left no room for its grid tables shows them as plain source;
     /// it is laid out again once memory is freed, and not before.
-    pub table_relief: u64,
+    pub(crate) table_relief: u64,
 }
 
 /// How Markdown is drawn in a view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct MarkdownStyle {
-    pub heading_color: egui::Color32,
+    pub(crate) heading_color: egui::Color32,
 }
 
 #[derive(Clone)]
-pub struct LayoutCacheEntry {
-    pub key: LayoutCacheKey,
-    pub galley: Arc<egui::Galley>,
-    pub input_bytes: usize,
+pub(crate) struct LayoutCacheEntry {
+    pub(crate) key: LayoutCacheKey,
+    pub(crate) galley: Arc<egui::Galley>,
+    pub(crate) input_bytes: usize,
     /// The parts of a galley joined from parts (a slice with grid tables).
-    pub parts: Option<Arc<PartedLayout>>,
+    pub(crate) parts: Option<Arc<PartedLayout>>,
 }
 
 #[derive(Clone, Default)]
@@ -73,12 +73,12 @@ impl LayoutCache {
             .map(|entry| f32::from_bits(entry.key.wrap_width_bits))
     }
 
-    pub fn get(&mut self, key: &LayoutCacheKey) -> Option<Arc<egui::Galley>> {
+    pub(crate) fn get(&mut self, key: &LayoutCacheKey) -> Option<Arc<egui::Galley>> {
         self.get_with_parts(key).map(|(galley, _)| galley)
     }
 
     /// The cached galley and, for a galley joined from parts, its parts.
-    pub fn get_with_parts(
+    pub(crate) fn get_with_parts(
         &mut self,
         key: &LayoutCacheKey,
     ) -> Option<(Arc<egui::Galley>, Option<Arc<PartedLayout>>)> {
@@ -90,11 +90,16 @@ impl LayoutCache {
     }
 
     #[cfg(test)]
-    pub fn insert(&mut self, key: LayoutCacheKey, galley: Arc<egui::Galley>, input_bytes: usize) {
+    pub(crate) fn insert(
+        &mut self,
+        key: LayoutCacheKey,
+        galley: Arc<egui::Galley>,
+        input_bytes: usize,
+    ) {
         self.insert_with_parts(key, galley, input_bytes, None);
     }
 
-    pub fn insert_with_parts(
+    pub(crate) fn insert_with_parts(
         &mut self,
         key: LayoutCacheKey,
         galley: Arc<egui::Galley>,
@@ -124,7 +129,7 @@ impl LayoutCache {
         self.evict_over_budget();
     }
 
-    pub fn retain_revision(&mut self, revision: u64) {
+    pub(crate) fn retain_revision(&mut self, revision: u64) {
         let mut freed = 0usize;
         self.entries.retain(|entry| {
             if entry.key.revision == revision {
@@ -143,7 +148,7 @@ impl LayoutCache {
         }
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         let freed = self.bytes;
         self.entries.clear();
         self.bytes = 0;
@@ -157,12 +162,12 @@ impl LayoutCache {
 
     #[cfg(test)]
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.entries.len()
     }
 
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 

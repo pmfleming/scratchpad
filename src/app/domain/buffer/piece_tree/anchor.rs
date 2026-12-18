@@ -45,12 +45,12 @@ pub struct AnchorOwner {
 
 impl AnchorOwner {
     #[must_use]
-    pub const fn new(kind: AnchorOwnerKind, id: Option<u64>) -> Self {
+    pub(crate) const fn new(kind: AnchorOwnerKind, id: Option<u64>) -> Self {
         Self { kind, id }
     }
 
     #[must_use]
-    pub const fn unspecified() -> Self {
+    pub(crate) const fn unspecified() -> Self {
         Self::new(AnchorOwnerKind::Unspecified, None)
     }
 
@@ -80,7 +80,7 @@ pub struct AnchorId(u64);
 
 impl AnchorId {
     #[must_use]
-    pub fn raw(self) -> u64 {
+    pub(crate) fn raw(self) -> u64 {
         self.0
     }
 }
@@ -260,7 +260,7 @@ impl AnchorRegistry {
 }
 
 impl PieceTreeLite {
-    pub fn create_anchor(&mut self, char_offset: usize, bias: AnchorBias) -> AnchorId {
+    pub(crate) fn create_anchor(&mut self, char_offset: usize, bias: AnchorBias) -> AnchorId {
         self.create_anchor_with_owner(char_offset, bias, AnchorOwner::unspecified())
     }
 
@@ -286,7 +286,7 @@ impl PieceTreeLite {
         id
     }
 
-    pub fn release_anchor(&mut self, id: AnchorId) {
+    pub(crate) fn release_anchor(&mut self, id: AnchorId) {
         let Some(entry) = self.anchor_state.release(id) else {
             return;
         };
@@ -346,7 +346,7 @@ impl PieceTreeLite {
 
     #[cfg(test)]
     #[must_use]
-    pub fn anchor_bias(&self, id: AnchorId) -> Option<AnchorBias> {
+    pub(crate) fn anchor_bias(&self, id: AnchorId) -> Option<AnchorBias> {
         self.anchor_state.entry(id).map(|entry| entry.bias)
     }
 

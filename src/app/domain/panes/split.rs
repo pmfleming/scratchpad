@@ -5,7 +5,7 @@ const MIN_SPLIT_RATIO: f32 = 0.2;
 const MAX_SPLIT_RATIO: f32 = 0.8;
 
 impl PaneNode {
-    pub fn split_view(
+    pub(crate) fn split_view(
         &mut self,
         target: ViewId,
         axis: SplitAxis,
@@ -22,7 +22,7 @@ impl PaneNode {
         )
     }
 
-    pub fn split_view_with_node(
+    pub(crate) fn split_view_with_node(
         &mut self,
         target: ViewId,
         axis: SplitAxis,
@@ -43,7 +43,7 @@ impl PaneNode {
         }
     }
 
-    pub fn resize_split(&mut self, path: &[PaneBranch], ratio: f32) -> bool {
+    pub(crate) fn resize_split(&mut self, path: &[PaneBranch], ratio: f32) -> bool {
         let clamped_ratio = clamp_split_ratio(ratio);
         match path.split_first() {
             None => self.set_split_ratio(clamped_ratio),
@@ -53,7 +53,7 @@ impl PaneNode {
         }
     }
 
-    pub fn resize_view_in_direction(
+    pub(crate) fn resize_view_in_direction(
         &mut self,
         view_id: ViewId,
         direction: TileDirection,
@@ -69,7 +69,7 @@ impl PaneNode {
     }
 
     #[must_use]
-    pub fn balanced_from_view_ids(view_ids: &[ViewId], axis: SplitAxis) -> Option<Self> {
+    pub(crate) fn balanced_from_view_ids(view_ids: &[ViewId], axis: SplitAxis) -> Option<Self> {
         match view_ids {
             [] => None,
             [view_id] => Some(Self::leaf(*view_id)),

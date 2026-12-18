@@ -13,19 +13,19 @@ use std::sync::Arc;
 pub struct PartedLayout {
     /// One job per part, in order. A part has no trailing line break: the
     /// break between two parts belongs to neither.
-    pub part_jobs: Vec<Arc<egui::text::LayoutJob>>,
+    pub(crate) part_jobs: Vec<Arc<egui::text::LayoutJob>>,
     /// The joined galley's job: the slice text in one section.
-    pub joined_job: Arc<egui::text::LayoutJob>,
+    pub(crate) joined_job: Arc<egui::text::LayoutJob>,
     /// The grid tables of the slice, in order.
-    pub tables: Vec<TableGeometry>,
+    pub(crate) tables: Vec<TableGeometry>,
     /// Grid tables of the slice drawn as plain source (unwrapped) because
     /// their first layout did not fit the frame's budget. A layout with any
     /// is provisional: it is not cached, and the next frame lays the slice
     /// out again.
-    pub deferred: usize,
+    pub(crate) deferred: usize,
     /// One key per grid row laid out (its text, font and scale), sorted: the
     /// rows the next layout finds laid out already (see the table budget).
-    pub row_keys: Vec<u64>,
+    pub(crate) row_keys: Vec<u64>,
 }
 
 /// One grid table as laid out in a slice: the rows of the table that are in
@@ -34,36 +34,36 @@ pub struct PartedLayout {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableGeometry {
     /// Document line of the table's header row.
-    pub first_line: usize,
+    pub(crate) first_line: usize,
     /// Index, among the table's rows, of the first row in the slice.
-    pub first_row: usize,
+    pub(crate) first_row: usize,
     /// Rows the whole table has.
-    pub table_rows: usize,
+    pub(crate) table_rows: usize,
     /// Galley row of the first row in the slice; the others follow.
-    pub galley_row: usize,
+    pub(crate) galley_row: usize,
     /// Galley char index where each row in the slice starts (its opening
     /// pipe).
-    pub row_starts: Vec<usize>,
+    pub(crate) row_starts: Vec<usize>,
     /// Galley char ranges of the cells, between the pipes, `columns` per row.
-    pub cells: Vec<Range<usize>>,
-    pub columns: usize,
+    pub(crate) cells: Vec<Range<usize>>,
+    pub(crate) columns: usize,
     /// Left edge of each pipe glyph: `columns + 1` per row, the same on every
     /// row. Rows start at x = 0.
-    pub pipe_x: Vec<f32>,
+    pub(crate) pipe_x: Vec<f32>,
     /// Advance width of a pipe.
-    pub pipe_width: f32,
+    pub(crate) pipe_width: f32,
 }
 
 impl TableGeometry {
     /// Rows of the table in the slice.
     #[must_use]
-    pub fn row_count(&self) -> usize {
+    pub(crate) fn row_count(&self) -> usize {
         self.row_starts.len()
     }
 
     /// Galley char range of cell `column` of slice row `row`.
     #[must_use]
-    pub fn cell(&self, row: usize, column: usize) -> Option<Range<usize>> {
+    pub(crate) fn cell(&self, row: usize, column: usize) -> Option<Range<usize>> {
         (column < self.columns)
             .then(|| self.cells.get(row * self.columns + column).cloned())
             .flatten()
@@ -71,7 +71,7 @@ impl TableGeometry {
 
     /// The cells of slice row `row`.
     #[must_use]
-    pub fn row_cells(&self, row: usize) -> &[Range<usize>] {
+    pub(crate) fn row_cells(&self, row: usize) -> &[Range<usize>] {
         let start = (row * self.columns).min(self.cells.len());
         let end = (start + self.columns).min(self.cells.len());
         &self.cells[start..end]
@@ -80,7 +80,7 @@ impl TableGeometry {
     /// The slice row holding galley char `index`: from its opening pipe to
     /// just after its closing pipe.
     #[must_use]
-    pub fn row_of_char(&self, index: usize) -> Option<usize> {
+    pub(crate) fn row_of_char(&self, index: usize) -> Option<usize> {
         let row = self.row_starts.partition_point(|start| *start <= index);
         let row = row.checked_sub(1)?;
         let end = self.row_cells(row).last()?.end;
@@ -90,7 +90,7 @@ impl TableGeometry {
     /// The slice row and column of the cell holding galley char `index`
     /// (a position from just after its opening pipe to its closing pipe).
     #[must_use]
-    pub fn cell_of_char(&self, index: usize) -> Option<(usize, usize)> {
+    pub(crate) fn cell_of_char(&self, index: usize) -> Option<(usize, usize)> {
         let row = self.row_of_char(index)?;
         let column = self
             .row_cells(row)
@@ -101,14 +101,14 @@ impl TableGeometry {
 
     /// Galley x of the centre of pipe `pipe` (0 is the opening pipe).
     #[must_use]
-    pub fn pipe_centre(&self, pipe: usize) -> Option<f32> {
+    pub(crate) fn pipe_centre(&self, pipe: usize) -> Option<f32> {
         Some(self.pipe_x.get(pipe)? + self.pipe_width * 0.5)
     }
 
     /// Width of a row, from the opening pipe's left edge to the closing
     /// pipe's right edge.
     #[must_use]
-    pub fn width(&self) -> f32 {
+    pub(crate) fn width(&self) -> f32 {
         self.pipe_x.last().copied().unwrap_or_default() + self.pipe_width
     }
 }
@@ -116,7 +116,7 @@ impl TableGeometry {
 impl PartedLayout {
     /// The table holding galley char `index` in a row, if any.
     #[must_use]
-    pub fn table_of_char(&self, index: usize) -> Option<&TableGeometry> {
+    pub(crate) fn table_of_char(&self, index: usize) -> Option<&TableGeometry> {
         self.tables
             .iter()
             .find(|table| table.row_of_char(index).is_some())
@@ -124,7 +124,7 @@ impl PartedLayout {
 
     /// Width of the widest table's rows (galley-local, from x = 0).
     #[must_use]
-    pub fn table_width(&self) -> f32 {
+    pub(crate) fn table_width(&self) -> f32 {
         self.tables
             .iter()
             .map(TableGeometry::width)
@@ -138,7 +138,7 @@ impl PartedLayout {
     /// header lines and row counts change, which is what identifies a drawn
     /// table until the next layout.
     #[must_use]
-    pub fn with_rows_moved(&self, edited: usize, delta: isize) -> Self {
+    pub(crate) fn with_rows_moved(&self, edited: usize, delta: isize) -> Self {
         let tables = self
             .tables
             .iter()
@@ -163,7 +163,7 @@ impl PartedLayout {
 
     /// Bytes this layout holds besides its galley, for the layout budget.
     #[must_use]
-    pub fn approximate_bytes(&self) -> usize {
+    pub(crate) fn approximate_bytes(&self) -> usize {
         let jobs: usize = self
             .part_jobs
             .iter()

@@ -36,7 +36,7 @@ pub(crate) enum LineStart {
 
 /// What one line can be, as far as fenced code blocks are concerned.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LineClass {
+pub(crate) struct LineClass {
     /// The line's fence run: right after the leading whitespace, or right
     /// after a list marker (see [`LineStart::Item`]).
     fence: Option<FenceMarker>,

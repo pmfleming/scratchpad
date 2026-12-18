@@ -216,19 +216,19 @@ pub enum EncodingSource {
 pub struct TextFormatMetadata {
     pub encoding_name: String,
     pub has_bom: bool,
-    pub line_endings: LineEndingStyle,
-    pub line_ending_counts: LineEndingCounts,
+    pub(crate) line_endings: LineEndingStyle,
+    pub(crate) line_ending_counts: LineEndingCounts,
     #[serde(default)]
-    pub preferred_line_ending: LineEndingStyle,
+    pub(crate) preferred_line_ending: LineEndingStyle,
     pub encoding_source: EncodingSource,
-    pub is_ascii_subset: bool,
-    pub has_decoding_warnings: bool,
+    pub(crate) is_ascii_subset: bool,
+    pub(crate) has_decoding_warnings: bool,
 }
 
 impl TextFormatMetadata {
     #[cfg(test)]
     #[must_use]
-    pub fn utf8_for_new_file(text: &str) -> Self {
+    pub(crate) fn utf8_for_new_file(text: &str) -> Self {
         Self::from_inspection(
             TextInspection::inspect(text),
             "UTF-8".to_owned(),
@@ -256,12 +256,12 @@ impl TextFormatMetadata {
     }
 
     #[cfg(test)]
-    pub fn refresh_from_text(&mut self, text: &str) {
+    pub(crate) fn refresh_from_text(&mut self, text: &str) {
         self.apply_inspection(&TextInspection::inspect(text));
     }
 
     #[must_use]
-    pub fn encoding_label(&self) -> String {
+    pub(crate) fn encoding_label(&self) -> String {
         let base = match self.encoding_name.as_str() {
             "windows-1252" => "Windows-1252 (ANSI)".to_owned(),
             "UTF-8" => "UTF-8".to_owned(),
@@ -278,12 +278,12 @@ impl TextFormatMetadata {
     }
 
     #[must_use]
-    pub fn line_endings_label(&self) -> &'static str {
+    pub(crate) fn line_endings_label(&self) -> &'static str {
         self.line_endings.label()
     }
 
     #[must_use]
-    pub fn format_warning_text(&self) -> Option<String> {
+    pub(crate) fn format_warning_text(&self) -> Option<String> {
         let mut warnings = Vec::new();
         if self.line_endings == LineEndingStyle::Mixed {
             warnings.push("Mixed line endings detected".to_owned());
@@ -300,7 +300,7 @@ impl TextFormatMetadata {
     }
 
     #[must_use]
-    pub fn preferred_line_ending_style(&self) -> LineEndingStyle {
+    pub(crate) fn preferred_line_ending_style(&self) -> LineEndingStyle {
         match self.preferred_line_ending {
             LineEndingStyle::Lf | LineEndingStyle::Crlf | LineEndingStyle::Cr => {
                 self.preferred_line_ending
@@ -312,7 +312,7 @@ impl TextFormatMetadata {
     }
 
     #[must_use]
-    pub fn has_non_compliant_characters(&self, text: &str) -> bool {
+    pub(crate) fn has_non_compliant_characters(&self, text: &str) -> bool {
         let Some(encoding) = Encoding::for_label(self.encoding_name.as_bytes()) else {
             return true;
         };
@@ -356,11 +356,11 @@ impl TextFormatMetadata {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextArtifactSummary {
-    pub has_ansi_sequences: bool,
-    pub has_carriage_returns: bool,
-    pub has_backspaces: bool,
-    pub has_unicode_format_controls: bool,
-    pub other_control_count: usize,
+    pub(crate) has_ansi_sequences: bool,
+    pub(crate) has_carriage_returns: bool,
+    pub(crate) has_backspaces: bool,
+    pub(crate) has_unicode_format_controls: bool,
+    pub(crate) other_control_count: usize,
     pub(crate) ansi_sequence_count: Option<usize>,
     pub(crate) backspace_count: Option<usize>,
     pub(crate) unicode_format_control_count: Option<usize>,
@@ -385,12 +385,12 @@ impl Default for TextArtifactSummary {
 
 impl TextArtifactSummary {
     #[must_use]
-    pub fn from_text(text: &str) -> Self {
+    pub(crate) fn from_text(text: &str) -> Self {
         TextInspection::inspect(text).artifact_summary
     }
 
     #[must_use]
-    pub fn has_control_chars(&self) -> bool {
+    pub(crate) fn has_control_chars(&self) -> bool {
         self.has_ansi_sequences
             || self.has_carriage_returns
             || self.has_backspaces
@@ -399,7 +399,7 @@ impl TextArtifactSummary {
     }
 
     #[must_use]
-    pub fn status_text(&self) -> Option<String> {
+    pub(crate) fn status_text(&self) -> Option<String> {
         if !self.has_control_chars() {
             return None;
         }

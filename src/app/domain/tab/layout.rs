@@ -9,7 +9,7 @@ struct ViewPresentationState {
 }
 
 impl WorkspaceTab {
-    pub fn clear_transient_view_state(&mut self) {
+    pub(crate) fn clear_transient_view_state(&mut self) {
         let mut anchors_to_release = std::collections::HashMap::<_, Vec<_>>::new();
         for view in self.layout.views_mut() {
             view.editor_has_focus = false;
@@ -113,7 +113,7 @@ impl WorkspaceTab {
         self.split_active_view_with_placement(axis, false, 0.5)
     }
 
-    pub fn split_active_view_with_placement(
+    pub(crate) fn split_active_view_with_placement(
         &mut self,
         axis: SplitAxis,
         new_view_first: bool,

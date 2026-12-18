@@ -45,28 +45,28 @@ pub enum TableCommand {
 /// column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CellIndex {
-    pub row: usize,
-    pub column: usize,
+    pub(crate) row: usize,
+    pub(crate) column: usize,
 }
 
 /// What a command acts on.
 #[derive(Clone, Copy, Debug)]
 pub struct CommandTarget<'a> {
-    pub table: &'a GridTable,
+    pub(crate) table: &'a GridTable,
     /// A line follows the table's last row (it ends with a line ending).
-    pub terminated: bool,
+    pub(crate) terminated: bool,
     /// The caret's cell; never in the delimiter row.
-    pub cell: CellIndex,
+    pub(crate) cell: CellIndex,
 }
 
 /// A command's edit of the table's text. Offsets are chars from the start
 /// of the table's first line.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TableCommandEdit {
+pub(crate) struct TableCommandEdit {
     /// In ascending order, not overlapping.
-    pub replacements: Vec<(Range<usize>, String)>,
+    pub(crate) replacements: Vec<(Range<usize>, String)>,
     /// Where the caret goes, in the text after the edit.
-    pub caret: usize,
+    pub(crate) caret: usize,
 }
 
 /// The commands available on one cell.
@@ -75,13 +75,13 @@ pub struct TableCommandSet(u8);
 
 impl TableCommandSet {
     #[must_use]
-    pub fn contains(self, command: TableCommand) -> bool {
+    pub(crate) fn contains(self, command: TableCommand) -> bool {
         self.0 & command.bit() != 0
     }
 
     #[cfg(test)]
     #[must_use]
-    pub fn is_empty(self) -> bool {
+    pub(crate) fn is_empty(self) -> bool {
         self.0 == 0
     }
 }
@@ -102,7 +102,7 @@ enum Plan {
 }
 
 impl TableCommand {
-    pub const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::InsertRowAbove,
         Self::InsertRowBelow,
         Self::InsertColumnLeft,
@@ -113,7 +113,7 @@ impl TableCommand {
 
     /// The commands available on `target`'s cell.
     #[must_use]
-    pub fn available(target: &CommandTarget<'_>) -> TableCommandSet {
+    pub(crate) fn available(target: &CommandTarget<'_>) -> TableCommandSet {
         TableCommandSet(
             Self::ALL
                 .into_iter()
@@ -125,7 +125,7 @@ impl TableCommand {
     /// The edit this command makes on `target`, or `None` if it is not
     /// available there.
     #[must_use]
-    pub fn edit(self, target: &CommandTarget<'_>) -> Option<TableCommandEdit> {
+    pub(crate) fn edit(self, target: &CommandTarget<'_>) -> Option<TableCommandEdit> {
         let plan = self.plan(target)?;
         let starts = row_starts(target.table, target.terminated);
         Some(match plan {

@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Fence state of one line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FenceState {
+pub(crate) enum FenceState {
     /// The scan has not reached this line, could not read it, or cannot
     /// establish its state (see `fence_machine`). Markdown treats the line
     /// as plain text.
@@ -42,8 +42,8 @@ pub enum FenceState {
 /// `FenceMachine::canonical`): blank lines inside a container change
 /// nothing. The index stores 16 bytes of each (`entries`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FenceEntry {
-    pub line: usize,
+pub(crate) struct FenceEntry {
+    pub(crate) line: usize,
     /// The state of the line itself (a closing fence line belongs to the
     /// block it closes).
     pub(crate) own: FenceMachine,
@@ -61,7 +61,7 @@ impl FenceEntry {
 const ENTRY_BYTES: usize = entries::STORED_ENTRY_BYTES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FenceIndexStatus {
+pub(crate) enum FenceIndexStatus {
     /// Lines from the frontier on are unknown and no scan is running.
     Pending,
     /// A background scan is running from the frontier.
@@ -79,9 +79,9 @@ pub enum FenceIndexStatus {
 /// frontier moves through the range, and stays put while a scan runs above
 /// or below the range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct FenceLayoutKey {
-    pub edit_generation: u64,
-    pub known_until: usize,
+pub(crate) struct FenceLayoutKey {
+    pub(crate) edit_generation: u64,
+    pub(crate) known_until: usize,
 }
 
 /// The running scan, in the scan's own line numbering (the snapshot it
@@ -100,7 +100,7 @@ fn next_generation() -> u64 {
     NEXT_GENERATION.fetch_add(1, Ordering::Relaxed)
 }
 
-pub struct FenceIndex {
+pub(crate) struct FenceIndex {
     entries: FenceEntries,
     /// First line whose state is unknown.
     frontier: usize,
@@ -125,14 +125,14 @@ impl Default for FenceIndex {
 impl FenceIndex {
     /// An empty index: every line unknown, nothing scanned yet.
     #[must_use]
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with_entry_cap(usize::MAX)
     }
 
     /// An index that holds at most `entry_cap` entries, besides the global
     /// memory budget.
     #[must_use]
-    pub fn with_entry_cap(entry_cap: usize) -> Self {
+    pub(crate) fn with_entry_cap(entry_cap: usize) -> Self {
         let generation = next_generation();
         Self {
             entries: FenceEntries::default(),
@@ -149,7 +149,7 @@ impl FenceIndex {
     }
 
     /// States of every line in `lines`, with one binary search.
-    pub fn states(&self, lines: Range<usize>) -> impl Iterator<Item = FenceState> + '_ {
+    pub(crate) fn states(&self, lines: Range<usize>) -> impl Iterator<Item = FenceState> + '_ {
         let mut next = self
             .entries
             .partition(|entry_line| entry_line < lines.start);
@@ -180,24 +180,24 @@ impl FenceIndex {
 
     /// The first line whose state is unknown.
     #[must_use]
-    pub fn frontier(&self) -> usize {
+    pub(crate) fn frontier(&self) -> usize {
         self.frontier
     }
 
     #[must_use]
-    pub fn status(&self) -> FenceIndexStatus {
+    pub(crate) fn status(&self) -> FenceIndexStatus {
         self.status
     }
 
     /// How many fence lines it holds.
     #[must_use]
-    pub fn entry_count(&self) -> usize {
+    pub(crate) fn entry_count(&self) -> usize {
         self.entries.len()
     }
 
     /// See [`FenceLayoutKey`].
     #[must_use]
-    pub fn layout_key(&self, lines: Range<usize>) -> FenceLayoutKey {
+    pub(crate) fn layout_key(&self, lines: Range<usize>) -> FenceLayoutKey {
         FenceLayoutKey {
             edit_generation: self.edit_generation,
             known_until: self.frontier.clamp(lines.start, lines.end.max(lines.start)),
@@ -206,19 +206,19 @@ impl FenceIndex {
 
     /// True when a background scan should be started from the frontier.
     #[must_use]
-    pub fn needs_scan(&self) -> bool {
+    pub(crate) fn needs_scan(&self) -> bool {
         self.status == FenceIndexStatus::Pending
     }
 
     /// Work of every scan step applied to this index, for measurement.
     #[must_use]
-    pub fn scan_stats(&self) -> FenceScanStats {
+    pub(crate) fn scan_stats(&self) -> FenceScanStats {
         self.scan_stats
     }
 
     /// Bytes this index charges to the memory budget.
     #[must_use]
-    pub fn charged_bytes(&self) -> usize {
+    pub(crate) fn charged_bytes(&self) -> usize {
         self.charged_bytes
     }
 
@@ -226,7 +226,11 @@ impl FenceIndex {
     /// run on the analysis lane. Any running scan is cancelled first. The
     /// snapshot must be of the document as the index currently describes it.
     #[must_use = "the job must be queued, or the scan abandoned"]
-    pub fn begin_scan(&mut self, job_id: u64, snapshot: DocumentSnapshot) -> Box<FenceScanJob> {
+    pub(crate) fn begin_scan(
+        &mut self,
+        job_id: u64,
+        snapshot: DocumentSnapshot,
+    ) -> Box<FenceScanJob> {
         self.cancel_scan();
         let control = Arc::new(FenceScanControl::default());
         let job = FenceScanJob::new(
@@ -248,7 +252,7 @@ impl FenceIndex {
     }
 
     /// The job from [`Self::begin_scan`] could not be queued.
-    pub fn abandon_scan(&mut self, job_id: u64) {
+    pub(crate) fn abandon_scan(&mut self, job_id: u64) {
         if self.scan.as_ref().is_some_and(|scan| scan.id == job_id) {
             self.cancel_scan();
             self.status = FenceIndexStatus::Pending;
@@ -257,7 +261,7 @@ impl FenceIndex {
 
     /// Lets a scan that stopped on a read failure or on the memory budget be
     /// started again.
-    pub fn clear_failure(&mut self) {
+    pub(crate) fn clear_failure(&mut self) {
         if matches!(
             self.status,
             FenceIndexStatus::ReadFailed | FenceIndexStatus::OverBudget
@@ -312,7 +316,7 @@ impl FenceIndex {
 
     /// Applies one batch from the running scan. Returns false when the batch
     /// belongs to a scan that is no longer running (it is then ignored).
-    pub fn apply_batch(&mut self, batch: FenceScanBatch) -> bool {
+    pub(crate) fn apply_batch(&mut self, batch: FenceScanBatch) -> bool {
         let Some(scan) = self.scan.as_ref().filter(|scan| scan.id == batch.job_id) else {
             return false;
         };
@@ -470,7 +474,7 @@ impl FenceIndex {
     /// One that adds, removes or changes a fence line so that the
     /// state after the edited lines differs moves the frontier back to just
     /// after them; the scan must then resume from there.
-    pub fn apply_edit(&mut self, edit: &FenceEdit) {
+    pub(crate) fn apply_edit(&mut self, edit: &FenceEdit) {
         match edit {
             FenceEdit::Rescan { first_line } => self.rescan_from(*first_line),
             FenceEdit::Lines {

@@ -159,7 +159,7 @@ impl TextDocument {
         document.record_initial_content();
         document
     }
-    pub fn bind_store(
+    pub(crate) fn bind_store(
         &mut self,
         store: crate::app::services::chunk_store::ChunkStoreHandle,
     ) -> io::Result<()> {
@@ -182,7 +182,7 @@ impl TextDocument {
     }
 
     #[must_use]
-    pub fn with_preferred_line_ending(
+    pub(crate) fn with_preferred_line_ending(
         text: String,
         preferred_line_ending: LineEndingStyle,
     ) -> Self {
@@ -196,7 +196,7 @@ impl TextDocument {
     }
 
     /// Extract the full text content as a new String from the piece tree.
-    pub fn try_extract_text(&self) -> io::Result<String> {
+    pub(crate) fn try_extract_text(&self) -> io::Result<String> {
         let mut text = String::with_capacity(self.piece_tree().metrics().bytes);
         for span in self
             .piece_tree()
@@ -226,7 +226,7 @@ impl TextDocument {
     /// the tree if it is currently shared (e.g. by an undo snapshot) — that
     /// is the intended copy-on-write behavior; the view's anchors must live
     /// on the new clone, not the snapshot.
-    pub fn piece_tree_mut(&mut self) -> &mut PieceTreeLite {
+    pub(crate) fn piece_tree_mut(&mut self) -> &mut PieceTreeLite {
         Arc::make_mut(&mut self.content.piece_tree)
     }
 
@@ -255,16 +255,16 @@ impl TextDocument {
     }
 
     #[must_use]
-    pub fn operation_redo_depth(&self) -> usize {
+    pub(crate) fn operation_redo_depth(&self) -> usize {
         self.history.tree.route().len() - self.history.tree.position()
     }
 
     #[must_use]
-    pub fn latest_operation_record(&self) -> Option<&TextDocumentOperationRecord> {
+    pub(crate) fn latest_operation_record(&self) -> Option<&TextDocumentOperationRecord> {
         self.history.latest_operation_record.as_ref()
     }
 
-    pub fn clear_operation_history(&mut self) {
+    pub(crate) fn clear_operation_history(&mut self) {
         let revision = self.history.revision_counter;
         self.history = TextDocumentHistoryState::default();
         self.history.revision_counter = revision.wrapping_add(1);
@@ -310,7 +310,7 @@ impl TextDocument {
             .collect()
     }
 
-    pub fn set_preferred_line_ending(&mut self, preferred_line_ending: LineEndingStyle) {
+    pub(crate) fn set_preferred_line_ending(&mut self, preferred_line_ending: LineEndingStyle) {
         self.content.preferred_line_ending = preferred_line_ending;
     }
 
@@ -325,7 +325,7 @@ impl TextDocument {
     // --- Native editor direct mutation API ---
 
     #[must_use]
-    pub fn preferred_line_ending_str(&self) -> &str {
+    pub(crate) fn preferred_line_ending_str(&self) -> &str {
         self.content.preferred_line_ending.as_str()
     }
 
@@ -508,17 +508,17 @@ impl TextDocument {
     }
 
     #[must_use]
-    pub fn history_now(&self) -> u64 {
+    pub(crate) fn history_now(&self) -> u64 {
         self.history.tree.now()
     }
 
     #[must_use]
-    pub fn history_tip(&self) -> u64 {
+    pub(crate) fn history_tip(&self) -> u64 {
         self.history.tree.tip()
     }
 
     #[must_use]
-    pub fn history_route(&self) -> &[u64] {
+    pub(crate) fn history_route(&self) -> &[u64] {
         self.history.tree.route()
     }
 
@@ -538,12 +538,12 @@ impl TextDocument {
         self.history.tree.is_applied(node)
     }
 
-    pub fn seal_history_group(&mut self) {
+    pub(crate) fn seal_history_group(&mut self) {
         self.history.latest_update_at = None;
     }
 
     #[must_use]
-    pub fn last_edit(&self) -> (u64, u64) {
+    pub(crate) fn last_edit(&self) -> (u64, u64) {
         self.history
             .entries
             .iter()

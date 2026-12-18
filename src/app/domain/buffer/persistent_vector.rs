@@ -33,15 +33,15 @@ impl<T> PersistentVector<T> {
         self.len == other.len && Arc::ptr_eq(&self.root, &other.root)
     }
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.len
     }
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len == 0
     }
     #[must_use]
-    pub fn first(&self) -> Option<&T> {
+    pub(crate) fn first(&self) -> Option<&T> {
         self.get(0)
     }
     #[must_use]
@@ -49,16 +49,16 @@ impl<T> PersistentVector<T> {
         self.len.checked_sub(1).and_then(|i| self.get(i))
     }
     #[must_use]
-    pub fn get(&self, index: usize) -> Option<&T> {
+    pub(crate) fn get(&self, index: usize) -> Option<&T> {
         (index < self.len).then(|| &self[index])
     }
-    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T> + ExactSizeIterator {
+    pub(crate) fn iter(&self) -> impl DoubleEndedIterator<Item = &T> + ExactSizeIterator {
         (0..self.len).map(|i| &self[i])
     }
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         *self = Self::default();
     }
-    pub fn partition_point(&self, mut predicate: impl FnMut(&T) -> bool) -> usize {
+    pub(crate) fn partition_point(&self, mut predicate: impl FnMut(&T) -> bool) -> usize {
         let (mut left, mut right) = (0, self.len);
         while left < right {
             let middle = left + (right - left) / 2;
@@ -70,7 +70,7 @@ impl<T> PersistentVector<T> {
         }
         left
     }
-    pub fn binary_search_by_key<B: Ord>(
+    pub(crate) fn binary_search_by_key<B: Ord>(
         &self,
         key: &B,
         mut map: impl FnMut(&T) -> B,
@@ -84,7 +84,7 @@ impl<T> PersistentVector<T> {
     }
 }
 impl<T: Clone> PersistentVector<T> {
-    pub fn push(&mut self, value: T) {
+    pub(crate) fn push(&mut self, value: T) {
         if self.len == WIDTH.pow(self.level + 1) {
             self.root = Arc::new(Node::Branch(vec![self.root.clone()]));
             self.level += 1;
@@ -92,7 +92,7 @@ impl<T: Clone> PersistentVector<T> {
         insert(&mut self.root, self.level, self.len, value);
         self.len += 1;
     }
-    pub fn pop(&mut self) -> Option<T> {
+    pub(crate) fn pop(&mut self) -> Option<T> {
         let index = self.len.checked_sub(1)?;
         let value = pop(&mut self.root, self.level, index);
         self.len -= 1;
@@ -101,7 +101,7 @@ impl<T: Clone> PersistentVector<T> {
         }
         value
     }
-    pub fn last_mut(&mut self) -> Option<&mut T> {
+    pub(crate) fn last_mut(&mut self) -> Option<&mut T> {
         let index = self.len.checked_sub(1)?;
         Some(&mut self[index])
     }
