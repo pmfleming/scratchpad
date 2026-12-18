@@ -316,7 +316,6 @@ pub struct SessionPersistProfile {
     pub commit_ns: u128,
     pub transaction_committed: bool,
     pub tab_count: usize,
-    pub buffer_count: usize,
     pub manifest_size_bytes: u64,
 }
 

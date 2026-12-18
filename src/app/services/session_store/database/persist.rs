@@ -217,7 +217,6 @@ impl Prepared {
                     .map(super::layouts::LayoutRow::estimated_bytes)
                     .sum::<usize>()) as u64,
             tab_count: self.tabs.len(),
-            buffer_count: self.buffers.len(),
             ..SessionPersistProfile::default()
         }
     }

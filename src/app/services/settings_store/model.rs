@@ -87,16 +87,6 @@ pub enum IndentationStyle {
     TabCharacter,
 }
 
-impl IndentationStyle {
-    #[must_use]
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Spaces => "Spaces",
-            Self::TabCharacter => "Tab character",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TabDisplayMode {
@@ -108,15 +98,6 @@ pub enum TabDisplayMode {
 
 impl TabDisplayMode {
     pub const ALL: [Self; 3] = [Self::Hidden, Self::Character, Self::Tablines];
-
-    #[must_use]
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Hidden => "Don't show",
-            Self::Character => "Show character",
-            Self::Tablines => "Show tablines",
-        }
-    }
 }
 
 impl<'de> Deserialize<'de> for TabDisplayMode {
@@ -161,16 +142,6 @@ impl<'de> Deserialize<'de> for TabDisplayMode {
         }
 
         deserializer.deserialize_any(TabDisplayVisitor)
-    }
-}
-
-impl EditorAppearanceSource {
-    #[must_use]
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::App => "App",
-            Self::System => "System",
-        }
     }
 }
 
