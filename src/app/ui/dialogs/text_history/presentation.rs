@@ -81,43 +81,40 @@ pub(super) fn edit_change(
     edited_at: u64,
     preview: Option<&HistoryPreview>,
 ) -> Change {
-    let (icon, color) = if summary == "Initial contents" {
-        (icons::FILE_TEXT, theme::text_muted(ui))
-    } else if source == PieceSource::Paste {
-        (icons::CLIPBOARD_TEXT, theme::diff_add(ui))
-    } else if source == PieceSource::Cut {
-        (icons::SCISSORS, theme::diff_del(ui))
-    } else if source == PieceSource::SearchReplace {
-        (icons::MAGNIFYING_GLASS, theme::tab_selected_accent(ui))
-    } else if source == PieceSource::External {
-        (icons::ARROWS_CLOCKWISE, theme::tab_selected_accent(ui))
-    } else if summary.starts_with("Insert ") {
-        (icons::PLUS, theme::diff_add(ui))
-    } else if summary.starts_with("Delete ") {
-        (icons::MINUS, theme::diff_del(ui))
-    } else {
-        (icons::SWAP, theme::tab_selected_accent(ui))
-    };
-    let mut title = summary.to_owned();
-    let mut is_whitespace = false;
-    if let Some(preview) = preview
-        && let Some(token) = whitespace(&preview.text)
-    {
+    let (icon, color) = badge(ui, source, summary);
+    let whitespace_title = preview.and_then(|preview| {
+        let token = whitespace(&preview.text)?;
         let verb = match source {
             PieceSource::Paste => "Paste",
             PieceSource::Cut => "Cut",
             _ if preview.inserted => "Insert",
             _ => "Delete",
         };
-        title = format!("{verb} {token}");
-        is_whitespace = true;
-    }
+        Some(format!("{verb} {token}"))
+    });
     Change {
-        title,
+        whitespace: whitespace_title.is_some(),
+        title: whitespace_title.unwrap_or_else(|| summary.to_owned()),
         icon,
         color,
         edited_at,
-        whitespace: is_whitespace,
+    }
+}
+
+/// The icon and colour of a change, classified in order: initial contents,
+/// then the edit's source, then the edit its summary names.
+fn badge(ui: &egui::Ui, source: PieceSource, summary: &str) -> (&'static str, egui::Color32) {
+    if summary == "Initial contents" {
+        return (icons::FILE_TEXT, theme::text_muted(ui));
+    }
+    match source {
+        PieceSource::Paste => (icons::CLIPBOARD_TEXT, theme::diff_add(ui)),
+        PieceSource::Cut => (icons::SCISSORS, theme::diff_del(ui)),
+        PieceSource::SearchReplace => (icons::MAGNIFYING_GLASS, theme::tab_selected_accent(ui)),
+        PieceSource::External => (icons::ARROWS_CLOCKWISE, theme::tab_selected_accent(ui)),
+        _ if summary.starts_with("Insert ") => (icons::PLUS, theme::diff_add(ui)),
+        _ if summary.starts_with("Delete ") => (icons::MINUS, theme::diff_del(ui)),
+        _ => (icons::SWAP, theme::tab_selected_accent(ui)),
     }
 }
 
