@@ -452,7 +452,6 @@ impl PieceTreeLite {
         end_address: LeafAddress,
         range_chars: &Range<usize>,
     ) -> Vec<LeafAnchor> {
-        let removed_chars = range_chars.end - range_chars.start;
         let mut anchors = Vec::new();
 
         for node_index in start_address.node_index..=end_address.node_index {
@@ -469,22 +468,46 @@ impl PieceTreeLite {
             };
 
             for leaf_index in leaf_start..=leaf_end {
-                let address = self.address_for_leaf_indices(node_index, leaf_index);
-                let leaf = &self.root.nodes[node_index].leaves[leaf_index];
-                for anchor in &leaf.anchors {
-                    let global_offset = address.leaf_start_char + anchor.local_offset;
-                    let new_global_offset =
-                        removed_anchor_global_offset(global_offset, range_chars, removed_chars);
-                    anchors.push(LeafAnchor {
-                        id: anchor.id,
-                        local_offset: new_global_offset
-                            .saturating_sub(start_address.leaf_start_char),
-                    });
-                }
+                self.push_removed_leaf_anchors(
+                    (node_index, leaf_index),
+                    range_chars,
+                    start_address.leaf_start_char,
+                    &mut anchors,
+                );
             }
         }
 
         anchors
+    }
+
+    /// The anchors of one leaf where the removal of `range_chars` leaves
+    /// them, relative to char `base`.
+    #[inline]
+    fn push_removed_leaf_anchors(
+        &self,
+        (node_index, leaf_index): (usize, usize),
+        range_chars: &Range<usize>,
+        base: usize,
+        anchors: &mut Vec<LeafAnchor>,
+    ) {
+        let leaf_start_char = self
+            .address_for_leaf_indices(node_index, leaf_index)
+            .leaf_start_char;
+        let removed_chars = range_chars.end - range_chars.start;
+        anchors.extend(
+            self.root.nodes[node_index].leaves[leaf_index]
+                .anchors
+                .iter()
+                .map(|anchor| LeafAnchor {
+                    id: anchor.id,
+                    local_offset: removed_anchor_global_offset(
+                        leaf_start_char + anchor.local_offset,
+                        range_chars,
+                        removed_chars,
+                    )
+                    .saturating_sub(base),
+                }),
+        );
     }
 
     pub(super) fn redistribute_anchors_into_leaves(
