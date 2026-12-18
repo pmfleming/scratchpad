@@ -11,7 +11,6 @@ pub(crate) mod recovery;
 mod recovery_export;
 mod restore;
 pub(crate) mod timeline;
-mod types;
 mod usage;
 pub use usage::StorageUsage;
 mod validation;
@@ -36,12 +35,11 @@ pub use retained::ClosedTabInfo;
 mod reopen;
 mod retained;
 pub(crate) use model::SessionTabParts as ColdSessionTab;
-pub use model::{SESSION_VERSION, SessionActiveSurface};
-pub(crate) use reopen::RetainedTarget;
-pub use types::{
-    ProfiledRestoredSession, RestoreStatus, RestoreStatusLevel, RestoredSession,
-    SessionPersistProfile, SessionRestoreProfile,
+pub use model::{
+    ProfiledRestoredSession, RestoreStatus, RestoreStatusLevel, RestoredSession, SESSION_VERSION,
+    SessionActiveSurface, SessionPersistProfile, SessionRestoreProfile,
 };
+pub(crate) use reopen::RetainedTarget;
 
 /// One lazy database worker per store; clones share ownership and commit ordering.
 #[derive(Clone)]
