@@ -3,8 +3,8 @@
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::fence_machine::FenceMachine;
 use crate::app::domain::markdown::{
-    DocumentFences, FenceIndex, FenceIndexStatus, FenceScanBatch, FenceScanStatus, FenceState,
-    line_class,
+    DocumentFences, EditedSpan, FenceEdit, FenceIndex, FenceIndexStatus, FenceScanBatch,
+    FenceScanStatus, FenceState, line_class,
 };
 use crate::app::services::chunk_store::ImportContext;
 use crate::app::services::session_store::SessionStore;
@@ -45,6 +45,27 @@ pub(super) fn scan(
             return batches;
         }
     }
+}
+
+/// Replaces chars `start..end` of `document` with `inserted` and returns the
+/// edit for the index.
+pub(super) fn edit(
+    document: &mut TextDocument,
+    start: usize,
+    end: usize,
+    inserted: &str,
+) -> FenceEdit {
+    let removed = document.piece_tree().extract_range(start..end);
+    document.delete_char_range_direct(start..end);
+    document.insert_direct(start, inserted);
+    FenceEdit::after_edit(
+        document.piece_tree(),
+        EditedSpan {
+            start_char: start,
+            removed_text: Some(&removed),
+            inserted_text: inserted,
+        },
+    )
 }
 
 /// Fences for `document`, with the whole document scanned in one step.

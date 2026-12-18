@@ -2,8 +2,8 @@
 //! stored state changes (a fence, a container starting or ending, the list
 //! item column changing), not one per list item or blank line, and the
 //! same entries whether built by one scan or kept current across edits.
-use super::index::{assert_matches_reference, edit};
-use super::support::{metrics_guard, reference_states, scan, scanned, states};
+use super::index::assert_matches_reference;
+use super::support::{edit, metrics_guard, reference_states, scan, scanned, states};
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::{FenceEntry, FenceIndex, FenceIndexStatus};
 use rand::{RngExt, SeedableRng, rngs::StdRng};

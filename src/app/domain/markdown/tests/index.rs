@@ -1,6 +1,6 @@
 //! Check 6 (index part): the fence index never answers on a guess.
 use super::support::{
-    metrics_guard, reference_states, sample_markdown, scan, scanned, states, store_document,
+    edit, metrics_guard, reference_states, sample_markdown, scan, scanned, states, store_document,
 };
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::{
@@ -148,25 +148,6 @@ fn cancelling_stops_the_job_and_ignores_its_batches() {
     assert!(old.step(4096).finished);
     drop(index);
     assert!(newer.step(4096).finished);
-}
-
-pub(super) fn edit(
-    document: &mut TextDocument,
-    start: usize,
-    end: usize,
-    inserted: &str,
-) -> FenceEdit {
-    let removed = document.piece_tree().extract_range(start..end);
-    document.delete_char_range_direct(start..end);
-    document.insert_direct(start, inserted);
-    FenceEdit::after_edit(
-        document.piece_tree(),
-        EditedSpan {
-            start_char: start,
-            removed_text: Some(&removed),
-            inserted_text: inserted,
-        },
-    )
 }
 
 pub(super) fn char_offset_of_line(document: &TextDocument, line: usize) -> usize {

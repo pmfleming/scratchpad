@@ -3,10 +3,8 @@
 //! nothing, and the index still answers exactly as a full rescan would,
 //! whether the edit site moves, scans deliver batches meanwhile, or edits
 //! are undone and redone.
-use super::index::{
-    PIECES, assert_matches_reference, assert_matches_states, char_offset_of_line, edit,
-};
-use super::support::{metrics_guard, reference_states, scan};
+use super::index::{PIECES, assert_matches_reference, assert_matches_states, char_offset_of_line};
+use super::support::{edit, metrics_guard, reference_states, scan};
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::fence_index::{STORED_ENTRY_BYTES, take_rewritten_entries};
 use crate::app::domain::markdown::{FenceIndex, FenceIndexStatus};

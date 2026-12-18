@@ -2,11 +2,10 @@
 //! again when the text it stopped on changes (a reset, such as a replaced
 //! document, or an edit at the frontier line), and only then: an edit past
 //! the frontier, or nothing at all, never restarts it.
-use super::support::{metrics_guard, scan, store_document};
+use super::support::{edit, metrics_guard, scan, store_document};
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::{
-    DocumentFences, EditedSpan, FenceEdit, FenceIndex, FenceIndexStatus, FenceScanStatus,
-    FenceState,
+    DocumentFences, FenceEdit, FenceIndex, FenceIndexStatus, FenceScanStatus, FenceState,
 };
 
 /// `document`'s index, its scan stopped by a read failure at line 0.
@@ -59,22 +58,6 @@ fn over_budget(text: &str) -> (FenceIndex, TextDocument) {
     assert_eq!(index.status(), FenceIndexStatus::OverBudget);
     assert_eq!(index.frontier(), 2);
     (index, document)
-}
-
-/// Replaces chars `start..end` of `document` with `inserted` and returns the
-/// edit for the index.
-fn edit(document: &mut TextDocument, start: usize, end: usize, inserted: &str) -> FenceEdit {
-    let removed = document.piece_tree().extract_range(start..end);
-    document.delete_char_range_direct(start..end);
-    document.insert_direct(start, inserted);
-    FenceEdit::after_edit(
-        document.piece_tree(),
-        EditedSpan {
-            start_char: start,
-            removed_text: Some(&removed),
-            inserted_text: inserted,
-        },
-    )
 }
 
 const FENCES: &str = "```\na\n```\nb\n```\nc\n";
