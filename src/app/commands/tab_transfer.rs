@@ -115,48 +115,35 @@ pub(super) fn combine_tabs_into_tab_command(
     mut source_indices: Vec<usize>,
     target_index: usize,
 ) {
+    let tab_count = app.tab_manager.tabs.as_slice().len();
     source_indices.sort_unstable();
     source_indices.dedup();
     source_indices.retain(|index| *index != target_index);
-    if source_indices.is_empty()
-        || source_indices
-            .iter()
-            .any(|index| *index >= app.tab_manager.tabs.as_slice().len())
-        || target_index >= app.tab_manager.tabs.as_slice().len()
-    {
+    // Sorted, so the last index is the largest; an empty list combines nothing.
+    if source_indices.last().is_none_or(|last| *last >= tab_count) || target_index >= tab_count {
         return;
     }
-
-    if source_indices.contains(&app.tab_manager.active_tab_index)
-        || target_index == app.tab_manager.active_tab_index
-    {
+    let active = app.tab_manager.active_tab_index;
+    if source_indices.contains(&active) || target_index == active {
         app.reload_settings_before_workspace_change();
     }
-
     if app.tab_manager.tabs.get(target_index).is_none() {
         return;
     }
-
-    let mut moved_tabs = Vec::with_capacity(source_indices.len());
-    let mut adjusted_target_index = target_index;
-    for source_index in source_indices.iter().rev().copied() {
-        let removed = app.tab_manager.tabs.remove(source_index);
-        if source_index < adjusted_target_index {
-            adjusted_target_index = adjusted_target_index.saturating_sub(1);
-        }
-        moved_tabs.push(removed);
-    }
+    let adjusted_target_index =
+        target_index - source_indices.partition_point(|index| *index < target_index);
+    let mut moved_tabs: Vec<_> = source_indices
+        .iter()
+        .rev()
+        .map(|index| app.tab_manager.tabs.remove(*index))
+        .collect();
     moved_tabs.reverse();
-
-    {
-        let Some(target_tab) = app.tab_manager.tabs.get_mut(adjusted_target_index) else {
-            app.tab_manager.rebuild_buffer_tab_index();
-            return;
-        };
-
-        for source_tab in moved_tabs {
-            let _ = target_tab.combine_with_tab(source_tab, SplitAxis::Vertical, false, 0.5);
-        }
+    let Some(target_tab) = app.tab_manager.tabs.get_mut(adjusted_target_index) else {
+        app.tab_manager.rebuild_buffer_tab_index();
+        return;
+    };
+    for source_tab in moved_tabs {
+        let _ = target_tab.combine_with_tab(source_tab, SplitAxis::Vertical, false, 0.5);
     }
 
     crate::app::app_state::frame::begin_layout_transition(app);

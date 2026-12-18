@@ -83,3 +83,39 @@ fn tile_commands_report_whether_the_layout_changed() {
         assert!(!run(&mut app, out_of_range));
     }
 }
+
+#[test]
+fn combining_tabs_from_both_sides_of_the_target_ignores_bad_indices() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = crate::app::app_state::test_support::test_app_with_tabs(
+        root.path(),
+        crate::app::app_state::test_support::named_tabs(&["a", "b", "c", "d", "e"]),
+    );
+    let names = |app: &crate::app::app_state::ScratchpadApp| -> Vec<Vec<String>> {
+        let tabs = app.tab_manager.tabs.as_slice().iter();
+        tabs.map(|tab| tab.buffers().map(|b| b.name.clone()).collect())
+            .collect()
+    };
+    let before = names(&app);
+    for (source_indices, target_index) in [(vec![0, 5], 2), (vec![2, 2], 2), (vec![0], 5)] {
+        run(
+            &mut app,
+            WorkspaceCommand::CombineTabsIntoTab {
+                source_indices,
+                target_index,
+            },
+        );
+        assert_eq!(names(&app), before);
+    }
+
+    let source_indices = vec![4, 0, 2, 4];
+    run(
+        &mut app,
+        WorkspaceCommand::CombineTabsIntoTab {
+            source_indices,
+            target_index: 2,
+        },
+    );
+    assert_eq!(names(&app), [vec!["b"], vec!["e", "c", "a"], vec!["d"]]);
+    assert_eq!(app.tab_manager.active_tab_index, 1);
+}
