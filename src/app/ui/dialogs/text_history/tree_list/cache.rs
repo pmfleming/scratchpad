@@ -130,15 +130,14 @@ pub(super) fn prepare(ctx: &egui::Context, buffer: &BufferState) -> Prepared {
         d.insert_temp(key.with("token"), token);
     });
     let previous = ctx.data(|d| d.get_temp::<Arc<ViewRows>>(key.with("view")));
-    let view = match previous
-        .filter(|view| Arc::ptr_eq(&view.tree, &tree) && view.collapsed == collapsed)
-    {
-        Some(view) => view,
-        None => {
-            let view = Arc::new(view_rows(tree, collapsed));
-            ctx.data_mut(|d| d.insert_temp(key.with("view"), view.clone()));
-            view
-        }
+    let reusable =
+        |view: &Arc<ViewRows>| Arc::ptr_eq(&view.tree, &tree) && view.collapsed == collapsed;
+    let view = if let Some(view) = previous.filter(reusable) {
+        view
+    } else {
+        let view = Arc::new(view_rows(tree, collapsed));
+        ctx.data_mut(|d| d.insert_temp(key.with("view"), view.clone()));
+        view
     };
     Prepared { view, changed }
 }
