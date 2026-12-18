@@ -1,5 +1,9 @@
 use super::handle_shortcuts;
-use crate::app::app_state::{ScratchpadApp, test_support::test_app, workspace};
+use crate::app::app_state::{
+    ScratchpadApp,
+    test_support::{buffer, test_app},
+    workspace,
+};
 use crate::app::commands::{AppCommand, SettingsCommand, handle_command};
 use crate::app::domain::{BufferState, SplitAxis, TabManager, ViewId, WorkspaceTab};
 use crate::app::shortcut_keymap::ShortcutAction;
@@ -49,10 +53,8 @@ fn zoom_shortcuts_are_view_local_and_reset_is_distinct_from_line_numbers() {
 
     press(&ctx, &mut app, egui::Key::Equals, ctrl);
     assert_eq!(zoom_label(&app, first), "110%");
-    app.tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .activate_view(second);
+    let tab = app.tab_manager.active_tab_mut().unwrap();
+    tab.activate_view(second);
     press(&ctx, &mut app, egui::Key::Minus, ctrl);
     assert_eq!(zoom_label(&app, second), "90%");
     press(&ctx, &mut app, egui::Key::Num0, ctrl);
@@ -63,11 +65,8 @@ fn zoom_shortcuts_are_view_local_and_reset_is_distinct_from_line_numbers() {
     assert!(line_numbers_visible(&app));
 
     // A rebound reset frees its default key.
-    app.state
-        .app_settings
-        .shortcuts
-        .bindings
-        .insert("reset_zoom".into(), "alt+r".into());
+    let bindings = &mut app.state.app_settings.shortcuts.bindings;
+    bindings.insert("reset_zoom".into(), "alt+r".into());
     press(&ctx, &mut app, egui::Key::Equals, ctrl);
     press(&ctx, &mut app, egui::Key::Num0, ctrl);
     assert_eq!(zoom_label(&app, second), "110%");
@@ -86,86 +85,56 @@ fn zoom_shortcuts_are_view_local_and_reset_is_distinct_from_line_numbers() {
 
 #[test]
 fn configured_utility_keys_reach_their_application_actions() {
-    type Check = fn(&ScratchpadApp) -> bool;
-    let cases: &[(ShortcutAction, Check)] = &[
-        (ShortcutAction::RenameTab, |app| {
-            workspace::tab_rename_matches_slot(app, 0)
-        }),
-        (ShortcutAction::OpenTextHistory, |app| {
-            app.state.dialogs.text_history.is_open()
-        }),
-        (ShortcutAction::OpenEncodingDialog, |app| {
-            app.state.dialogs.encoding.is_open()
-        }),
-        (ShortcutAction::OpenStatusHistory, |app| {
-            app.state.dialogs.status_history.is_open()
-        }),
-        (ShortcutAction::CopyActivePath, |app| {
-            app.state
-                .status
-                .current
-                .as_ref()
-                .is_some_and(|status| status.text == "No file path to copy.")
-        }),
-        // Untitled buffers exercise the safe no-path route, never launch an explorer.
-        (ShortcutAction::RevealActivePath, |app| {
-            app.state
-                .status
-                .current
-                .as_ref()
-                .is_some_and(|status| status.text == "No file path to reveal.")
-        }),
-        (ShortcutAction::ToggleTabList, |app| {
-            app.state.app_settings.auto_hide_tab_list()
-        }),
-        (ShortcutAction::ToggleTabListAutoHide, |app| {
-            app.state.app_settings.auto_hide_tab_list()
-        }),
-        (ShortcutAction::ToggleReadingOrder, |app| {
-            app.tab_manager
-                .active_tab()
-                .unwrap()
-                .active_buffer()
-                .right_to_left_reading_order
-        }),
-        (ShortcutAction::ToggleControlChars, |app| {
-            app.tab_manager
-                .active_tab()
-                .unwrap()
-                .active_buffer()
-                .show_control_chars
-        }),
-    ];
-    for &(action, check) in cases {
+    use ShortcutAction as A;
+    for action in [
+        A::RenameTab,
+        A::OpenTextHistory,
+        A::OpenEncodingDialog,
+        A::OpenStatusHistory,
+        A::CopyActivePath,
+        A::RevealActivePath,
+        A::ToggleTabList,
+        A::ToggleTabListAutoHide,
+        A::ToggleReadingOrder,
+        A::ToggleControlChars,
+    ] {
         let root = tempfile::tempdir().unwrap();
         let mut app = test_app(root.path());
-        app.tab_manager = TabManager::for_test_tabs(vec![WorkspaceTab::new(BufferState::new(
-            "note".into(),
-            "text".into(),
-            None,
-        ))]);
+        let note = WorkspaceTab::new(BufferState::new("note".into(), "text".into(), None));
+        app.tab_manager = TabManager::for_test_tabs(vec![note]);
         app.state.app_settings.workspace.auto_hide_tab_list = false;
         // A collision with the last utility action must preserve dispatch priority.
-        app.state.app_settings.shortcuts.bindings = [ShortcutAction::ToggleControlChars, action]
-            .into_iter()
-            .map(|action| (action.config_key().into(), "alt+q".into()))
-            .collect();
-        assert!(!check(&app), "{action:?} must start inactive");
-        press(
-            &egui::Context::default(),
-            &mut app,
-            egui::Key::Q,
-            egui::Modifiers::ALT,
-        );
-        assert!(check(&app), "{action:?} was not dispatched");
+        let colliding = [A::ToggleControlChars, action].into_iter();
+        let bindings = colliding.map(|action| (action.config_key().into(), "alt+q".into()));
+        app.state.app_settings.shortcuts.bindings = bindings.collect();
+        assert!(!dispatched(action, &app), "{action:?} must start inactive");
+        let ctx = egui::Context::default();
+        press(&ctx, &mut app, egui::Key::Q, egui::Modifiers::ALT);
+        assert!(dispatched(action, &app), "{action:?} was not dispatched");
         assert_eq!(
-            app.tab_manager
-                .active_tab()
-                .unwrap()
-                .active_buffer()
-                .show_control_chars,
-            action == ShortcutAction::ToggleControlChars,
-            "a key must not dispatch a second utility action",
+            buffer(&app).show_control_chars,
+            action == A::ToggleControlChars,
+            "{action:?}: a key must not dispatch a second utility action",
         );
+    }
+}
+
+/// Whether the effect of the utility `action` shows in `app`.
+fn dispatched(action: ShortcutAction, app: &ScratchpadApp) -> bool {
+    use ShortcutAction as A;
+    let dialogs = &app.state.dialogs;
+    let status = app.state.status.current.as_ref().map(|s| s.text.as_str());
+    match action {
+        A::RenameTab => workspace::tab_rename_matches_slot(app, 0),
+        A::OpenTextHistory => dialogs.text_history.is_open(),
+        A::OpenEncodingDialog => dialogs.encoding.is_open(),
+        A::OpenStatusHistory => dialogs.status_history.is_open(),
+        A::CopyActivePath => status == Some("No file path to copy."),
+        // Untitled buffers exercise the safe no-path route, never launch an explorer.
+        A::RevealActivePath => status == Some("No file path to reveal."),
+        A::ToggleTabList | A::ToggleTabListAutoHide => app.state.app_settings.auto_hide_tab_list(),
+        A::ToggleReadingOrder => buffer(app).right_to_left_reading_order,
+        A::ToggleControlChars => buffer(app).show_control_chars,
+        other => panic!("no check for {other:?}"),
     }
 }

@@ -8,69 +8,52 @@ fn run(app: &mut crate::app::app_state::ScratchpadApp, command: WorkspaceCommand
 
 #[test]
 fn tile_commands_report_whether_the_layout_changed() {
+    use WorkspaceCommand::{CloseView, MoveActiveTile, ResizeActiveTile};
     let root = tempfile::tempdir().unwrap();
     let mut app = test_app(root.path());
-    app.tab_manager = TabManager::for_test_tabs(vec![WorkspaceTab::new(BufferState::new(
-        "note".into(),
-        "text".into(),
-        None,
-    ))]);
-    let active_view = |app: &crate::app::app_state::ScratchpadApp| {
+    let note = WorkspaceTab::new(BufferState::new("note".into(), "text".into(), None));
+    app.tab_manager = TabManager::for_test_tabs(vec![note]);
+    let view = |app: &App| {
         app.tab_manager
             .active_tab()
             .unwrap()
             .layout
             .active_view_id()
     };
-    let leaf_count = |app: &crate::app::app_state::ScratchpadApp| {
-        app.tab_manager.active_tab().unwrap().layout.leaf_count()
-    };
-    let first = active_view(&app);
+    let leaves = |app: &App| app.tab_manager.active_tab().unwrap().layout.leaf_count();
+    let first = view(&app);
+    let direction = TileDirection::Left;
 
     // A lone view has nowhere to move, nothing to resize and must stay open.
-    let left = TileDirection::Left;
-    assert!(!run(
-        &mut app,
-        WorkspaceCommand::MoveActiveTile { direction: left }
-    ));
-    assert!(!run(
-        &mut app,
-        WorkspaceCommand::ResizeActiveTile { direction: left }
-    ));
-    assert!(!run(
-        &mut app,
-        WorkspaceCommand::CloseView { view_id: first }
-    ));
+    let close = CloseView { view_id: first };
+    for command in [
+        MoveActiveTile { direction },
+        ResizeActiveTile { direction },
+        close,
+    ] {
+        assert!(!run(&mut app, command), "a lone view");
+    }
 
-    assert!(run(
-        &mut app,
-        WorkspaceCommand::SplitActiveView {
-            axis: SplitAxis::Vertical,
-            new_view_first: false,
-            ratio: 0.5,
-        }
-    ));
-    let second = active_view(&app);
+    let axis = SplitAxis::Vertical;
+    let split = WorkspaceCommand::SplitActiveView {
+        axis,
+        new_view_first: false,
+        ratio: 0.5,
+    };
+    assert!(run(&mut app, split));
+    let second = view(&app);
     assert_ne!(second, first);
-    assert_eq!(leaf_count(&app), 2);
-    assert!(run(
-        &mut app,
-        WorkspaceCommand::ResizeActiveTile { direction: left }
-    ));
-    assert!(run(
-        &mut app,
-        WorkspaceCommand::MoveActiveTile { direction: left }
-    ));
-    assert_eq!(active_view(&app), second);
+    assert_eq!(leaves(&app), 2);
+    for command in [ResizeActiveTile { direction }, MoveActiveTile { direction }] {
+        assert!(run(&mut app, command), "two views");
+    }
+    assert_eq!(view(&app), second);
 
-    assert!(run(
-        &mut app,
-        WorkspaceCommand::CloseView { view_id: second }
-    ));
+    assert!(run(&mut app, CloseView { view_id: second }));
     // The close commits once the session store has persisted it.
     super::perform_close_view_committed(&mut app, second);
-    assert_eq!(leaf_count(&app), 1);
-    assert_eq!(active_view(&app), first);
+    assert_eq!(leaves(&app), 1);
+    assert_eq!(view(&app), first);
 
     for out_of_range in [
         WorkspaceCommand::ActivateTab { index: 5 },

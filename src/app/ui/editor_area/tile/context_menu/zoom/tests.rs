@@ -6,6 +6,11 @@ use crate::app::{
 use eframe::egui;
 use egui_kittest::kittest::{NodeT, Queryable};
 
+/// The active tab.
+fn active(app: &crate::app::app_state::ScratchpadApp) -> &WorkspaceTab {
+    app.tab_manager.active_tab().unwrap()
+}
+
 #[test]
 fn zoom_menu_targets_clicked_pane_and_stays_open_for_repeated_adjustments() {
     let root = tempfile::tempdir().unwrap();
@@ -23,13 +28,7 @@ fn zoom_menu_targets_clicked_pane_and_stays_open_for_repeated_adjustments() {
             view_id: second,
             pane_path: Vec::new(),
             rect: response.rect,
-            is_active: app
-                .tab_manager
-                .active_tab()
-                .unwrap()
-                .layout
-                .active_view_id()
-                == second,
+            is_active: active(app).layout.active_view_id() == second,
             multiple_tiles_visible: true,
         };
         super::super::attach_editor_context_menu(&response, ui, app, &request, &mut Vec::new());
@@ -46,34 +45,24 @@ fn zoom_menu_targets_clicked_pane_and_stays_open_for_repeated_adjustments() {
         harness.run();
         harness.get_by_label(expected);
     }
-    let out = harness
-        .get_by_role_and_label(egui::Role::Button, "Zoom out")
-        .rect();
-    let plus = harness
-        .get_by_role_and_label(egui::Role::Button, "Zoom in")
-        .rect();
-    let reset = harness
-        .get_by_role_and_label(egui::Role::Button, "Reset zoom")
-        .rect();
+    let rect = |label| {
+        harness
+            .get_by_role_and_label(egui::Role::Button, label)
+            .rect()
+    };
+    let (out, plus, reset) = (rect("Zoom out"), rect("Zoom in"), rect("Reset zoom"));
     assert_eq!(out.center().y, plus.center().y);
     assert_eq!(plus.center().y, reset.center().y);
     assert!(out.right() <= plus.left() && plus.right() <= reset.left());
-    harness
-        .get_by_role_and_label(egui::Role::Button, "Zoom out")
-        .click();
-    harness.run();
-    harness.get_by_label("110%");
-    harness
-        .get_by_role_and_label(egui::Role::Button, "Reset zoom")
-        .click();
-    harness.run();
-    harness.get_by_label("100%");
-    assert!(
+    for (label, shown) in [("Zoom out", "110%"), ("Reset zoom", "100%")] {
         harness
-            .get_by_role_and_label(egui::Role::Button, "Reset zoom")
-            .accesskit_node()
-            .is_disabled()
-    );
+            .get_by_role_and_label(egui::Role::Button, label)
+            .click();
+        harness.run();
+        harness.get_by_label(shown);
+    }
+    let reset_button = harness.get_by_role_and_label(egui::Role::Button, "Reset zoom");
+    assert!(reset_button.accesskit_node().is_disabled());
     let tab = harness.state().tab_manager.active_tab().unwrap();
     assert_eq!(tab.layout.active_view_id(), second);
     assert_eq!(tab.layout.view(first).unwrap().zoom_factor(), 1.0);
