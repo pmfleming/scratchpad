@@ -196,3 +196,57 @@ pub(crate) fn split_tab(
 pub(crate) fn note(name: &str, text: &str) -> BufferState {
     BufferState::new(name.into(), text.into(), None)
 }
+
+/// What one frame painted, captured once with nested shape lists opened:
+/// each text run and rectangle with its clip rectangle, and each circle.
+pub(crate) struct Painted {
+    pub(crate) texts: Vec<(egui::Rect, egui::epaint::TextShape)>,
+    pub(crate) rects: Vec<(egui::Rect, egui::epaint::RectShape)>,
+    pub(crate) circles: Vec<egui::epaint::CircleShape>,
+}
+
+impl Painted {
+    pub(crate) fn of(shapes: &[egui::epaint::ClippedShape]) -> Self {
+        fn visit(shape: &egui::Shape, clip: egui::Rect, painted: &mut Painted) {
+            match shape {
+                egui::Shape::Text(text) => painted.texts.push((clip, text.clone())),
+                egui::Shape::Rect(rect) => painted.rects.push((clip, rect.clone())),
+                egui::Shape::Circle(circle) => painted.circles.push(circle.clone()),
+                egui::Shape::Vec(shapes) => {
+                    shapes.iter().for_each(|shape| visit(shape, clip, painted));
+                }
+                _ => {}
+            }
+        }
+        let mut painted = Self {
+            texts: Vec::new(),
+            rects: Vec::new(),
+            circles: Vec::new(),
+        };
+        for clipped in shapes {
+            visit(&clipped.shape, clipped.clip_rect, &mut painted);
+        }
+        painted
+    }
+
+    /// The first text run whose text starts with `prefix`.
+    pub(crate) fn text(&self, prefix: &str) -> Option<&egui::epaint::TextShape> {
+        let mut texts = self.texts.iter().map(|(_, text)| text);
+        texts.find(|text| text.galley.text().starts_with(prefix))
+    }
+
+    /// Whether a rectangle satisfying `matches` was painted.
+    pub(crate) fn any_rect(&self, matches: impl Fn(&egui::epaint::RectShape) -> bool) -> bool {
+        self.rects.iter().any(|(_, rect)| matches(rect))
+    }
+}
+
+/// The test fonts and dark or light visuals on `ctx`.
+pub(crate) fn apply_test_theme(ctx: &egui::Context, dark: bool) {
+    apply_test_fonts(ctx);
+    ctx.set_visuals(if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    });
+}

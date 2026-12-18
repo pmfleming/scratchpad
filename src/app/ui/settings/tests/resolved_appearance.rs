@@ -1,16 +1,16 @@
 use super::{
     AppThemeMode, EditorAppearanceSource, EditorFontPreset, ScratchpadApp, SettingsUi, app, egui,
-    find, has_button_border, render_page_body, reset_settings_layout_measurements,
+    find, has_button_border, render_page_body, reset_settings_layout_measurements, settings,
     settings_control_measurements, widgets,
 };
-use crate::app::app_state::test_support::{apply_test_fonts, ui_harness};
+use crate::app::app_state::test_support::{Painted, apply_test_fonts, ui_harness};
 use crate::app::fonts::EDITOR_FONT_FAMILY;
 use crate::app::ui::settings::{FONT_SIZE_OPTIONS, show_page, text_primary};
 use crate::app::ui::widget_ids;
 use egui_kittest::{Harness, kittest::Queryable};
 
-fn custom_app(size: f32, light: bool) -> ScratchpadApp {
-    let mut app = app();
+fn custom_app(size: f32, light: bool) -> (tempfile::TempDir, ScratchpadApp) {
+    let (root, mut app) = app();
     let editor = &mut app.state.app_settings.editor;
     editor.appearance_source = EditorAppearanceSource::App;
     editor.font_size = size;
@@ -19,14 +19,14 @@ fn custom_app(size: f32, light: bool) -> ScratchpadApp {
     editor.editor_text_color = if light { "#302347" } else { "#f4eacb" }.into();
     editor.editor_background_color = if light { "#f8f1dc" } else { "#211933" }.into();
     editor.editor_text_highlight_color = "#68aeee".into();
-    app
+    (root, app)
 }
 
 #[test]
 fn appearance_is_resolved_from_the_selected_source_and_stays_scoped() {
     for source in [EditorAppearanceSource::App, EditorAppearanceSource::System] {
         for light in [false, true] {
-            let mut app = custom_app(32.0, light);
+            let (_root, mut app) = custom_app(32.0, light);
             app.state.app_settings.editor.appearance_source = source;
             let settings = &app.state.app_settings;
             let ctx = egui::Context::default();
@@ -76,6 +76,7 @@ fn label_format(h: &Harness<'_, ScratchpadApp>, label: &str) -> egui::TextFormat
 
 #[test]
 fn page_and_menus_update_live_when_switching_appearance_source() {
+    let (_root, state) = custom_app(20.0, false);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1100.0, 9000.0))
         .allow_missing_glyphs()
@@ -84,35 +85,32 @@ fn page_and_menus_update_live_when_switching_appearance_source() {
                 crate::app::app_state::prepare_context_before_first_frame(app, ui.ctx());
                 show_page(ui, app);
             },
-            custom_app(20.0, false),
+            state,
         );
     h.run_steps(3);
     let font = label_format(&h, "Font");
     assert_eq!(font.font_id.size, 20.0);
     assert_eq!(
         label_format(&h, "Scratchpad").color,
-        h.state()
-            .state
-            .app_settings
-            .editor_text_highlight_text_color()
+        settings(&h).editor_text_highlight_text_color()
     );
-    assert_eq!(font.color, h.state().state.app_settings.editor_text_color());
+    assert_eq!(font.color, settings(&h).editor_text_color());
     h.get_all_by_role_and_label(egui::Role::RadioButton, "System")
         .next()
         .unwrap()
         .click_accesskit();
     h.run_steps(3);
     assert_eq!(
-        h.state().state.app_settings.editor_appearance_source(),
+        settings(&h).editor_appearance_source(),
         EditorAppearanceSource::System
     );
     assert_eq!(
         label_format(&h, "Font").font_id.size,
-        h.state().state.app_settings.font_size()
+        settings(&h).font_size()
     );
     assert_eq!(
         label_format(&h, "Font").color,
-        h.state().state.app_settings.editor_text_color()
+        settings(&h).editor_text_color()
     );
     h.get_by_role_and_label(egui::Role::RadioButton, "Scratchpad")
         .click_accesskit();
@@ -131,7 +129,7 @@ fn page_and_menus_update_live_when_switching_appearance_source() {
     assert_eq!(label_format(&h, "Font").font_id.size, 32.0);
     assert_eq!(
         label_format(&h, "Font").color,
-        h.state().state.app_settings.editor_text_color()
+        settings(&h).editor_text_color()
     );
     h.get_by_label("Edit Text color").click_accesskit();
     h.run_steps(3);
@@ -147,10 +145,7 @@ fn page_and_menus_update_live_when_switching_appearance_source() {
         })
         .expect("Color picker channel");
     assert_eq!(channel.font_id, label_format(&h, "Font").font_id);
-    assert_eq!(
-        channel.color,
-        h.state().state.app_settings.editor_text_color()
-    );
+    assert_eq!(channel.color, settings(&h).editor_text_color());
 }
 
 #[test]
@@ -164,7 +159,7 @@ fn large_settings_fonts_fit_narrow_and_wide_layouts() {
     ] {
         for light in [false, true] {
             reset_settings_layout_measurements();
-            let mut app = custom_app(size, light);
+            let (_root, mut app) = custom_app(size, light);
             let ctx = egui::Context::default();
             crate::app::app_state::prepare_context_before_first_frame(&mut app, &ctx);
             let mut output = ctx.run_ui(
@@ -220,28 +215,25 @@ fn dropdown_popups_stay_near_their_controls_instead_of_filling_the_window() {
         (2000.0, 16.0),
         (1100.0, 72.0),
     ] {
-        let mut h = ui_harness(
-            egui::vec2(width, 900.0),
-            custom_app(size, false),
-            |ui, app| {
-                SettingsUi::apply_appearance(ui, &app.state.app_settings);
-                SettingsUi::apply_controls(ui);
-                ui.set_width(300.0);
-                widgets::inner_select_row(ui, "Size", None, |ui| {
-                    let mut value = app.state.app_settings.editor.font_size as u32;
-                    widgets::dropdown(
-                        ui,
-                        "Size",
-                        &mut value,
-                        &FONT_SIZE_OPTIONS,
-                        |size| size.to_string(),
-                        SettingsUi::size_dropdown_width(ui, ui.max_rect().width()),
-                        "pt",
-                    );
-                    app.state.app_settings.editor.font_size = value as f32;
-                });
-            },
-        );
+        let (_root, state) = custom_app(size, false);
+        let mut h = ui_harness(egui::vec2(width, 900.0), state, |ui, app| {
+            SettingsUi::apply_appearance(ui, &app.state.app_settings);
+            SettingsUi::apply_controls(ui);
+            ui.set_width(300.0);
+            widgets::inner_select_row(ui, "Size", None, |ui| {
+                let mut value = app.state.app_settings.editor.font_size as u32;
+                widgets::dropdown(
+                    ui,
+                    "Size",
+                    &mut value,
+                    &FONT_SIZE_OPTIONS,
+                    |size| size.to_string(),
+                    SettingsUi::size_dropdown_width(ui, ui.max_rect().width()),
+                    "pt",
+                );
+                app.state.app_settings.editor.font_size = value as f32;
+            });
+        });
         let control = h.get_by_role_and_label(egui::Role::ComboBox, "Size").rect();
         h.get_by_role_and_label(egui::Role::ComboBox, "Size")
             .click_accesskit();
@@ -254,14 +246,14 @@ fn dropdown_popups_stay_near_their_controls_instead_of_filling_the_window() {
         assert!(option.left() >= 0.0 && option.right() <= width);
         h.get_by_label("11").click_accesskit();
         h.run_steps(3);
-        assert_eq!(h.state().state.app_settings.font_size(), 11.0);
+        assert_eq!(settings(&h).font_size(), 11.0);
     }
 }
 
 #[test]
 fn keyboard_focus_uses_the_accent_without_changing_selected_text_color() {
     for light in [false, true] {
-        let mut app = custom_app(14.0, light);
+        let (_root, mut app) = custom_app(14.0, light);
         app.state.app_settings.editor.editor_text_highlight_color = "#fff36d".into();
         let accent = app.state.app_settings.editor_text_highlight_color();
         let mut h = ui_harness(egui::vec2(800.0, 600.0), app, |ui, app| {
@@ -280,7 +272,7 @@ fn keyboard_focus_uses_the_accent_without_changing_selected_text_color() {
             h.run_steps(2);
             let rect = h.get_by_label(label).rect();
             assert!(
-                has_button_border(&h.output().shapes, rect, accent),
+                has_button_border(&Painted::of(&h.output().shapes), rect, accent),
                 "Missing accent focus on {label}"
             );
         }
@@ -290,7 +282,7 @@ fn keyboard_focus_uses_the_accent_without_changing_selected_text_color() {
 #[test]
 fn selected_search_text_uses_highlight_foreground_in_the_rendered_glyphs() {
     for light in [false, true] {
-        let mut app = custom_app(14.0, light);
+        let (_root, mut app) = custom_app(14.0, light);
         app.state.app_settings.editor.editor_text_highlight_color = "#fff36d".into();
         let foreground = app.state.app_settings.editor_text_highlight_text_color();
         let background = app.state.app_settings.editor_text_highlight_color();
@@ -335,20 +327,17 @@ fn selected_search_text_uses_highlight_foreground_in_the_rendered_glyphs() {
 
 #[test]
 fn dropdown_width_is_explicit_and_independent_of_its_label() {
-    let h = ui_harness(
-        egui::vec2(900.0, 600.0),
-        custom_app(32.0, false),
-        |ui, app| {
-            SettingsUi::apply_appearance(ui, &app.state.app_settings);
-            SettingsUi::apply_controls(ui);
-            for key in ["Size", "Renamed size"] {
-                widgets::inner_select_row(ui, key, None, |ui| {
-                    let mut value = 14;
-                    widgets::dropdown(ui, key, &mut value, &[14, 20], |n| n.to_string(), 120.0, "");
-                });
-            }
-        },
-    );
+    let (_root, state) = custom_app(32.0, false);
+    let h = ui_harness(egui::vec2(900.0, 600.0), state, |ui, app| {
+        SettingsUi::apply_appearance(ui, &app.state.app_settings);
+        SettingsUi::apply_controls(ui);
+        for key in ["Size", "Renamed size"] {
+            widgets::inner_select_row(ui, key, None, |ui| {
+                let mut value = 14;
+                widgets::dropdown(ui, key, &mut value, &[14, 20], |n| n.to_string(), 120.0, "");
+            });
+        }
+    });
     let size = h.get_by_role_and_label(egui::Role::ComboBox, "Size").rect();
     let renamed = h
         .get_by_role_and_label(egui::Role::ComboBox, "Renamed size")
@@ -362,7 +351,7 @@ fn dropdown_width_is_explicit_and_independent_of_its_label() {
 
 #[test]
 fn appearance_state_is_independent_of_text_overrides_and_expires_with_its_scope() {
-    let app = custom_app(14.0, false);
+    let (_root, app) = custom_app(14.0, false);
     let ctx = egui::Context::default();
     apply_test_fonts(&ctx);
     for apply in [true, false] {

@@ -1,105 +1,126 @@
 use super::{
-    EditorAppearanceSource, EditorFontPreset, PREVIEW_QUOTES, SettingsUi, app, egui, widgets,
+    EditorAppearanceSource, EditorFontPreset, PREVIEW_QUOTES, ScratchpadApp, SettingsUi, app, egui,
+    widgets,
 };
-use crate::app::app_state::test_support::apply_test_fonts;
+use crate::app::app_state::test_support::{Painted, apply_test_fonts};
+use crate::app::services::settings_store::AppSettings;
 use egui_kittest::Harness;
+
+/// The colour a section of `text` is painted in.
+fn painted_color(
+    text: &egui::epaint::TextShape,
+    section: &egui::text::LayoutSection,
+) -> egui::Color32 {
+    if section.format.color == egui::Color32::PLACEHOLDER {
+        text.fallback_color
+    } else {
+        section.format.color
+    }
+}
+
+/// A frame of a settings label, a tab button and both previews of `app`
+/// at `size`; what it painted and the tab button's rectangle.
+fn typography_frame(
+    app: &mut ScratchpadApp,
+    ctx: &egui::Context,
+    size: f32,
+) -> (Painted, egui::Rect) {
+    crate::app::app_state::prepare_context_before_first_frame(app, ctx);
+    let font = crate::app::chrome::tab_label_font_id(size);
+    let mut tab_rect = egui::Rect::NOTHING;
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1100.0, 6000.0));
+    let input = egui::RawInput {
+        screen_rect: Some(screen),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        SettingsUi::apply_appearance(ui, &app.state.app_settings);
+        ui.label("Settings label");
+        let tab = crate::app::chrome::tab_button_with_actions(
+            ui,
+            "typography.tab",
+            "Tab label",
+            false,
+            false,
+            crate::app::chrome::TabButtonOptions::new(1000.0).with_label_font_id(font.clone()),
+        );
+        tab_rect = tab.0.rect;
+        widgets::render_preview_panel(ui, app, false);
+        widgets::render_preview_panel(ui, app, true);
+    });
+    output.textures_delta.clear();
+    (Painted::of(&output.shapes), tab_rect)
+}
+
+/// Checks one painted run: the configured font, the text or highlight
+/// colours (the theme's text colour for the tab), and the tab label inside
+/// its row.
+fn assert_run_typography(
+    text: &egui::epaint::TextShape,
+    settings: &AppSettings,
+    (font, tab_text, tab_rect): (&egui::FontId, egui::Color32, egui::Rect),
+) {
+    let value = text.galley.text();
+    for section in &text.galley.job.sections {
+        assert_eq!(&section.format.font_id, font, "{value}");
+        let highlighted = section.format.background != egui::Color32::TRANSPARENT;
+        let expected = if value == "Tab label" {
+            tab_text
+        } else if highlighted {
+            settings.editor_text_highlight_text_color()
+        } else {
+            settings.editor_text_color()
+        };
+        assert_eq!(painted_color(text, section), expected, "{value}");
+        if highlighted {
+            let background = settings.editor_text_highlight_color();
+            assert_eq!(section.format.background, background, "{value}");
+        }
+    }
+    if value == "Tab label" {
+        let bounds = egui::Rect::from_min_size(text.pos, text.galley.size());
+        assert!(
+            tab_rect.contains_rect(bounds),
+            "large tab text must fit its row"
+        );
+    }
+}
 
 #[test]
 fn labels_tabs_and_both_previews_share_the_configured_font() {
     for preset in [EditorFontPreset::Mono, EditorFontPreset::Serif] {
         for size in [8.0, 16.0, 32.0, 72.0] {
-            let mut app = app();
-            app.state.app_settings.editor.appearance_source = EditorAppearanceSource::App;
-            app.state.app_settings.editor.editor_font = preset;
-            app.state.app_settings.editor.font_size = size;
-            app.state.app_settings.editor.theme_mode = super::AppThemeMode::Custom;
-            app.state.app_settings.editor.editor_text_color = "#e4c7a2".into();
-            app.state.app_settings.editor.editor_background_color = "#241837".into();
-            app.state.app_settings.editor.editor_text_highlight_color = "#68aeee".into();
+            let (_root, mut app) = app();
+            let editor = &mut app.state.app_settings.editor;
+            editor.appearance_source = EditorAppearanceSource::App;
+            (editor.editor_font, editor.font_size) = (preset, size);
+            editor.theme_mode = super::AppThemeMode::Custom;
+            editor.editor_text_color = "#e4c7a2".into();
+            editor.editor_background_color = "#241837".into();
+            editor.editor_text_highlight_color = "#68aeee".into();
             let ctx = egui::Context::default();
-            crate::app::app_state::prepare_context_before_first_frame(&mut app, &ctx);
+            let (painted, tab_rect) = typography_frame(&mut app, &ctx, size);
             let settings = &app.state.app_settings;
             let font = crate::app::chrome::tab_label_font_id(size);
-            let mut tab_rect = egui::Rect::NOTHING;
-            let mut output = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(1100.0, 6000.0),
-                    )),
-                    ..Default::default()
-                },
-                |ui| {
-                    SettingsUi::apply_appearance(ui, settings);
-                    ui.label("Settings label");
-                    tab_rect = crate::app::chrome::tab_button_with_actions(
-                        ui,
-                        "typography.tab",
-                        "Tab label",
-                        false,
-                        false,
-                        crate::app::chrome::TabButtonOptions::new(1000.0)
-                            .with_label_font_id(font.clone()),
-                    )
-                    .0
-                    .rect;
-                    widgets::render_preview_panel(ui, &app, false);
-                    widgets::render_preview_panel(ui, &app, true);
-                },
-            );
-            output.textures_delta.clear();
+            let tab_text = crate::app::theme::text_primary_for_visuals(&ctx.global_style().visuals);
+            let quote = PREVIEW_QUOTES[app.state.settings_preview_quote_index].0;
             let mut matched = 0;
-            for shape in &output.shapes {
-                let egui::Shape::Text(text) = &shape.shape else {
-                    continue;
-                };
+            for (_, text) in &painted.texts {
                 let value = text.galley.text();
-                let preview = value == PREVIEW_QUOTES[app.state.settings_preview_quote_index].0
-                    || value.starts_with("Think you're escaping");
-                if !preview && value != "Settings label" && value != "Tab label" {
-                    continue;
-                }
-                matched += 1;
-                for section in &text.galley.job.sections {
-                    assert_eq!(section.format.font_id, font);
-                    let highlighted = section.format.background != egui::Color32::TRANSPARENT;
-                    assert_eq!(
-                        if section.format.color == egui::Color32::PLACEHOLDER {
-                            text.fallback_color
-                        } else {
-                            section.format.color
-                        },
-                        if value == "Tab label" {
-                            crate::app::theme::text_primary_for_visuals(&ctx.global_style().visuals)
-                        } else if highlighted {
-                            settings.editor_text_highlight_text_color()
-                        } else {
-                            settings.editor_text_color()
-                        }
-                    );
-                    if highlighted {
-                        assert_eq!(
-                            section.format.background,
-                            settings.editor_text_highlight_color()
-                        );
-                    }
-                }
-                if value == "Tab label" {
-                    let bounds = egui::Rect::from_min_size(text.pos, text.galley.size());
-                    assert!(
-                        tab_rect.contains_rect(bounds),
-                        "large tab text must fit its row"
-                    );
+                let preview = value == quote || value.starts_with("Think you're escaping");
+                if preview || value == "Settings label" || value == "Tab label" {
+                    matched += 1;
+                    assert_run_typography(text, settings, (&font, tab_text, tab_rect));
                 }
             }
-            assert_eq!(
-                matched, 4,
-                "both previews, Settings label and tab label must render"
+            let context = format!("{preset:?} at {size}");
+            let message = "both previews, Settings label and tab label must render";
+            assert_eq!(matched, 4, "{message}: {context}");
+            let background = settings.editor_background_color();
+            assert!(
+                painted.any_rect(|rect| rect.fill == background),
+                "{context}"
             );
-            assert!(output.shapes.iter().any(|shape| matches!(
-                &shape.shape,
-                egui::Shape::Rect(rect) if rect.fill == settings.editor_background_color()
-            )));
         }
     }
 }
@@ -116,7 +137,7 @@ fn large_tab_labels_fit_in_each_tab_list_position() {
         TabListPosition::Left,
         TabListPosition::Right,
     ] {
-        let mut app = app();
+        let (_root, mut app) = app();
         app.state.app_settings.editor.appearance_source = EditorAppearanceSource::App;
         app.state.app_settings.editor.font_size = 72.0;
         app.state.app_settings.editor.theme_mode = super::AppThemeMode::Light;
@@ -144,30 +165,21 @@ fn large_tab_labels_fit_in_each_tab_list_position() {
                 app,
             );
         h.run();
-        let mut count = 0;
-        for shape in &h.output().shapes {
-            if let egui::Shape::Text(text) = &shape.shape
-                && ["A", "B", "C"].contains(&text.galley.text())
-            {
-                count += 1;
-                assert_eq!(text.galley.job.sections[0].format.font_id.size, 72.0);
-                assert_eq!(
-                    if text.galley.job.sections[0].format.color == egui::Color32::PLACEHOLDER {
-                        text.fallback_color
-                    } else {
-                        text.galley.job.sections[0].format.color
-                    },
-                    crate::app::theme::text_primary_for_visuals(&h.ctx.global_style().visuals)
-                );
-                let bounds = egui::Rect::from_min_size(text.pos, text.galley.size());
-                assert!(
-                    shape.clip_rect.contains_rect(bounds),
-                    "{position:?}: {bounds:?} must fit {:?}",
-                    shape.clip_rect
-                );
-            }
+        let theme_text = crate::app::theme::text_primary_for_visuals(&h.ctx.global_style().visuals);
+        let painted = Painted::of(&h.output().shapes);
+        let labels = painted.texts.iter();
+        let tabs: Vec<_> = labels
+            .filter(|(_, text)| ["A", "B", "C"].contains(&text.galley.text()))
+            .collect();
+        assert_eq!(tabs.len(), 3, "{position:?}");
+        for (clip, text) in tabs {
+            let section = &text.galley.job.sections[0];
+            assert_eq!(section.format.font_id.size, 72.0, "{position:?}");
+            assert_eq!(painted_color(text, section), theme_text, "{position:?}");
+            let bounds = egui::Rect::from_min_size(text.pos, text.galley.size());
+            let message = format!("{position:?}: {bounds:?} must fit {clip:?}");
+            assert!(clip.contains_rect(bounds), "{message}");
         }
-        assert_eq!(count, 3, "{position:?}");
     }
 }
 
