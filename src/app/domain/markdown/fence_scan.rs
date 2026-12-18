@@ -257,13 +257,9 @@ impl FenceScanJob {
         if self.next_line >= stop_line {
             return (StepEnd::Stop(FenceScanStatus::Stopped), 0);
         }
-        let start = match self.position {
-            Some(position) => position,
-            None => match self.resolve_start() {
-                Ok(Some(position)) => position,
-                Ok(None) => return (StepEnd::EndOfText, 0),
-                Err(error) => return (StepEnd::Stop(FenceScanStatus::ReadFailed(error)), 0),
-            },
+        let start = match self.step_start() {
+            Ok(start) => start,
+            Err(end) => return (end, 0),
         };
         let snapshot = self.snapshot.clone();
         let tree = snapshot.piece_tree();
@@ -288,11 +284,30 @@ impl FenceScanJob {
                 return (StepEnd::Budget, bytes);
             }
         }
+        (self.finish_text(end_char, stop_line), bytes)
+    }
+
+    /// Where the step starts: where the last one stopped, or where the next
+    /// line starts.
+    fn step_start(&mut self) -> Result<usize, StepEnd> {
+        if let Some(position) = self.position {
+            return Ok(position);
+        }
+        match self.resolve_start() {
+            Ok(Some(position)) => Ok(position),
+            Ok(None) => Err(StepEnd::EndOfText),
+            Err(error) => Err(StepEnd::Stop(FenceScanStatus::ReadFailed(error))),
+        }
+    }
+
+    /// The text ended at `end_char`: its last line, which no `\n` ends, is
+    /// complete.
+    fn finish_text(&mut self, end_char: usize, stop_line: usize) -> StepEnd {
         self.position = Some(end_char);
         let last = self.scanner.finish_line();
         match self.complete_line(&last, stop_line) {
-            ControlFlow::Continue(()) => (StepEnd::EndOfText, bytes),
-            ControlFlow::Break(end) => (self.halt(end), bytes),
+            ControlFlow::Continue(()) => StepEnd::EndOfText,
+            ControlFlow::Break(end) => self.halt(end),
         }
     }
 
