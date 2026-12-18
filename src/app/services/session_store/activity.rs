@@ -18,24 +18,16 @@ pub(crate) enum ActivityKind {
 }
 
 impl ActivityKind {
-    pub fn key(self) -> &'static str {
+    /// The persisted key and the UI label of each kind. A key must stay the
+    /// kind's serde name: `from_storage` reads it back through serde.
+    fn names(self) -> (&'static str, &'static str) {
         match self {
-            Self::Created => "created",
-            Self::Opened => "opened",
-            Self::Closed => "closed",
-            Self::DiskConflict => "disk_conflict",
-            Self::Missing => "missing",
-            Self::ReplaceAll { .. } => "replace_all",
-        }
-    }
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Created => "Created",
-            Self::Opened => "Opened",
-            Self::Closed => "Closed",
-            Self::DiskConflict => "Changed on disk — local work kept",
-            Self::Missing => "File missing on disk",
-            Self::ReplaceAll { .. } => "Replace all",
+            Self::Created => ("created", "Created"),
+            Self::Opened => ("opened", "Opened"),
+            Self::Closed => ("closed", "Closed"),
+            Self::DiskConflict => ("disk_conflict", "Changed on disk — local work kept"),
+            Self::Missing => ("missing", "File missing on disk"),
+            Self::ReplaceAll { .. } => ("replace_all", "Replace all"),
         }
     }
 }
@@ -105,7 +97,7 @@ impl ActivityKind {
     pub(crate) fn storage_key(self) -> Result<String, serde_json::Error> {
         match self {
             Self::ReplaceAll { .. } => serde_json::to_string(&self),
-            _ => Ok(self.key().into()),
+            _ => Ok(self.names().0.into()),
         }
     }
     pub(crate) fn from_storage(text: String) -> Result<Self, serde_json::Error> {
@@ -120,7 +112,40 @@ impl ActivityKind {
             Self::ReplaceAll { files, matches, .. } => {
                 format!("Replace all · {matches} matches in {files} files")
             }
-            _ => self.label().into(),
+            _ => self.names().1.into(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ActivityKind;
+
+    #[test]
+    fn storage_keys_keep_their_persisted_names_and_read_back() {
+        let replace_all = ActivityKind::ReplaceAll {
+            operation_id: 7,
+            files: 2,
+            matches: 3,
+        };
+        for (kind, key) in [
+            (ActivityKind::Created, "created"),
+            (ActivityKind::Opened, "opened"),
+            (ActivityKind::Closed, "closed"),
+            (ActivityKind::DiskConflict, "disk_conflict"),
+            (ActivityKind::Missing, "missing"),
+            (
+                replace_all,
+                r#"{"replace_all":{"operation_id":7,"files":2,"matches":3}}"#,
+            ),
+        ] {
+            let stored = kind.storage_key().unwrap();
+            assert_eq!(stored, key, "{kind:?}");
+            assert_eq!(
+                ActivityKind::from_storage(stored).unwrap(),
+                kind,
+                "{kind:?}"
+            );
         }
     }
 }
