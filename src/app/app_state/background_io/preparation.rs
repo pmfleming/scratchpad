@@ -1,4 +1,5 @@
 use super::{BackgroundIoRequest, PendingActionKind, PendingBackgroundAction, ScratchpadApp};
+use crate::app::app_state::ScratchpadAppState;
 use crate::app::domain::{BufferState, CursorRevealMode, WorkspaceTab, buffer::PreparedText};
 use eframe::egui;
 
@@ -8,39 +9,7 @@ impl ScratchpadApp {
         for tab in self.tab_manager.tabs.as_mut_slice() {
             for buffer in tab.buffers_mut() {
                 pending |= buffer.is_preparing_text();
-                let Some(request) = buffer.take_text_preparation() else {
-                    continue;
-                };
-                let buffer_id = buffer.id;
-                let request_id = self.state.background_io.allocate_background_request_id();
-                let request = BackgroundIoRequest::PrepareText {
-                    request_id,
-                    buffer_id,
-                    session_store: self.state.persistence.session_store.clone(),
-                    request: Box::new(request),
-                };
-                match self.state.background_io.tx.send(request) {
-                    Ok(()) => self.state.background_io.insert_pending_background_action(
-                        request_id,
-                        PendingBackgroundAction::PrepareText,
-                    ),
-                    Err(error) => {
-                        let retry = error.reason() == "full";
-                        if let BackgroundIoRequest::PrepareText { request, .. } =
-                            error.into_request()
-                        {
-                            if retry {
-                                buffer.retry_text_preparation(*request);
-                            } else {
-                                buffer.cancel_text_preparation();
-                                self.state.status.set_error_status_in_domain(
-                                    super::super::StatusDomain::File,
-                                    "Could not prepare text. Current text was kept.",
-                                );
-                            }
-                        }
-                    }
-                }
+                queue_text_preparation(&mut self.state, buffer);
             }
         }
         self.state.background_io.preparations_pending = pending;
@@ -57,50 +26,50 @@ impl ScratchpadApp {
         {
             return;
         }
+        let prepared = match result {
+            Ok(prepared) if prepared.changes_document => prepared,
+            Ok(_) => return self.discard_text_preparation(buffer_id, None),
+            Err(cause) => return self.discard_text_preparation(buffer_id, Some(cause)),
+        };
         let location = self
             .tab_manager
             .tabs
             .as_slice()
             .iter()
             .position(|tab| tab.buffer_by_id(buffer_id).is_some());
-        let prepared = match result {
-            Ok(prepared) => prepared,
-            Err(cause) => {
-                if let Some(index) = location
-                    && let Some(buffer) =
-                        self.tab_manager.tabs.as_mut_slice()[index].buffer_by_id_mut(buffer_id)
-                {
-                    buffer.cancel_text_preparation();
-                    if !matches!(
-                        self.state.persistence.session_store.storage_health(),
-                        crate::app::services::chunk_store::Health::Healthy
-                    ) {
-                        buffer.storage_refusal =
-                            Some(format!("Large paste or replacement refused. {cause}"));
-                    }
-                }
-                self.state.status.set_status_with_detail(
-                    super::super::StatusSeverity::Error,
-                    super::super::StatusDomain::File,
-                    "Could not prepare text. Current text was kept.",
-                    cause,
-                );
-                return;
-            }
-        };
-        if !prepared.changes_document {
-            if let Some(index) = location
-                && let Some(buffer) =
-                    self.tab_manager.tabs.as_mut_slice()[index].buffer_by_id_mut(buffer_id)
-            {
-                buffer.cancel_text_preparation();
-            }
-            return;
+        match location {
+            Some(index) => self.install_prepared_text(index, buffer_id, *prepared),
+            None => self.recover_prepared_text(*prepared),
         }
-        let Some(index) = location else {
-            self.recover_prepared_text(*prepared);
-            return;
-        };
+    }
+    /// Drops a preparation that failed or left the document unchanged. A
+    /// failure is reported, and kept on the buffer while storage is unhealthy.
+    fn discard_text_preparation(&mut self, buffer_id: u64, failure: Option<String>) {
+        let refusal = failure.as_ref().filter(|_| {
+            !matches!(
+                self.state.persistence.session_store.storage_health(),
+                crate::app::services::chunk_store::Health::Healthy
+            )
+        });
+        if let Some(buffer) = self.buffer_by_id_mut(buffer_id) {
+            buffer.cancel_text_preparation();
+            if let Some(cause) = refusal {
+                buffer.storage_refusal =
+                    Some(format!("Large paste or replacement refused. {cause}"));
+            }
+        }
+        if let Some(cause) = failure {
+            self.state.status.set_status_with_detail(
+                super::super::StatusSeverity::Error,
+                super::super::StatusDomain::File,
+                "Could not prepare text. Current text was kept.",
+                cause,
+            );
+        }
+    }
+    /// Transforms the views' selections before transient view state is cleared;
+    /// a buffer whose history moved on gets the result in a new tab instead.
+    fn install_prepared_text(&mut self, index: usize, buffer_id: u64, prepared: PreparedText) {
         let tab = &mut self.tab_manager.tabs.as_mut_slice()[index];
         let views: Vec<_> = tab
             .layout
@@ -118,26 +87,26 @@ impl ScratchpadApp {
             })
             .collect();
         tab.clear_transient_view_state();
-        let Some(buffer) = tab.buffer_by_id_mut(buffer_id) else {
+        let installed = match tab.buffer_by_id_mut(buffer_id) {
+            Some(buffer) => buffer.install_prepared_text(prepared),
+            None => Err(Box::new(prepared)),
+        };
+        if let Err(prepared) = installed {
             self.recover_prepared_text(*prepared);
             return;
-        };
-        match buffer.install_prepared_text(*prepared) {
-            Ok(_) => {
-                for (id, selection) in views {
-                    if let Some((buffer, view)) = tab.buffer_and_view_mut(id) {
-                        view.layout_cache.clear();
-                        view.set_cursor_range_anchored(buffer, selection);
-                        view.set_pending_cursor_range_anchored(buffer, selection);
-                        view.request_cursor_reveal(CursorRevealMode::KeepVisible);
-                    }
-                }
-                self.tab_manager.mark_session_dirty();
-                crate::app::app_state::search_runtime::mark_search_dirty(self);
-                self.note_settings_toml_edit(index);
-            }
-            Err(prepared) => self.recover_prepared_text(*prepared),
         }
+        let tab = &mut self.tab_manager.tabs.as_mut_slice()[index];
+        for (id, selection) in views {
+            if let Some((buffer, view)) = tab.buffer_and_view_mut(id) {
+                view.layout_cache.clear();
+                view.set_cursor_range_anchored(buffer, selection);
+                view.set_pending_cursor_range_anchored(buffer, selection);
+                view.request_cursor_reveal(CursorRevealMode::KeepVisible);
+            }
+        }
+        self.tab_manager.mark_session_dirty();
+        crate::app::app_state::search_runtime::mark_search_dirty(self);
+        self.note_settings_toml_edit(index);
     }
     fn recover_prepared_text(&mut self, prepared: PreparedText) {
         let mut buffer = BufferState::with_document_text_metadata_refresh_state(
@@ -156,6 +125,43 @@ impl ScratchpadApp {
         self.state.status.set_warning_status_in_domain(
             super::super::StatusDomain::File,
             "The target changed while preparing text. Kept the prepared result in a new tab.",
+        );
+    }
+}
+
+/// Sends one buffer's queued text preparation; a full queue keeps it for the
+/// next frame, a disconnected one drops it with an error status.
+fn queue_text_preparation(state: &mut ScratchpadAppState, buffer: &mut BufferState) {
+    let Some(request) = buffer.take_text_preparation() else {
+        return;
+    };
+    let request_id = state.background_io.allocate_background_request_id();
+    let request = BackgroundIoRequest::PrepareText {
+        request_id,
+        buffer_id: buffer.id,
+        session_store: state.persistence.session_store.clone(),
+        request: Box::new(request),
+    };
+    let error = match state.background_io.tx.send(request) {
+        Ok(()) => {
+            state
+                .background_io
+                .insert_pending_background_action(request_id, PendingBackgroundAction::PrepareText);
+            return;
+        }
+        Err(error) => error,
+    };
+    let retry = error.reason() == "full";
+    let BackgroundIoRequest::PrepareText { request, .. } = error.into_request() else {
+        return;
+    };
+    if retry {
+        buffer.retry_text_preparation(*request);
+    } else {
+        buffer.cancel_text_preparation();
+        state.status.set_error_status_in_domain(
+            super::super::StatusDomain::File,
+            "Could not prepare text. Current text was kept.",
         );
     }
 }
