@@ -55,7 +55,16 @@ fn key_action(key: PressedKeyEvent) -> Option<TableAction<'static>> {
     }
     let modifiers = key.modifiers;
     let word = modifiers.alt || modifiers.ctrl;
-    match key.key {
+    editing_action(key.key, modifiers, word).or_else(|| motion_action(key.key, modifiers, word))
+}
+
+/// The rule for a key that edits text; every such key has one.
+fn editing_action(
+    key: egui::Key,
+    modifiers: egui::Modifiers,
+    word: bool,
+) -> Option<TableAction<'static>> {
+    match key {
         egui::Key::Enter => Some(TableAction::CellBelow),
         // Plain Tab indents whatever the modifiers; inside a cell, a Tab
         // with no table rule must not reach it.
@@ -71,13 +80,27 @@ fn key_action(key: PressedKeyEvent) -> Option<TableAction<'static>> {
             forward: true,
             word,
         }),
-        _ if modifiers.shift => None,
-        egui::Key::ArrowLeft => Some(TableAction::Move(Motion::Left { word })),
-        egui::Key::ArrowRight => Some(TableAction::Move(Motion::Right { word })),
-        egui::Key::ArrowUp if !modifiers.command => Some(TableAction::Move(Motion::Up)),
-        egui::Key::ArrowDown if !modifiers.command => Some(TableAction::Move(Motion::Down)),
-        egui::Key::Home if !modifiers.command => Some(TableAction::Move(Motion::Home)),
-        egui::Key::End if !modifiers.command => Some(TableAction::Move(Motion::End)),
         _ => None,
     }
+}
+
+/// The rule for a movement key; with Shift (extending the selection),
+/// movement stays plain.
+fn motion_action(
+    key: egui::Key,
+    modifiers: egui::Modifiers,
+    word: bool,
+) -> Option<TableAction<'static>> {
+    let motion = match key {
+        _ if modifiers.shift => return None,
+        egui::Key::ArrowLeft => Motion::Left { word },
+        egui::Key::ArrowRight => Motion::Right { word },
+        _ if modifiers.command => return None,
+        egui::Key::ArrowUp => Motion::Up,
+        egui::Key::ArrowDown => Motion::Down,
+        egui::Key::Home => Motion::Home,
+        egui::Key::End => Motion::End,
+        _ => return None,
+    };
+    Some(TableAction::Move(motion))
 }
