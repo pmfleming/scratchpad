@@ -3,10 +3,10 @@ use crate::app::domain::buffer::{AnchorBias, AnchorId};
 use std::ops::Range;
 #[derive(Clone, Debug)]
 pub(crate) struct LockedSelection {
-    pub buffer: u64,
-    pub view: u64,
-    pub start: AnchorId,
-    pub end: AnchorId,
+    pub(crate) buffer: u64,
+    pub(crate) view: u64,
+    pub(crate) start: AnchorId,
+    pub(crate) end: AnchorId,
 }
 
 pub(crate) fn release(app: &mut ScratchpadApp) {

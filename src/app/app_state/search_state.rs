@@ -437,7 +437,7 @@ impl SearchState {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SearchScope {
+pub(crate) enum SearchScope {
     SelectionOnly,
     #[default]
     ActiveBuffer,

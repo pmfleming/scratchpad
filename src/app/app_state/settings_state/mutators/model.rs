@@ -15,37 +15,37 @@ fn system_font_family() -> String {
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct SettingEffects {
-    pub invalidate_font: bool,
-    pub invalidate_theme: bool,
-    pub relayout: bool,
-    pub apply_history_budget: bool,
+    pub(crate) invalidate_font: bool,
+    pub(crate) invalidate_theme: bool,
+    pub(crate) relayout: bool,
+    pub(crate) apply_history_budget: bool,
 }
 
 impl SettingEffects {
-    pub const PERSIST_ONLY: Self = Self {
+    pub(crate) const PERSIST_ONLY: Self = Self {
         invalidate_font: false,
         invalidate_theme: false,
         relayout: false,
         apply_history_budget: false,
     };
-    pub const FONT: Self = Self {
+    pub(crate) const FONT: Self = Self {
         invalidate_font: true,
         ..Self::PERSIST_ONLY
     };
-    pub const THEME: Self = Self {
+    pub(crate) const THEME: Self = Self {
         invalidate_theme: true,
         ..Self::PERSIST_ONLY
     };
-    pub const FONT_AND_THEME: Self = Self {
+    pub(crate) const FONT_AND_THEME: Self = Self {
         invalidate_font: true,
         invalidate_theme: true,
         ..Self::PERSIST_ONLY
     };
-    pub const RELAYOUT: Self = Self {
+    pub(crate) const RELAYOUT: Self = Self {
         relayout: true,
         ..Self::PERSIST_ONLY
     };
-    pub const HISTORY_BUDGET: Self = Self {
+    pub(crate) const HISTORY_BUDGET: Self = Self {
         apply_history_budget: true,
         ..Self::PERSIST_ONLY
     };

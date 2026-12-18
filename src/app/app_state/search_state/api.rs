@@ -253,24 +253,24 @@ fn focus_search_match(app: &mut ScratchpadApp, mut search_match: SearchMatch) ->
 }
 
 impl ScratchpadApp {
-    pub fn open_search(&mut self) {
+    pub(crate) fn open_search(&mut self) {
         open_search(self);
     }
 
-    pub fn set_search_query(&mut self, query: impl Into<String>) {
+    pub(crate) fn set_search_query(&mut self, query: impl Into<String>) {
         set_search_query(self, query);
     }
 
-    pub fn set_search_scope(&mut self, scope: SearchScope) {
+    pub(crate) fn set_search_scope(&mut self, scope: SearchScope) {
         set_search_scope(self, scope);
     }
 
     #[must_use]
-    pub fn search_match_count(&self) -> usize {
+    pub(crate) fn search_match_count(&self) -> usize {
         self.state.search_state.match_count()
     }
 
-    pub fn poll_search(&mut self) {
+    pub(crate) fn poll_search(&mut self) {
         runtime::refresh_search_state(self);
     }
 
@@ -342,7 +342,7 @@ impl ScratchpadApp {
         self.state.search_state.preview.order.push_back(key);
     }
 
-    pub fn replace_all_search_matches(&mut self) -> bool {
+    pub(crate) fn replace_all_search_matches(&mut self) -> bool {
         if self.state.search_state.runtime.status
             == super::SearchStatus::Error(super::SEARCH_RESULT_LIMIT_MESSAGE.into())
             && self.state.search_state.runtime.freshness == super::SearchFreshness::Fresh

@@ -7,7 +7,7 @@ pub(crate) mod limited;
 mod replace_all;
 pub(crate) mod transaction;
 
-pub fn replace_current_search_match(app: &mut ScratchpadApp) -> bool {
+pub(crate) fn replace_current_search_match(app: &mut ScratchpadApp) -> bool {
     if !app
         .state
         .search_state

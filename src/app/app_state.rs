@@ -38,16 +38,12 @@ pub(crate) use dialog_state::{DialogState, EncodingMode, StatusFilter};
 pub(crate) use focus_state::FocusState;
 pub use frame::prepare_context_before_first_frame;
 pub(crate) use runtime_state::{BackgroundIoState, FileWatchState, OpenFileDialogState};
-pub use search_state::SearchScope;
-pub(crate) use search_state::api as search_controller;
-pub(crate) use search_state::replace as search_replace;
-pub(crate) use search_state::runtime as search_runtime;
-pub(crate) use search_state::visual as search_visual;
 pub(crate) use search_state::{
     SearchFocusTarget, SearchFreshness, SearchProgress, SearchReplaceAvailability,
-    SearchResultEntry, SearchResultGroup, SearchScopeOrigin, SearchStatus,
+    SearchResultEntry, SearchResultGroup, SearchScope, SearchScopeOrigin, SearchStatus,
+    api as search_controller, profile_snapshot_search, profile_snapshot_search_controlled,
+    replace as search_replace, runtime as search_runtime, visual as search_visual,
 };
-pub(crate) use search_state::{profile_snapshot_search, profile_snapshot_search_controlled};
 pub(crate) use settings_state::mutators as settings_controller;
 pub(crate) use types::{
     AppSurface, DeferredSave, PendingActionKind, PendingBackgroundAction,
@@ -140,7 +136,7 @@ pub(crate) struct WindowRuntimeState {
 
 // Stop adding new impl ScratchpadApp blocks except for top-level orchestration.
 // New feature code should take the narrow dependency it needs, not &mut ScratchpadApp.
-pub struct ScratchpadAppState {
+pub(crate) struct ScratchpadAppState {
     pub(crate) app_settings: AppSettings,
     pub(crate) status: StatusState,
     pub(crate) focus: FocusState,

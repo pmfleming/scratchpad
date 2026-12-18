@@ -2,10 +2,10 @@ use super::{ScratchpadApp, SearchState};
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct RecentSearch {
-    pub query: String,
-    pub regex: bool,
-    pub match_case: bool,
-    pub whole_word: bool,
+    pub(crate) query: String,
+    pub(crate) regex: bool,
+    pub(crate) match_case: bool,
+    pub(crate) whole_word: bool,
 }
 impl SearchState {
     pub(crate) fn trim_recent_searches(&mut self, limit: usize) {

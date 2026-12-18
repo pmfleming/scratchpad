@@ -141,7 +141,11 @@ fn apply_search_result(app: &mut ScratchpadApp, result: SearchResult) {
 }
 
 #[doc(hidden)]
-pub fn profile_build_search_request(app: &ScratchpadApp, scope: SearchScope, query: &str) -> usize {
+pub(crate) fn profile_build_search_request(
+    app: &ScratchpadApp,
+    scope: SearchScope,
+    query: &str,
+) -> usize {
     let generation = app
         .state
         .search_state

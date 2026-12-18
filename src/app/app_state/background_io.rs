@@ -136,7 +136,7 @@ impl ScratchpadApp {
     }
 
     /// Returns true when another batch may be queued.
-    pub fn drain_background_io_results(&mut self) -> bool {
+    pub(crate) fn drain_background_io_results(&mut self) -> bool {
         for _ in 0..64 {
             let Ok(result) = self.state.background_io.rx.try_recv() else {
                 return false;
@@ -150,13 +150,13 @@ impl ScratchpadApp {
 
     /// Best-effort wait for callers that only need to give background work a turn.
     /// Use the timeout-returning variant when actual completion must be established.
-    pub fn wait_for_background_io_idle(&mut self) {
+    pub(crate) fn wait_for_background_io_idle(&mut self) {
         let _ = self.wait_for_background_io_idle_timeout(Duration::from_secs(1));
     }
 
     /// Returns false if work is still pending at the deadline, never a false completion.
     #[must_use]
-    pub fn wait_for_background_io_idle_timeout(&mut self, timeout: Duration) -> bool {
+    pub(crate) fn wait_for_background_io_idle_timeout(&mut self, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         loop {
             let batch_exhausted = self.drain_background_io_results();

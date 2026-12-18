@@ -11,7 +11,7 @@ use crate::app::services::session_manager;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
-pub fn user_manual_path(app: &ScratchpadApp) -> &Path {
+pub(crate) fn user_manual_path(app: &ScratchpadApp) -> &Path {
     &app.state.user_manual_path
 }
 
@@ -19,11 +19,11 @@ pub(crate) fn request_session_persist(app: &mut ScratchpadApp) {
     session_manager::request_session_persist(app);
 }
 
-pub fn pending_action(app: &ScratchpadApp) -> Option<PendingAction> {
+pub(crate) fn pending_action(app: &ScratchpadApp) -> Option<PendingAction> {
     app.tab_manager.pending_action
 }
 
-pub fn set_pending_action(
+pub(crate) fn set_pending_action(
     app: &mut ScratchpadApp,
     action: Option<PendingAction>,
 ) -> Option<PendingAction> {

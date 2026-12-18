@@ -33,7 +33,7 @@ impl ScratchpadApp {
     }
 
     #[must_use]
-    pub fn with_session_store(session_store: SessionStore) -> Self {
+    pub(crate) fn with_session_store(session_store: SessionStore) -> Self {
         let settings_root = session_store.root().to_path_buf();
         Self::with_stores_and_startup(
             session_store,
@@ -43,7 +43,7 @@ impl ScratchpadApp {
     }
 
     #[must_use]
-    pub fn with_session_store_and_startup(
+    pub(crate) fn with_session_store_and_startup(
         session_store: SessionStore,
         startup_options: StartupOptions,
     ) -> Self {
@@ -56,7 +56,7 @@ impl ScratchpadApp {
     }
 
     #[must_use]
-    pub fn with_stores_and_startup(
+    pub(crate) fn with_stores_and_startup(
         session_store: SessionStore,
         settings_store: SettingsStore,
         startup_options: StartupOptions,

@@ -34,7 +34,7 @@ impl ScratchpadApp {
 
 impl AppSettings {
     #[must_use]
-    pub fn font_size(&self) -> f32 {
+    pub(crate) fn font_size(&self) -> f32 {
         if self.editor_appearance_source() == EditorAppearanceSource::System {
             return crate::app::system_appearance::editor_font_size();
         }
@@ -43,12 +43,12 @@ impl AppSettings {
     }
 
     #[must_use]
-    pub fn editor_appearance_source(&self) -> EditorAppearanceSource {
+    pub(crate) fn editor_appearance_source(&self) -> EditorAppearanceSource {
         self.editor.appearance_source
     }
 
     #[must_use]
-    pub fn editor_font(&self) -> EditorFontPreset {
+    pub(crate) fn editor_font(&self) -> EditorFontPreset {
         self.editor.editor_font
     }
 
@@ -58,7 +58,7 @@ impl AppSettings {
     }
 
     #[must_use]
-    pub fn os_font_family(&self) -> &str {
+    pub(crate) fn os_font_family(&self) -> &str {
         self.editor.os_font_family.as_str()
     }
 
@@ -82,34 +82,34 @@ impl AppSettings {
     }
 
     #[must_use]
-    pub fn editor_gutter(&self) -> u8 {
+    pub(crate) fn editor_gutter(&self) -> u8 {
         self.editor.editor_gutter
     }
 
     #[must_use]
-    pub fn editor_tab_width(&self) -> u8 {
+    pub(crate) fn editor_tab_width(&self) -> u8 {
         self.editor.editor_tab_width.clamp(1, 16)
     }
 
     #[must_use]
-    pub fn indentation_style(&self) -> IndentationStyle {
+    pub(crate) fn indentation_style(&self) -> IndentationStyle {
         self.editor.indentation_style
     }
 
     #[must_use]
-    pub fn tab_display(&self) -> TabDisplayMode {
+    pub(crate) fn tab_display(&self) -> TabDisplayMode {
         self.editor.tab_display
     }
 
     #[must_use]
-    pub fn theme_mode(&self) -> AppThemeMode {
+    pub(crate) fn theme_mode(&self) -> AppThemeMode {
         self.editor.theme_mode
     }
 
     /// The window's light/dark theme. It always agrees with the editor
     /// background the active source and color mode resolve to.
     #[must_use]
-    pub fn theme_preference(&self) -> egui::ThemePreference {
+    pub(crate) fn theme_preference(&self) -> egui::ThemePreference {
         if self.uses_system_editor_appearance() {
             return crate::app::system_appearance::theme_preference();
         }
@@ -133,7 +133,7 @@ impl AppSettings {
     }
 
     #[must_use]
-    pub fn uses_system_editor_appearance(&self) -> bool {
+    pub(crate) fn uses_system_editor_appearance(&self) -> bool {
         self.editor_appearance_source() == EditorAppearanceSource::System
     }
 
@@ -147,7 +147,7 @@ impl AppSettings {
     }
 
     #[must_use]
-    pub fn editor_text_color(&self) -> egui::Color32 {
+    pub(crate) fn editor_text_color(&self) -> egui::Color32 {
         if self.uses_system_editor_appearance() {
             return crate::app::system_appearance::editor_palette().text;
         }
@@ -160,7 +160,7 @@ impl AppSettings {
     }
 
     #[must_use]
-    pub fn editor_background_color(&self) -> egui::Color32 {
+    pub(crate) fn editor_background_color(&self) -> egui::Color32 {
         if self.uses_system_editor_appearance() {
             return crate::app::system_appearance::editor_palette().background;
         }
@@ -173,7 +173,7 @@ impl AppSettings {
     }
 
     #[must_use]
-    pub fn editor_text_highlight_color(&self) -> egui::Color32 {
+    pub(crate) fn editor_text_highlight_color(&self) -> egui::Color32 {
         if self.uses_system_editor_appearance() {
             return crate::app::system_appearance::editor_palette().highlight;
         }
@@ -190,7 +190,7 @@ impl AppSettings {
     }
 
     #[must_use]
-    pub fn editor_text_highlight_text_color(&self) -> egui::Color32 {
+    pub(crate) fn editor_text_highlight_text_color(&self) -> egui::Color32 {
         if self.uses_system_editor_appearance() {
             return crate::app::system_appearance::editor_palette().highlight_text;
         }
@@ -210,7 +210,7 @@ impl AppSettings {
     /// Light or Dark preset colour, by how light their background is; Custom
     /// uses the stored colour.
     #[must_use]
-    pub fn editor_heading_color(&self) -> egui::Color32 {
+    pub(crate) fn editor_heading_color(&self) -> egui::Color32 {
         let preset = heading_preset_color(self.editor_background_color());
         if self.uses_system_editor_appearance() || self.editor.theme_mode != AppThemeMode::Custom {
             return preset;
@@ -219,62 +219,62 @@ impl AppSettings {
     }
 
     #[must_use]
-    pub fn word_wrap(&self) -> bool {
+    pub(crate) fn word_wrap(&self) -> bool {
         self.editor.word_wrap
     }
 
     #[must_use]
-    pub fn tab_list_position(&self) -> TabListPosition {
+    pub(crate) fn tab_list_position(&self) -> TabListPosition {
         self.workspace.tab_list_position
     }
 
     #[must_use]
-    pub fn tab_order_mode(&self) -> TabOrderMode {
+    pub(crate) fn tab_order_mode(&self) -> TabOrderMode {
         self.workspace.tab_order_mode
     }
 
     #[must_use]
-    pub fn tab_order_direction(&self) -> TabOrderDirection {
+    pub(crate) fn tab_order_direction(&self) -> TabOrderDirection {
         self.workspace.tab_order_direction
     }
 
     #[must_use]
-    pub fn file_open_disposition(&self) -> FileOpenDisposition {
+    pub(crate) fn file_open_disposition(&self) -> FileOpenDisposition {
         self.workspace.file_open_disposition
     }
 
     #[must_use]
-    pub fn new_tab_placement(&self) -> NewTabPlacement {
+    pub(crate) fn new_tab_placement(&self) -> NewTabPlacement {
         self.workspace.new_tab_placement
     }
 
     #[must_use]
-    pub fn startup_session_behavior(&self) -> StartupSessionBehavior {
+    pub(crate) fn startup_session_behavior(&self) -> StartupSessionBehavior {
         self.workspace.startup_session_behavior
     }
 
     #[must_use]
-    pub fn auto_hide_tab_list(&self) -> bool {
+    pub(crate) fn auto_hide_tab_list(&self) -> bool {
         self.workspace.auto_hide_tab_list
     }
 
     #[must_use]
-    pub fn tab_list_auto_hide_delay_seconds(&self) -> f32 {
+    pub(crate) fn tab_list_auto_hide_delay_seconds(&self) -> f32 {
         self.workspace.tab_list_auto_hide_delay_seconds
     }
 
     #[must_use]
-    pub fn recent_files_enabled(&self) -> bool {
+    pub(crate) fn recent_files_enabled(&self) -> bool {
         self.workspace.recent_files_enabled
     }
 
     #[must_use]
-    pub fn status_bar_visible(&self) -> bool {
+    pub(crate) fn status_bar_visible(&self) -> bool {
         self.ui.status_bar_visible
     }
 
     #[must_use]
-    pub fn platform_profile(&self) -> PlatformProfile {
+    pub(crate) fn platform_profile(&self) -> PlatformProfile {
         self.platform.profile
     }
 
@@ -290,7 +290,7 @@ pub(crate) const VERTICAL_TAB_LIST_MAX_WIDTH: f32 = 360.0;
 pub(crate) const TAB_LIST_AUTO_HIDE_DELAY_MIN_SECONDS: f32 = 0.0;
 pub(crate) const TAB_LIST_AUTO_HIDE_DELAY_MAX_SECONDS: f32 = 10.0;
 
-pub fn showing_settings(app: &ScratchpadApp) -> bool {
+pub(crate) fn showing_settings(app: &ScratchpadApp) -> bool {
     app.state.chrome.showing_settings()
 }
 
@@ -305,7 +305,7 @@ pub(crate) fn vertical_tab_list_width(app: &ScratchpadApp) -> f32 {
     )
 }
 
-pub fn settings_path(app: &ScratchpadApp) -> &Path {
+pub(crate) fn settings_path(app: &ScratchpadApp) -> &Path {
     app.state.persistence.settings_store.path()
 }
 
@@ -409,7 +409,7 @@ pub(crate) fn persist_settings_now(app: &mut ScratchpadApp) -> std::io::Result<(
         .save(&app.state.app_settings)
 }
 
-pub fn apply_theme_to_context(app: &mut ScratchpadApp, ctx: &egui::Context) {
+pub(crate) fn apply_theme_to_context(app: &mut ScratchpadApp, ctx: &egui::Context) {
     crate::app::system_appearance::observe_system_theme(ctx.system_theme());
     // Resolved every frame: Auto follows the desktop and Custom follows the
     // background, so neither the source nor the mode alone decides the theme.
