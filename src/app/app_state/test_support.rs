@@ -147,3 +147,22 @@ impl Lcg {
         ((self.0 >> 33) as usize) % bound.max(1)
     }
 }
+
+impl ScratchpadApp {
+    pub(crate) fn open_search_and_replace(&mut self) {
+        super::search_state::api::open_search_and_replace(self);
+    }
+
+    pub(crate) fn toggle_search(&mut self) {
+        super::search_state::api::toggle_search(self);
+    }
+
+    pub(crate) fn set_search_replacement(&mut self, replacement: impl Into<String>) {
+        super::search_state::api::set_search_replacement(self, replacement);
+    }
+
+    #[must_use]
+    pub(crate) fn search_active_match_index(&self) -> Option<usize> {
+        self.state.search_state.active_match_index()
+    }
+}
