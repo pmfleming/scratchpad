@@ -12,7 +12,7 @@ pub(crate) use entries::{STORED_ENTRY_BYTES, take_rewritten_entries};
 
 use super::fence_machine::FenceMachine;
 use super::fence_scan::{FenceScanControl, FenceScanJob};
-use super::{FenceChar, FenceScanBatch, FenceScanStats, FenceScanStatus};
+use super::{FenceChar, FenceEdit, FenceScanBatch, FenceScanStats, FenceScanStatus, LineClass};
 use crate::app::domain::DocumentSnapshot;
 use crate::app::memory_budget::{self, BudgetCategory};
 use entries::FenceEntries;
@@ -498,4 +498,43 @@ fn line_state(entry: Option<FenceEntry>, line: usize) -> FenceState {
 
 fn shifted(line: usize, delta: isize) -> Option<usize> {
     line.checked_add_signed(delta)
+}
+
+/// The edited lines, as [`FenceEdit::Lines`] describes them.
+struct LinesEdit<'a> {
+    first: usize,
+    removed_breaks: usize,
+    new_lines: &'a [LineClass],
+    previous_blank: Option<bool>,
+    next_line: Option<&'a LineClass>,
+}
+
+impl FenceIndex {
+    /// Applies an edit made to the document. Reads no text: `edit` carries
+    /// the classification of the edited lines (see [`FenceEdit`]).
+    ///
+    /// An edit that leaves every fence line in place only shifts the entries
+    /// after it, lazily (`entries`: O(1) for repeated edits in one place).
+    /// One that adds, removes or changes a fence line so that the
+    /// state after the edited lines differs moves the frontier back to just
+    /// after them; the scan must then resume from there.
+    pub fn apply_edit(&mut self, edit: &FenceEdit) {
+        match edit {
+            FenceEdit::Rescan { first_line } => self.rescan_from(*first_line),
+            FenceEdit::Lines {
+                first_line,
+                removed_breaks,
+                new_lines,
+                previous_blank,
+                next_line,
+            } => self.replace_lines(&LinesEdit {
+                first: *first_line,
+                removed_breaks: *removed_breaks,
+                new_lines,
+                previous_blank: *previous_blank,
+                next_line: next_line.as_ref(),
+            }),
+        }
+        self.charge();
+    }
 }
