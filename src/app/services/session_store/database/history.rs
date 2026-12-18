@@ -6,10 +6,10 @@ use super::{Database, error, invalid, quarantine::damaged};
 use crate::app::domain::PersistedHistoryEntry;
 use crate::app::domain::buffer::{
     ByteSpan, PieceBuffer, PieceHistoryEdit, PieceHistoryEdits, PieceHistoryEntry,
-    PieceHistoryFlags,
+    PieceHistoryFlags, PieceTreeLite,
 };
 use crate::app::domain::{CharCursor, CursorRange, TextDocument};
-use crate::app::services::session_store::model::SessionTab;
+use crate::app::services::session_store::model::{SessionBuffer, SessionTab};
 use std::sync::Arc;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -30,15 +30,35 @@ pub(super) struct HistoryFingerprint {
 }
 fn hash_entry(entry: &PieceHistoryEntry) -> HistoryFingerprint {
     let mut hash = blake3::Hasher::new();
-    for value in [
-        entry.id,
-        entry.parent_id,
-        entry.edited_at,
-        entry.global_seq,
-        u64::from(entry.flags.replayable),
-    ] {
+    hash_scalars(&mut hash, entry);
+    for selection in [entry.previous_selection, entry.next_selection] {
+        hash_selection(&mut hash, selection);
+    }
+    for edit in &entry.edits {
+        hash_edit(&mut hash, edit);
+    }
+    HistoryFingerprint {
+        id: entry.id,
+        digest: hash.finalize(),
+    }
+}
+fn hash_values(hash: &mut blake3::Hasher, values: impl IntoIterator<Item = u64>) {
+    for value in values {
         hash.update(&value.to_le_bytes());
     }
+}
+/// Sequence numbers, timestamp, replayability, then source and length-prefixed summary.
+fn hash_scalars(hash: &mut blake3::Hasher, entry: &PieceHistoryEntry) {
+    hash_values(
+        hash,
+        [
+            entry.id,
+            entry.parent_id,
+            entry.edited_at,
+            entry.global_seq,
+            u64::from(entry.flags.replayable),
+        ],
+    );
     hash.update(
         super::document_rows::enum_name(entry.source)
             .expect("source is a unit enum")
@@ -46,37 +66,35 @@ fn hash_entry(entry: &PieceHistoryEntry) -> HistoryFingerprint {
     );
     hash.update(&(entry.summary.len() as u64).to_le_bytes());
     hash.update(entry.summary.as_bytes());
-    for selection in [entry.previous_selection, entry.next_selection] {
-        for value in [
+}
+fn hash_selection(hash: &mut blake3::Hasher, selection: CursorRange) {
+    hash_values(
+        hash,
+        [
             selection.primary.index as u64,
             u64::from(selection.primary.prefer_next_row),
             selection.secondary.index as u64,
             u64::from(selection.secondary.prefer_next_row),
-        ] {
-            hash.update(&value.to_le_bytes());
-        }
-    }
-    for edit in &entry.edits {
-        hash.update(&edit.start_char().to_le_bytes());
-        let inserted = edit.inserted_span();
-        for (role, spans) in [(0, edit.deleted_spans()), (1, inserted.as_slice())] {
-            hash.update(&(role as u64).to_le_bytes());
-            hash.update(&(spans.len() as u64).to_le_bytes());
-            for span in spans {
-                for value in [
+        ],
+    );
+}
+/// The start, then per role (0 deleted, 1 inserted) the role, span count and spans.
+fn hash_edit(hash: &mut blake3::Hasher, edit: &PieceHistoryEdit) {
+    hash.update(&edit.start_char().to_le_bytes());
+    let inserted = edit.inserted_span();
+    for (role, spans) in [(0u64, edit.deleted_spans()), (1, inserted.as_slice())] {
+        hash_values(hash, [role, spans.len() as u64]);
+        for span in spans {
+            hash_values(
+                hash,
+                [
                     u64::from(span.buffer == PieceBuffer::Add),
                     span.start_byte,
                     span.byte_len,
                     span.char_len,
-                ] {
-                    hash.update(&value.to_le_bytes());
-                }
-            }
+                ],
+            );
         }
-    }
-    HistoryFingerprint {
-        id: entry.id,
-        digest: hash.finalize(),
     }
 }
 pub(super) fn fingerprints(
@@ -224,24 +242,7 @@ impl PreparedHistoryEntry {
         let tree = rows.0.piece_tree();
         let mut spans = Vec::new();
         for (edit_index, edit) in entry.edits.iter().enumerate() {
-            let inserted = edit.inserted_span();
-            for (role, parts) in [(0, edit.deleted_spans()), (1, inserted.as_slice())] {
-                for (part, span) in parts.iter().copied().enumerate() {
-                    if tree.span_char_len(span)? != span.char_len {
-                        return Err(invalid("history character length mismatch"));
-                    }
-                    spans.push(Span([
-                        edit_index as u64,
-                        role,
-                        part as u64,
-                        edit.start_char(),
-                        u64::from(span.buffer == PieceBuffer::Add),
-                        span.start_byte,
-                        span.byte_len,
-                        span.char_len,
-                    ]));
-                }
-            }
+            push_edit_spans(&mut spans, tree, edit_index as u64, edit)?;
         }
         for value in spans.iter().flat_map(|span| span.0) {
             signed(value)?;
@@ -265,6 +266,82 @@ impl PreparedHistoryEntry {
         };
         rows.iter().map(move |span| span.values(id, self.entry.id))
     }
+}
+
+/// A document's `(now, tip, edited_at, edit_seq)` history positions.
+type HistoryPositions = (u64, u64, u64, u64);
+/// A document's `(id, positions, has_entries)` for cache priming. A stored
+/// document without a history position is damaged.
+fn read_history_head(r: &turso::Row) -> io::Result<(String, HistoryPositions, bool)> {
+    let id = r.get::<String>(0).map_err(error)?;
+    let number = |index| {
+        r.get::<Option<i64>>(index)
+            .map_err(error)?
+            .ok_or_else(|| damaged(&id, "missing history position"))
+            .and_then(unsigned)
+    };
+    let positions = (number(1)?, number(2)?, number(3)?, number(4)?);
+    Ok((id, positions, r.get::<i64>(5).map_err(error)? != 0))
+}
+/// A document's `(now, tip)` history cursor. Its timestamp and edit sequence
+/// columns must be unsigned as well.
+fn read_history_cursor(r: &turso::Row) -> io::Result<(String, (u64, u64))> {
+    document_row(r, 0, |r| {
+        for i in [3, 4] {
+            unsigned(r.get(i).map_err(error)?)?;
+        }
+        Ok((
+            unsigned(r.get(1).map_err(error)?)?,
+            unsigned(r.get(2).map_err(error)?)?,
+        ))
+    })
+}
+/// Restores one buffer's document from its batch's trees, cursors and entries.
+fn attach_history(
+    buffer: &mut SessionBuffer,
+    trees: &mut HashMap<String, PieceTreeLite>,
+    positions: &HashMap<String, (u64, u64)>,
+    entries: &mut HashMap<String, Vec<PieceHistoryEntry>>,
+) -> io::Result<()> {
+    let id = &buffer.temp_id;
+    let tree = trees
+        .remove(id)
+        .ok_or_else(|| damaged(id, "required text manifest is missing"))?;
+    let &(now, tip) = positions
+        .get(id)
+        .ok_or_else(|| damaged(id, "missing history position"))?;
+    buffer.history_document = Some(
+        TextDocument::from_references(tree, entries.remove(id).unwrap_or_default(), now, tip)
+            .map_err(|e| damaged(id, e))?,
+    );
+    Ok(())
+}
+/// Appends one edit's span rows, deleted spans first, checking each against the tree.
+fn push_edit_spans(
+    spans: &mut Vec<Span>,
+    tree: &PieceTreeLite,
+    edit_index: u64,
+    edit: &PieceHistoryEdit,
+) -> io::Result<()> {
+    let inserted = edit.inserted_span();
+    for (role, parts) in [(0, edit.deleted_spans()), (1, inserted.as_slice())] {
+        for (part, span) in parts.iter().copied().enumerate() {
+            if tree.span_char_len(span)? != span.char_len {
+                return Err(invalid("history character length mismatch"));
+            }
+            spans.push(Span([
+                edit_index,
+                role,
+                part as u64,
+                edit.start_char(),
+                u64::from(span.buffer == PieceBuffer::Add),
+                span.start_byte,
+                span.byte_len,
+                span.char_len,
+            ]));
+        }
+    }
+    Ok(())
 }
 
 fn decode_history_row(r: &turso::Row) -> io::Result<(PieceHistoryEntry, Option<Vec<u8>>)> {
@@ -305,11 +382,7 @@ impl Database {
             return Ok(());
         }
         let encoded = serde_json::to_string(ids).map_err(invalid)?;
-        let rows=self.query_collect("SELECT d.id,h.now_id,h.tip_id,h.edited_at,h.edit_seq,EXISTS(SELECT 1 FROM history e WHERE e.temp_id=d.id) FROM documents d LEFT JOIN document_history h ON h.temp_id=d.id WHERE d.id IN (SELECT value FROM json_each(?))",[encoded.as_str()],|r| {
-            let id=r.get::<String>(0).map_err(error)?;
-            let number=|index|r.get::<Option<i64>>(index).map_err(error)?.ok_or_else(||damaged(&id,"missing history position")).and_then(unsigned);
-            Ok((id.clone(),(number(1)?,number(2)?,number(3)?,number(4)?),r.get::<i64>(5).map_err(error)?!=0))
-        }).await?;
+        let rows=self.query_collect("SELECT d.id,h.now_id,h.tip_id,h.edited_at,h.edit_seq,EXISTS(SELECT 1 FROM history e WHERE e.temp_id=d.id) FROM documents d LEFT JOIN document_history h ON h.temp_id=d.id WHERE d.id IN (SELECT value FROM json_each(?))",[encoded.as_str()],read_history_head).await?;
         let mut known = HashSet::new();
         for (id, positions, has_entries) in rows {
             known.insert(id.clone());
@@ -462,43 +535,26 @@ impl Database {
             .collect();
         // Bound decoded history lookahead while amortizing SQL work across documents.
         for batch in buffers.chunks_mut(64) {
-            let ids: Vec<_> = batch.iter().map(|buffer| buffer.temp_id.clone()).collect();
-            let encoded = serde_json::to_string(&ids).map_err(invalid)?;
-            let positions: HashMap<_, _> = self
-                .query_collect(HISTORY_POSITION_QUERY, [encoded.as_str()], |r| {
-                    document_row(r, 0, |r| {
-                        for i in [3, 4] {
-                            unsigned(r.get(i).map_err(error)?)?;
-                        }
-                        Ok((
-                            unsigned(r.get(1).map_err(error)?)?,
-                            unsigned(r.get(2).map_err(error)?)?,
-                        ))
-                    })
-                })
-                .await?
-                .into_iter()
-                .collect();
-            let mut entries = self.read_reference_entries_batch(&ids).await?;
-            let mut trees = self.read_reference_trees(&ids).await?;
-            for buffer in batch {
-                let id = &buffer.temp_id;
-                let tree = trees
-                    .remove(id)
-                    .ok_or_else(|| damaged(id, "required text manifest is missing"))?;
-                let &(now, tip) = positions
-                    .get(id)
-                    .ok_or_else(|| damaged(id, "missing history position"))?;
-                buffer.history_document = Some(
-                    TextDocument::from_references(
-                        tree,
-                        entries.remove(id).unwrap_or_default(),
-                        now,
-                        tip,
-                    )
-                    .map_err(|e| damaged(id, e))?,
-                );
-            }
+            self.read_history_batch(batch).await?;
+        }
+        Ok(())
+    }
+    async fn read_history_batch(&self, batch: &mut [&mut SessionBuffer]) -> io::Result<()> {
+        let ids: Vec<_> = batch.iter().map(|buffer| buffer.temp_id.clone()).collect();
+        let encoded = serde_json::to_string(&ids).map_err(invalid)?;
+        let positions: HashMap<_, _> = self
+            .query_collect(
+                HISTORY_POSITION_QUERY,
+                [encoded.as_str()],
+                read_history_cursor,
+            )
+            .await?
+            .into_iter()
+            .collect();
+        let mut entries = self.read_reference_entries_batch(&ids).await?;
+        let mut trees = self.read_reference_trees(&ids).await?;
+        for buffer in batch {
+            attach_history(buffer, &mut trees, &positions, &mut entries)?;
         }
         Ok(())
     }
@@ -521,12 +577,8 @@ impl Database {
         keys: &[HistoryFingerprint],
         changed: &[PreparedHistoryEntry],
     ) -> io::Result<()> {
-        if self.document_cache.contains_key(id)
-            && self
-                .history_cache
-                .get(id)
-                .is_some_and(|old| old.as_ref() == keys)
-        {
+        let old = self.history_cache.get(id);
+        if self.document_cache.contains_key(id) && old.is_some_and(|old| old.as_ref() == keys) {
             return self.write_history_position(id, rows.positions()).await;
         }
         self.execute_cached(
@@ -534,49 +586,65 @@ impl Database {
             [id],
         )
         .await?;
-        for key in keys {
-            if self
-                .history_cache
-                .get(id)
-                .is_none_or(|old| old.binary_search_by_key(&key.id, |e| e.id).is_err())
-            {
-                self.execute_cached(
-                    "INSERT INTO history_nodes VALUES(?,?) ON CONFLICT DO NOTHING",
-                    params![id, signed(key.id)?],
-                )
-                .await?;
-            }
-        }
-        self.write_history_position(id, rows.positions()).await?;
-        if let Some(old) = self.history_cache.get(id) {
-            for key in old.iter() {
-                if keys.binary_search_by_key(&key.id, |e| e.id).is_err() {
-                    self.execute_cached(
-                        "DELETE FROM history WHERE temp_id=? AND seq=?",
-                        params![id, signed(key.id)?],
-                    )
-                    .await?;
-                }
-            }
-        }
-        for prepared in changed {
-            let e = &prepared.entry;
-            self.execute_cached("INSERT INTO history(temp_id,seq,parent_id,edited_at,global_seq,source,summary,replayable,bytes,previous_primary,previous_primary_next,previous_secondary,previous_secondary_next,next_primary,next_primary_next,next_secondary,next_secondary_next,packed_spans) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(temp_id,seq) DO UPDATE SET parent_id=excluded.parent_id,edited_at=excluded.edited_at,global_seq=excluded.global_seq,source=excluded.source,summary=excluded.summary,replayable=excluded.replayable,bytes=excluded.bytes,previous_primary=excluded.previous_primary,previous_primary_next=excluded.previous_primary_next,previous_secondary=excluded.previous_secondary,previous_secondary_next=excluded.previous_secondary_next,next_primary=excluded.next_primary,next_primary_next=excluded.next_primary_next,next_secondary=excluded.next_secondary,next_secondary_next=excluded.next_secondary_next,packed_spans=excluded.packed_spans", prepared.values(id)?).await?;
+        for key in added_entries(keys, old.map(AsRef::as_ref)) {
             self.execute_cached(
-                "DELETE FROM history_spans WHERE temp_id=? AND seq=?",
-                params![id, signed(e.id)?],
+                "INSERT INTO history_nodes VALUES(?,?) ON CONFLICT DO NOTHING",
+                params![id, signed(key.id)?],
             )
             .await?;
-            for values in prepared.span_values(id) {
-                self.execute_cached(
-                    "INSERT INTO history_spans VALUES(?,?,?,?,?,?,?,?,?,?)",
-                    values?,
-                )
-                .await?;
-            }
+        }
+        self.write_history_position(id, rows.positions()).await?;
+        for key in removed_entries(old.map(AsRef::as_ref), keys) {
+            self.execute_cached(
+                "DELETE FROM history WHERE temp_id=? AND seq=?",
+                params![id, signed(key.id)?],
+            )
+            .await?;
+        }
+        for prepared in changed {
+            self.write_history_entry(id, prepared).await?;
         }
         self.execute_cached("DELETE FROM history_nodes WHERE temp_id=? AND node_id<>0 AND node_id NOT IN (SELECT seq FROM history WHERE temp_id=?)",params![id,id]).await
     }
+    /// Upserts one changed entry and replaces its span rows.
+    async fn write_history_entry(
+        &self,
+        id: &str,
+        prepared: &PreparedHistoryEntry,
+    ) -> io::Result<()> {
+        self.execute_cached("INSERT INTO history(temp_id,seq,parent_id,edited_at,global_seq,source,summary,replayable,bytes,previous_primary,previous_primary_next,previous_secondary,previous_secondary_next,next_primary,next_primary_next,next_secondary,next_secondary_next,packed_spans) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(temp_id,seq) DO UPDATE SET parent_id=excluded.parent_id,edited_at=excluded.edited_at,global_seq=excluded.global_seq,source=excluded.source,summary=excluded.summary,replayable=excluded.replayable,bytes=excluded.bytes,previous_primary=excluded.previous_primary,previous_primary_next=excluded.previous_primary_next,previous_secondary=excluded.previous_secondary,previous_secondary_next=excluded.previous_secondary_next,next_primary=excluded.next_primary,next_primary_next=excluded.next_primary_next,next_secondary=excluded.next_secondary,next_secondary_next=excluded.next_secondary_next,packed_spans=excluded.packed_spans", prepared.values(id)?).await?;
+        self.execute_cached(
+            "DELETE FROM history_spans WHERE temp_id=? AND seq=?",
+            params![id, signed(prepared.entry.id)?],
+        )
+        .await?;
+        for values in prepared.span_values(id) {
+            self.execute_cached(
+                "INSERT INTO history_spans VALUES(?,?,?,?,?,?,?,?,?,?)",
+                values?,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+}
+/// Entries in `keys` that the committed fingerprints (sorted by id) lack.
+fn added_entries<'a>(
+    keys: &'a [HistoryFingerprint],
+    old: Option<&'a [HistoryFingerprint]>,
+) -> impl Iterator<Item = &'a HistoryFingerprint> {
+    keys.iter().filter(move |key| {
+        old.is_none_or(|old| old.binary_search_by_key(&key.id, |e| e.id).is_err())
+    })
+}
+/// Committed entries that `keys` (sorted by id) no longer holds.
+fn removed_entries<'a>(
+    old: Option<&'a [HistoryFingerprint]>,
+    keys: &'a [HistoryFingerprint],
+) -> impl Iterator<Item = &'a HistoryFingerprint> {
+    old.unwrap_or_default()
+        .iter()
+        .filter(move |key| keys.binary_search_by_key(&key.id, |e| e.id).is_err())
 }
 type HistoryRow = (PieceHistoryEntry, Option<Vec<u8>>);
 
