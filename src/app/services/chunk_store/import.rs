@@ -71,23 +71,7 @@ impl<R: Read> Utf8Chunks<R> {
     }
     fn body(&mut self) -> io::Result<Option<String>> {
         if !self.eof {
-            self.bytes.copy_within(self.offset.., 0);
-            self.bytes.truncate(self.bytes.len() - self.offset);
-            self.offset = 0;
-            let mut filled = self.bytes.len();
-            self.bytes.resize(self.capacity, 0);
-            while filled < self.capacity {
-                match self.reader.read(&mut self.bytes[filled..]) {
-                    Ok(0) => {
-                        self.eof = true;
-                        break;
-                    }
-                    Ok(read) => filled += read,
-                    Err(cause) if cause.kind() == io::ErrorKind::Interrupted => {}
-                    Err(cause) => return Err(cause),
-                }
-            }
-            self.bytes.truncate(filled);
+            self.refill()?;
         }
         let available = &self.bytes[self.offset..];
         if available.is_empty() {
@@ -97,30 +81,58 @@ impl<R: Read> Utf8Chunks<R> {
             .next()
             .ok_or_else(|| io::Error::other("CDC produced no text chunk"))?
             .length;
-        let mut body = available[..cut].to_vec();
-        let text = match String::from_utf8(body) {
-            Ok(text) => text,
-            Err(cause)
-                if cause.utf8_error().error_len().is_none()
-                    && !(self.eof && cut == available.len()) =>
-            {
-                let valid = cause.utf8_error().valid_up_to();
-                body = cause.into_bytes();
-                body.truncate(valid);
-                String::from_utf8(body)
-                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
-            }
-            Err(cause) => return Err(io::Error::new(io::ErrorKind::InvalidData, cause)),
-        };
-        if text.is_empty() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Incomplete UTF-8 sequence in import",
-            ));
-        }
+        let text = utf8_body(
+            available[..cut].to_vec(),
+            self.eof && cut == available.len(),
+        )?;
         self.offset += text.len();
         Ok(Some(text))
     }
+
+    /// Moves the unread bytes to the front and reads until the buffer is
+    /// full or the reader ends.
+    fn refill(&mut self) -> io::Result<()> {
+        self.bytes.copy_within(self.offset.., 0);
+        self.bytes.truncate(self.bytes.len() - self.offset);
+        self.offset = 0;
+        let mut filled = self.bytes.len();
+        self.bytes.resize(self.capacity, 0);
+        while filled < self.capacity {
+            match self.reader.read(&mut self.bytes[filled..]) {
+                Ok(0) => {
+                    self.eof = true;
+                    break;
+                }
+                Ok(read) => filled += read,
+                Err(cause) if cause.kind() == io::ErrorKind::Interrupted => {}
+                Err(cause) => return Err(cause),
+            }
+        }
+        self.bytes.truncate(filled);
+        Ok(())
+    }
+}
+
+/// A cut chunk as text. A sequence the cut split stays for the next chunk,
+/// unless the cut is the end of the text (`last`).
+fn utf8_body(body: Vec<u8>, last: bool) -> io::Result<String> {
+    let text = match String::from_utf8(body) {
+        Ok(text) => text,
+        Err(cause) if cause.utf8_error().error_len().is_none() && !last => {
+            let valid = cause.utf8_error().valid_up_to();
+            let mut body = cause.into_bytes();
+            body.truncate(valid);
+            String::from_utf8(body).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
+        }
+        Err(cause) => return Err(io::Error::new(io::ErrorKind::InvalidData, cause)),
+    };
+    if text.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Incomplete UTF-8 sequence in import",
+        ));
+    }
+    Ok(text)
 }
 impl<'a> Utf8Chunks<&'a [u8]> {
     pub(crate) fn from_slice(bytes: &'a [u8]) -> Self {
