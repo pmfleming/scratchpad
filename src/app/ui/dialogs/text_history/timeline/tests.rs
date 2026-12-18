@@ -6,7 +6,7 @@ use super::{
 use crate::app::{
     app_state::{
         ScratchpadApp,
-        test_support::{add_tab, app_ui_harness},
+        test_support::{Painted, add_tab, app_ui_harness, buffer_mut as active},
     },
     domain::{
         BufferState, CharCursor, CursorRange, WorkspaceTab,
@@ -18,14 +18,6 @@ use crate::app::{
 };
 use eframe::egui;
 use egui_kittest::kittest::Queryable;
-
-/// The active buffer of `app`.
-fn active(app: &mut ScratchpadApp) -> &mut BufferState {
-    app.tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut()
-}
 
 /// Types `ch` at `at` as one edit operation, as the editor records it.
 fn type_char(app: &mut ScratchpadApp, at: usize, ch: &str) {
@@ -265,54 +257,27 @@ fn closing_or_persisting_preserves_loaded_pages_and_the_reading_anchor() {
 
 #[test]
 fn edit_presentation_matches_live_closed_and_reopened_history() {
-    use crate::app::domain::buffer::PieceSource;
+    use crate::app::domain::buffer::PieceSource::{
+        Cut, Edit, External, Paste, SearchReplace as Find,
+    };
     use crate::app::services::session_store::{CapturedClosedTab, SessionPersistRequest};
-    use egui_phosphor as icons;
+    use egui_phosphor::{ARROWS_CLOCKWISE as RELOAD, MAGNIFYING_GLASS as GLASS};
+    use egui_phosphor::{CLIPBOARD_TEXT as CLIP, MINUS, PLUS, SCISSORS, SWAP};
 
     let root = tempfile::tempdir().unwrap();
     let mut app = app(root.path());
     let cases = [
-        ("", "hello", PieceSource::Edit, "hello", icons::PLUS),
-        ("hello", "", PieceSource::Edit, "hello", icons::MINUS),
-        (
-            "",
-            "pasted",
-            PieceSource::Paste,
-            "pasted",
-            icons::CLIPBOARD_TEXT,
-        ),
-        ("cut", "", PieceSource::Cut, "cut", icons::SCISSORS),
-        ("old", "new", PieceSource::Edit, "new", icons::SWAP),
-        (
-            "old",
-            "new",
-            PieceSource::SearchReplace,
-            "Replace match",
-            icons::MAGNIFYING_GLASS,
-        ),
-        (
-            "old",
-            "disk",
-            PieceSource::External,
-            "External changes loaded",
-            icons::ARROWS_CLOCKWISE,
-        ),
-        ("", "\r\n", PieceSource::Edit, "newline", icons::PLUS),
-        (
-            "",
-            "   ",
-            PieceSource::Paste,
-            "3 spaces",
-            icons::CLIPBOARD_TEXT,
-        ),
-        ("\t\t", "", PieceSource::Cut, "2 tabs", icons::SCISSORS),
-        (
-            "",
-            "\n",
-            PieceSource::SearchReplace,
-            "newline",
-            icons::MAGNIFYING_GLASS,
-        ),
+        ("", "hello", Edit, "hello", PLUS),
+        ("hello", "", Edit, "hello", MINUS),
+        ("", "pasted", Paste, "pasted", CLIP),
+        ("cut", "", Cut, "cut", SCISSORS),
+        ("old", "new", Edit, "new", SWAP),
+        ("old", "new", Find, "Replace match", GLASS),
+        ("old", "disk", External, "External changes loaded", RELOAD),
+        ("", "\r\n", Edit, "newline", PLUS),
+        ("", "   ", Paste, "3 spaces", CLIP),
+        ("\t\t", "", Cut, "2 tabs", SCISSORS),
+        ("", "\n", Find, "newline", GLASS),
     ];
     let mut originals = Vec::new();
     let mut save = SessionPersistRequest::capture(app.tab_manager.tabs.as_slice(), 0, 16.0, false);
@@ -324,17 +289,9 @@ fn edit_presentation_matches_live_closed_and_reopened_history() {
         ));
         originals.push(buffer);
     }
-    app.state
-        .persistence
-        .session_store
-        .persist_request(save)
-        .unwrap();
-    let stored = app
-        .state
-        .persistence
-        .session_store
-        .timeline_page(None, vec![], String::new())
-        .unwrap();
+    let store = &app.state.persistence.session_store;
+    store.persist_request(save).unwrap();
+    let stored = store.timeline_page(None, vec![], String::new()).unwrap();
     let ctx = egui::Context::default();
     for (original, (_, _, _, expected, icon)) in originals.iter().zip(cases) {
         let node = original.document().history_now();
@@ -375,15 +332,8 @@ fn assert_edit_presentation(
         panic!("expected an edit");
     };
     let node = row.cursor.node;
-    assert_eq!(
-        row.summary,
-        original
-            .document()
-            .history_entries()
-            .last()
-            .unwrap()
-            .summary
-    );
+    let last = original.document().history_entries().last().unwrap();
+    assert_eq!(row.summary, last.summary);
     for dark in [false, true] {
         ctx.set_visuals(if dark {
             egui::Visuals::dark()
@@ -417,20 +367,10 @@ fn assert_edit_presentation(
             );
         });
         output.textures_delta.clear();
-        assert!(
-            output
-                .shapes
-                .iter()
-                .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == expected)),
-            "missing compact title {expected}"
-        );
-        assert!(
-            output
-                .shapes
-                .iter()
-                .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == icon)),
-            "missing action icon"
-        );
+        let texts = Painted::of(&output.shapes).texts;
+        let painted = |label: &str| texts.iter().any(|(_, t)| t.galley.text() == label);
+        assert!(painted(expected), "missing compact title {expected}");
+        assert!(painted(icon), "missing action icon {expected}");
     }
 }
 

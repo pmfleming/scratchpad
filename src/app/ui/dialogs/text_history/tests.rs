@@ -42,6 +42,16 @@ pub(super) fn text(app: &ScratchpadApp) -> String {
     app.tab_manager.active_tab().unwrap().active_buffer().text()
 }
 
+/// The dialog's UI state as the last frame left it.
+fn ui_state(ctx: &egui::Context) -> HistoryUi {
+    ctx.data(|d| d.get_temp::<HistoryUi>(state_key())).unwrap()
+}
+
+/// The dialog's window as the last frame placed it.
+fn window(ctx: &egui::Context) -> egui::Rect {
+    ctx.data(|d| d.get_temp::<egui::Rect>(rect_key())).unwrap()
+}
+
 /// Presses `key` and settles three frames.
 pub(super) fn press<S>(h: &mut egui_kittest::Harness<'_, S>, key: egui::Key) {
     h.key_press(key);
@@ -186,31 +196,16 @@ fn timeline_shows_edits_from_unapplied_branches_without_baseline_rows() {
     h.run_steps(3);
     assert_eq!(active_buffer(h.state()), Some(id));
     assert_eq!(text(h.state()), "changed");
-    assert!(
-        h.ctx
-            .data(|d| d.get_temp::<HistoryUi>(state_key()))
-            .unwrap()
-            .all_files
-    );
+    assert!(ui_state(&h.ctx).all_files);
     click(&mut h, "Inspect branches for undone.txt");
-    assert!(
-        !h.ctx
-            .data(|d| d.get_temp::<HistoryUi>(state_key()))
-            .unwrap()
-            .all_files
-    );
+    assert!(!ui_state(&h.ctx).all_files);
     assert!(h.query_by_label("Empty document").is_some());
 }
 
 fn scrubber_app(root: &std::path::Path) -> ScratchpadApp {
     let mut app = app(root);
     app.state.dialogs.text_history.close();
-    app.tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut()
-        .undo_last_text_operation()
-        .unwrap();
+    active_mut(&mut app).undo_last_text_operation().unwrap();
     app
 }
 
@@ -328,10 +323,7 @@ fn scroll_to_now_changes_only_the_viewport() {
     let root = tempfile::tempdir().unwrap();
     let mut app = app(root.path());
     for i in 0..80 {
-        app.tab_manager
-            .active_tab_mut()
-            .unwrap()
-            .active_buffer_mut()
+        active_mut(&mut app)
             .document_mut()
             .replace_exact_with_history(&format!("change {i}"));
     }
@@ -361,26 +353,16 @@ fn scroll_to_now_changes_only_the_viewport() {
 fn whitespace_labels_are_display_only() {
     let root = tempfile::tempdir().unwrap();
     let mut app = app(root.path());
+    let last = |buffer: &BufferState| {
+        let entries = buffer.document().history_entries();
+        entries.last().unwrap().summary.clone()
+    };
     let buffer = active_mut(&mut app);
     edit(buffer, 3..3, "\r\n");
-    let summary = buffer
-        .document()
-        .history_entries()
-        .last()
-        .unwrap()
-        .summary
-        .clone();
+    let summary = last(buffer);
     let h = app_ui_harness(app);
     assert!(h.query_by_label("Now · Insert newline").is_some());
-    assert_eq!(
-        active(h.state())
-            .document()
-            .history_entries()
-            .last()
-            .unwrap()
-            .summary,
-        summary
-    );
+    assert_eq!(last(active(h.state())), summary);
 }
 
 #[test]
@@ -468,10 +450,7 @@ fn picker_escape_and_outside_dismissal_keep_history_and_restore_navigation() {
         if escape {
             h.key_press(egui::Key::Escape);
         } else {
-            let panel = h
-                .ctx
-                .data(|d| d.get_temp::<egui::Rect>(rect_key()))
-                .unwrap();
+            let panel = window(&h.ctx);
             let at = panel.left_top() + egui::vec2(8.0, 8.0);
             h.hover_at(at);
             h.drag_at(at);
@@ -481,13 +460,7 @@ fn picker_escape_and_outside_dismissal_keep_history_and_restore_navigation() {
         h.run_steps(3);
         assert!(h.state().state.dialogs.text_history.is_open());
         assert!(!egui::Popup::is_any_open(&h.ctx));
-        assert!(
-            h.ctx
-                .data(|d| d.get_temp::<HistoryUi>(state_key()))
-                .unwrap()
-                .search
-                .is_empty()
-        );
+        assert!(ui_state(&h.ctx).search.is_empty());
         assert!(h.ctx.memory(|m| m.has_focus(focus_id())));
         press(&mut h, egui::Key::Home);
         assert_eq!(text(h.state()), "");
@@ -510,17 +483,8 @@ fn selecting_current_file_keeps_caret_and_visible_row_click_does_not_recenter() 
     h.get_by_role_and_label(egui::accesskit::Role::Button, "note.txt")
         .click();
     h.run_steps(3);
-    assert_eq!(
-        h.state()
-            .tab_manager
-            .active_tab()
-            .unwrap()
-            .layout
-            .active_view()
-            .unwrap()
-            .cursor_range,
-        Some(selection)
-    );
+    let layout = &h.state().tab_manager.active_tab().unwrap().layout;
+    assert_eq!(layout.active_view().unwrap().cursor_range, Some(selection));
     click(&mut h, "This file");
     let row = h.get_by_label("Empty document").rect();
     click(&mut h, "Empty document");
@@ -546,13 +510,7 @@ fn forget_is_named_per_visible_file_and_is_reset_by_filter_or_close() {
     click(&mut h, "Timeline");
     assert!(h.query_by_label("Forget this file's history").is_none());
     assert!(h.query_by_label("Forget history for note.txt").is_none());
-    assert!(
-        h.ctx
-            .data(|d| d.get_temp::<HistoryUi>(state_key()))
-            .unwrap()
-            .forget
-            .is_none()
-    );
+    assert!(ui_state(&h.ctx).forget.is_none());
     let original = h.state().tab_manager.buffer_by_id(original_id).unwrap();
     assert_eq!(original.document().history_entries().len(), 3);
     h.ctx.data_mut(|d| {
@@ -562,24 +520,12 @@ fn forget_is_named_per_visible_file_and_is_reset_by_filter_or_close() {
     });
     click(&mut h, "This file");
     click(&mut h, "Forget history for note.txt");
-    let before = h
-        .ctx
-        .data(|d| d.get_temp::<egui::Rect>(rect_key()))
-        .unwrap()
-        .height();
+    let before = window(&h.ctx).height();
     press(&mut h, egui::Key::Escape);
     h.state_mut().state.dialogs.text_history.open();
     h.run_steps(3);
     assert!(h.query_by_label("Forget this file's history").is_none());
-    assert!(
-        (h.ctx
-            .data(|d| d.get_temp::<egui::Rect>(rect_key()))
-            .unwrap()
-            .height()
-            - before)
-            .abs()
-            < 2.0
-    );
+    assert!((window(&h.ctx).height() - before).abs() < 2.0);
 }
 
 #[test]
@@ -607,11 +553,8 @@ fn file_picker_reopens_the_requested_document_from_a_split_archive() {
     let mut save = SessionPersistRequest::capture(app.tab_manager.tabs.as_slice(), 0, 16.0, false);
     save.closed_tabs
         .push(CapturedClosedTab::capture(&archived, None));
-    app.state
-        .persistence
-        .session_store
-        .persist_request(save)
-        .unwrap();
+    let store = &app.state.persistence.session_store;
+    store.persist_request(save).unwrap();
     let mut h = app_ui_harness(app);
     h.get_by_label("Choose history file").click();
     for _ in 0..100 {
@@ -630,12 +573,7 @@ fn file_picker_reopens_the_requested_document_from_a_split_archive() {
     h.run_steps(5);
     assert_eq!(active(h.state()).temp_id, requested);
     assert_eq!(text(h.state()), "first closed");
-    assert!(
-        !h.ctx
-            .data(|d| d.get_temp::<HistoryUi>(state_key()))
-            .unwrap()
-            .all_files
-    );
+    assert!(!ui_state(&h.ctx).all_files);
 }
 
 #[test]
@@ -674,21 +612,10 @@ fn confirmation_resizes_its_footer_without_resizing_history_or_leaving_a_gap() {
     let mut h = app_ui_harness(app(root.path()));
     let key = style::window::footer_height_key("history.footer");
     let normal = h.ctx.data(|d| d.get_temp::<f32>(key)).unwrap();
-    let window = h
-        .ctx
-        .data(|d| d.get_temp::<egui::Rect>(rect_key()))
-        .unwrap();
+    let before = window(&h.ctx);
     click(&mut h, "Forget history for note.txt");
     assert!(h.ctx.data(|d| d.get_temp::<f32>(key)).unwrap() > normal);
-    assert!(
-        (h.ctx
-            .data(|d| d.get_temp::<egui::Rect>(rect_key()))
-            .unwrap()
-            .height()
-            - window.height())
-        .abs()
-            < 1.0
-    );
+    assert!((window(&h.ctx).height() - before.height()).abs() < 1.0);
     click(&mut h, "Cancel");
     assert!((h.ctx.data(|d| d.get_temp::<f32>(key)).unwrap() - normal).abs() < 1.0);
 }
