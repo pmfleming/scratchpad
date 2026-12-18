@@ -124,6 +124,39 @@ fn toggle_overflow_popup(overflow_popup_open: &mut bool, response: &egui::Respon
     }
 }
 
+/// The popup's widths and heights before its contents are laid out.
+struct PopupSize {
+    max_width: f32,
+    base_width: f32,
+    max_height: f32,
+    target_height: f32,
+    row_height: f32,
+}
+
+impl PopupSize {
+    fn new(
+        ctx: &egui::Context,
+        request: &OverflowPopupRequest<'_>,
+        frame: &egui::Frame,
+        rows: usize,
+    ) -> Self {
+        let viewport = ctx.content_rect();
+        let font_size = request.app.state.app_settings.font_size();
+        let max_height = overflow_popup_max_height(ctx, request.anchor, request.pivot);
+        let row_height = crate::app::chrome::tab_row_height(ctx, font_size);
+        Self {
+            max_width: (viewport.width() - frame.total_margin().sum().x).max(0.0),
+            // Keep the list's left edge by the tabs and use the space beyond the button.
+            base_width: crate::app::chrome::tab_button_width(font_size)
+                + TAB_LIST_SCROLLBAR_GUTTER
+                + (viewport.right() - request.anchor.x).max(0.0),
+            max_height,
+            target_height: overflow_popup_target_height(rows, max_height, row_height),
+            row_height,
+        }
+    }
+}
+
 fn show_overflow_popup(
     ctx: &egui::Context,
     request: OverflowPopupRequest<'_>,
@@ -135,76 +168,39 @@ fn show_overflow_popup(
     filter_keys(ctx, &mut filter, &matching);
 
     let active_drag_sources = tab_drag::active_drag_sources_for_context(ctx);
-    let viewport = ctx.content_rect();
     let frame = crate::app::theme::window_frame(
         ctx,
         request.app.state.app_settings.editor_background_color(),
     )
     .inner_margin(egui::Margin::symmetric(0, 6));
-    // Keep the list's left edge by the tabs and use the space beyond the button.
-    let max_popup_width = (viewport.width() - frame.total_margin().sum().x).max(0.0);
-    let base_popup_width =
-        crate::app::chrome::tab_button_width(request.app.state.app_settings.font_size())
-            + TAB_LIST_SCROLLBAR_GUTTER
-            + (viewport.right() - request.anchor.x).max(0.0);
-    let popup_max_height = overflow_popup_max_height(ctx, request.anchor, request.pivot);
-    let visible_row_count = matching.len();
-    let row_height =
-        crate::app::chrome::tab_row_height(ctx, request.app.state.app_settings.font_size());
-    let popup_target_height =
-        overflow_popup_target_height(visible_row_count, popup_max_height, row_height);
+    let size = PopupSize::new(ctx, &request, &frame, matching.len());
     let area_response = widget_ids::area(request.overflow_popup_id)
         .order(egui::Order::Foreground)
         .constrain(true)
-        .fixed_pos(egui::pos2(viewport.right(), request.anchor.y))
+        .fixed_pos(egui::pos2(ctx.content_rect().right(), request.anchor.y))
         .pivot(request.pivot)
         .show(ctx, |ui| {
             frame.show(ui, |ui| {
                 crate::app::theme::apply(ui);
                 // The key hints don't wrap, so size the list to them; otherwise
                 // they widen the frame and leave a gap right of the rows.
-                let popup_width = base_popup_width
+                let popup_width = size
+                    .base_width
                     .max(filter_footer_width(ui))
-                    .min(max_popup_width);
-                let row_width = (popup_width - TAB_LIST_SCROLLBAR_GUTTER).max(0.0);
+                    .min(size.max_width);
                 ui.set_width(popup_width);
                 ui.set_min_width(popup_width);
                 filter_field(ui, &mut filter, opening, matching.len());
-
                 let mut menu = OverflowMenuContext {
-                    row_width,
-                    row_height,
+                    row_width: (popup_width - TAB_LIST_SCROLLBAR_GUTTER).max(0.0),
+                    row_height: size.row_height,
                     label_font_id: tab_label_font_id(request.app.state.app_settings.font_size()),
                     outcome,
                     overflow_popup_open,
                 };
-
+                let rows = (&matching[..], &active_drag_sources[..]);
                 let scroll_output = ui
-                    .scope(|ui| {
-                        ui.spacing_mut().scroll = tab_list_scroll_style();
-                        let popup_target_height = (popup_target_height
-                            + visible_row_count.saturating_sub(1) as f32
-                                * ui.spacing().item_spacing.y)
-                            .min(popup_max_height);
-                        widget_ids::scroll_area(
-                            ui,
-                            egui::ScrollArea::vertical(),
-                            overflow_popup_scroll_id(request.overflow_popup_id),
-                        )
-                        .auto_shrink([false, true])
-                        .min_scrolled_height(popup_target_height)
-                        .max_height(popup_target_height)
-                        .show(ui, |ui| {
-                            collect_overflow_row_rects(
-                                ui,
-                                request.app,
-                                request.duplicate_name_counts,
-                                &active_drag_sources,
-                                &matching,
-                                &mut menu,
-                            )
-                        })
-                    })
+                    .scope(|ui| overflow_rows(ui, &request, &size, rows, &mut menu))
                     .inner;
                 maybe_auto_scroll_overflow_popup(
                     ui,
@@ -231,6 +227,29 @@ fn show_overflow_popup(
     ctx.data_mut(|d| d.insert_temp(filter_state_id(), filter));
     outcome.drop_zone = build_overflow_drop_zone(&area_response.inner.inner);
     Some(area_response.response)
+}
+
+/// The scrolled rows of the matching tabs in `ui`, a scope that takes the list's scroll
+/// style; returns each row's rectangle.
+fn overflow_rows(
+    ui: &mut egui::Ui,
+    request: &OverflowPopupRequest<'_>,
+    size: &PopupSize,
+    (matching, active_drag_sources): (&[usize], &[usize]),
+    menu: &mut OverflowMenuContext<'_>,
+) -> egui::scroll_area::ScrollAreaOutput<Vec<tab_drag::TabRectEntry>> {
+    ui.spacing_mut().scroll = tab_list_scroll_style();
+    let gaps = matching.len().saturating_sub(1) as f32 * ui.spacing().item_spacing.y;
+    let height = (size.target_height + gaps).min(size.max_height);
+    let id = overflow_popup_scroll_id(request.overflow_popup_id);
+    widget_ids::scroll_area(ui, egui::ScrollArea::vertical(), id)
+        .auto_shrink([false, true])
+        .min_scrolled_height(height)
+        .max_height(height)
+        .show(ui, |ui| {
+            let names = request.duplicate_name_counts;
+            collect_overflow_row_rects(ui, request.app, names, active_drag_sources, matching, menu)
+        })
 }
 
 fn maybe_open_overflow_popup_for_tab_drag(
