@@ -2,12 +2,12 @@ use super::helpers::{
     cursor_range_from_char_range, matches_buffer, search_highlight_state_for_view,
 };
 use super::runtime;
-use super::{ScratchpadApp, SearchStatus};
+use super::{ScratchpadApp, SearchMatch, SearchQueryState, SearchStatus};
 use crate::app::domain::{
-    BufferId, CursorRevealMode, EditorViewState, SearchHighlightState, SearchReplacementPreview,
-    SearchReplacementPreviewEntry, ViewId,
+    BufferId, BufferState, CursorRevealMode, EditorViewState, SearchHighlightState,
+    SearchReplacementPreview, SearchReplacementPreviewEntry, ViewId,
 };
-use crate::app::services::search::SearchProgram;
+use crate::app::services::search::{SearchOptions, SearchProgram};
 use crate::app::ui::scrolling::{ScrollAlign, ScrollIntent};
 use eframe::egui;
 use std::ops::Range;
@@ -172,6 +172,31 @@ pub(super) struct ReplacementPreviewCache {
     >,
 }
 
+impl ReplacementPreviewCache {
+    /// Recompiles the program and forgets every buffer's preview when the
+    /// applied generation, query, replacement, options or case mode changed.
+    fn revalidate(&mut self, generation: u64, query: &SearchQueryState, options: SearchOptions) {
+        let key = (
+            generation,
+            &query.query,
+            &query.replacement,
+            options,
+            query.preserve_case,
+        );
+        if self
+            .key
+            .as_ref()
+            .is_some_and(|(g, q, r, o, p)| (*g, q, r, *o, *p) == key)
+        {
+            return;
+        }
+        let (query_text, replacement) = (key.1.clone(), key.2.clone());
+        self.key = Some((generation, query_text, replacement, options, key.4));
+        self.program = SearchProgram::compile(&query.query, options).ok();
+        self.buffers.clear();
+    }
+}
+
 fn search_replacement_previews_for_tab(
     app: &mut ScratchpadApp,
     tab_index: usize,
@@ -184,30 +209,9 @@ fn search_replacement_previews_for_tab(
         *cache = ReplacementPreviewCache::default();
         return Vec::new();
     }
-    let current = cache.key.as_ref().is_some_and(
-        |(generation, query, replacement, cached_options, preserve)| {
-            *generation == state.runtime.applied_generation
-                && *query == state.query.query
-                && *replacement == state.query.replacement
-                && *cached_options == options
-                && *preserve == state.query.preserve_case
-        },
-    );
-    if !current {
-        cache.key = Some((
-            state.runtime.applied_generation,
-            state.query.query.clone(),
-            state.query.replacement.clone(),
-            options,
-            state.query.preserve_case,
-        ));
-        cache.program = SearchProgram::compile(&state.query.query, options).ok();
-        cache.buffers.clear();
-    }
-    let Some(program) = cache.program.as_ref() else {
-        return Vec::new();
-    };
-    let Some(tab) = app.tab_manager.tabs.get(tab_index) else {
+    cache.revalidate(state.runtime.applied_generation, &state.query, options);
+    let (Some(program), Some(tab)) = (cache.program.as_ref(), app.tab_manager.tabs.get(tab_index))
+    else {
         return Vec::new();
     };
     let mut previews = Vec::new();
@@ -221,38 +225,17 @@ fn search_replacement_previews_for_tab(
             .get(&buffer.id)
             .is_some_and(|(cached, _)| *cached == token)
         {
-            let entries = state
-                .results
-                .matches
-                .iter()
-                .filter(|matched| {
-                    matches_buffer(matched, tab_index, buffer.id)
-                        && matched.target_revision == buffer.document_revision()
-                })
-                .map(|matched| {
-                    let replacement = super::replace::expand_for_buffer_in_range(
-                        program,
-                        buffer,
-                        &matched.range,
-                        &state.query.replacement,
-                        state.query.preserve_case,
-                        selection
-                            .as_ref()
-                            .filter(|(_, id, _, _)| *id == buffer.id)
-                            .map(|(_, _, _, r)| r.clone()),
-                    )?;
-                    Ok(SearchReplacementPreviewEntry {
-                        range: matched.range.clone(),
-                        replacement,
-                    })
-                })
-                .collect::<Result<Vec<_>, crate::app::services::search::SearchError>>();
-            let Ok(entries) = entries else {
+            let Some(preview) = buffer_replacement_preview(
+                program,
+                buffer,
+                tab_index,
+                &state.results.matches,
+                &state.query,
+                selection.as_ref(),
+            ) else {
                 continue;
             };
-            cache
-                .buffers
-                .insert(buffer.id, (token, SearchReplacementPreview::new(entries)));
+            cache.buffers.insert(buffer.id, (token, preview));
         }
         let preview = &cache.buffers[&buffer.id].1;
         if !preview.entries().is_empty() {
@@ -260,6 +243,42 @@ fn search_replacement_previews_for_tab(
         }
     }
     previews
+}
+
+/// The replacements of `buffer`'s matches at its current revision, or `None`
+/// when one of them cannot be expanded.
+fn buffer_replacement_preview(
+    program: &SearchProgram,
+    buffer: &BufferState,
+    tab_index: usize,
+    matches: &[SearchMatch],
+    query: &SearchQueryState,
+    selection: Option<&(usize, u64, u64, Range<usize>)>,
+) -> Option<SearchReplacementPreview> {
+    let revision = buffer.document_revision();
+    let locked = selection.filter(|(_, id, _, _)| *id == buffer.id);
+    matches
+        .iter()
+        .filter(|matched| {
+            matches_buffer(matched, tab_index, buffer.id) && matched.target_revision == revision
+        })
+        .map(|matched| {
+            let replacement = super::replace::expand_for_buffer_in_range(
+                program,
+                buffer,
+                &matched.range,
+                &query.replacement,
+                query.preserve_case,
+                locked.map(|(_, _, _, range)| range.clone()),
+            )?;
+            Ok(SearchReplacementPreviewEntry {
+                range: matched.range.clone(),
+                replacement,
+            })
+        })
+        .collect::<Result<Vec<_>, crate::app::services::search::SearchError>>()
+        .ok()
+        .map(SearchReplacementPreview::new)
 }
 
 fn search_highlights_for_tab(
