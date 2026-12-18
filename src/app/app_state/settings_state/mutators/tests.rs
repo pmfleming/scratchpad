@@ -520,3 +520,256 @@ mod heading_colour {
         }
     }
 }
+
+/// Each row sets one value (out of range where the setter clamps); the
+/// settings file then holds the expected line and reloads to the same
+/// settings.
+#[test]
+fn setters_store_clamped_values_that_the_settings_file_keeps() {
+    use crate::app::services::settings_store::{
+        FileOpenDisposition as Open, IndentationStyle, SaveFolderMode, StartupSessionBehavior,
+        TabDisplayMode, TabListPosition,
+    };
+    use settings_controller as set;
+    use std::path::Path;
+    let cases: [(&str, fn(&mut ScratchpadApp)); 14] = [
+        ("editor_tab_width = 1", |app| {
+            set::set_editor_tab_width(app, 0)
+        }),
+        ("editor_tab_width = 16", |app| {
+            set::set_editor_tab_width(app, 99)
+        }),
+        ("editor_gutter = 32", |app| set::set_editor_gutter(app, 99)),
+        ("indentation_style = \"spaces\"", |app| {
+            set::set_indentation_style(app, IndentationStyle::Spaces);
+        }),
+        ("tab_display = \"tablines\"", |app| {
+            set::set_tab_display(app, TabDisplayMode::Tablines);
+        }),
+        ("file_open_disposition = \"current_tab\"", |app| {
+            set::set_file_open_disposition(app, Open::CurrentTab);
+        }),
+        (
+            "startup_session_behavior = \"start_fresh_session\"",
+            |app| {
+                set::set_startup_session_behavior(app, StartupSessionBehavior::StartFreshSession);
+            },
+        ),
+        ("tab_list_position = \"right\"", |app| {
+            set::set_tab_list_position(app, TabListPosition::Right);
+        }),
+        ("tab_list_auto_hide_delay_seconds = 10.0", |app| {
+            set::set_tab_list_auto_hide_delay_seconds(app, 99.0);
+        }),
+        ("save_folder_mode = \"save_folder\"", |app| {
+            set::set_save_folder_mode(app, SaveFolderMode::SaveFolder);
+        }),
+        ("save_folder = \"/notes\"", |app| {
+            set::set_save_folder(app, Some("/notes".into()));
+        }),
+        ("last_save_folder = \"/notes\"", |app| {
+            set::remember_save_folder(app, Path::new("/notes/a.txt"));
+        }),
+        ("tab_list_width = 360.0", |app| {
+            set::set_tab_list_width_from_layout(app, 9e3)
+        }),
+        ("status_bar_visible = false", |app| {
+            set::set_status_bar_visible(app, false)
+        }),
+    ];
+    for (line, set) in cases {
+        let mut app = test_app(["one.txt"]);
+        set(&mut app);
+        let path = crate::app::app_state::settings_state::settings_path(&app);
+        let text = std::fs::read_to_string(path).unwrap();
+        assert!(text.lines().any(|l| l == line), "{line}\n{text}");
+        let stored = app.state.persistence.settings_store.load().unwrap();
+        assert!(stored.unwrap() == app.state.app_settings, "{line}: reload");
+    }
+}
+
+/// Values the setters already hold, or the default when the input is
+/// unusable, write no settings file.
+#[test]
+fn unchanged_or_unusable_values_leave_the_settings_file_alone() {
+    use crate::app::services::settings_store::{SearchResultLimit, TabListPosition};
+    use std::path::Path;
+    let cases: [(&str, fn(&mut ScratchpadApp)); 6] = [
+        ("same position", |app| {
+            settings_controller::set_tab_list_position(app, TabListPosition::Top);
+        }),
+        ("same auto-hide", |app| {
+            settings_controller::set_auto_hide_tab_list(app, false);
+        }),
+        ("delay not a number", |app| {
+            settings_controller::set_tab_list_auto_hide_delay_seconds(app, f32::NAN);
+        }),
+        ("width within a pixel", |app| {
+            settings_controller::set_tab_list_width_from_layout(app, 184.5);
+        }),
+        ("bare file name", |app| {
+            settings_controller::remember_save_folder(app, Path::new("a.txt"));
+        }),
+        ("same search limit", |app| {
+            settings_controller::set_search_result_limit(app, SearchResultLimit::Recommended);
+        }),
+    ];
+    for (label, set) in cases {
+        let mut app = test_app(["one.txt"]);
+        let before = app.state.app_settings.clone();
+        set(&mut app);
+        assert_eq!(app.state.app_settings, before, "{label}");
+        assert!(
+            app.state
+                .persistence
+                .settings_store
+                .load()
+                .unwrap()
+                .is_none(),
+            "{label}"
+        );
+    }
+    // A folder already remembered is not written again.
+    let mut app = test_app(["one.txt"]);
+    settings_controller::remember_save_folder(&mut app, Path::new("/notes/a.txt"));
+    std::fs::remove_file(crate::app::app_state::settings_state::settings_path(&app)).unwrap();
+    settings_controller::remember_save_folder(&mut app, Path::new("/notes/b.txt"));
+    assert!(
+        app.state
+            .persistence
+            .settings_store
+            .load()
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn layout_settings_start_a_transition_and_reset_the_tab_list() {
+    use crate::app::app_state::frame::chrome_transition_active;
+    use crate::app::services::settings_store::TabListPosition;
+    let mut app = test_app(["one.txt"]);
+    app.state.window.overflow_popup_open = true;
+    settings_controller::delay_tab_list_hide(&mut app, std::time::Instant::now());
+    settings_controller::set_tab_list_position(&mut app, TabListPosition::Left);
+    assert!(chrome_transition_active(&app));
+    assert!(
+        !app.state.window.overflow_popup_open,
+        "vertical closes the overflow popup"
+    );
+    assert!(!app.state.chrome.vertical_tabs_open());
+    assert!(app.tab_manager.pending_scroll_to_active);
+
+    // Auto-hide keeps an open list open, without a hide deadline.
+    settings_controller::keep_tab_list_open(&mut app);
+    settings_controller::delay_tab_list_hide(&mut app, std::time::Instant::now());
+    settings_controller::set_auto_hide_tab_list(&mut app, true);
+    assert!(app.state.app_settings.auto_hide_tab_list());
+    assert!(app.state.chrome.vertical_tabs_open());
+    assert_eq!(app.state.chrome.vertical_tabs_hide_deadline(), None);
+
+    // A new delay drops a pending deadline.
+    settings_controller::delay_tab_list_hide(&mut app, std::time::Instant::now());
+    settings_controller::set_tab_list_auto_hide_delay_seconds(&mut app, 1.0);
+    assert_eq!(app.state.chrome.vertical_tabs_hide_deadline(), None);
+    settings_controller::close_tab_list(&mut app);
+    assert!(!app.state.chrome.vertical_tabs_open());
+}
+
+#[test]
+fn toggling_the_tab_list_enables_auto_hide_then_flips_visibility() {
+    let mut app = test_app(["one.txt"]);
+    let hidden = "Tab list hidden. Press Ctrl+Alt+B to show it.";
+    for (step, open, auto_hide, message) in [
+        ("first toggle turns auto-hide on", false, true, hidden),
+        ("second shows the list", true, true, "Tab list shown."),
+        ("third hides it", false, true, hidden),
+    ] {
+        settings_controller::toggle_tab_list(&mut app);
+        assert_eq!(app.state.chrome.vertical_tabs_open(), open, "{step}");
+        assert_eq!(
+            app.state.app_settings.auto_hide_tab_list(),
+            auto_hide,
+            "{step}"
+        );
+        assert_eq!(
+            app.state
+                .status
+                .current
+                .as_ref()
+                .map(|status| status.text.as_str()),
+            Some(message),
+            "{step}"
+        );
+    }
+    let stored = app
+        .state
+        .persistence
+        .settings_store
+        .load()
+        .unwrap()
+        .unwrap();
+    assert!(stored.workspace.auto_hide_tab_list);
+}
+
+#[test]
+fn status_bar_changes_wait_for_the_next_frame_unless_already_applied() {
+    let ctx = eframe::egui::Context::default();
+    let mut app = test_app(["one.txt"]);
+    settings_controller::defer_status_bar_visible(&mut app, false, &ctx);
+    settings_controller::set_status_bar_visible(&mut app, true);
+    assert_eq!(
+        app.state.chrome.take_pending_status_bar_visible(),
+        None,
+        "setting the current value drops the pending change"
+    );
+    settings_controller::defer_status_bar_visible(&mut app, true, &ctx);
+    assert_eq!(app.state.chrome.take_pending_status_bar_visible(), None);
+    settings_controller::defer_status_bar_visible(&mut app, false, &ctx);
+    assert_eq!(
+        app.state.chrome.take_pending_status_bar_visible(),
+        Some(false)
+    );
+}
+
+#[test]
+fn an_answered_folder_dialog_sets_the_save_folder() {
+    let ctx = eframe::egui::Context::default();
+    for (answer, expected) in [
+        (Some(std::path::PathBuf::from("/picked")), Some("/picked")),
+        (None, None),
+    ] {
+        let mut app = test_app(["one.txt"]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.state.pending_save_folder_dialog = Some(rx);
+        settings_controller::choose_save_folder(&mut app); // one dialog at a time
+        settings_controller::poll_save_folder_dialog(&mut app, &ctx);
+        assert!(app.state.pending_save_folder_dialog.is_some(), "still open");
+        tx.send(answer).unwrap();
+        settings_controller::poll_save_folder_dialog(&mut app, &ctx);
+        assert!(app.state.pending_save_folder_dialog.is_none());
+        assert_eq!(
+            app.state.app_settings.workspace.save_folder.as_deref(),
+            expected.map(std::path::Path::new)
+        );
+    }
+}
+
+#[test]
+fn settings_file_tab_opens_on_the_workspace() {
+    let mut app = test_app(["one.txt"]);
+    crate::app::app_state::settings_state::persist_settings_now(&mut app).unwrap();
+    settings_controller::open_settings(&mut app);
+    settings_controller::open_settings_file_tab(&mut app);
+    crate::app::app_state::test_support::wait_for_background_io(&mut app);
+    assert!(!crate::app::app_state::settings_state::showing_settings(
+        &app
+    ));
+    let path = crate::app::app_state::settings_state::settings_path(&app).to_path_buf();
+    assert_eq!(
+        app.tab_manager
+            .active_tab()
+            .and_then(|tab| tab.buffers.buffer.path.clone()),
+        Some(path)
+    );
+}
