@@ -57,10 +57,7 @@ fn begin_active_tab_rename(app: &mut ScratchpadApp) {
         return;
     }
     if !app.tab_manager.tabs.as_slice().is_empty() {
-        crate::app::app_state::workspace::accessors::begin_tab_rename(
-            app,
-            app.tab_manager.active_tab_index,
-        );
+        crate::app::app_state::workspace::begin_tab_rename(app, app.tab_manager.active_tab_index);
     }
 }
 

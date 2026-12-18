@@ -91,7 +91,7 @@ impl ScratchpadApp {
         self.tab_manager
             .set_active_tab_index_clamped(reordered_active_tab_index);
         self.tab_manager.rebuild_buffer_tab_index();
-        crate::app::app_state::workspace::display_tabs::ensure_active_tab_slot_selected(self);
+        crate::app::app_state::workspace::ensure_active_tab_slot_selected(self);
         self.tab_manager.pending_scroll_to_active = true;
         self.tab_manager.mark_session_dirty();
         if persist_settings {
@@ -377,9 +377,9 @@ mod tests {
         let mut app = test_app(root.path(), &["alpha.txt", "beta.txt", "gamma.txt"]);
         app.set_tab_order_mode(TabOrderMode::FileName);
 
-        assert!(
-            crate::app::app_state::workspace::display_tabs::reorder_display_tab(&mut app, 0, 2)
-        );
+        assert!(crate::app::app_state::workspace::reorder_display_tab(
+            &mut app, 0, 2
+        ));
 
         assert_eq!(
             app.state.app_settings.tab_order_mode(),

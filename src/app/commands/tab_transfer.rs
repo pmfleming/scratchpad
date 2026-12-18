@@ -1,4 +1,4 @@
-use crate::app::app_state::{ScratchpadApp, workspace::accessors as workspace_accessors};
+use crate::app::app_state::{ScratchpadApp, workspace};
 use crate::app::domain::{SplitAxis, ViewId, WorkspaceTab};
 
 struct TabCombineContext {
@@ -56,7 +56,7 @@ pub(super) fn promote_view_to_tab_command(app: &mut ScratchpadApp, view_id: View
 
     crate::app::app_state::frame::begin_layout_transition(app);
     crate::app::app_state::workspace::lifecycle::append_transferred_tab(app, promoted_tab);
-    crate::app::app_state::workspace::accessors::request_session_persist(app);
+    crate::app::app_state::workspace::request_session_persist(app);
 }
 
 pub(super) fn promote_tab_files_to_tabs_command(app: &mut ScratchpadApp, index: usize) {
@@ -99,11 +99,11 @@ pub(super) fn promote_tab_files_to_tabs_command(app: &mut ScratchpadApp, index: 
     app.tab_manager
         .set_active_tab_index_clamped(index + active_tab_offset);
     app.tab_manager.rebuild_buffer_tab_index();
-    crate::app::app_state::workspace::display_tabs::ensure_active_tab_slot_selected(app);
+    crate::app::app_state::workspace::ensure_active_tab_slot_selected(app);
     app.tab_manager.pending_scroll_to_active = true;
-    workspace_accessors::request_focus_for_active_view(app);
+    workspace::request_focus_for_active_view(app);
     app.tab_manager.mark_session_dirty();
-    crate::app::app_state::workspace::accessors::request_session_persist(app);
+    crate::app::app_state::workspace::request_session_persist(app);
 }
 
 fn can_combine_tabs(tab_count: usize, source_index: usize, target_index: usize) -> bool {
@@ -163,12 +163,12 @@ pub(super) fn combine_tabs_into_tab_command(
     app.tab_manager
         .set_active_tab_index_clamped(adjusted_target_index);
     app.tab_manager.rebuild_buffer_tab_index();
-    crate::app::app_state::workspace::display_tabs::ensure_active_tab_slot_selected(app);
+    crate::app::app_state::workspace::ensure_active_tab_slot_selected(app);
     app.tab_manager.pending_scroll_to_active = true;
-    workspace_accessors::request_focus_for_active_view(app);
+    workspace::request_focus_for_active_view(app);
     app.tab_manager.mark_session_dirty();
     rebalance_combined_workspace_layout(app, adjusted_target_index, target_index);
-    crate::app::app_state::workspace::accessors::request_session_persist(app);
+    crate::app::app_state::workspace::request_session_persist(app);
 }
 
 fn remove_source_tab_for_combine(
@@ -243,8 +243,8 @@ fn finish_combined_tab(
     app.tab_manager
         .set_active_tab_index_clamped(context.adjusted_target_index);
     app.tab_manager.rebuild_buffer_tab_index();
-    crate::app::app_state::workspace::display_tabs::ensure_active_tab_slot_selected(app);
+    crate::app::app_state::workspace::ensure_active_tab_slot_selected(app);
     app.tab_manager.pending_scroll_to_active = true;
-    workspace_accessors::request_focus_for_active_view(app);
+    workspace::request_focus_for_active_view(app);
     app.tab_manager.mark_session_dirty();
 }

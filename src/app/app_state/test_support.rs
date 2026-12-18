@@ -26,7 +26,7 @@ pub(crate) fn test_app(root: &Path) -> ScratchpadApp {
 pub(crate) fn test_app_with_tabs(root: &Path, tabs: Vec<WorkspaceTab>) -> ScratchpadApp {
     let mut app = test_app(root);
     app.tab_manager = TabManager::for_test_tabs(tabs);
-    super::workspace::display_tabs::clear_tab_selection(&mut app);
+    super::workspace::clear_tab_selection(&mut app);
     app
 }
 

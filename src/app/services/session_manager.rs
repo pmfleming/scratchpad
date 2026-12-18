@@ -129,7 +129,7 @@ fn focus_queued_input(
 ) -> io::Error {
     app.tab_manager.set_active_tab_index_clamped(index);
     app.tab_manager.tabs.as_mut_slice()[index].activate_view(view);
-    crate::app::app_state::workspace::accessors::request_focus_for_view(app, view);
+    crate::app::app_state::workspace::request_focus_for_view(app, view);
     io::Error::other(format!(
         "Queued input is being applied; the {closing} was kept open."
     ))
@@ -310,9 +310,9 @@ pub(crate) fn apply_restored_active_surface(
         SessionActiveSurface::Settings | SessionActiveSurface::Workspace => AppSurface::Workspace,
     };
     app.state.chrome.set_active_surface(surface);
-    crate::app::app_state::workspace::display_tabs::select_only_tab_slot(
+    crate::app::app_state::workspace::select_only_tab_slot(
         app,
-        crate::app::app_state::workspace::display_tabs::active_tab_slot_index(app),
+        crate::app::app_state::workspace::active_tab_slot_index(app),
     );
 }
 

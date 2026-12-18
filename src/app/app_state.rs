@@ -56,7 +56,7 @@ pub(crate) use types::{
     PendingSessionHydrationAction, PendingSessionPersistAction, PendingStartupRestoreAction,
     PendingTabContextMenu, PendingTextMetadataAction, TabRenameState,
 };
-use workspace::display_tabs::WorkspaceSelectionState;
+use workspace::WorkspaceSelectionState;
 pub(crate) use workspace::lifecycle as workspace_controller;
 
 pub(crate) const SESSION_SNAPSHOT_INTERVAL: Duration = Duration::from_secs(1);
@@ -465,7 +465,7 @@ mod tests {
             .status
             .set_error_status_in_domain(StatusDomain::Disk, "Could not save.");
 
-        crate::app::app_state::workspace::accessors::clear_status_message(&mut app);
+        crate::app::app_state::workspace::clear_status_message(&mut app);
 
         assert!(app.state.status.current.is_none());
         assert_eq!(app.state.status.history.len(), 1);

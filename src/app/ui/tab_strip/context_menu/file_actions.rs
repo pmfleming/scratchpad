@@ -4,7 +4,7 @@ use super::menu_ui::{
     WIDTH as TAB_CONTEXT_MENU_WIDTH, icon_choice_button, menu_button, primary_menu_button_enabled,
     submenu_button, submenu_button_sized,
 };
-use crate::app::app_state::{ScratchpadApp, workspace::accessors as workspace_accessors};
+use crate::app::app_state::{ScratchpadApp, workspace};
 use crate::app::commands::{AppCommand, FileCommand, WorkspaceCommand};
 use crate::app::services::file_controller::FileController;
 use crate::app::services::settings_store::FileOpenDisposition;
@@ -44,7 +44,7 @@ pub(super) fn render_file_actions(
         rename_enabled,
     ) {
         if let Some(index) = workspace_index {
-            workspace_accessors::begin_tab_rename(app, index);
+            workspace::begin_tab_rename(app, index);
         }
         ui.close();
     }

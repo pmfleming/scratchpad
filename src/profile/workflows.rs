@@ -191,7 +191,7 @@ fn run_bulk_profile(bytes: usize, io_stress: bool, pause_ms: u64) -> Value {
         let tab = WorkspaceTab::new(BufferState::new("bulk paste".into(), "base".into(), None));
         app.tab_manager.set_tabs(vec![tab], 0);
         app.apply_history_budget_to_open_buffers();
-        crate::app::app_state::workspace::accessors::request_focus_for_active_view(app);
+        crate::app::app_state::workspace::request_focus_for_active_view(app);
         let ctx = egui::Context::default();
         crate::app::app_state::prepare_context_before_first_frame(app, &ctx);
         render_app(app, &ctx);

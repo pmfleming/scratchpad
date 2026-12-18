@@ -22,7 +22,7 @@ use self::scroll_input::{
 };
 use self::style::{editor_content_style, editor_font_id};
 use self::wide_canvas::WrappedCanvas;
-use crate::app::app_state::{ScratchpadApp, workspace::accessors as workspace_accessors};
+use crate::app::app_state::{ScratchpadApp, workspace};
 use crate::app::domain::markdown::DocumentFences;
 use crate::app::domain::{
     BufferId, EditorViewState, MarkdownStyle, SplitPath, ViewId, WorkspaceTab,
@@ -177,7 +177,7 @@ fn render_tile_body_contents(
     app: &mut ScratchpadApp,
     request: &TileRenderRequest,
 ) -> TileBodyOutcome {
-    let request_focus = workspace_accessors::should_focus_view(app, request.view_id);
+    let request_focus = workspace::should_focus_view(app, request.view_id);
     let base_size = app.state.app_settings.font_size();
     let font_size = app.tab_manager.tabs.as_slice()[request.tab_index]
         .layout
@@ -235,7 +235,7 @@ fn render_tile_body_contents(
     restore_previous_snapshot_if_needed(tab, request.view_id, previous_snapshot);
     return_markdown_fences(app, lent);
     if request_focus {
-        workspace_accessors::consume_focus_request(app, request.view_id);
+        workspace::consume_focus_request(app, request.view_id);
     }
 
     TileBodyOutcome {

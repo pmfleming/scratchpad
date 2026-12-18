@@ -206,7 +206,7 @@ fn active_buffer_search_counts_matches() {
         app.state.focus.clear();
         assert_eq!(search(&mut app, command), expected);
         assert_eq!(
-            crate::app::app_state::workspace::accessors::should_focus_view(&app, view),
+            crate::app::app_state::workspace::should_focus_view(&app, view),
             expected
         );
     }

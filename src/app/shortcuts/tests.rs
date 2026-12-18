@@ -1,5 +1,5 @@
 use super::handle_shortcuts;
-use crate::app::app_state::{ScratchpadApp, test_support::test_app, workspace::accessors};
+use crate::app::app_state::{ScratchpadApp, test_support::test_app, workspace};
 use crate::app::commands::{AppCommand, SettingsCommand, handle_command};
 use crate::app::domain::{BufferState, SplitAxis, TabManager, ViewId, WorkspaceTab};
 use crate::app::shortcut_keymap::ShortcutAction;
@@ -89,7 +89,7 @@ fn configured_utility_keys_reach_their_application_actions() {
     type Check = fn(&ScratchpadApp) -> bool;
     let cases: &[(ShortcutAction, Check)] = &[
         (ShortcutAction::RenameTab, |app| {
-            accessors::tab_rename_matches_slot(app, 0)
+            workspace::tab_rename_matches_slot(app, 0)
         }),
         (ShortcutAction::OpenTextHistory, |app| {
             app.state.dialogs.text_history.is_open()

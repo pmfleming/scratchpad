@@ -1,4 +1,4 @@
-use crate::app::app_state::{ScratchpadApp, workspace::display_tabs};
+use crate::app::app_state::{ScratchpadApp, workspace};
 use crate::app::chrome::{TabButtonOptions, tab_button_with_actions, tab_label_font_id};
 use crate::app::services::settings_store::TabListPosition;
 use crate::app::theme::{
@@ -221,7 +221,7 @@ fn show_overflow_popup(
     if std::mem::take(&mut filter.activate)
         && let Some(slot) = filter.highlight.or_else(|| matching.first().copied())
     {
-        if display_tabs::tab_slot_is_settings(request.app, slot) {
+        if workspace::tab_slot_is_settings(request.app, slot) {
             outcome.activate_settings = true;
         } else {
             outcome.activated_tab = Some(slot);
@@ -294,7 +294,7 @@ fn maybe_auto_scroll_overflow_popup(
 }
 
 fn estimated_overflow_popup_content_height(ui: &egui::Ui, app: &ScratchpadApp) -> f32 {
-    display_tabs::total_tab_slots(app) as f32
+    workspace::total_tab_slots(app) as f32
         * crate::app::chrome::tab_row_height(ui.ctx(), app.state.app_settings.font_size())
 }
 
@@ -387,7 +387,7 @@ fn collect_overflow_row_rects(
         row_rects.push(tab_drag::TabRectEntry {
             index: slot_index,
             rect: row_rect,
-            combine_enabled: !display_tabs::tab_slot_is_settings(app, slot_index),
+            combine_enabled: !workspace::tab_slot_is_settings(app, slot_index),
         });
     }
 
@@ -457,7 +457,7 @@ fn show_overflow_row(
         tab_drag::begin_tab_drag_if_needed(
             ui,
             slot_index,
-            &display_tabs::dragged_tab_slots(app, slot_index),
+            &workspace::dragged_tab_slots(app, slot_index),
             &response,
             &close_response,
         );
@@ -493,8 +493,8 @@ fn overflow_row_state(
     duplicate_name_counts: &HashMap<String, usize>,
 ) -> Option<OverflowRowState> {
     Some(OverflowRowState {
-        selected: display_tabs::tab_slot_selected(app, slot_index)
-            || display_tabs::active_tab_slot_index(app) == slot_index,
+        selected: workspace::tab_slot_selected(app, slot_index)
+            || workspace::active_tab_slot_index(app) == slot_index,
         presentation: tab_presentation(app, slot_index, duplicate_name_counts)?,
     })
 }
@@ -526,7 +526,7 @@ fn overflow_row_action(
     close_response: &egui::Response,
 ) -> OverflowRowAction {
     if promote_response.is_some_and(|promote| promote.clicked())
-        && display_tabs::workspace_index_for_slot(app, slot_index).is_some()
+        && workspace::workspace_index_for_slot(app, slot_index).is_some()
     {
         return OverflowRowAction::Promote;
     }
@@ -545,10 +545,7 @@ fn handle_overflow_slot_action(
     menu: &mut OverflowMenuContext<'_>,
     is_close: bool,
 ) {
-    match (
-        display_tabs::tab_slot_is_settings(app, slot_index),
-        is_close,
-    ) {
+    match (workspace::tab_slot_is_settings(app, slot_index), is_close) {
         (true, true) => menu.outcome.close_settings = true,
         (true, false) => menu.outcome.activate_settings = true,
         (false, true) => menu.outcome.close_requested_tab = Some(slot_index),
@@ -598,7 +595,7 @@ fn matching_slots(
     text: &str,
 ) -> Vec<usize> {
     let needle = text.trim().to_lowercase();
-    (0..display_tabs::total_tab_slots(app))
+    (0..workspace::total_tab_slots(app))
         .filter(|&slot| {
             needle.is_empty()
                 || tab_presentation(app, slot, duplicate_name_counts)

@@ -1,5 +1,5 @@
 use crate::app::app_state::ScratchpadApp;
-use crate::app::app_state::workspace::{accessors as workspace_accessors, display_tabs};
+use crate::app::app_state::workspace;
 use crate::app::chrome::{
     TabButtonOptions, TabRenameEditorOptions, tab_button_with_actions, tab_rename_editor_sized,
 };
@@ -24,7 +24,7 @@ pub(crate) fn tab_presentation(
     slot_index: usize,
     duplicate_name_counts: &HashMap<String, usize>,
 ) -> Option<TabPresentation> {
-    if display_tabs::tab_slot_is_settings(app, slot_index) {
+    if workspace::tab_slot_is_settings(app, slot_index) {
         return Some(TabPresentation {
             display_name: "Settings".to_owned(),
             tooltip: "Settings".to_owned(),
@@ -33,7 +33,7 @@ pub(crate) fn tab_presentation(
         });
     }
 
-    let workspace_index = display_tabs::workspace_index_for_slot(app, slot_index)?;
+    let workspace_index = workspace::workspace_index_for_slot(app, slot_index)?;
     let tab = app.tab_manager.tabs.as_slice().get(workspace_index)?;
     let has_duplicate = duplicate_name_counts
         .get(&tab.buffers.buffer.name)
@@ -99,7 +99,7 @@ pub(crate) fn render_tab_cell_sized(
     props: TabCellProps<'_>,
 ) -> TabCellOutcome {
     widget_ids::surface_scope(ui, ("tab_strip.slot", index), |ui| {
-        if workspace_accessors::tab_rename_matches_slot(app, index) {
+        if workspace::tab_rename_matches_slot(app, index) {
             render_tab_rename_cell(ui, app, index, props)
         } else {
             render_tab_button_cell(ui, app, index, props)
@@ -117,7 +117,7 @@ fn render_tab_button_cell(
     let (tab_response, promote_response, close_response, truncated) =
         tab_button_with_width(ui, index, &props);
     let tab_response = maybe_attach_tab_tooltip(tab_response, props.tooltip, truncated);
-    let dragged_slots = display_tabs::dragged_tab_slots(app, index);
+    let dragged_slots = workspace::dragged_tab_slots(app, index);
     tab_drag::begin_tab_drag_if_needed(ui, index, &dragged_slots, &tab_response, &close_response);
 
     if props.is_active && props.pending_scroll_to_active {
@@ -156,7 +156,7 @@ impl TabClicks {
         } else if self.close {
             TabInteraction::RequestClose(index)
         } else if self.double {
-            display_tabs::select_only_tab_slot(app, index);
+            workspace::select_only_tab_slot(app, index);
             TabInteraction::BeginRename(index)
         } else if self.primary {
             primary_click_interaction(ui, app, index)
@@ -173,13 +173,13 @@ fn primary_click_interaction(
 ) -> TabInteraction {
     let modifiers = ui.input(|input| input.modifiers);
     if modifiers.shift {
-        display_tabs::select_tab_slot_range(app, index);
+        workspace::select_tab_slot_range(app, index);
         TabInteraction::Activate(index)
     } else if modifiers.command || modifiers.ctrl {
-        display_tabs::toggle_tab_slot_selection(app, index);
+        workspace::toggle_tab_slot_selection(app, index);
         TabInteraction::None
     } else {
-        display_tabs::select_only_tab_slot(app, index);
+        workspace::select_only_tab_slot(app, index);
         TabInteraction::Activate(index)
     }
 }
@@ -190,9 +190,9 @@ fn render_tab_rename_cell(
     index: usize,
     props: TabCellProps<'_>,
 ) -> TabCellOutcome {
-    let request_focus = workspace_accessors::take_tab_rename_focus_request_for_slot(app, index);
+    let request_focus = workspace::take_tab_rename_focus_request_for_slot(app, index);
     let (rect, response) = {
-        let draft = workspace_accessors::tab_rename_draft_mut(app)
+        let draft = workspace::tab_rename_draft_mut(app)
             .expect("rename draft should exist for matching tab slot");
         tab_rename_editor_sized(
             ui,
@@ -216,11 +216,9 @@ fn render_tab_rename_cell(
         && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
 
     if pressed_escape {
-        workspace_accessors::cancel_tab_rename(app);
-    } else if (pressed_enter || response.lost_focus())
-        && !workspace_accessors::commit_tab_rename(app)
-    {
-        workspace_accessors::request_tab_rename_focus(app);
+        workspace::cancel_tab_rename(app);
+    } else if (pressed_enter || response.lost_focus()) && !workspace::commit_tab_rename(app) {
+        workspace::request_tab_rename_focus(app);
     }
 
     TabCellOutcome {

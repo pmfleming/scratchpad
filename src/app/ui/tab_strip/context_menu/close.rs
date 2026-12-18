@@ -1,4 +1,4 @@
-use crate::app::app_state::{ScratchpadApp, StatusDomain, workspace::display_tabs};
+use crate::app::app_state::{ScratchpadApp, StatusDomain, workspace};
 use crate::app::commands::{AppCommand, SettingsCommand, WorkspaceCommand};
 use crate::app::utils::pluralize;
 
@@ -14,7 +14,7 @@ pub(super) fn close_current_slot(app: &mut ScratchpadApp, slot_index: usize, is_
             app,
             AppCommand::Settings(SettingsCommand::CloseSettings),
         );
-    } else if let Some(index) = display_tabs::workspace_index_for_slot(app, slot_index) {
+    } else if let Some(index) = workspace::workspace_index_for_slot(app, slot_index) {
         crate::app::commands::handle_command(
             app,
             AppCommand::Workspace(WorkspaceCommand::RequestCloseTab { index }),
@@ -31,7 +31,7 @@ pub(super) fn close_other_slots(app: &mut ScratchpadApp, current_slot: usize) {
 }
 
 pub(super) fn close_slots_after(app: &mut ScratchpadApp, current_slot: usize) {
-    let slots = ((current_slot + 1)..display_tabs::total_tab_slots(app)).collect::<Vec<_>>();
+    let slots = ((current_slot + 1)..workspace::total_tab_slots(app)).collect::<Vec<_>>();
     close_display_slots(app, slots, CloseDisplayTabs::SkipDirty, "Close tabs");
 }
 
@@ -46,7 +46,7 @@ pub(super) fn close_all_slots(app: &mut ScratchpadApp) {
 }
 
 fn tab_slots(app: &ScratchpadApp) -> Vec<usize> {
-    (0..display_tabs::total_tab_slots(app)).collect()
+    (0..workspace::total_tab_slots(app)).collect()
 }
 
 fn close_display_slots(
@@ -101,12 +101,12 @@ fn collect_close_targets(
     let mut skipped_dirty = 0usize;
 
     for slot_index in slots {
-        if display_tabs::tab_slot_is_settings(app, slot_index) {
+        if workspace::tab_slot_is_settings(app, slot_index) {
             close_settings |= matches!(mode, CloseDisplayTabs::SkipDirty);
             continue;
         }
 
-        let Some(index) = display_tabs::workspace_index_for_slot(app, slot_index) else {
+        let Some(index) = workspace::workspace_index_for_slot(app, slot_index) else {
             continue;
         };
         let is_dirty = app

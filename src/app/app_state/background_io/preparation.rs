@@ -174,7 +174,7 @@ impl ScratchpadApp {
                 event_text(event).len() >= crate::app::domain::buffer::BULK_TEXT_BYTES
             }) || self.state.dialogs.any_modal_open()
                 || crate::app::app_state::settings_state::showing_settings(self)
-                || crate::app::app_state::workspace::accessors::pending_action(self).is_some()
+                || crate::app::app_state::workspace::pending_action(self).is_some()
                 || input
                     .events
                     .iter()

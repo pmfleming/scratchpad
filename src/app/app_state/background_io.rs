@@ -78,7 +78,7 @@ impl ScratchpadApp {
                 );
             }
             self.tab_manager.mark_session_dirty();
-            crate::app::app_state::workspace::accessors::request_focus_for_view(self, view);
+            crate::app::app_state::workspace::request_focus_for_view(self, view);
         }
     }
 
@@ -503,7 +503,7 @@ impl ScratchpadApp {
             self.tab_manager
                 .set_cold_session_tab(restored_index, cold_session_tab);
         }
-        crate::app::app_state::workspace::display_tabs::ensure_active_tab_slot_selected(self);
+        crate::app::app_state::workspace::ensure_active_tab_slot_selected(self);
         workspace_restore_conflict::refresh_startup_restore_conflicts(self);
         crate::app::app_state::search_runtime::mark_search_dirty(self);
     }

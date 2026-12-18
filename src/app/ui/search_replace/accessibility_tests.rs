@@ -197,7 +197,9 @@ fn enter_in_the_results_list_goes_to_the_editor() {
         .layout
         .active_view_id();
     assert_eq!(app.search_active_match_index(), Some(4));
-    assert!(crate::app::app_state::workspace::accessors::should_focus_view(app, view));
+    assert!(crate::app::app_state::workspace::should_focus_view(
+        app, view
+    ));
 }
 
 #[test]

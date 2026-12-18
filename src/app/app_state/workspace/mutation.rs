@@ -1,6 +1,6 @@
 use super::super::{ScratchpadApp, StatusDomain};
 use crate::app::app_state::settings_controller;
-use crate::app::app_state::workspace::accessors as workspace_accessors;
+use crate::app::app_state::workspace;
 use crate::app::domain::buffer::TextHistoryEvent;
 use crate::app::domain::{
     BufferId, BufferState, CursorRevealMode, DocumentSnapshot, TextFormatMetadata, WorkspaceTab,
@@ -74,7 +74,7 @@ pub(crate) fn finalize_active_buffer_text_mutation(
             .status
             .set_warning_status_in_domain(StatusDomain::Encoding, message);
     } else {
-        workspace_accessors::clear_status_message(app);
+        workspace::clear_status_message(app);
     }
     app.enforce_aggregate_text_history_budget();
     crate::app::app_state::search_runtime::mark_search_dirty(app);
@@ -162,7 +162,7 @@ fn queue_history_navigation(
         app.tab_manager.set_active_tab_index_clamped(tab_index);
         if let Some((id, _)) = view {
             app.tab_manager.tabs.as_mut_slice()[tab_index].activate_view(id);
-            workspace_accessors::request_focus_for_view(app, id);
+            workspace::request_focus_for_view(app, id);
         }
     }
     queued
@@ -238,7 +238,7 @@ fn restore_text_history_selection(
     if switching {
         settings_controller::activate_workspace_surface(app);
         app.tab_manager.set_active_tab_index_clamped(tab_index);
-        crate::app::app_state::workspace::display_tabs::ensure_active_tab_slot_selected(app);
+        crate::app::app_state::workspace::ensure_active_tab_slot_selected(app);
         app.tab_manager.pending_scroll_to_active = true;
     }
     let tab = &mut app.tab_manager.tabs.as_mut_slice()[tab_index];
@@ -252,7 +252,7 @@ fn restore_text_history_selection(
     }
     // Both replay callers mark search dirty immediately after restoration.
     // Repainting old search results here would be redundant (and stale).
-    workspace_accessors::request_focus_for_view(app, view_id);
+    workspace::request_focus_for_view(app, view_id);
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! Chrome shared by the floating panels drawn in History's style (History, Search,
 //! Status and Encoding): the docked window, outside-click dismissal, the title row
 //! with its switch, and the measured bottom panel.
-use crate::app::app_state::{ScratchpadApp, workspace::accessors};
+use crate::app::app_state::{ScratchpadApp, workspace};
 use crate::app::theme;
 use crate::app::ui::{callout, settings, widget_ids};
 use eframe::egui;
@@ -97,7 +97,7 @@ impl OutsideClick {
             && self.was_visible
             && !self.popup_open
             && !egui::Popup::is_any_open(ctx)
-            && accessors::pending_action(app).is_none()
+            && workspace::pending_action(app).is_none()
             && response.clicked_elsewhere()
     }
 }

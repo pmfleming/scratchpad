@@ -8,7 +8,7 @@ use super::worker::{
 use super::{
     ScratchpadApp, SearchFocusTarget, SearchFreshness, SearchMatch, SearchScope, SearchStatus,
 };
-use crate::app::app_state::workspace::display_tabs;
+use crate::app::app_state::workspace;
 use crate::app::domain::BufferId;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -207,9 +207,9 @@ pub(super) fn collect_search_targets(
                                 .map(|view| view.buffer_id)
                         })
                         .flatten();
-                    let label = display_tabs::display_tab_name_at_slot_with_counts(
+                    let label = workspace::display_tab_name_at_slot_with_counts(
                         app,
-                        display_tabs::slot_for_workspace_index(app, tab_index),
+                        workspace::slot_for_workspace_index(app, tab_index),
                         &duplicate_names,
                     )
                     .unwrap_or_else(|| format!("Tab {}", tab_index + 1));
@@ -297,11 +297,8 @@ fn collect_search_targets_for_tab(
 }
 
 fn search_tab_label(app: &ScratchpadApp, tab_index: usize) -> String {
-    display_tabs::display_tab_name_at_slot(
-        app,
-        display_tabs::slot_for_workspace_index(app, tab_index),
-    )
-    .unwrap_or_else(|| format!("Tab {}", tab_index + 1))
+    workspace::display_tab_name_at_slot(app, workspace::slot_for_workspace_index(app, tab_index))
+        .unwrap_or_else(|| format!("Tab {}", tab_index + 1))
 }
 
 fn preferred_active_match_index(

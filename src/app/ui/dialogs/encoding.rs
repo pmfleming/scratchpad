@@ -118,7 +118,7 @@ pub(crate) fn show_encoding_window(ctx: &egui::Context, app: &mut ScratchpadApp)
     }
     if actions.close {
         frame::close_encoding_dialog(app);
-        workspace::accessors::request_focus_for_active_view(app);
+        workspace::request_focus_for_active_view(app);
     }
 }
 

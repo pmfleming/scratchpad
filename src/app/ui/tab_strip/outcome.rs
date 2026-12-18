@@ -1,8 +1,5 @@
 use super::TabStripOutcome;
-use crate::app::app_state::{
-    ScratchpadApp, settings_controller,
-    workspace::{accessors as workspace_accessors, display_tabs},
-};
+use crate::app::app_state::{ScratchpadApp, settings_controller, workspace};
 use crate::app::commands::{AppCommand, SettingsCommand, WorkspaceCommand};
 
 pub(crate) fn apply_tab_outcome(app: &mut ScratchpadApp, outcome: TabStripOutcome) {
@@ -11,13 +8,13 @@ pub(crate) fn apply_tab_outcome(app: &mut ScratchpadApp, outcome: TabStripOutcom
     });
     if let Some(index) = outcome
         .rename_requested_tab
-        .and_then(|slot_index| display_tabs::workspace_index_for_slot(app, slot_index))
+        .and_then(|slot_index| workspace::workspace_index_for_slot(app, slot_index))
     {
         crate::app::commands::handle_command(
             app,
             AppCommand::Workspace(WorkspaceCommand::ActivateTab { index }),
         );
-        workspace_accessors::begin_tab_rename(app, index);
+        workspace::begin_tab_rename(app, index);
     }
     if outcome.activate_settings {
         settings_controller::open_settings_preserving_tab_selection(app);
@@ -43,8 +40,8 @@ pub(crate) fn apply_tab_outcome(app: &mut ScratchpadApp, outcome: TabStripOutcom
 
 fn apply_tab_reordering(app: &mut ScratchpadApp, outcome: &TabStripOutcome) {
     if let Some((from_indices, to_index)) = &outcome.reordered_tab_group {
-        let _ = display_tabs::reorder_display_tab_group(app, from_indices.clone(), *to_index);
-        display_tabs::clear_tab_selection(app);
+        let _ = workspace::reorder_display_tab_group(app, from_indices.clone(), *to_index);
+        workspace::clear_tab_selection(app);
         return;
     }
 
@@ -56,7 +53,7 @@ fn apply_tab_reordering(app: &mut ScratchpadApp, outcome: &TabStripOutcome) {
                 to_index,
             }),
         );
-        display_tabs::clear_tab_selection(app);
+        workspace::clear_tab_selection(app);
     }
 }
 
@@ -73,14 +70,14 @@ fn apply_tab_combining(app: &mut ScratchpadApp, outcome: &TabStripOutcome) {
                 }),
             );
         }
-        display_tabs::clear_tab_selection(app);
+        workspace::clear_tab_selection(app);
         return;
     }
 
     if let Some((source_index, target_index)) = outcome.combined_tabs
         && let (Some(source_index), Some(target_index)) = (
-            display_tabs::workspace_index_for_slot(app, source_index),
-            display_tabs::workspace_index_for_slot(app, target_index),
+            workspace::workspace_index_for_slot(app, source_index),
+            workspace::workspace_index_for_slot(app, target_index),
         )
     {
         crate::app::commands::handle_command(
@@ -90,7 +87,7 @@ fn apply_tab_combining(app: &mut ScratchpadApp, outcome: &TabStripOutcome) {
                 target_index,
             }),
         );
-        display_tabs::clear_tab_selection(app);
+        workspace::clear_tab_selection(app);
     }
 }
 
@@ -101,10 +98,10 @@ fn resolve_group_combine_targets(
 ) -> Option<(Vec<usize>, usize)> {
     let workspace_sources = source_indices
         .iter()
-        .filter_map(|slot_index| display_tabs::workspace_index_for_slot(app, *slot_index))
+        .filter_map(|slot_index| workspace::workspace_index_for_slot(app, *slot_index))
         .collect::<Vec<_>>();
 
-    if let Some(workspace_target) = display_tabs::workspace_index_for_slot(app, target_index) {
+    if let Some(workspace_target) = workspace::workspace_index_for_slot(app, target_index) {
         return (!workspace_sources.is_empty()).then_some((workspace_sources, workspace_target));
     }
 
@@ -118,7 +115,7 @@ fn apply_workspace_slot_command(
     command: impl FnOnce(usize) -> AppCommand,
 ) {
     if let Some(index) =
-        slot_index.and_then(|slot_index| display_tabs::workspace_index_for_slot(app, slot_index))
+        slot_index.and_then(|slot_index| workspace::workspace_index_for_slot(app, slot_index))
     {
         crate::app::commands::handle_command(app, command(index));
     }

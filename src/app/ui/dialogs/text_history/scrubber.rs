@@ -2,7 +2,7 @@ mod card;
 mod track;
 use super::{active_buffer, navigate};
 use crate::app::{
-    app_state::{ScratchpadApp, workspace::accessors},
+    app_state::{ScratchpadApp, workspace},
     domain::{BufferState, buffer::HistoryToken},
     ui::dialogs::scrubber_chrome,
 };
@@ -25,7 +25,7 @@ pub(super) fn focus_id() -> egui::Id {
 pub(super) fn close(ctx: &egui::Context, app: &mut ScratchpadApp) {
     app.state.dialogs.history_scrubber.close();
     ctx.data_mut(|d| d.remove::<Drag>(drag_key()));
-    accessors::request_focus_for_active_view(app);
+    workspace::request_focus_for_active_view(app);
 }
 pub(crate) fn history_scrubbing(ctx: &egui::Context, app: &ScratchpadApp) -> bool {
     app.state.dialogs.history_scrubber.is_open()

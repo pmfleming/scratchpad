@@ -173,7 +173,7 @@ impl FileController {
             let status_message = app.tab_manager.tabs.as_slice()[index]
                 .active_buffer()
                 .disk_status_message();
-            crate::app::app_state::workspace::accessors::set_pending_action(
+            crate::app::app_state::workspace::set_pending_action(
                 app,
                 Some(PendingAction::SaveConflict {
                     tab_index: index,

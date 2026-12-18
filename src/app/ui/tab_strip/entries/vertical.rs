@@ -195,7 +195,7 @@ fn maybe_auto_scroll_vertical_entries(
 }
 
 fn estimated_vertical_tab_list_height(ui: &egui::Ui, app: &ScratchpadApp, spacing: f32) -> f32 {
-    let tab_count = crate::app::app_state::workspace::display_tabs::total_tab_slots(app);
+    let tab_count = crate::app::app_state::workspace::total_tab_slots(app);
     if tab_count > 0 {
         (tab_count as f32
             * crate::app::chrome::tab_row_height(ui.ctx(), app.state.app_settings.font_size()))

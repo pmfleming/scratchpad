@@ -5,7 +5,7 @@ use super::widgets::{
 };
 use crate::app::app_state::{
     ScratchpadApp,
-    workspace::{accessors as workspace_accessors, editing as workspace_editing},
+    workspace::{self, editing as workspace_editing},
 };
 use crate::app::chrome::with_flat_row_visuals;
 use crate::app::theme::{border, text_muted, text_primary};
@@ -163,7 +163,7 @@ fn render_insert_control_menu(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
     for control in UNICODE_CONTROL_CHARS {
         if unicode_control_char_button(ui, control) {
             workspace_editing::insert_text_in_active_view(app, control.value);
-            workspace_accessors::request_focus_for_active_view(app);
+            workspace::request_focus_for_active_view(app);
             ui.close();
         }
     }

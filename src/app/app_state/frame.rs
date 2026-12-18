@@ -90,8 +90,7 @@ pub(super) fn update_logic(app: &mut ScratchpadApp, ctx: &egui::Context) {
 
 pub(super) fn maybe_exit_empty_workspace(app: &mut ScratchpadApp, ctx: &egui::Context) -> bool {
     // Settings counts too. An empty workspace during restore is not a close intent.
-    if app.startup_restore_pending()
-        || crate::app::app_state::workspace::display_tabs::total_tab_slots(app) != 0
+    if app.startup_restore_pending() || crate::app::app_state::workspace::total_tab_slots(app) != 0
     {
         app.state.window.empty_workspace_exit_attempted = false;
         return false;
@@ -237,7 +236,7 @@ pub(crate) fn chrome_transition_active(app: &ScratchpadApp) -> bool {
 fn modal_callout_open(app: &ScratchpadApp) -> bool {
     // History is a movable live navigator; allow the underlying editor to scroll.
     app.state.dialogs.any_modal_open()
-        || crate::app::app_state::workspace::accessors::pending_action(app).is_some()
+        || crate::app::app_state::workspace::pending_action(app).is_some()
 }
 
 fn finish_frame_transitions(app: &mut ScratchpadApp, ctx: &egui::Context) {
@@ -258,7 +257,7 @@ fn apply_deferred_layout_settings(app: &mut ScratchpadApp, ctx: &egui::Context) 
 }
 
 pub(crate) fn estimated_tab_strip_width(app: &ScratchpadApp, spacing: f32) -> f32 {
-    let tab_count = crate::app::app_state::workspace::display_tabs::total_tab_slots(app);
+    let tab_count = crate::app::app_state::workspace::total_tab_slots(app);
     if tab_count > 0 {
         (tab_count as f32
             * crate::app::chrome::tab_button_width(app.state.app_settings.font_size()))

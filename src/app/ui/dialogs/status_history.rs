@@ -117,7 +117,7 @@ fn apply(
     }
     if actions.close {
         app.state.dialogs.status_history.close();
-        workspace::accessors::request_focus_for_active_view(app);
+        workspace::request_focus_for_active_view(app);
     }
 }
 

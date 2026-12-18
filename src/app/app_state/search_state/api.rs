@@ -4,7 +4,7 @@ use super::{
     visual,
 };
 use crate::app::app_state::settings_controller;
-use crate::app::app_state::workspace::accessors as workspace_accessors;
+use crate::app::app_state::workspace;
 use crate::app::commands::{AppCommand, WorkspaceCommand};
 use crate::app::services::search::{self, SearchMode};
 use std::ops::Range;
@@ -71,7 +71,7 @@ pub(crate) fn close_search(app: &mut ScratchpadApp) {
     super::selection::release(app);
     app.state.search_state.close();
     visual::clear_search_highlights(app);
-    workspace_accessors::request_focus_for_active_view(app);
+    workspace::request_focus_for_active_view(app);
 }
 
 pub(crate) fn toggle_search(app: &mut ScratchpadApp) {
@@ -237,11 +237,9 @@ fn focus_search_match(app: &mut ScratchpadApp, mut search_match: SearchMatch) ->
         );
         app.state.focus.clear();
     }
-    let destination_slot = crate::app::app_state::workspace::display_tabs::slot_for_workspace_index(
-        app,
-        search_match.tab_index,
-    );
-    crate::app::app_state::workspace::display_tabs::select_only_tab_slot(app, destination_slot);
+    let destination_slot =
+        crate::app::app_state::workspace::slot_for_workspace_index(app, search_match.tab_index);
+    crate::app::app_state::workspace::select_only_tab_slot(app, destination_slot);
     if app
         .tab_manager
         .active_tab()

@@ -1,7 +1,7 @@
 use super::super::{ScratchpadApp, StatusDomain, StatusSeverity};
 use crate::app::app_state::RECENTLY_CLOSED_FILE_LIMIT;
 use crate::app::app_state::settings_controller;
-use crate::app::app_state::workspace::accessors as workspace_accessors;
+use crate::app::app_state::workspace;
 use crate::app::diagnostics;
 use crate::app::domain::{BufferId, ViewId, WorkspaceTab};
 use crate::app::services::file_controller::FileController;
@@ -35,7 +35,7 @@ pub(crate) fn open_file_here(app: &mut ScratchpadApp) {
 }
 
 pub(crate) fn open_user_manual(app: &mut ScratchpadApp) {
-    let path = workspace_accessors::user_manual_path(app).to_path_buf();
+    let path = workspace::user_manual_path(app).to_path_buf();
     if !path.is_file() {
         diagnostics::record_io_error(
             "open_user_manual",
@@ -107,18 +107,18 @@ fn save_targets(app: &mut ScratchpadApp, targets: Vec<(usize, ViewId)>) {
     {
         tab.activate_view(view_id);
     }
-    workspace_accessors::request_focus_for_active_view(app);
+    workspace::request_focus_for_active_view(app);
     if !had_targets {
         return;
     }
-    if queued_count > 0 && workspace_accessors::pending_action(app).is_none() {
+    if queued_count > 0 && workspace::pending_action(app).is_none() {
         app.state.status.set_info_status_in_domain(
             StatusDomain::File,
             format!("Saving {}.", pluralize(queued_count, "file")),
         );
     }
     app.tab_manager.mark_session_dirty();
-    workspace_accessors::request_session_persist(app);
+    workspace::request_session_persist(app);
 }
 
 /// Saves each target view in turn, stopping when a save needs a prompt or a
@@ -135,7 +135,7 @@ fn save_targets_until_prompt(app: &mut ScratchpadApp, targets: Vec<(usize, ViewI
         if FileController::save_file_at(app, tab_index) {
             queued_count += 1;
         }
-        if workspace_accessors::pending_action(app).is_some() {
+        if workspace::pending_action(app).is_some() {
             break;
         }
         let waits_for_dialog = app
@@ -263,12 +263,12 @@ fn create_workspace_tab(app: &mut ScratchpadApp, tab: WorkspaceTab, kind: Option
     app.apply_history_budget_to_open_buffers();
     app.apply_current_tab_ordering();
     settings_controller::activate_workspace_surface(app);
-    crate::app::app_state::workspace::display_tabs::select_only_tab_slot(
+    crate::app::app_state::workspace::select_only_tab_slot(
         app,
-        crate::app::app_state::workspace::display_tabs::active_tab_slot_index(app),
+        crate::app::app_state::workspace::active_tab_slot_index(app),
     );
     crate::app::app_state::search_runtime::mark_search_dirty(app);
-    workspace_accessors::request_focus_for_active_view(app);
+    workspace::request_focus_for_active_view(app);
 }
 
 /// Where a newly opened tab goes, by workspace index, per "Place new tabs".
@@ -290,9 +290,7 @@ fn selected_workspace_tab_range(app: &ScratchpadApp) -> (usize, usize) {
         .workspace_selection
         .selected_slots()
         .filter_map(|slot_index| {
-            crate::app::app_state::workspace::display_tabs::workspace_index_for_slot(
-                app, slot_index,
-            )
+            crate::app::app_state::workspace::workspace_index_for_slot(app, slot_index)
         })
     {
         first = Some(first.map_or(workspace_index, |first| first.min(workspace_index)));
@@ -321,9 +319,9 @@ pub(crate) fn close_tab_internal(app: &mut ScratchpadApp, index: usize) {
     crate::app::app_state::frame::begin_layout_transition(app);
     app.tab_manager.close_tab_internal(index);
     record_recently_closed_file_paths(app, closed_file_paths);
-    crate::app::app_state::workspace::display_tabs::ensure_active_tab_slot_selected(app);
+    crate::app::app_state::workspace::ensure_active_tab_slot_selected(app);
     crate::app::app_state::search_runtime::mark_search_dirty(app);
-    workspace_accessors::request_focus_for_active_view(app);
+    workspace::request_focus_for_active_view(app);
     app.apply_settings_toml_refresh(settings_refresh);
 }
 

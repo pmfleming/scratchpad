@@ -46,7 +46,7 @@ fn apply_tab_drag_feedback(
 ) {
     update_reordered_tabs(
         ui,
-        crate::app::app_state::workspace::display_tabs::total_tab_slots(app),
+        crate::app::app_state::workspace::total_tab_slots(app),
         drop_zones,
         outcome,
     );

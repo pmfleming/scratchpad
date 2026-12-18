@@ -92,8 +92,7 @@ fn render_markdown_toggle(
 
 /// Switches Markdown for the active file of the tab in `slot_index`.
 fn toggle_slot_markdown(app: &mut ScratchpadApp, slot_index: usize) {
-    if let Some(index) =
-        crate::app::app_state::workspace::display_tabs::workspace_index_for_slot(app, slot_index)
+    if let Some(index) = crate::app::app_state::workspace::workspace_index_for_slot(app, slot_index)
     {
         app.toggle_tab_markdown(index);
     }
@@ -102,8 +101,7 @@ fn toggle_slot_markdown(app: &mut ScratchpadApp, slot_index: usize) {
 /// Whether Markdown is on for the active file of the tab in `slot_index`, if
 /// it is a document.
 fn slot_markdown(app: &ScratchpadApp, slot_index: usize) -> Option<bool> {
-    let index =
-        crate::app::app_state::workspace::display_tabs::workspace_index_for_slot(app, slot_index)?;
+    let index = crate::app::app_state::workspace::workspace_index_for_slot(app, slot_index)?;
     Some(
         app.tab_manager
             .tabs
@@ -116,8 +114,7 @@ fn slot_markdown(app: &ScratchpadApp, slot_index: usize) -> Option<bool> {
 
 /// The encoding label of the tab in `slot_index`, if it is a document.
 fn slot_encoding(app: &ScratchpadApp, slot_index: usize) -> Option<String> {
-    let index =
-        crate::app::app_state::workspace::display_tabs::workspace_index_for_slot(app, slot_index)?;
+    let index = crate::app::app_state::workspace::workspace_index_for_slot(app, slot_index)?;
     Some(
         app.tab_manager
             .tabs

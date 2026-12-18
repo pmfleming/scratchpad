@@ -2,7 +2,7 @@ use super::show_pending_action_modal;
 use crate::app::app_state::{
     ScratchpadApp,
     test_support::{test_app, ui_harness},
-    workspace::accessors,
+    workspace,
 };
 use crate::app::domain::{BufferFreshness, BufferState, PendingAction, WorkspaceTab};
 use eframe::egui;
@@ -41,23 +41,23 @@ fn press(harness: &mut Harness<'static, ScratchpadApp>, key: egui::Key) {
 fn unsaved_changes_close_without_saving_or_cancel_with_escape() {
     let root = tempfile::tempdir().unwrap();
     let mut app = app_with_tab(root.path(), None, BufferFreshness::InSync);
-    accessors::set_pending_action(&mut app, Some(PendingAction::CloseTab(0)));
+    workspace::set_pending_action(&mut app, Some(PendingAction::CloseTab(0)));
     let mut harness = harness(app);
     harness.get_by_role_and_label(egui::Role::Window, "Unsaved changes");
     harness.get_by_label_contains("notes.txt");
     harness.get_by_label("Save");
     press(&mut harness, egui::Key::Escape);
-    assert!(accessors::pending_action(harness.state()).is_none());
+    assert!(workspace::pending_action(harness.state()).is_none());
     assert_eq!(harness.state().tab_manager.tabs.as_slice().len(), 1);
 
-    accessors::set_pending_action(harness.state_mut(), Some(PendingAction::CloseTab(0)));
+    workspace::set_pending_action(harness.state_mut(), Some(PendingAction::CloseTab(0)));
     harness.run_steps(2);
     harness.get_by_label("Don't save").click();
     harness.run_steps(2);
     // Closing waits for the session write; let it finish.
     crate::app::app_state::test_support::wait_for_background_io(harness.state_mut());
     harness.run_steps(2);
-    assert!(accessors::pending_action(harness.state()).is_none());
+    assert!(workspace::pending_action(harness.state()).is_none());
     assert!(
         harness
             .state()
@@ -75,7 +75,7 @@ fn an_untitled_file_offers_save_with_a_picker() {
     let mut buffer = BufferState::new("Untitled".into(), "draft".into(), None);
     buffer.is_dirty = true;
     app.tab_manager.tabs.as_mut_slice()[0] = WorkspaceTab::new(buffer);
-    accessors::set_pending_action(&mut app, Some(PendingAction::CloseTab(0)));
+    workspace::set_pending_action(&mut app, Some(PendingAction::CloseTab(0)));
     let harness = harness(app);
     harness.get_by_label("Save…");
 }
@@ -90,7 +90,7 @@ fn a_disk_change_shows_the_first_changed_lines() {
     );
     let view_id = app.tab_manager.tabs.as_slice()[0].layout.active_view_id();
     let mut app = app;
-    accessors::set_pending_action(
+    workspace::set_pending_action(
         &mut app,
         Some(PendingAction::SaveConflict {
             tab_index: 0,
@@ -114,7 +114,7 @@ fn a_disk_change_shows_the_first_changed_lines() {
     harness.run_steps(3);
     harness.get_by_label("This tab");
     press(&mut harness, egui::Key::Escape);
-    assert!(accessors::pending_action(harness.state()).is_none());
+    assert!(workspace::pending_action(harness.state()).is_none());
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn a_missing_file_can_be_kept_for_later() {
     let root = tempfile::tempdir().unwrap();
     let mut app = app_with_tab(root.path(), None, BufferFreshness::MissingOnDisk);
     let view_id = app.tab_manager.tabs.as_slice()[0].layout.active_view_id();
-    accessors::set_pending_action(
+    workspace::set_pending_action(
         &mut app,
         Some(PendingAction::SaveConflict {
             tab_index: 0,
@@ -135,6 +135,6 @@ fn a_missing_file_can_be_kept_for_later() {
     harness.get_by_label("Recreate");
     harness.get_by_label("Cancel").click();
     harness.run_steps(2);
-    assert!(accessors::pending_action(harness.state()).is_none());
+    assert!(workspace::pending_action(harness.state()).is_none());
     assert_eq!(harness.state().tab_manager.tabs.as_slice().len(), 1);
 }

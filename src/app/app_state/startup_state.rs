@@ -3,7 +3,7 @@ use super::{
     ScratchpadApp, ScratchpadAppState, SearchState, StatusDomain, WindowRuntimeState,
 };
 use crate::app::app_state::settings_state;
-use crate::app::app_state::workspace::accessors as workspace_accessors;
+use crate::app::app_state::workspace;
 use crate::app::diagnostics;
 use crate::app::domain::TabManager;
 use crate::app::services::background_io::spawn_background_io_worker;
@@ -120,8 +120,7 @@ impl ScratchpadApp {
                 pending_settings_toml_refresh: None,
                 search_state: SearchState::default(),
                 workspace_selection:
-                    crate::app::app_state::workspace::display_tabs::WorkspaceSelectionState::default(
-                    ),
+                    crate::app::app_state::workspace::WorkspaceSelectionState::default(),
                 pending_open_file_paths: HashSet::new(),
                 cancelled_loading_previews: HashSet::new(),
                 pending_open_file_dialog: None,
@@ -147,7 +146,7 @@ impl ScratchpadApp {
             app.finish_startup(startup_options, restored, execution);
         }
 
-        crate::app::app_state::workspace::display_tabs::ensure_active_tab_slot_selected(&mut app);
+        crate::app::app_state::workspace::ensure_active_tab_slot_selected(&mut app);
         app.tab_manager.pending_scroll_to_active = false;
 
         app
@@ -162,7 +161,7 @@ impl ScratchpadApp {
         if !restored && options.files.is_empty() {
             self.initialize_default_workspace_tabs();
         }
-        workspace_accessors::request_focus_for_active_view(self);
+        workspace::request_focus_for_active_view(self);
         self.apply_startup_options(options, execution);
     }
 

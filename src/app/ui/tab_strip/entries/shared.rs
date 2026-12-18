@@ -1,4 +1,4 @@
-use crate::app::app_state::{ScratchpadApp, workspace::display_tabs};
+use crate::app::app_state::{ScratchpadApp, workspace};
 use crate::app::chrome::{TabButtonOptions, tab_button_with_actions, tab_label_font_id};
 use crate::app::domain::WorkspaceTab;
 use crate::app::ui::tab_drag::{TabDropAxis, TabRectEntry};
@@ -34,7 +34,7 @@ pub(super) fn slot_cell_context<'a>(
     axis: TabDropAxis,
 ) -> SlotCellContext<'a> {
     SlotCellContext {
-        active_slot_index: display_tabs::active_tab_slot_index(app),
+        active_slot_index: workspace::active_tab_slot_index(app),
         duplicate_name_counts,
         pending_scroll_to_active: app.tab_manager.pending_scroll_to_active,
         showing_settings: crate::app::app_state::settings_state::showing_settings(app),
@@ -55,7 +55,7 @@ pub(super) fn collect_slot_entries(
     context: &SlotCellContext<'_>,
     outcome: &mut TabStripOutcome,
 ) -> Vec<TabRectEntry> {
-    let total_slots = display_tabs::total_tab_slots(app);
+    let total_slots = workspace::total_tab_slots(app);
     let ranges = visible_slot_ranges(ui, total_slots, context);
     let visible_slots = ranges
         .iter()
@@ -71,7 +71,7 @@ pub(super) fn collect_slot_entries(
             entries.push(tab_rect_entry(
                 slot_index,
                 cell_outcome.rect,
-                !display_tabs::tab_slot_is_settings(app, slot_index),
+                !workspace::tab_slot_is_settings(app, slot_index),
             ));
         }
         next_slot = range.end;
@@ -181,7 +181,7 @@ fn render_tab_slot_cell(
         )
         .expect("workspace tab slots have a presentation");
         let is_active = !context.showing_settings && context.active_slot_index == slot_index;
-        let is_selected = display_tabs::tab_slot_selected(app, slot_index);
+        let is_selected = workspace::tab_slot_selected(app, slot_index);
         let cell_outcome = render_tab_cell_sized(
             ui,
             app,
@@ -204,7 +204,7 @@ fn render_tab_slot_cell(
     }
 
     let is_active = context.showing_settings && context.active_slot_index == slot_index;
-    let is_selected = display_tabs::tab_slot_selected(app, slot_index);
+    let is_selected = workspace::tab_slot_selected(app, slot_index);
     let (tab_response, _, close_response, _) = tab_button_with_actions(
         ui,
         ("tab_strip.slot", slot_index),
@@ -244,13 +244,13 @@ pub(super) fn handle_settings_tab_click(
     modifiers: egui::Modifiers,
 ) -> bool {
     if modifiers.shift {
-        display_tabs::select_tab_slot_range(app, slot_index);
+        workspace::select_tab_slot_range(app, slot_index);
         true
     } else if modifiers.command || modifiers.ctrl {
-        display_tabs::toggle_tab_slot_selection(app, slot_index);
+        workspace::toggle_tab_slot_selection(app, slot_index);
         false
     } else {
-        display_tabs::select_only_tab_slot(app, slot_index);
+        workspace::select_only_tab_slot(app, slot_index);
         true
     }
 }
@@ -274,7 +274,7 @@ fn finish_tab_slot_cell(
 }
 
 fn workspace_tab_for_slot(app: &ScratchpadApp, slot_index: usize) -> Option<&WorkspaceTab> {
-    let workspace_index = display_tabs::workspace_index_for_slot(app, slot_index)?;
+    let workspace_index = workspace::workspace_index_for_slot(app, slot_index)?;
     app.tab_manager.tabs.as_slice().get(workspace_index)
 }
 

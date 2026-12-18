@@ -1,5 +1,5 @@
 use super::{paint, state};
-use crate::app::app_state::{ScratchpadApp, workspace::display_tabs};
+use crate::app::app_state::{ScratchpadApp, workspace};
 use crate::app::commands::{AppCommand, WorkspaceCommand};
 use eframe::egui;
 
@@ -13,7 +13,7 @@ pub(crate) fn handle_editor_drop(ui: &egui::Ui, app: &mut ScratchpadApp, editor_
     }
 
     let target_index = app.tab_manager.active_tab_index;
-    let target_slot = display_tabs::slot_for_workspace_index(app, target_index);
+    let target_slot = workspace::slot_for_workspace_index(app, target_index);
     let source_indices = editor_combine_sources(app, &drag.dragged_indices, target_slot);
     if source_indices.is_empty() {
         return;
@@ -37,7 +37,7 @@ pub(crate) fn handle_editor_drop(ui: &egui::Ui, app: &mut ScratchpadApp, editor_
         }
     };
     crate::app::commands::handle_command(app, AppCommand::Workspace(command));
-    display_tabs::clear_tab_selection(app);
+    workspace::clear_tab_selection(app);
 }
 
 fn editor_combine_sources(
@@ -51,6 +51,6 @@ fn editor_combine_sources(
     }
     dragged_slots
         .iter()
-        .filter_map(|slot| display_tabs::workspace_index_for_slot(app, *slot))
+        .filter_map(|slot| workspace::workspace_index_for_slot(app, *slot))
         .collect()
 }

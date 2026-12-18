@@ -69,6 +69,6 @@ fn run_pending_view_action(
     if !super::activate_pending_view_command(app, tab_index, view_id) || !action(app, tab_index) {
         return false;
     }
-    crate::app::app_state::workspace::accessors::set_pending_action(app, None);
+    crate::app::app_state::workspace::set_pending_action(app, None);
     true
 }

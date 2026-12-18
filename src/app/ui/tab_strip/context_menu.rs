@@ -1,4 +1,4 @@
-use crate::app::app_state::{PendingTabContextMenu, ScratchpadApp, workspace::display_tabs};
+use crate::app::app_state::{PendingTabContextMenu, ScratchpadApp, workspace};
 use crate::app::commands::{AppCommand, SettingsCommand, WorkspaceCommand};
 use crate::app::ui::widget_ids;
 use eframe::egui;
@@ -57,7 +57,7 @@ fn attach_tab_context_menu_impl(
         TabContextClick::None
     };
     if secondary_clicked {
-        display_tabs::select_only_tab_slot(app, slot_index);
+        workspace::select_only_tab_slot(app, slot_index);
         if allow_pending_tab_popup {
             app.state
                 .dialogs
@@ -108,12 +108,8 @@ fn attach_tab_context_menu_impl(
 }
 
 pub(crate) fn attach_tab_list_context_menu(response: &egui::Response, app: &mut ScratchpadApp) {
-    let _ = attach_tab_context_menu_impl(
-        response,
-        app,
-        display_tabs::active_tab_slot_index(app),
-        false,
-    );
+    let _ =
+        attach_tab_context_menu_impl(response, app, workspace::active_tab_slot_index(app), false);
 }
 
 fn render_tab_context_menu(
@@ -210,12 +206,12 @@ fn render_close_submenu(ui: &mut egui::Ui, app: &mut ScratchpadApp, slot_index: 
 }
 
 pub(super) fn activate_slot(app: &mut ScratchpadApp, slot_index: usize) {
-    if let Some(index) = display_tabs::workspace_index_for_slot(app, slot_index) {
+    if let Some(index) = workspace::workspace_index_for_slot(app, slot_index) {
         crate::app::commands::handle_command(
             app,
             AppCommand::Workspace(WorkspaceCommand::ActivateTab { index }),
         );
-    } else if display_tabs::tab_slot_is_settings(app, slot_index) {
+    } else if workspace::tab_slot_is_settings(app, slot_index) {
         crate::app::commands::handle_command(
             app,
             AppCommand::Settings(SettingsCommand::OpenSettings),
@@ -224,7 +220,7 @@ pub(super) fn activate_slot(app: &mut ScratchpadApp, slot_index: usize) {
 }
 
 fn tab_slot_path(app: &ScratchpadApp, slot_index: usize) -> Option<PathBuf> {
-    if let Some(index) = display_tabs::workspace_index_for_slot(app, slot_index) {
+    if let Some(index) = workspace::workspace_index_for_slot(app, slot_index) {
         return app
             .tab_manager
             .tabs
@@ -233,15 +229,15 @@ fn tab_slot_path(app: &ScratchpadApp, slot_index: usize) -> Option<PathBuf> {
             .and_then(|tab| tab.active_buffer().path.clone());
     }
 
-    display_tabs::tab_slot_is_settings(app, slot_index)
+    workspace::tab_slot_is_settings(app, slot_index)
         .then(|| crate::app::app_state::settings_state::settings_path(app).to_path_buf())
 }
 
 impl TabContextMenuState {
     fn new(app: &ScratchpadApp, slot_index: usize) -> Self {
         Self {
-            workspace_index: display_tabs::workspace_index_for_slot(app, slot_index),
-            is_settings: display_tabs::tab_slot_is_settings(app, slot_index),
+            workspace_index: workspace::workspace_index_for_slot(app, slot_index),
+            is_settings: workspace::tab_slot_is_settings(app, slot_index),
             path: tab_slot_path(app, slot_index),
         }
     }

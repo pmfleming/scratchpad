@@ -7,7 +7,7 @@ mod zoom;
 use super::TileRenderRequest;
 use crate::app::app_state::{
     ScratchpadApp,
-    workspace::{accessors as workspace_accessors, editing as workspace_editing},
+    workspace::{self, editing as workspace_editing},
 };
 use crate::app::commands::{
     AppCommand, DialogCommand, EditCommand, SearchCommand, WorkspaceCommand,
@@ -80,7 +80,7 @@ pub(super) fn activate_inactive_tile_on_secondary_click(
                 view_id: request.view_id,
             }),
         );
-        workspace_accessors::request_focus_for_view(app, request.view_id);
+        workspace::request_focus_for_view(app, request.view_id);
     }
 }
 
@@ -218,7 +218,7 @@ fn render_edit_button_rail(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
         .inner;
 
     if any_action {
-        workspace_accessors::request_focus_for_active_view(app);
+        workspace::request_focus_for_active_view(app);
         ui.close();
     }
 }
@@ -240,7 +240,7 @@ fn run_menu_command(
         |_, app| {
             crate::app::commands::handle_command(app, command);
             if request_focus {
-                workspace_accessors::request_focus_for_active_view(app);
+                workspace::request_focus_for_active_view(app);
             }
             true
         },

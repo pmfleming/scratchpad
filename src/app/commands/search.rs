@@ -5,7 +5,7 @@ use crate::app::app_state::search_controller::{
     set_search_match_case, set_search_mode, set_search_query, set_search_replace_open,
     set_search_replacement, set_search_scope, set_search_whole_word, toggle_search,
 };
-use crate::app::app_state::{ScratchpadApp, workspace::accessors as workspace_accessors};
+use crate::app::app_state::{ScratchpadApp, workspace};
 
 pub(super) fn handle_search_command(app: &mut ScratchpadApp, command: SearchCommand) -> bool {
     match command {
@@ -45,7 +45,7 @@ fn focus_search_result(
 ) -> bool {
     let changed = select(app, index);
     if changed {
-        workspace_accessors::request_focus_for_active_view(app);
+        workspace::request_focus_for_active_view(app);
     }
     changed
 }

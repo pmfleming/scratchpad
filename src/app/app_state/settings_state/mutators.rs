@@ -3,7 +3,7 @@ use super::{
     IndentationStyle, NewTabPlacement, ScratchpadApp, StartupSessionBehavior, TabDisplayMode,
     TabListPosition, sanitize_tab_list_auto_hide_delay_seconds,
 };
-use crate::app::app_state::{AppSurface, workspace::accessors as workspace_accessors};
+use crate::app::app_state::{AppSurface, workspace};
 use crate::app::domain::TextHistoryBudget;
 use crate::app::fonts::EditorFontPreset;
 use crate::app::services::settings_store::SaveFolderMode;
@@ -65,7 +65,7 @@ fn set_settings_surface(app: &mut ScratchpadApp, surface: AppSurface, open: bool
     if surface_changed {
         app.tab_manager.mark_session_dirty();
     }
-    crate::app::app_state::workspace::display_tabs::ensure_active_tab_slot_selected(app);
+    crate::app::app_state::workspace::ensure_active_tab_slot_selected(app);
     app.tab_manager.pending_scroll_to_active = true;
     changed
 }
@@ -371,9 +371,9 @@ fn open_settings_with_tab_selection(app: &mut ScratchpadApp, preserve_tab_select
         persist_settings_or_error(app);
     }
     if !preserve_tab_selection {
-        crate::app::app_state::workspace::display_tabs::select_only_tab_slot(
+        crate::app::app_state::workspace::select_only_tab_slot(
             app,
-            crate::app::app_state::workspace::display_tabs::active_tab_slot_index(app),
+            crate::app::app_state::workspace::active_tab_slot_index(app),
         );
     }
 }
@@ -389,11 +389,11 @@ pub(crate) fn close_settings(app: &mut ScratchpadApp) {
     if set_settings_surface(app, AppSurface::Workspace, false) {
         persist_settings_or_error(app);
     }
-    crate::app::app_state::workspace::display_tabs::select_only_tab_slot(
+    crate::app::app_state::workspace::select_only_tab_slot(
         app,
-        crate::app::app_state::workspace::display_tabs::active_tab_slot_index(app),
+        crate::app::app_state::workspace::active_tab_slot_index(app),
     );
-    workspace_accessors::request_focus_for_active_view(app);
+    workspace::request_focus_for_active_view(app);
 }
 
 pub(crate) fn reset_settings_to_defaults(app: &mut ScratchpadApp) {
@@ -403,11 +403,11 @@ pub(crate) fn reset_settings_to_defaults(app: &mut ScratchpadApp) {
         app.state.chrome.set_active_surface(AppSurface::Settings);
     }
     app.state.window.applied_editor_font = None;
-    crate::app::app_state::workspace::display_tabs::select_only_tab_slot(
+    crate::app::app_state::workspace::select_only_tab_slot(
         app,
-        crate::app::app_state::workspace::display_tabs::active_tab_slot_index(app),
+        crate::app::app_state::workspace::active_tab_slot_index(app),
     );
-    crate::app::app_state::workspace::accessors::request_session_persist(app);
+    crate::app::app_state::workspace::request_session_persist(app);
     match crate::app::app_state::settings_state::persist_settings_now(app) {
         Ok(()) => app.state.status.set_info_status_in_domain(
             crate::app::app_state::StatusDomain::Settings,

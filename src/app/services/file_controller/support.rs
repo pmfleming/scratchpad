@@ -207,7 +207,7 @@ impl FileController {
                 .state
                 .status
                 .set_info_status_in_domain(StatusDomain::File, message),
-            None => crate::app::app_state::workspace::accessors::clear_status_message(app),
+            None => crate::app::app_state::workspace::clear_status_message(app),
         }
     }
 

@@ -7,7 +7,7 @@ use crate::app::{
     app_state::{
         ScratchpadApp, settings_state,
         workspace::{
-            accessors,
+            self,
             zoom::{self, ZoomChange},
         },
     },
@@ -47,7 +47,7 @@ fn close(ctx: &egui::Context, app: &mut ScratchpadApp) {
     app.state.dialogs.zoom_scrubber = None;
     if ctx.memory(|m| m.has_focus(focus_id())) {
         ctx.memory_mut(|m| m.surrender_focus(focus_id()));
-        accessors::request_focus_for_active_view(app);
+        workspace::request_focus_for_active_view(app);
     }
 }
 

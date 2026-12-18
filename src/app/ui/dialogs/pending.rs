@@ -51,7 +51,7 @@ enum MissingChoice {
 }
 
 pub(crate) fn show_pending_action_modal(ctx: &egui::Context, app: &mut ScratchpadApp) {
-    let Some(action) = crate::app::app_state::workspace::accessors::pending_action(app) else {
+    let Some(action) = crate::app::app_state::workspace::pending_action(app) else {
         return;
     };
     match action {
@@ -391,7 +391,7 @@ fn activate_pending_view(app: &mut ScratchpadApp, tab_index: usize, view_id: Vie
 }
 
 fn clear_pending_action(app: &mut ScratchpadApp) {
-    crate::app::app_state::workspace::accessors::set_pending_action(app, None);
+    crate::app::app_state::workspace::set_pending_action(app, None);
 }
 
 fn disk_prompt(app: &ScratchpadApp, tab_index: usize, view_id: ViewId) -> Option<DiskPrompt> {

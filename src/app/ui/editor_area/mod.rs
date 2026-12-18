@@ -92,7 +92,7 @@ fn prepare_editor_state(app: &mut ScratchpadApp) -> EditorRenderState {
         .min(app.tab_manager.tabs.as_slice().len() - 1);
     app.tab_manager
         .set_active_tab_index_clamped(active_tab_index);
-    crate::app::app_state::workspace::display_tabs::ensure_active_tab_slot_selected(app);
+    crate::app::app_state::workspace::ensure_active_tab_slot_selected(app);
 
     let pane_tree = app.tab_manager.tabs.as_slice()[active_tab_index]
         .layout

@@ -1,5 +1,5 @@
 use super::state::{TabDragState, TabDropAxis, TabDropZone, TabRectEntry};
-use crate::app::app_state::{ScratchpadApp, workspace::display_tabs};
+use crate::app::app_state::{ScratchpadApp, workspace};
 use crate::app::theme::{border_for_visuals, tab_active_bg_for_visuals, text_primary_for_visuals};
 use crate::app::ui::widget_ids;
 use eframe::egui;
@@ -14,7 +14,7 @@ pub(super) fn paint_dragged_tab_ghost(
     duplicate_name_counts: &HashMap<String, usize>,
 ) {
     let dragged_slots = drag_state.dragged_indices.as_slice();
-    let Some(first_label) = display_tabs::display_tab_name_at_slot_with_counts(
+    let Some(first_label) = workspace::display_tab_name_at_slot_with_counts(
         app,
         drag_state.source_index,
         duplicate_name_counts,

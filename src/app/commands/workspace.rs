@@ -1,9 +1,5 @@
 use super::{AppCommand, WorkspaceCommand};
-use crate::app::app_state::{
-    ScratchpadApp, settings_controller,
-    workspace::{accessors as workspace_accessors, display_tabs},
-    workspace_controller,
-};
+use crate::app::app_state::{ScratchpadApp, settings_controller, workspace, workspace_controller};
 use crate::app::domain::{BufferId, PendingAction, SplitAxis, SplitPath, TileDirection, ViewId};
 use crate::app::services::file_controller::FileController;
 use std::path::PathBuf;
@@ -77,10 +73,10 @@ fn activate_tab(app: &mut ScratchpadApp, index: usize) -> bool {
     settings_controller::activate_workspace_surface(app);
     app.tab_manager.set_active_tab_index_clamped(index);
     app.hydrate_tab_if_needed(index);
-    crate::app::app_state::workspace::display_tabs::ensure_active_tab_slot_selected(app);
+    crate::app::app_state::workspace::ensure_active_tab_slot_selected(app);
     app.tab_manager.pending_scroll_to_active = true;
     crate::app::app_state::search_runtime::refresh_search_view_state(app);
-    workspace_accessors::request_focus_for_active_view(app);
+    workspace::request_focus_for_active_view(app);
     FileController::refresh_active_buffer_disk_state(app);
     app.tab_manager.mark_session_dirty();
     true
@@ -94,7 +90,7 @@ fn activate_view_command(app: &mut ScratchpadApp, view_id: ViewId) -> bool {
         && tab.activate_view(view_id)
     {
         crate::app::app_state::search_runtime::refresh_search_view_state(app);
-        workspace_accessors::request_focus_for_view(app, view_id);
+        workspace::request_focus_for_view(app, view_id);
         FileController::refresh_active_buffer_disk_state(app);
         app.tab_manager.mark_session_dirty();
         return true;
@@ -116,7 +112,7 @@ fn close_view_command(app: &mut ScratchpadApp, view_id: ViewId) -> bool {
         .is_some_and(|buffer| buffer.is_dirty)
         && tab.is_last_view_for_buffer(view_id) == Some(true)
     {
-        crate::app::app_state::workspace::accessors::set_pending_action(
+        crate::app::app_state::workspace::set_pending_action(
             app,
             Some(PendingAction::CloseView {
                 tab_index: index,
@@ -181,7 +177,7 @@ pub(crate) fn perform_close_view_committed(app: &mut ScratchpadApp, view_id: Vie
     crate::app::app_state::frame::begin_layout_transition(app);
     crate::app::app_state::search_runtime::mark_search_dirty(app);
     if app.tab_manager.active_tab_index == index {
-        workspace_accessors::request_focus_for_view(app, next_active_view);
+        workspace::request_focus_for_view(app, next_active_view);
     }
     app.tab_manager.mark_session_dirty();
 }
@@ -221,7 +217,7 @@ fn tab_buffer_paths(app: &ScratchpadApp, index: usize) -> Vec<(BufferId, PathBuf
 
 fn request_close_tab(app: &mut ScratchpadApp, index: usize) -> bool {
     if index < app.tab_manager.tabs.as_slice().len() {
-        crate::app::app_state::workspace::accessors::set_pending_action(
+        crate::app::app_state::workspace::set_pending_action(
             app,
             Some(PendingAction::CloseTab(index)),
         );
@@ -245,7 +241,7 @@ fn reorder_display_tab_command(
     from_index: usize,
     to_index: usize,
 ) -> bool {
-    if display_tabs::reorder_display_tab(app, from_index, to_index) {
+    if workspace::reorder_display_tab(app, from_index, to_index) {
         crate::app::app_state::frame::begin_layout_transition(app);
         crate::app::app_state::search_runtime::mark_search_dirty(app);
         return true;
@@ -318,7 +314,7 @@ fn finish_view_rearrangement(app: &mut ScratchpadApp, active_view: Option<ViewId
     };
     crate::app::app_state::frame::begin_layout_transition(app);
     crate::app::app_state::search_runtime::mark_search_dirty(app);
-    workspace_accessors::request_focus_for_view(app, active_view);
+    workspace::request_focus_for_view(app, active_view);
     app.tab_manager.mark_session_dirty();
     true
 }
@@ -381,7 +377,7 @@ fn removed_buffer_ids(before: Vec<BufferId>, after: &[BufferId]) -> Vec<BufferId
 /// Clears `prompt` and does the close it asked for. A save conflict only
 /// clears; its resolution already ran.
 pub(crate) fn finish_prompt(app: &mut ScratchpadApp, prompt: PendingAction) {
-    workspace_accessors::set_pending_action(app, None);
+    workspace::set_pending_action(app, None);
     match prompt {
         PendingAction::CloseTab(index) => {
             super::handle_command(
@@ -409,7 +405,7 @@ pub(crate) fn finish_save_dialog(
         settings_controller::remember_save_folder(app, path);
     }
     if let Some(prompt) =
-        answered_prompt.filter(|prompt| workspace_accessors::pending_action(app) == Some(*prompt))
+        answered_prompt.filter(|prompt| workspace::pending_action(app) == Some(*prompt))
     {
         finish_prompt(app, prompt);
     }

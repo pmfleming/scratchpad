@@ -3,7 +3,7 @@ use super::support::{LoadedFile, OpenPathDecision};
 use crate::app::CanonicalPathKey;
 use crate::app::app_state::{
     PendingBackgroundAction, PendingOpenTabsAction, ScratchpadApp, StatusDomain, StatusSeverity,
-    workspace::accessors as workspace_accessors,
+    workspace,
 };
 use crate::app::commands::{AppCommand, WorkspaceCommand};
 use crate::app::diagnostics;
@@ -462,12 +462,12 @@ impl FileController {
 
     fn activate_workspace_after_staged_open(app: &mut ScratchpadApp) {
         crate::app::app_state::settings_controller::activate_workspace_surface(app);
-        crate::app::app_state::workspace::display_tabs::select_only_tab_slot(
+        crate::app::app_state::workspace::select_only_tab_slot(
             app,
-            crate::app::app_state::workspace::display_tabs::active_tab_slot_index(app),
+            crate::app::app_state::workspace::active_tab_slot_index(app),
         );
-        crate::app::app_state::workspace::accessors::request_focus_for_active_view(app);
-        crate::app::app_state::workspace::display_tabs::ensure_active_tab_slot_selected(app);
+        crate::app::app_state::workspace::request_focus_for_active_view(app);
+        crate::app::app_state::workspace::ensure_active_tab_slot_selected(app);
         crate::app::app_state::search_runtime::mark_search_dirty(app);
     }
 
@@ -602,12 +602,10 @@ impl FileController {
                     app,
                     WorkspaceTab::new(buffer),
                 );
-                crate::app::app_state::workspace::display_tabs::ensure_active_tab_slot_selected(
-                    app,
-                );
+                crate::app::app_state::workspace::ensure_active_tab_slot_selected(app);
                 Self::queue_deferred_buffer_refreshes(app, deferred_refresh);
                 crate::app::app_state::search_runtime::mark_search_dirty(app);
-                workspace_accessors::request_focus_for_active_view(app);
+                workspace::request_focus_for_active_view(app);
                 summary.record_outcome(OpenPathOutcome::Opened { artifact_warning });
             }
             Err(error) => {

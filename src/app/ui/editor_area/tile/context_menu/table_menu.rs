@@ -6,7 +6,7 @@
 use super::widgets::{EDITOR_CONTEXT_MENU_WIDTH, menu_action_button, set_menu_width, submenu_row};
 use crate::app::app_state::{
     ScratchpadApp,
-    workspace::{accessors as workspace_accessors, editing as workspace_editing},
+    workspace::{self, editing as workspace_editing},
 };
 use crate::app::domain::markdown::{TableCommand, TableCommandSet};
 use eframe::egui;
@@ -67,7 +67,7 @@ fn render_table_menu_contents(
         };
         if menu_action_button(ui, label, Some(icon), commands.contains(command)) {
             workspace_editing::apply_table_command_in_active_view(app, command);
-            workspace_accessors::request_focus_for_active_view(app);
+            workspace::request_focus_for_active_view(app);
             ui.close();
         }
     }

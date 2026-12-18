@@ -2,7 +2,7 @@
 //! history cursor over the user's current editor selection.
 use crate::app::app_state::{
     ScratchpadApp, settings_controller,
-    workspace::{accessors, display_tabs, mutation},
+    workspace::{self, mutation},
 };
 use eframe::egui;
 
@@ -46,14 +46,14 @@ pub(super) fn activate(ctx: &egui::Context, app: &mut ScratchpadApp, buffer: u64
         .map(|tab| tab.layout.active_view_id());
     let switching = app.tab_manager.active_tab_index != index || previous != Some(view);
     if let Some(previous) = previous {
-        accessors::consume_focus_request(app, previous);
+        workspace::consume_focus_request(app, previous);
     }
     settings_controller::activate_workspace_surface(app);
     app.tab_manager.set_active_tab_index_clamped(index);
     app.tab_manager.tabs.as_mut_slice()[index].activate_view(view);
-    display_tabs::ensure_active_tab_slot_selected(app);
+    workspace::ensure_active_tab_slot_selected(app);
     app.tab_manager.pending_scroll_to_active = true;
-    accessors::consume_focus_request(app, view);
+    workspace::consume_focus_request(app, view);
     if switching {
         app.tab_manager.mark_session_dirty();
         crate::app::app_state::search_runtime::mark_search_dirty(app);

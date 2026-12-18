@@ -432,7 +432,7 @@ fn apply_status_actions(app: &mut ScratchpadApp, actions: StatusBarActions) {
 
     if actions.open_zoom_scrubber {
         crate::app::ui::dialogs::zoom_scrubber::open(app);
-        crate::app::app_state::workspace::accessors::request_focus_for_active_view(app);
+        crate::app::app_state::workspace::request_focus_for_active_view(app);
     }
 
     if actions.open_encoding_dialog {

@@ -15,7 +15,7 @@ mod tree_list;
 use crate::app::{
     app_state::{
         ScratchpadApp,
-        workspace::{accessors, mutation},
+        workspace::{self, mutation},
     },
     domain::{BufferState, buffer::TextHistoryEvent},
 };
@@ -59,7 +59,7 @@ fn close(ctx: &egui::Context, app: &mut ScratchpadApp) {
         state.search.clear();
     });
     egui::Popup::close_id(ctx, recent::picker_id());
-    accessors::request_focus_for_active_view(app);
+    workspace::request_focus_for_active_view(app);
 }
 
 fn navigate(ctx: &egui::Context, app: &mut ScratchpadApp, buffer: u64, node: u64) -> bool {
@@ -85,7 +85,7 @@ fn navigate(ctx: &egui::Context, app: &mut ScratchpadApp, buffer: u64, node: u64
 pub(super) fn keys_belong_elsewhere(ctx: &egui::Context, app: &ScratchpadApp) -> bool {
     app.state.dialogs.any_modal_open()
         || egui::Popup::is_any_open(ctx)
-        || accessors::pending_action(app).is_some()
+        || workspace::pending_action(app).is_some()
 }
 
 /// Drops the editor's pending focus request so History or the scrubber keeps focus.
@@ -96,7 +96,7 @@ fn keep_focus_from_editor(app: &mut ScratchpadApp) {
         .and_then(|t| t.layout.active_view())
         .map(|v| v.id)
     {
-        accessors::consume_focus_request(app, view);
+        workspace::consume_focus_request(app, view);
     }
 }
 
@@ -396,7 +396,7 @@ fn resume_editor_input(ctx: &egui::Context, app: &mut ScratchpadApp) -> bool {
             m.surrender_focus(focus_id());
             m.surrender_focus(scrubber::focus_id());
         });
-        accessors::request_focus_for_active_view(app);
+        workspace::request_focus_for_active_view(app);
     }
     resume
 }

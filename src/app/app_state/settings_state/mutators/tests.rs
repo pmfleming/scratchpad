@@ -7,8 +7,8 @@ use crate::app::app_state::test_support::{
 #[test]
 fn command_open_settings_selects_only_settings_slot() {
     let mut app = test_app(["one.txt", "two.txt"]);
-    crate::app::app_state::workspace::display_tabs::select_only_tab_slot(&mut app, 0);
-    crate::app::app_state::workspace::display_tabs::toggle_tab_slot_selection(&mut app, 1);
+    crate::app::app_state::workspace::select_only_tab_slot(&mut app, 0);
+    crate::app::app_state::workspace::toggle_tab_slot_selection(&mut app, 1);
 
     settings_controller::open_settings(&mut app);
 
@@ -17,21 +17,21 @@ fn command_open_settings_selects_only_settings_slot() {
     ));
     assert_eq!(
         selected_slots(&app),
-        vec![crate::app::app_state::workspace::display_tabs::active_tab_slot_index(&app)]
+        vec![crate::app::app_state::workspace::active_tab_slot_index(
+            &app
+        )]
     );
-    assert!(
-        crate::app::app_state::workspace::display_tabs::tab_slot_is_settings(
-            &app,
-            crate::app::app_state::workspace::display_tabs::active_tab_slot_index(&app)
-        )
-    );
+    assert!(crate::app::app_state::workspace::tab_slot_is_settings(
+        &app,
+        crate::app::app_state::workspace::active_tab_slot_index(&app)
+    ));
 }
 
 #[test]
 fn tab_strip_open_settings_can_preserve_existing_selection() {
     let mut app = test_app(["one.txt", "two.txt"]);
-    crate::app::app_state::workspace::display_tabs::select_only_tab_slot(&mut app, 0);
-    crate::app::app_state::workspace::display_tabs::toggle_tab_slot_selection(&mut app, 1);
+    crate::app::app_state::workspace::select_only_tab_slot(&mut app, 0);
+    crate::app::app_state::workspace::toggle_tab_slot_selection(&mut app, 1);
 
     settings_controller::open_settings_preserving_tab_selection(&mut app);
 
@@ -43,7 +43,7 @@ fn tab_strip_open_settings_can_preserve_existing_selection() {
         vec![
             0,
             1,
-            crate::app::app_state::workspace::display_tabs::active_tab_slot_index(&app)
+            crate::app::app_state::workspace::active_tab_slot_index(&app)
         ]
     );
 }
@@ -52,7 +52,7 @@ fn tab_strip_open_settings_can_preserve_existing_selection() {
 fn close_settings_selects_only_active_workspace_slot() {
     let mut app = test_app(["one.txt", "two.txt"]);
     settings_controller::open_settings_preserving_tab_selection(&mut app);
-    crate::app::app_state::workspace::display_tabs::toggle_tab_slot_selection(&mut app, 0);
+    crate::app::app_state::workspace::toggle_tab_slot_selection(&mut app, 0);
 
     settings_controller::close_settings(&mut app);
 
@@ -61,14 +61,14 @@ fn close_settings_selects_only_active_workspace_slot() {
     ));
     assert_eq!(
         selected_slots(&app),
-        vec![crate::app::app_state::workspace::display_tabs::active_tab_slot_index(&app)]
+        vec![crate::app::app_state::workspace::active_tab_slot_index(
+            &app
+        )]
     );
-    assert!(
-        !crate::app::app_state::workspace::display_tabs::tab_slot_is_settings(
-            &app,
-            crate::app::app_state::workspace::display_tabs::active_tab_slot_index(&app)
-        )
-    );
+    assert!(!crate::app::app_state::workspace::tab_slot_is_settings(
+        &app,
+        crate::app::app_state::workspace::active_tab_slot_index(&app)
+    ));
 }
 
 #[test]
@@ -99,13 +99,9 @@ fn startup_restores_the_active_surface_from_the_session() {
             crate::app::app_state::settings_state::showing_settings(&restored),
             show_settings
         );
-        let active_slot =
-            crate::app::app_state::workspace::display_tabs::active_tab_slot_index(&restored);
+        let active_slot = crate::app::app_state::workspace::active_tab_slot_index(&restored);
         assert_eq!(
-            crate::app::app_state::workspace::display_tabs::tab_slot_is_settings(
-                &restored,
-                active_slot
-            ),
+            crate::app::app_state::workspace::tab_slot_is_settings(&restored, active_slot),
             show_settings
         );
         assert_eq!(selected_slots(&restored), vec![active_slot]);
@@ -135,12 +131,10 @@ fn reset_settings_to_defaults_restores_startup_default_state() {
         app.tab_manager.tabs.as_slice()[0].buffers.buffer.name,
         "Untitled"
     );
-    assert!(
-        crate::app::app_state::workspace::display_tabs::tab_slot_is_settings(
-            &app,
-            crate::app::app_state::workspace::display_tabs::active_tab_slot_index(&app)
-        )
-    );
+    assert!(crate::app::app_state::workspace::tab_slot_is_settings(
+        &app,
+        crate::app::app_state::workspace::active_tab_slot_index(&app)
+    ));
 }
 
 fn test_app<const N: usize>(names: [&str; N]) -> ScratchpadApp {
@@ -330,7 +324,7 @@ mod appearance {
 
 #[test]
 fn opening_settings_places_its_tab_like_a_new_tab() {
-    use crate::app::app_state::workspace::display_tabs;
+    use crate::app::app_state::workspace;
     use crate::app::services::settings_store::NewTabPlacement;
 
     for (placement, expected_slot) in [
@@ -343,21 +337,21 @@ fn opening_settings_places_its_tab_like_a_new_tab() {
         settings_controller::set_new_tab_placement(&mut app, placement);
         settings_controller::close_settings(&mut app);
         app.tab_manager.active_tab_index = 1;
-        display_tabs::select_only_tab_slot(&mut app, 1);
+        workspace::select_only_tab_slot(&mut app, 1);
 
         settings_controller::open_settings(&mut app);
 
         assert!(
-            display_tabs::tab_slot_is_settings(&app, expected_slot),
+            workspace::tab_slot_is_settings(&app, expected_slot),
             "{placement:?}"
         );
-        assert_eq!(display_tabs::active_tab_slot_index(&app), expected_slot);
+        assert_eq!(workspace::active_tab_slot_index(&app), expected_slot);
     }
 }
 
 #[test]
 fn reopening_an_open_settings_tab_keeps_its_place() {
-    use crate::app::app_state::workspace::display_tabs;
+    use crate::app::app_state::workspace;
     use crate::app::services::settings_store::NewTabPlacement;
 
     let mut app = test_app(["one.txt", "two.txt", "three.txt"]);
@@ -367,7 +361,7 @@ fn reopening_an_open_settings_tab_keeps_its_place() {
 
     settings_controller::open_settings(&mut app);
 
-    assert!(display_tabs::tab_slot_is_settings(&app, 2));
+    assert!(workspace::tab_slot_is_settings(&app, 2));
 }
 
 mod heading_colour {
