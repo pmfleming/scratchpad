@@ -1,9 +1,8 @@
-use crate::app::app_state::SearchScope;
+use crate::app::app_state::{ScratchpadApp, SearchScope};
 use crate::app::domain::{SplitAxis, SplitPath, TileDirection, ViewId};
 use crate::app::services::search::SearchMode;
 
 mod dialogs;
-mod dispatch;
 mod edit;
 mod file;
 mod search;
@@ -11,7 +10,6 @@ mod settings;
 mod tab_transfer;
 pub(crate) mod workspace;
 
-pub(crate) use dispatch::handle_command;
 #[cfg(test)]
 pub(crate) use workspace::perform_close_view;
 pub(crate) use workspace::{activate_pending_view_command, finish_prompt, finish_save_dialog};
@@ -149,4 +147,15 @@ pub enum SettingsCommand {
 pub enum EditCommand {
     UndoActiveBufferTextOperation,
     RedoActiveBufferTextOperation,
+}
+
+pub(crate) fn handle_command(app: &mut ScratchpadApp, command: AppCommand) -> bool {
+    match command {
+        AppCommand::Workspace(command) => workspace::handle_workspace_command(app, command),
+        AppCommand::Search(command) => search::handle_search_command(app, command),
+        AppCommand::File(command) => file::handle_file_command(app, command),
+        AppCommand::Dialog(command) => dialogs::handle_dialog_command(app, command),
+        AppCommand::Settings(command) => settings::handle_settings_command(app, command),
+        AppCommand::Edit(command) => edit::handle_edit_command(app, command),
+    }
 }
