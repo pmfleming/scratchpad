@@ -1,5 +1,5 @@
 use super::{SEARCH_PREVIEW_CACHE_LIMIT, ScratchpadApp, SearchMatch, SearchPreviewCacheKey};
-use crate::app::app_state::test_support::test_app;
+use crate::app::app_state::test_support::{buffer_mut as active_mut, test_app};
 use crate::app::commands::{AppCommand, SearchCommand, WorkspaceCommand};
 use crate::app::domain::{BufferState, WorkspaceTab};
 use crate::app::services::search::find_matches;
@@ -60,67 +60,46 @@ fn lazy_preview_cache_evicts_least_recently_used_entry() {
     );
 
     let generation = app.state.search_state.runtime.applied_generation;
-    assert!(
-        app.state
-            .search_state
-            .preview
-            .entries
-            .contains_key(&SearchPreviewCacheKey {
-                generation,
-                match_index: 0,
-            })
-    );
-    assert!(
-        !app.state
-            .search_state
-            .preview
-            .entries
-            .contains_key(&SearchPreviewCacheKey {
-                generation,
-                match_index: 1,
-            })
-    );
+    let cached = |match_index| {
+        let key = SearchPreviewCacheKey {
+            generation,
+            match_index,
+        };
+        app.state.search_state.preview.entries.contains_key(&key)
+    };
+    assert!(cached(0), "the entry used again stays");
+    assert!(!cached(1), "the least recently used entry goes");
     assert_eq!(
         app.state.search_state.preview.entries.len(),
         SEARCH_PREVIEW_CACHE_LIMIT
     );
 }
 
+/// Replacing the current match moves to the next one, past a replacement
+/// that itself matches and after an empty one; replacing again (first row)
+/// replaces that one.
 #[test]
-fn replace_current_advances_past_self_matching_replacement() {
-    let mut app = app_with_search_text("foo foo");
-    seed_search_matches(&mut app, "foo");
-    set_replacement(&mut app, "foobar");
-    app.state.search_state.panel.replace_open = true;
-    app.state.search_state.results.active_match_index = Some(0);
-
-    assert!(search(&mut app, SearchCommand::ReplaceCurrentMatch));
-    wait_for_search_results(&mut app);
-
-    assert_eq!(active_buffer_text(&app), "foobar foo");
-    let active_match = active_search_match(&app).expect("active match after first replace");
-    assert_eq!(active_match.range, 7..10);
-
-    assert!(search(&mut app, SearchCommand::ReplaceCurrentMatch));
-    wait_for_search_results(&mut app);
-
-    assert_eq!(active_buffer_text(&app), "foobar foobar");
-}
-
-#[test]
-fn replace_current_advances_after_empty_replacement() {
-    let mut app = app_with_search_text("foo foo");
-    seed_search_matches(&mut app, "foo");
-    set_replacement(&mut app, "");
-    app.state.search_state.panel.replace_open = true;
-    app.state.search_state.results.active_match_index = Some(0);
-
-    assert!(search(&mut app, SearchCommand::ReplaceCurrentMatch));
-    wait_for_search_results(&mut app);
-
-    assert_eq!(active_buffer_text(&app), " foo");
-    let active_match = active_search_match(&app).expect("active match after delete");
-    assert_eq!(active_match.range, 1..4);
+fn replace_current_advances_to_the_next_match() {
+    for (replacement, once, next, twice) in [
+        ("foobar", "foobar foo", 7..10, Some("foobar foobar")),
+        ("", " foo", 1..4, None),
+    ] {
+        let mut app = app_with_search_text("foo foo");
+        seed_search_matches(&mut app, "foo");
+        set_replacement(&mut app, replacement);
+        app.state.search_state.panel.replace_open = true;
+        app.state.search_state.results.active_match_index = Some(0);
+        assert!(search(&mut app, SearchCommand::ReplaceCurrentMatch));
+        wait_for_search_results(&mut app);
+        assert_eq!(active_buffer_text(&app), once, "{replacement:?}");
+        let active = active_search_match(&app).map(|m| m.range.clone());
+        assert_eq!(active, Some(next), "{replacement:?}");
+        if let Some(twice) = twice {
+            assert!(search(&mut app, SearchCommand::ReplaceCurrentMatch));
+            wait_for_search_results(&mut app);
+            assert_eq!(active_buffer_text(&app), twice, "{replacement:?}");
+        }
+    }
 }
 
 #[test]
@@ -205,23 +184,6 @@ fn active_buffer_search_counts_matches() {
 }
 
 #[test]
-fn all_open_tabs_search_counts_matches_across_tabs() {
-    let mut app = app_with_second_tab("needle one", "needle two needle");
-
-    assert!(search(&mut app, SearchCommand::Open));
-    assert!(search(
-        &mut app,
-        SearchCommand::SetSearchScope {
-            scope: super::SearchScope::AllOpenTabs
-        }
-    ));
-    set_query(&mut app, "needle");
-    wait_for_search_results(&mut app);
-
-    assert_eq!(app.search_match_count(), 3);
-}
-
-#[test]
 fn replace_all_changes_every_buffer_in_scope() {
     let mut app = app_with_second_tab("foo one", "foo two foo");
 
@@ -235,19 +197,13 @@ fn replace_all_changes_every_buffer_in_scope() {
     set_query(&mut app, "foo");
     set_replacement(&mut app, "bar");
     wait_for_search_results(&mut app);
+    assert_eq!(app.search_match_count(), 3, "matches across both tabs");
 
     assert!(!search(&mut app, SearchCommand::ReplaceAllMatches));
     assert!(search(&mut app, SearchCommand::ReplaceAllMatches));
     wait_for_search_results(&mut app);
 
-    assert_eq!(
-        app.tab_manager.tabs.as_slice()[0].buffers.buffer.text(),
-        "bar one"
-    );
-    assert_eq!(
-        app.tab_manager.tabs.as_slice()[1].buffers.buffer.text(),
-        "bar two bar"
-    );
+    assert_eq!(tab_texts(&app), ["bar one", "bar two bar"]);
 }
 
 #[test]
@@ -428,6 +384,12 @@ fn active_buffer_text(app: &ScratchpadApp) -> String {
     active_buffer(app).text()
 }
 
+/// Each tab's active buffer text.
+fn tab_texts(app: &ScratchpadApp) -> Vec<String> {
+    let tabs = app.tab_manager.tabs.as_slice().iter();
+    tabs.map(|tab| tab.active_buffer().text()).collect()
+}
+
 fn active_buffer_revision(app: &ScratchpadApp) -> u64 {
     active_buffer(app).document_revision()
 }
@@ -501,56 +463,29 @@ fn replacement_previews_share_storage_and_invalidate_on_edits_and_options() {
     super::visual::set_active_search_index(&mut app, Some(0));
     let initial = active_view_replacement_preview(&app).unwrap().clone();
     for view in app.tab_manager.active_tab().unwrap().layout.views() {
-        assert_eq!(
-            view.search_replacement_preview
-                .as_ref()
-                .unwrap()
-                .entries()
-                .as_ptr(),
-            initial.entries().as_ptr()
-        );
+        let preview = view.search_replacement_preview.as_ref().unwrap();
+        assert_eq!(preview.entries().as_ptr(), initial.entries().as_ptr());
     }
-    let ranges = app
-        .tab_manager
-        .active_tab()
-        .unwrap()
-        .layout
-        .active_view()
-        .unwrap()
-        .search_highlights
-        .ranges
-        .as_ptr();
-    super::visual::set_active_search_index(&mut app, Some(1));
-    assert_eq!(
-        active_view_replacement_preview(&app)
-            .unwrap()
-            .entries()
-            .as_ptr(),
-        initial.entries().as_ptr()
-    );
-    assert_eq!(
-        app.tab_manager
-            .active_tab()
-            .unwrap()
-            .layout
+    let highlights = |app: &ScratchpadApp| {
+        let tab = app.tab_manager.active_tab().unwrap();
+        tab.layout
             .active_view()
             .unwrap()
             .search_highlights
             .ranges
-            .as_ptr(),
-        ranges
-    );
+            .as_ptr()
+    };
+    let ranges = highlights(&app);
+    super::visual::set_active_search_index(&mut app, Some(1));
+    let preview = active_view_replacement_preview(&app).unwrap();
+    assert_eq!(preview.entries().as_ptr(), initial.entries().as_ptr());
+    assert_eq!(highlights(&app), ranges);
     app.state.search_state.query.replacement = "baz".into();
     super::visual::refresh_search_visual_state(&mut app);
     let replacement = active_view_replacement_preview(&app).unwrap().clone();
     assert_eq!(replacement.entries()[0].replacement, "baz");
     assert_ne!(replacement.entries().as_ptr(), initial.entries().as_ptr());
-    app.tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut()
-        .document_mut()
-        .insert_direct(0, " ");
+    active_mut(&mut app).document_mut().insert_direct(0, " ");
     seed_search_matches(&mut app, "foo");
     super::visual::refresh_search_visual_state(&mut app);
     let edited = active_view_replacement_preview(&app).unwrap();
@@ -622,13 +557,8 @@ fn review_holds_exact_plan_exclusions_and_grouped_undo() {
         crate::app::services::settings_store::ReviewThreshold::Count(0);
     app.state.search_state.replace.excluded.insert(1);
     assert!(!app.replace_all_search_matches());
-    let review = app
-        .state
-        .search_state
-        .replace
-        .pending_replace_all_confirmation
-        .as_ref()
-        .unwrap();
+    let replace = &app.state.search_state.replace;
+    let review = replace.pending_replace_all_confirmation.as_ref().unwrap();
     assert_eq!(review.total_match_count, 2);
     assert_eq!(review.plan.targets[0].replacements.len(), 2);
     assert!(app.replace_all_search_matches());
@@ -685,16 +615,9 @@ fn result_limit_keeps_bounded_previews_and_reviews_every_replacement() {
     poll_until(&mut app, 30000, super::replace::limited::poll, |app| {
         app.state.search_state.replace.planning.is_none()
     });
-    assert_eq!(
-        app.state
-            .search_state
-            .replace
-            .pending_replace_all_confirmation
-            .as_ref()
-            .unwrap()
-            .total_match_count,
-        50_002
-    );
+    let replace = &app.state.search_state.replace;
+    let review = replace.pending_replace_all_confirmation.as_ref().unwrap();
+    assert_eq!(review.total_match_count, 50_002);
     assert!(active_buffer_text(&app).starts_with("foo"));
     assert!(app.replace_all_search_matches());
     poll_until(&mut app, 30000, super::replace::transaction::poll, |app| {
@@ -718,14 +641,7 @@ fn multi_file_replace_is_atomic_and_undo_refuses_to_discard_later_work() {
     assert!(super::replace::transaction::undo(
         &mut app, operation, files
     ));
-    assert_eq!(
-        app.tab_manager.tabs.as_slice()[0].active_buffer().text(),
-        "foo first"
-    );
-    assert_eq!(
-        app.tab_manager.tabs.as_slice()[1].active_buffer().text(),
-        "foo second"
-    );
+    assert_eq!(tab_texts(&app), ["foo first", "foo second"]);
     wait_for_search_results(&mut app);
     assert!(!app.replace_all_search_matches());
     assert!(app.replace_all_search_matches());
@@ -741,14 +657,7 @@ fn multi_file_replace_is_atomic_and_undo_refuses_to_discard_later_work() {
     assert!(!super::replace::transaction::undo(
         &mut app, operation, files
     ));
-    assert_eq!(
-        app.tab_manager.tabs.as_slice()[0].active_buffer().text(),
-        "bar first"
-    );
-    assert_eq!(
-        app.tab_manager.tabs.as_slice()[1].active_buffer().text(),
-        "new second"
-    );
+    assert_eq!(tab_texts(&app), ["bar first", "new second"]);
 }
 
 #[test]
@@ -773,10 +682,6 @@ fn stale_replacement_preview_rejects_old_identity_and_out_of_scope_ranges() {
         )
         .is_err()
     );
-    app.tab_manager
-        .active_tab_mut()
-        .unwrap()
-        .active_buffer_mut()
-        .replace_text("different".into());
+    active_mut(&mut app).replace_text("different".into());
     assert!(super::replace::replacement_for_match(&app, &matched).is_err());
 }
