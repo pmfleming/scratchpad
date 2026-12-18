@@ -868,32 +868,39 @@ mod tests {
     }
 
     #[test]
-    fn replacement_preview_rect_covers_original_match_when_label_is_shorter() {
-        let rect = replacement_preview_rect(
-            egui::pos2(10.0, 20.0),
-            egui::Rect::from_min_size(egui::pos2(5.0, 7.0), egui::vec2(1.0, 16.0)),
-            egui::Rect::from_min_size(egui::pos2(40.0, 7.0), egui::vec2(1.0, 16.0)),
-            16.0,
-            8.0,
-            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 200.0)),
-        );
+    fn replacement_preview_rect_covers_the_match_and_fits_the_label() {
+        let caret_at = |x| egui::Rect::from_min_size(egui::pos2(x, 7.0), egui::vec2(1.0, 16.0));
+        let clip = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 200.0));
+        // (case, galley position, match end x, label width, expected min, expected max)
+        for (case, galley_pos, end_x, label_width, min, max) in [
+            (
+                "a shorter label still covers the original match",
+                egui::pos2(10.0, 20.0),
+                40.0,
+                8.0,
+                egui::pos2(15.0, 27.0),
+                egui::pos2(50.0, 43.0),
+            ),
+            (
+                "a longer label widens the rect",
+                egui::pos2(0.0, 0.0),
+                15.0,
+                40.0,
+                egui::pos2(5.0, 7.0),
+                egui::pos2(53.0, 23.0),
+            ),
+        ] {
+            let rect = replacement_preview_rect(
+                galley_pos,
+                caret_at(5.0),
+                caret_at(end_x),
+                16.0,
+                label_width,
+                clip,
+            );
 
-        assert_eq!(rect.min, egui::pos2(15.0, 27.0));
-        assert_eq!(rect.max, egui::pos2(50.0, 43.0));
-    }
-
-    #[test]
-    fn replacement_preview_rect_expands_for_longer_label() {
-        let rect = replacement_preview_rect(
-            egui::pos2(0.0, 0.0),
-            egui::Rect::from_min_size(egui::pos2(5.0, 7.0), egui::vec2(1.0, 16.0)),
-            egui::Rect::from_min_size(egui::pos2(15.0, 7.0), egui::vec2(1.0, 16.0)),
-            16.0,
-            40.0,
-            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 200.0)),
-        );
-
-        assert_eq!(rect.min, egui::pos2(5.0, 7.0));
-        assert_eq!(rect.max, egui::pos2(53.0, 23.0));
+            assert_eq!(rect.min, min, "{case}");
+            assert_eq!(rect.max, max, "{case}");
+        }
     }
 }
