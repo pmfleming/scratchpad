@@ -2,22 +2,16 @@
 //! keystroke in a cell stays bounded, and its memory charge stays exact.
 //! The tables charge more than the global table budget that other Markdown
 //! tests lay out within, so these tests hold the metrics lock exclusively.
-use super::support::scan;
+use super::support::started;
+use crate::app::app_state::test_support::Lcg;
 use crate::app::capacity_metrics::metrics_test_guard;
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::table_locator::take_table_visits;
-use crate::app::domain::markdown::{DocumentFences, FenceIndexStatus, SliceLines};
+use crate::app::domain::markdown::{DocumentFences, SliceLines};
 use std::ops::Range;
 
 const TABLE: &str = "| key | value |\n|---|---|\n| a | 1 |\n\n";
 const TABLES: usize = 2_000;
-
-fn started(document: &mut TextDocument) -> DocumentFences {
-    let mut fences = DocumentFences::start(document);
-    scan(fences.index_mut(), document, 1 << 20);
-    assert_eq!(fences.index().status(), FenceIndexStatus::Complete);
-    fences
-}
 
 /// Looks up document lines `lines` as a slice.
 fn lookup(fences: &mut DocumentFences, document: &TextDocument, lines: Range<usize>) -> usize {
@@ -54,19 +48,6 @@ fn typing_in_one_cell_visits_only_the_tables_it_meets() {
         assert!(fences.table_at_line(document.piece_tree(), 2).is_some());
         let visits = take_table_visits();
         assert!(visits <= 64, "one keystroke visited {visits} cached tables");
-    }
-}
-
-/// A small generator, so the sequence is the same on every run.
-struct Lcg(u64);
-
-impl Lcg {
-    fn below(&mut self, bound: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        ((self.0 >> 33) as usize) % bound.max(1)
     }
 }
 

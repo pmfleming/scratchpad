@@ -2,8 +2,9 @@
 //! in-cell selections keep every row's cell count equal, the delimiter row
 //! valid and the table a grid, on owned and store-bound buffers.
 use super::commands::{command, grid_shape, table_lines};
-use super::random::{Lcg, TEXT, caret_in_table, random_event};
+use super::random::{TEXT, caret_in_table, random_event};
 use super::support::{Ed, line_start, metrics_guard};
+use crate::app::app_state::test_support::Lcg;
 use crate::app::domain::markdown::{GridRow, TableCommand};
 use eframe::egui;
 

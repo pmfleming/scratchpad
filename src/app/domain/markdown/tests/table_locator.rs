@@ -1,9 +1,10 @@
 //! The table locator: the strict grid rules, fence states, reads beyond the
 //! slice, caching (negative results included) and incremental updates.
-use super::support::{metrics_guard, scan, store_document};
+use super::support::{metrics_guard, scan, started, store_document};
+use crate::app::app_state::test_support::Lcg;
 use crate::app::capacity_metrics::capacity_metrics_snapshot;
 use crate::app::domain::markdown::{
-    DocumentFences, FenceIndexStatus, GridTable, MAX_TABLE_BYTES, MAX_TABLE_ROWS, SliceLines,
+    DocumentFences, GridTable, MAX_TABLE_BYTES, MAX_TABLE_ROWS, SliceLines,
 };
 use crate::app::domain::{CursorRange, TextDocument};
 use std::fmt::Write as _;
@@ -11,13 +12,6 @@ use std::ops::Range;
 use std::sync::Arc;
 
 const TABLE: &str = "| Name | Value |\n|------|------:|\n| alpha | 1 |\n| beta \\| gamma | 22 |\n";
-
-fn started(document: &mut TextDocument) -> DocumentFences {
-    let mut fences = DocumentFences::start(document);
-    scan(fences.index_mut(), document, 1 << 20);
-    assert_eq!(fences.index().status(), FenceIndexStatus::Complete);
-    fences
-}
 
 fn line_count(document: &TextDocument) -> usize {
     document.piece_tree().metrics().newlines + 1
@@ -297,19 +291,6 @@ fn tables_of(document: &mut TextDocument) -> Vec<Arc<GridTable>> {
     let mut fences = started(document);
     let lines = 0..line_count(document);
     lookup(&mut fences, document, lines)
-}
-
-/// A small generator, so the edit sequence is the same on every run.
-struct Lcg(u64);
-
-impl Lcg {
-    fn below(&mut self, bound: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        ((self.0 >> 33) as usize) % bound.max(1)
-    }
 }
 
 const PIECES: &[&str] = &[

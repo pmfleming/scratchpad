@@ -3,7 +3,8 @@
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::fence_machine::FenceMachine;
 use crate::app::domain::markdown::{
-    FenceIndex, FenceScanBatch, FenceScanStatus, FenceState, line_class,
+    DocumentFences, FenceIndex, FenceIndexStatus, FenceScanBatch, FenceScanStatus, FenceState,
+    line_class,
 };
 use crate::app::services::chunk_store::ImportContext;
 use crate::app::services::session_store::SessionStore;
@@ -44,6 +45,14 @@ pub(super) fn scan(
             return batches;
         }
     }
+}
+
+/// Fences for `document`, with the whole document scanned in one step.
+pub(super) fn started(document: &mut TextDocument) -> DocumentFences {
+    let mut fences = DocumentFences::start(document);
+    scan(fences.index_mut(), document, 1 << 20);
+    assert_eq!(fences.index().status(), FenceIndexStatus::Complete);
+    fences
 }
 
 pub(super) fn scanned(text: &str) -> (FenceIndex, TextDocument) {

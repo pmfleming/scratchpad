@@ -2,6 +2,7 @@
 //! inside a grid never change a row's cell count or the delimiter row, and
 //! the table stays a grid, on owned and store-bound buffers.
 use super::support::{Ed, cells, key_event, metrics_guard};
+use crate::app::app_state::test_support::Lcg;
 use crate::app::domain::markdown::GridRow;
 use eframe::egui::{self, Key, Modifiers};
 
@@ -11,19 +12,6 @@ const FIRST: usize = 2;
 const COLUMNS: usize = 3;
 const DELIMITER: &str = "|:---|---:|---|";
 const STEPS: usize = 160;
-
-/// A small generator, so every run makes the same sequence.
-pub(super) struct Lcg(pub(super) u64);
-
-impl Lcg {
-    pub(super) fn below(&mut self, bound: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        ((self.0 >> 33) as usize) % bound.max(1)
-    }
-}
 
 const TEXTS: &[&str] = &["a", "|", "\\", "é", " ", "x|y", "\\|", "東"];
 const PASTES: &[&str] = &["p|q\nr", "\\", "a\r\nb|", "|\\|"];
