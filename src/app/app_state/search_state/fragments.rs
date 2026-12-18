@@ -4,6 +4,7 @@ use crate::app::domain::buffer::{DocumentChunk, DocumentChunks};
 use crate::app::services::search::{self, SearchMode, SearchProgram};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::thread;
 
 // Keep fragment windows near the piece-tree leaf target so edited buffers are
@@ -199,6 +200,22 @@ impl<P: Fn(&DocumentChunk) -> Option<Vec<Range<usize>>> + Sync> ChunkBatchContex
             self.process,
         )
     }
+
+    /// One worker: processes each batch it receives and sends back the
+    /// result, until a batch fails or the cohort hangs up.
+    fn serve_batches(
+        &self,
+        receive: &mpsc::Receiver<Vec<DocumentChunk>>,
+        results: &mpsc::SyncSender<Option<Vec<Vec<Range<usize>>>>>,
+    ) {
+        while let Ok(chunks) = receive.recv() {
+            let result = self.process_batch(&chunks);
+            let failed = result.is_none();
+            if results.send(result).is_err() || failed {
+                break;
+            }
+        }
+    }
 }
 
 fn process_chunks_concurrent(
@@ -251,38 +268,16 @@ fn process_chunks_with_workers<P: Fn(&DocumentChunk) -> Option<Vec<Range<usize>>
         let mut channels = Vec::with_capacity(workers);
         let mut handles = Vec::with_capacity(workers);
         for _ in 0..workers {
-            let (send, receive) = std::sync::mpsc::sync_channel::<Vec<DocumentChunk>>(0);
-            let (results, completed) = std::sync::mpsc::sync_channel(1);
-            handles.push(scope.spawn(move || {
-                while let Ok(chunks) = receive.recv() {
-                    let result = context.process_batch(&chunks);
-                    let failed = result.is_none();
-                    if results.send(result).is_err() || failed {
-                        break;
-                    }
-                }
-            }));
+            let (send, receive) = mpsc::sync_channel::<Vec<DocumentChunk>>(0);
+            let (results, completed) = mpsc::sync_channel(1);
+            handles.push(scope.spawn(move || context.serve_batches(&receive, &results)));
             channels.push((send, completed));
         }
         let result = collect_chunk_batches(
             input,
             chunks,
             || context.current(),
-            |chunks, matches| {
-                let batches = chunks.chunks(chunks.len().div_ceil(workers));
-                let used = batches.len();
-                for ((send, _), batch) in channels.iter().zip(batches) {
-                    send.send(batch.to_vec()).ok()?;
-                }
-                // Receive in input order, regardless of completion order.
-                append_match_batches(
-                    matches,
-                    context.max_matches,
-                    channels[..used]
-                        .iter()
-                        .map(|(_, completed)| completed.recv().ok().flatten()),
-                )
-            },
+            |chunks, matches| dispatch_batch(&channels, chunks, matches, context.max_matches),
         );
         // Release both sides before joining, including cancellation, read failure
         // and panic paths; no worker can remain blocked sending a result.
@@ -293,6 +288,34 @@ fn process_chunks_with_workers<P: Fn(&DocumentChunk) -> Option<Vec<Range<usize>>
         }
         result.filter(|_| joined)
     })
+}
+
+/// A worker's channels: batches in, their matches out.
+type WorkerChannels = (
+    mpsc::SyncSender<Vec<DocumentChunk>>,
+    mpsc::Receiver<Option<Vec<Vec<Range<usize>>>>>,
+);
+
+/// Splits `chunks` over the workers, then appends their matches in input
+/// order, regardless of completion order.
+fn dispatch_batch(
+    channels: &[WorkerChannels],
+    chunks: &[DocumentChunk],
+    matches: &mut Vec<Range<usize>>,
+    max_matches: usize,
+) -> Option<bool> {
+    let batches = chunks.chunks(chunks.len().div_ceil(channels.len()));
+    let used = batches.len();
+    for ((send, _), batch) in channels.iter().zip(batches) {
+        send.send(batch.to_vec()).ok()?;
+    }
+    append_match_batches(
+        matches,
+        max_matches,
+        channels[..used]
+            .iter()
+            .map(|(_, completed)| completed.recv().ok().flatten()),
+    )
 }
 
 fn collect_chunk_batches(
