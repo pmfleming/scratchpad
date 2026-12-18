@@ -75,14 +75,8 @@ pub(super) fn header(
 
 pub(super) fn end_button(ui: &mut egui::Ui, state: &mut State, end: End) -> egui::Rect {
     let (icon, label) = match end {
-        End::Newest => (
-            egui_phosphor::regular::CARET_DOUBLE_UP,
-            "Go to latest event",
-        ),
-        End::Oldest => (
-            egui_phosphor::regular::CARET_DOUBLE_DOWN,
-            "Go to oldest event",
-        ),
+        End::Newest => (egui_phosphor::CARET_DOUBLE_UP, "Go to latest event"),
+        End::Oldest => (egui_phosphor::CARET_DOUBLE_DOWN, "Go to oldest event"),
     };
     let rect = widget_ids::allocate_exact_rect(ui, egui::vec2(RAIL_X * 2.0, 26.0));
     let enabled = !state.rows.is_empty();

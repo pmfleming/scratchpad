@@ -125,7 +125,7 @@ fn render_minimize_button(ui: &mut egui::Ui, ctx: &egui::Context) {
     if phosphor_button(
         ui,
         "caption_minimize",
-        egui_phosphor::regular::MINUS,
+        egui_phosphor::MINUS,
         CAPTION_BUTTON_SIZE,
         Color32::TRANSPARENT,
         action_hover_bg(ui),
@@ -140,9 +140,9 @@ fn render_minimize_button(ui: &mut egui::Ui, ctx: &egui::Context) {
 fn render_maximize_restore_button(ui: &mut egui::Ui, ctx: &egui::Context) {
     let maximized = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
     let (icon, tooltip, next_maximized) = if maximized {
-        (egui_phosphor::regular::COPY, "Restore", false)
+        (egui_phosphor::COPY, "Restore", false)
     } else {
-        (egui_phosphor::regular::SQUARE, "Maximize", true)
+        (egui_phosphor::SQUARE, "Maximize", true)
     };
 
     if phosphor_button(

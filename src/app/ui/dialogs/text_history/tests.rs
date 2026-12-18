@@ -750,7 +750,7 @@ fn old_edit_dates_and_operation_icons_preserve_meaning_without_wrapper_quotes() 
     h.ctx
         .run_ui(egui::RawInput::default(), |ui| {
             let change = presentation::change(ui, buffer, buffer.document().history_now());
-            assert_eq!(change.icon, egui_phosphor::regular::CLIPBOARD_TEXT);
+            assert_eq!(change.icon, egui_phosphor::CLIPBOARD_TEXT);
             assert_eq!(change.display_title(), "quoted \"text\"");
         })
         .drop_without_applying_deltas();

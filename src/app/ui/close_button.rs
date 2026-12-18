@@ -82,7 +82,7 @@ impl<'a> CloseButton<'a> {
         ui.painter().text(
             response.rect.center(),
             egui::Align2::CENTER_CENTER,
-            egui_phosphor::regular::X,
+            egui_phosphor::X,
             egui_phosphor::font_id(icon_size),
             color,
         );

@@ -288,7 +288,7 @@ fn closing_or_persisting_preserves_loaded_pages_and_the_reading_anchor() {
 fn edit_presentation_matches_live_closed_and_reopened_history() {
     use crate::app::domain::buffer::PieceSource;
     use crate::app::services::session_store::{CapturedClosedTab, SessionPersistRequest};
-    use egui_phosphor::regular as icons;
+    use egui_phosphor as icons;
 
     let root = tempfile::tempdir().unwrap();
     let mut app = app(root.path());
@@ -391,7 +391,7 @@ fn assert_edit_presentation(
     icon: &str,
 ) {
     use crate::app::domain::buffer::PieceSource;
-    use egui_phosphor::regular as icons;
+    use egui_phosphor as icons;
     let TimelineKind::Edit(source) = row.kind else {
         panic!("expected an edit");
     };

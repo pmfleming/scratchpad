@@ -133,7 +133,7 @@ struct HeaderButton {
 }
 
 const PROMOTE_BUTTON: HeaderButton = HeaderButton {
-    icon: egui_phosphor::regular::ARROW_LINE_UP,
+    icon: egui_phosphor::ARROW_LINE_UP,
     action: ShortcutAction::PromoteTileToTab,
     label: "Promote Tile",
 };
@@ -192,7 +192,7 @@ fn show_split_control(
         ShortcutAction::SplitTile,
         "Split Tile (drag in a direction to choose placement)",
     );
-    TileControl::new(egui_phosphor::regular::ARROWS_SPLIT)
+    TileControl::new(egui_phosphor::ARROWS_SPLIT)
         .visibility(controls_visible)
         .font_size(font_size)
         .tooltip(&tooltip)

@@ -3,7 +3,7 @@ use crate::app::services::settings_store::{TabListPosition, TabOrderDirection, T
 use crate::app::shortcut_keymap::ShortcutAction;
 use crate::app::shortcut_tooltips;
 use eframe::egui;
-use egui_phosphor::regular::{PUSH_PIN, TABS};
+use egui_phosphor::{PUSH_PIN, TABS};
 
 use super::menu_ui::{
     CARET_WIDTH, ICON_CHOICE_BUTTON_SIZE, ORDER_SUBMENU_WIDTH, ROW_HEIGHT, SUBMENU_WIDTH, WIDTH,

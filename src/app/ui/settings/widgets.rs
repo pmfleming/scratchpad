@@ -110,9 +110,9 @@ fn category_heading(
         rect.left_center(),
         egui::Align2::LEFT_CENTER,
         if open {
-            egui_phosphor::regular::CARET_DOWN
+            egui_phosphor::CARET_DOWN
         } else {
-            egui_phosphor::regular::CARET_RIGHT
+            egui_phosphor::CARET_RIGHT
         },
         egui_phosphor::font_id(16.0),
         SettingsUi::accent(ui),

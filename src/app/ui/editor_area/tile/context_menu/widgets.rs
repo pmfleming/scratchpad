@@ -3,7 +3,7 @@ use crate::app::chrome::{MenuRow, menu_row_button, with_flat_row_visuals};
 use crate::app::theme::text_primary;
 use crate::app::ui::{panel_style, widget_ids};
 use eframe::egui;
-use egui_phosphor::regular::CARET_RIGHT;
+use egui_phosphor::CARET_RIGHT;
 
 pub(super) const EDITOR_CONTEXT_MENU_WIDTH: f32 = 204.0;
 pub(super) const EDITOR_UNICODE_INSERT_SUBMENU_WIDTH: f32 = 380.0;

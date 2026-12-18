@@ -3,7 +3,7 @@ use super::menu_ui::{WIDTH as TAB_CONTEXT_MENU_WIDTH, menu_button, menu_value_bu
 use crate::app::app_state::{ScratchpadApp, StatusDomain, frame};
 use crate::app::platform_file;
 use eframe::egui;
-use egui_phosphor::regular::{COPY, FOLDER_OPEN, MARKDOWN_LOGO, TRANSLATE};
+use egui_phosphor::{COPY, FOLDER_OPEN, MARKDOWN_LOGO, TRANSLATE};
 use std::path::Path;
 
 pub(super) fn render_location_actions(

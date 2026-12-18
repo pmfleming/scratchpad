@@ -220,7 +220,7 @@ fn reset_button(ui: &mut egui::Ui, label: &str, rect: egui::Rect, reset: ResetBu
                     ui.add_enabled(
                         reset.enabled,
                         egui::Button::new(
-                            egui::RichText::new(egui_phosphor::regular::ARROW_COUNTER_CLOCKWISE)
+                            egui::RichText::new(egui_phosphor::ARROW_COUNTER_CLOCKWISE)
                                 .font(egui_phosphor::font_id(18.0)),
                         )
                         .min_size(rect.size()),

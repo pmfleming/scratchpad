@@ -10,7 +10,7 @@ use crate::app::app_state::{
 };
 use crate::app::domain::markdown::{TableCommand, TableCommandSet};
 use eframe::egui;
-use egui_phosphor::regular::{
+use egui_phosphor::{
     COLUMNS, COLUMNS_PLUS_LEFT, COLUMNS_PLUS_RIGHT, ROWS, ROWS_PLUS_BOTTOM, ROWS_PLUS_TOP, TABLE,
 };
 

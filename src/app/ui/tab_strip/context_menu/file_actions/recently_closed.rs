@@ -9,7 +9,7 @@ use crate::app::{
     ui::{recovery, widget_ids},
 };
 use eframe::egui;
-use egui_phosphor::regular::{DOT, FILE, FILE_X, WARNING_CIRCLE};
+use egui_phosphor::{DOT, FILE, FILE_X, WARNING_CIRCLE};
 use std::{
     collections::HashMap,
     io,

@@ -6,7 +6,7 @@ use crate::app::{
     ui::{recovery, widget_ids},
 };
 use eframe::egui;
-use egui_phosphor::regular as icons;
+use egui_phosphor as icons;
 
 pub(super) struct File {
     pub id: Option<u64>,

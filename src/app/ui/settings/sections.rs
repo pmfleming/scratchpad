@@ -1,5 +1,5 @@
 use super::{ScratchpadApp, SettingsUi, egui, widgets::category};
-use egui_phosphor::regular::{ARROWS_IN_LINE_VERTICAL, ARROWS_OUT_LINE_VERTICAL};
+use egui_phosphor::{ARROWS_IN_LINE_VERTICAL, ARROWS_OUT_LINE_VERTICAL};
 
 struct Category {
     key: &'static str,

@@ -15,7 +15,7 @@ use crate::app::commands::{
 use crate::app::shortcut_tooltips;
 use crate::app::ui::{panel_style, tile_header::TileAction, widget_ids};
 use eframe::egui;
-use egui_phosphor::regular::{
+use egui_phosphor::{
     ARROW_CLOCKWISE, ARROW_COUNTER_CLOCKWISE, ARROW_LINE_UP, ARROWS_COUNTER_CLOCKWISE,
     ARROWS_SPLIT, CLIPBOARD_TEXT, CLOCK_COUNTER_CLOCKWISE, COPY, MAGNIFYING_GLASS, SCISSORS,
     SELECTION_ALL, TRASH, X,

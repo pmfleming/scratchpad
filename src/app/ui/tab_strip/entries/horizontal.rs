@@ -202,7 +202,7 @@ fn render_new_tab_action(ui: &mut egui::Ui, app: &mut ScratchpadApp, spacing: f3
     if crate::app::chrome::phosphor_button(
         ui,
         "horizontal_new_tab",
-        egui_phosphor::regular::PLUS,
+        egui_phosphor::PLUS,
         BUTTON_SIZE,
         egui::Color32::TRANSPARENT,
         action_hover_bg(ui),

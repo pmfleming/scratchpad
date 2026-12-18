@@ -3,7 +3,7 @@ use crate::app::shortcut_keymap::ShortcutAction;
 use crate::app::shortcut_tooltips;
 use crate::app::ui::tile_header::TileAction;
 use eframe::egui;
-use egui_phosphor::regular::{ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT, ARROW_UP};
+use egui_phosphor::{ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT, ARROW_UP};
 
 const DEFAULT_SPLIT_RATIO: f32 = 0.5;
 

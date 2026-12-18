@@ -23,7 +23,7 @@ const STATUS_ICON_FONT_SIZE: f32 = 16.0;
 const STATUS_PATH_MIN_WIDTH: f32 = 92.0;
 const STATUS_SEPARATOR_VISUAL_WIDTH: f32 = 6.0;
 const CONTROL_CHAR_ICON: &str = "¶";
-const HIDDEN_CONTROL_CHAR_ICON: &str = egui_phosphor::regular::TEXT_ALIGN_JUSTIFY;
+const HIDDEN_CONTROL_CHAR_ICON: &str = egui_phosphor::TEXT_ALIGN_JUSTIFY;
 
 #[derive(Default)]
 struct StatusBarActions {
@@ -248,7 +248,7 @@ fn status_attention_color(dark_mode: bool) -> egui::Color32 {
 
 fn show_settings_button(ui: &mut egui::Ui, actions: &mut StatusBarActions) {
     ui.separator();
-    let response = status_bar_icon_button(ui, "status_settings", egui_phosphor::regular::GEAR)
+    let response = status_bar_icon_button(ui, "status_settings", egui_phosphor::GEAR)
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(shortcut_tooltips::action(
             ui.ctx(),
@@ -265,7 +265,7 @@ fn show_text_history_button(ui: &mut egui::Ui, actions: &mut StatusBarActions) {
     let response = status_bar_icon_button(
         ui,
         "status_text_history",
-        egui_phosphor::regular::CLOCK_COUNTER_CLOCKWISE,
+        egui_phosphor::CLOCK_COUNTER_CLOCKWISE,
     )
     .accessible_name("History")
     .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -303,7 +303,7 @@ fn show_status_history_button(
     let response = fixed_status_icon_cell(
         ui,
         "status_message_history",
-        egui_phosphor::regular::BRACKETS_SQUARE,
+        egui_phosphor::BRACKETS_SQUARE,
         egui_phosphor::font_id(STATUS_ICON_FONT_SIZE),
         color,
     )

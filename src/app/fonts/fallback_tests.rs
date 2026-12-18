@@ -23,9 +23,7 @@ fn bundled_text_and_icons_render_without_system_fonts_on_the_first_pass() {
                 let galley =
                     fonts.layout_no_wrap(text.to_owned(), editor_font(), egui::Color32::WHITE);
                 assert!(galley.size().x > 0.0 && galley.size().y > 0.0);
-                assert!(
-                    fonts.has_glyphs(&egui_phosphor::font_id(16.0), egui_phosphor::regular::GEAR)
-                );
+                assert!(fonts.has_glyphs(&egui_phosphor::font_id(16.0), egui_phosphor::GEAR));
             });
         })
         .drop_without_applying_deltas();
@@ -42,7 +40,7 @@ fn configured_fonts_take_precedence_and_provider_survives_font_switches() {
     // This exercises actual fallback without depending on the host's font set.
     ctx.add_font_provider(Arc::new(move |request: &FallbackRequest<'_>| {
         observed.fetch_add(1, Ordering::Relaxed);
-        (request.cluster == egui_phosphor::regular::GEAR).then(|| {
+        (request.cluster == egui_phosphor::GEAR).then(|| {
             FontInsert::new(
                 "test-discovered-icons",
                 egui_phosphor::Variant::Regular.font_data(),
@@ -57,7 +55,7 @@ fn configured_fonts_take_precedence_and_provider_survives_font_switches() {
                 let before = requests.load(Ordering::Relaxed);
                 assert!(fonts.has_glyphs(&editor_font(), "Hello 日本語"));
                 assert_eq!(requests.load(Ordering::Relaxed), before);
-                assert!(fonts.has_glyphs(&editor_font(), egui_phosphor::regular::GEAR));
+                assert!(fonts.has_glyphs(&editor_font(), egui_phosphor::GEAR));
                 assert!(requests.load(Ordering::Relaxed) > before);
             });
         })

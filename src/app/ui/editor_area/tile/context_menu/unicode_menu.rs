@@ -11,7 +11,7 @@ use crate::app::chrome::with_flat_row_visuals;
 use crate::app::theme::{border, text_muted, text_primary};
 use crate::app::ui::widget_ids;
 use eframe::egui;
-use egui_phosphor::regular::{
+use egui_phosphor::{
     ARROW_U_UP_LEFT, TEXT_AA, TEXT_ALIGN_JUSTIFY, TEXT_ALIGN_LEFT, TEXT_ALIGN_RIGHT,
 };
 

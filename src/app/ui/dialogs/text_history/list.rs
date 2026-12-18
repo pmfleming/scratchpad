@@ -26,9 +26,9 @@ fn jump_button(
     let label = style::icon_label(
         ui,
         if above {
-            egui_phosphor::regular::ARROW_UP
+            egui_phosphor::ARROW_UP
         } else {
-            egui_phosphor::regular::ARROW_DOWN
+            egui_phosphor::ARROW_DOWN
         },
         "Now",
         12.0,

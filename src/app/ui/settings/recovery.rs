@@ -62,16 +62,13 @@ fn render_content(
     match result {
         None => storage::notice(
             ui,
-            egui_phosphor::regular::CLOCK_COUNTER_CLOCKWISE,
+            egui_phosphor::CLOCK_COUNTER_CLOCKWISE,
             "Measuring disk usage…",
             "",
         ),
-        Some(Err(error)) => storage::notice(
-            ui,
-            egui_phosphor::regular::WARNING,
-            "Disk usage unavailable",
-            error,
-        ),
+        Some(Err(error)) => {
+            storage::notice(ui, egui_phosphor::WARNING, "Disk usage unavailable", error);
+        }
         Some(Ok(usage)) => {
             storage::summary(ui, usage);
             storage::details(ui, usage);

@@ -11,7 +11,7 @@ use crate::app::{
     ui::panel_style,
 };
 use eframe::egui;
-use egui_phosphor::regular as icons;
+use egui_phosphor as icons;
 
 const STATUS_TEXT_SIZE: f32 = 12.0;
 

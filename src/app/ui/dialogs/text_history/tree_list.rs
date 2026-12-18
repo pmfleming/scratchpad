@@ -215,13 +215,7 @@ fn metadata(
             egui::pos2(right - 18.0, rect.top()),
             egui::vec2(18.0, rect.height()),
         );
-        style::text(
-            ui,
-            flag,
-            egui_phosphor::regular::FLAG,
-            12.0,
-            theme::text_muted(ui),
-        );
+        style::text(ui, flag, egui_phosphor::FLAG, 12.0, theme::text_muted(ui));
         let label = "End of this branch. Redo stops here.";
         let response = widget_ids::interact(
             ui,
@@ -255,9 +249,9 @@ fn branch_button(
         );
         let collapsed = view.collapsed.contains(&row.id);
         let icon = if collapsed {
-            egui_phosphor::regular::CARET_RIGHT
+            egui_phosphor::CARET_RIGHT
         } else {
-            egui_phosphor::regular::CARET_DOWN
+            egui_phosphor::CARET_DOWN
         };
         let caption = style::icon_label(
             ui,

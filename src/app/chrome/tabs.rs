@@ -378,7 +378,7 @@ fn render_tab_promote_button(
     ui.painter().text(
         promote_rect.center(),
         egui::Align2::CENTER_CENTER,
-        egui_phosphor::regular::ARROW_SQUARE_UP,
+        egui_phosphor::ARROW_SQUARE_UP,
         egui_phosphor::font_id(14.0),
         text_primary(ui),
     );

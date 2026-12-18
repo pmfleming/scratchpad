@@ -135,14 +135,14 @@ fn paint_labels(ui: &egui::Ui, row: &TimelineRow, response: &egui::Response, sta
         TimelineKind::Edit(_) => change.as_ref().map_or("", |c| c.icon),
         TimelineKind::Activity(
             crate::app::services::session_store::activity::ActivityKind::Created,
-        ) => egui_phosphor::regular::FILE_PLUS,
+        ) => egui_phosphor::FILE_PLUS,
         TimelineKind::Activity(
             crate::app::services::session_store::activity::ActivityKind::Opened,
-        ) => egui_phosphor::regular::FOLDER_OPEN,
+        ) => egui_phosphor::FOLDER_OPEN,
         TimelineKind::Activity(
             crate::app::services::session_store::activity::ActivityKind::Closed,
-        ) => egui_phosphor::regular::X,
-        TimelineKind::Activity(_) => egui_phosphor::regular::WARNING,
+        ) => egui_phosphor::X,
+        TimelineKind::Activity(_) => egui_phosphor::WARNING,
     };
     style::text(
         ui,

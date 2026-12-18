@@ -290,7 +290,7 @@ fn paint_row(
         panel_style::text(
             ui,
             egui::Rect::from_min_size(rect.min + egui::vec2(ICON_X, 0.0), egui::vec2(20.0, 25.0)),
-            egui_phosphor::regular::SWAP,
+            egui_phosphor::SWAP,
             14.0,
             if row.included {
                 theme::tab_selected_accent(ui)

@@ -46,7 +46,7 @@ fn open_file_submenu_contains_closed_files_without_a_separate_menu_item() {
             assert!(harness.query_by_label("closed note").is_none());
             // The first split-row caret belongs to Open File; Save follows it.
             harness
-                .get_all_by_role_and_label(egui::Role::Button, egui_phosphor::regular::CARET_RIGHT)
+                .get_all_by_role_and_label(egui::Role::Button, egui_phosphor::CARET_RIGHT)
                 .next()
                 .expect("Open File submenu caret")
                 .click();
@@ -200,11 +200,11 @@ fn assert_closed_menu_layout(harness: &Harness<'_, ScratchpadApp>, missing: bool
             .unwrap_or_else(|| panic!("missing painted label: {label}"))
     };
     assert_eq!(painted("note.txt").x, painted("other.txt").x);
-    painted(egui_phosphor::regular::DOT);
+    painted(egui_phosphor::DOT);
     painted(if missing {
-        egui_phosphor::regular::FILE_X
+        egui_phosphor::FILE_X
     } else {
-        egui_phosphor::regular::FILE
+        egui_phosphor::FILE
     });
 }
 

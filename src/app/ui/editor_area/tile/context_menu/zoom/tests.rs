@@ -36,7 +36,7 @@ fn zoom_menu_targets_clicked_pane_and_stays_open_for_repeated_adjustments() {
     });
     harness.get_by_label("Second pane").click_secondary();
     harness.run();
-    harness.get_by_label(egui_phosphor::regular::MAGNIFYING_GLASS);
+    harness.get_by_label(egui_phosphor::MAGNIFYING_GLASS);
     harness.get_by_label("100%");
     assert!(harness.query_by_label("Zoom · 100%").is_none());
     for expected in ["110%", "120%"] {

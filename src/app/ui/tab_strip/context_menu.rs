@@ -2,7 +2,7 @@ use crate::app::app_state::{PendingTabContextMenu, ScratchpadApp, workspace::dis
 use crate::app::commands::{AppCommand, SettingsCommand, WorkspaceCommand};
 use crate::app::ui::widget_ids;
 use eframe::egui;
-use egui_phosphor::regular::{FLOPPY_DISK, TABS, X, X_SQUARE};
+use egui_phosphor::{FLOPPY_DISK, TABS, X, X_SQUARE};
 use std::path::PathBuf;
 
 mod close;

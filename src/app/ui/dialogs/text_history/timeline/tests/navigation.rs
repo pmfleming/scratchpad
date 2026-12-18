@@ -68,8 +68,8 @@ fn endpoints_and_now_scroll_across_pages_without_navigating_or_selecting() {
         matches!(&s.shape, egui::Shape::LineSegment { points, .. } if *points == connector)
     }));
     for icon in [
-        egui_phosphor::regular::CARET_DOUBLE_UP,
-        egui_phosphor::regular::CARET_DOUBLE_DOWN,
+        egui_phosphor::CARET_DOUBLE_UP,
+        egui_phosphor::CARET_DOUBLE_DOWN,
     ] {
         assert!(
             h.output()

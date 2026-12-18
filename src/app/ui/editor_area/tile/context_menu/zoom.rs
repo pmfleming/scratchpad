@@ -13,7 +13,7 @@ use crate::app::{
     ui::widget_ids,
 };
 use eframe::egui;
-use egui_phosphor::regular::{ARROW_COUNTER_CLOCKWISE, MAGNIFYING_GLASS, MINUS, PLUS};
+use egui_phosphor::{ARROW_COUNTER_CLOCKWISE, MAGNIFYING_GLASS, MINUS, PLUS};
 
 pub(super) fn render(ui: &mut egui::Ui, app: &mut ScratchpadApp, view_id: ViewId) {
     let Some(view) = app

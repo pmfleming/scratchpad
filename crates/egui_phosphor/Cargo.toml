@@ -10,9 +10,5 @@ license = "MIT OR Apache-2.0"
 name = "egui_phosphor"
 path = "src/lib.rs"
 
-[features]
-default = ["regular"]
-regular = []
-
 [dependencies]
 egui = { version = "0.37.0", default-features = false }

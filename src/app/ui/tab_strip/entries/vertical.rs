@@ -109,7 +109,7 @@ fn vertical_new_tab_button(ui: &mut egui::Ui, width: f32) -> egui::Response {
     let text_font = egui::TextStyle::Button.resolve(ui.style());
     let mut label = egui::text::LayoutJob::default();
     label.append(
-        egui_phosphor::regular::PLUS,
+        egui_phosphor::PLUS,
         0.0,
         egui::TextFormat {
             font_id: egui_phosphor::font_id(text_font.size),

@@ -65,7 +65,7 @@ pub(super) fn details(ui: &mut egui::Ui, usage: &StorageUsage) {
     if let Some(error) = &usage.stored_error {
         notice(
             ui,
-            egui_phosphor::regular::WARNING,
+            egui_phosphor::WARNING,
             "Recovery details unavailable",
             error,
         );

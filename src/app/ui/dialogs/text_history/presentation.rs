@@ -8,7 +8,7 @@ use crate::app::{
     theme,
 };
 use eframe::egui;
-use egui_phosphor::regular as icons;
+use egui_phosphor as icons;
 
 pub(super) struct Change {
     pub title: String,

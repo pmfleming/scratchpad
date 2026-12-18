@@ -149,7 +149,7 @@ fn outcome(ui: &mut egui::Ui, app: &ScratchpadApp, actions: &mut SearchStripActi
 fn outcome_label(ui: &mut egui::Ui, outcome: &str) {
     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.label(
-            egui::RichText::new(egui_phosphor::regular::CHECK)
+            egui::RichText::new(egui_phosphor::CHECK)
                 .font(egui_phosphor::font_id(HINT_SIZE + 3.0))
                 .color(theme::diff_add(ui)),
         );

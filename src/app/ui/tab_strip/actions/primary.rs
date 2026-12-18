@@ -26,7 +26,7 @@ pub(super) fn show_primary_actions(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
             primary_action_button(
                 ui,
                 "primary_open_file",
-                egui_phosphor::regular::FOLDER_OPEN,
+                egui_phosphor::FOLDER_OPEN,
                 &open_tooltip,
                 || {
                     crate::app::commands::handle_command(
@@ -39,7 +39,7 @@ pub(super) fn show_primary_actions(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
             primary_action_button(
                 ui,
                 "primary_save_as",
-                egui_phosphor::regular::FLOPPY_DISK,
+                egui_phosphor::FLOPPY_DISK,
                 &save_as_tooltip,
                 || {
                     crate::app::commands::handle_command(
@@ -52,7 +52,7 @@ pub(super) fn show_primary_actions(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
             primary_action_button(
                 ui,
                 "primary_search",
-                egui_phosphor::regular::MAGNIFYING_GLASS,
+                egui_phosphor::MAGNIFYING_GLASS,
                 &search_tooltip,
                 || {
                     crate::app::commands::handle_command(

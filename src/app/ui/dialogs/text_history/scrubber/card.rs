@@ -2,7 +2,7 @@ use super::super::{presentation, style};
 use crate::app::ui::dialogs::scrubber_chrome::{self, Step};
 use crate::app::{domain::BufferState, theme, ui::widget_ids};
 use eframe::egui;
-use egui_phosphor::regular as icons;
+use egui_phosphor as icons;
 
 pub(super) fn header(ui: &mut egui::Ui, buffer: &BufferState) -> bool {
     let change = presentation::change(ui, buffer, buffer.document().history_now());

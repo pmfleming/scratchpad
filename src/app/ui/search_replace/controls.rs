@@ -4,7 +4,7 @@ use crate::app::app_state::{SearchFocusTarget, SearchStatus};
 use crate::app::services::search::SearchMode;
 use crate::app::ui::panel_style;
 use eframe::egui;
-use egui_phosphor::regular as icons;
+use egui_phosphor as icons;
 use shortcuts::{TextInputKind, consume_search_strip_shortcuts, consume_text_input_keys};
 
 const TOGGLE_TEXT_SIZE: f32 = 13.0;

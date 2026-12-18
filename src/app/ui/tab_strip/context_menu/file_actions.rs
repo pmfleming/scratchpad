@@ -10,7 +10,7 @@ use crate::app::services::file_controller::FileController;
 use crate::app::services::settings_store::FileOpenDisposition;
 
 use eframe::egui;
-use egui_phosphor::regular::{
+use egui_phosphor::{
     ARROW_SQUARE_IN, FILE_PLUS, FLOPPY_DISK, FOLDER_OPEN, PENCIL_SIMPLE_LINE, PLUS,
 };
 use std::path::PathBuf;
@@ -59,7 +59,7 @@ fn render_history_action(ui: &mut egui::Ui, app: &mut ScratchpadApp, index: usiz
         ui,
         TAB_CONTEXT_MENU_WIDTH,
         "History…",
-        Some(egui_phosphor::regular::CLOCK_COUNTER_CLOCKWISE),
+        Some(egui_phosphor::CLOCK_COUNTER_CLOCKWISE),
         true,
     ) {
         crate::app::commands::handle_command(

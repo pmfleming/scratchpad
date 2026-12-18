@@ -34,17 +34,17 @@ pub(super) fn show_vertical_primary_actions(
 fn file_action_buttons(ctx: &egui::Context) -> [VerticalActionButton; 3] {
     [
         VerticalActionButton::new(
-            egui_phosphor::regular::FOLDER_OPEN,
+            egui_phosphor::FOLDER_OPEN,
             shortcut_tooltips::action(ctx, ShortcutAction::OpenFile, "Open File"),
             VerticalAction::OpenFile,
         ),
         VerticalActionButton::new(
-            egui_phosphor::regular::FLOPPY_DISK,
+            egui_phosphor::FLOPPY_DISK,
             shortcut_tooltips::action(ctx, ShortcutAction::SaveFile, "Save"),
             VerticalAction::SaveFile,
         ),
         VerticalActionButton::new(
-            egui_phosphor::regular::MAGNIFYING_GLASS,
+            egui_phosphor::MAGNIFYING_GLASS,
             shortcut_tooltips::action(ctx, ShortcutAction::OpenSearch, "Search"),
             VerticalAction::Search,
         ),
@@ -54,26 +54,18 @@ fn file_action_buttons(ctx: &egui::Context) -> [VerticalActionButton; 3] {
 fn caption_action_buttons(ui: &egui::Ui) -> [VerticalActionButton; 3] {
     let maximized = ui.input(|input| input.viewport().maximized.unwrap_or(false));
     let (maximize_icon, maximize_tooltip) = if maximized {
-        (egui_phosphor::regular::COPY, "Restore")
+        (egui_phosphor::COPY, "Restore")
     } else {
-        (egui_phosphor::regular::SQUARE, "Maximize")
+        (egui_phosphor::SQUARE, "Maximize")
     };
     [
-        VerticalActionButton::new(
-            egui_phosphor::regular::MINUS,
-            "Minimize",
-            VerticalAction::Minimize,
-        ),
+        VerticalActionButton::new(egui_phosphor::MINUS, "Minimize", VerticalAction::Minimize),
         VerticalActionButton::new(
             maximize_icon,
             maximize_tooltip,
             VerticalAction::ToggleMaximize,
         ),
-        VerticalActionButton::new(
-            egui_phosphor::regular::X,
-            "Close",
-            VerticalAction::CloseWindow,
-        ),
+        VerticalActionButton::new(egui_phosphor::X, "Close", VerticalAction::CloseWindow),
     ]
 }
 

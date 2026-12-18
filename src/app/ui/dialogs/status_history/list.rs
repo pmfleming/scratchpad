@@ -246,7 +246,7 @@ fn show_row(ui: &mut egui::Ui, row: &StatusRow, selected: bool, new_from: u64) -
 }
 
 pub(super) fn severity_icon(severity: StatusSeverity) -> &'static str {
-    use egui_phosphor::regular as icons;
+    use egui_phosphor as icons;
     match severity {
         StatusSeverity::Info => icons::INFO,
         StatusSeverity::Warning => icons::WARNING,

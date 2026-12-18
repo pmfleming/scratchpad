@@ -67,9 +67,7 @@ fn overflow_harness(
 }
 
 fn open_list(harness: &mut Harness<'static, ScratchpadApp>) {
-    harness
-        .get_by_label(egui_phosphor::regular::CARET_DOWN)
-        .click();
+    harness.get_by_label(egui_phosphor::CARET_DOWN).click();
     harness.run_steps(3);
 }
 

@@ -8,7 +8,7 @@ use crate::app::theme::{
 };
 use crate::app::ui::{panel_style, visuals::with_visual_overrides, widget_ids};
 use eframe::egui;
-use egui_phosphor::regular::{
+use egui_phosphor::{
     ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT, ARROW_UP, CARET_RIGHT, SORT_ASCENDING, SORT_DESCENDING,
 };
 use std::hash::Hash;

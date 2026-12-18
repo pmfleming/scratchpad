@@ -19,7 +19,7 @@ use crate::app::{
     ui::{panel_style, widget_ids},
 };
 use eframe::egui;
-use egui_phosphor::regular as icons;
+use egui_phosphor as icons;
 
 const KEY_HINTS: &str = "← → Step   Home End Limits   0 Reset   Esc Close";
 
