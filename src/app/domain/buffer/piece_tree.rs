@@ -202,6 +202,7 @@ pub struct PieceTreeSpan<'a> {
     pub text: PieceTreeText<'a>,
     pub char_start: usize,
     pub char_len: usize,
+    #[cfg(test)]
     pub byte_span: ByteSpan,
 }
 

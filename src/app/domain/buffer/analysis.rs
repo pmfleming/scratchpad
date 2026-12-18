@@ -226,6 +226,7 @@ pub struct TextFormatMetadata {
 }
 
 impl TextFormatMetadata {
+    #[cfg(test)]
     #[must_use]
     pub fn utf8_for_new_file(text: &str) -> Self {
         Self::from_inspection(
@@ -254,6 +255,7 @@ impl TextFormatMetadata {
         )
     }
 
+    #[cfg(test)]
     pub fn refresh_from_text(&mut self, text: &str) {
         self.apply_inspection(&TextInspection::inspect(text));
     }

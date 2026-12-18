@@ -26,12 +26,20 @@ mod table;
 mod table_commands;
 mod table_locator;
 
+#[cfg(test)]
+pub(crate) use self::{
+    document_fences::FenceCatchUp,
+    fence_edit::EDIT_LINE_PROBE_CHARS,
+    line::{fence_marker, line_class},
+    table::ColumnAlignment,
+    table_locator::MAX_TABLE_COLUMNS,
+};
 pub use cell_edit::{
     cell_content, cell_text, empty_row, empty_row_caret, keeps_cells, keeps_cells_by_ends,
     widen_over_escapes,
 };
-pub use document_fences::{DocumentFences, FenceCatchUp};
-pub use fence_edit::{EDIT_LINE_PROBE_CHARS, EditedSpan, FenceEdit};
+pub use document_fences::DocumentFences;
+pub use fence_edit::{EditedSpan, FenceEdit};
 pub use fence_index::{FenceEntry, FenceIndex, FenceIndexStatus, FenceLayoutKey, FenceState};
 pub(crate) use fence_line::FenceLineScanner;
 pub use fence_line::LineClass;
@@ -39,14 +47,11 @@ pub(crate) use fence_scan::BATCH_MAX_ENTRIES;
 pub use fence_scan::{
     FENCE_SCAN_STEP_BYTES, FenceScanBatch, FenceScanJob, FenceScanStats, FenceScanStatus,
 };
-#[cfg(test)]
-pub(crate) use line::line_class;
-pub use line::{FenceChar, FenceMarker, fence_marker, heading_level};
-pub use table::{ColumnAlignment, TableCell, table_delimiter, table_row};
+pub use line::{FenceChar, FenceMarker, heading_level};
+pub use table::{TableCell, table_delimiter, table_row};
 pub use table_commands::{CellIndex, CommandTarget, TableCommand, TableCommandSet};
 pub use table_locator::{
-    GridRow, GridTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
-    SliceLines,
+    GridRow, GridTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_ROWS, SliceLines,
 };
 
 /// The line's text without its line ending: a trailing `\n`, then a trailing

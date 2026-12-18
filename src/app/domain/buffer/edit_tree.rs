@@ -68,6 +68,7 @@ impl EditTree {
         self.route.get(self.position).copied()
     }
 
+    #[cfg(test)]
     pub fn links(&self) -> impl Iterator<Item = (NodeId, NodeId)> + '_ {
         self.parents.iter().map(|(&id, &(parent, _))| (id, parent))
     }

@@ -346,6 +346,7 @@ impl BufferState {
         }
     }
 
+    #[cfg(test)]
     pub fn replace_text(&mut self, text: String) {
         self.document.replace_text(text);
         self.refresh_text_metadata();

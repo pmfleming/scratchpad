@@ -192,6 +192,7 @@ impl TableLocator {
     }
 
     /// Bytes this locator charges to the memory budget.
+    #[cfg(test)]
     #[must_use]
     pub fn charged_bytes(&self) -> usize {
         self.charged_bytes

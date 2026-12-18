@@ -128,6 +128,7 @@ impl<'a> PieceTreeSlice<'a> {
                     text,
                     char_start: piece_start_char,
                     char_len: piece.char_len,
+                    #[cfg(test)]
                     byte_span: piece.byte_span(),
                 }));
             }
@@ -137,12 +138,15 @@ impl<'a> PieceTreeSlice<'a> {
             } else {
                 byte_range_for_char_range(&text, local_start, local_end)
             };
+            #[cfg(test)]
             let start_byte = piece.start_byte + byte_range.start;
+            #[cfg(test)]
             let byte_len = byte_range.len();
             return Some(Ok(PieceTreeSpan {
                 text: text.slice(byte_range),
                 char_start: piece_start_char + local_start,
                 char_len: local_end - local_start,
+                #[cfg(test)]
                 byte_span: ByteSpan {
                     buffer: piece.buffer,
                     start_byte: start_byte as u64,

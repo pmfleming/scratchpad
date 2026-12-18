@@ -1,6 +1,4 @@
 use super::super::{PieceHistoryEdits, PieceHistoryFlags, next_text_history_global_seq};
-#[cfg(test)]
-use super::TextDocumentEditOperation;
 use super::{
     CursorRange, OperationDirection, PieceHistoryEdit, PieceHistoryEntry, PieceSource,
     TextDocument, TextDocumentOperationRecord, TextHistoryApplyError,
@@ -142,46 +140,6 @@ impl TextDocument {
             }
         }
         Ok((selection, record))
-    }
-
-    #[cfg(test)]
-    pub(crate) fn replace_exact_with_history_source(
-        &mut self,
-        text: &str,
-        source: PieceSource,
-    ) -> bool {
-        if self.piece_tree().read_fault().is_some() {
-            return false;
-        }
-        let Ok(_pin) = self
-            .piece_tree()
-            .pin_range(0..self.piece_tree().len_chars())
-        else {
-            return false;
-        };
-        let before = self.extract_text();
-        if before == text {
-            return true;
-        }
-        self.seal_history_group();
-        let deleted_spans = self.byte_spans_for_range(0..self.piece_tree().len_chars());
-        self.delete_char_range_direct(0..self.piece_tree().len_chars());
-        self.insert_direct_with_source(0, text, source);
-        self.push_operation_record(
-            TextDocumentOperationRecord {
-                previous_selection: CursorRange::default(),
-                next_selection: CursorRange::default(),
-                edits: vec![TextDocumentEditOperation {
-                    start_char: 0,
-                    deleted_text: before,
-                    inserted_text: text.into(),
-                    deleted_spans,
-                }],
-            },
-            source,
-        );
-        self.seal_history_group();
-        true
     }
 }
 

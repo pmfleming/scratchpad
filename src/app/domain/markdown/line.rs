@@ -1,5 +1,4 @@
 //! Single-line classifiers for ATX headings and code fences.
-use super::FenceLineScanner;
 
 /// The character a code fence is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -9,6 +8,7 @@ pub enum FenceChar {
 }
 
 impl FenceChar {
+    #[cfg(test)]
     #[must_use]
     pub const fn as_char(self) -> char {
         match self {
@@ -77,6 +77,7 @@ pub fn heading_level(line: &str) -> Option<u8> {
 
 /// The fence marker of `line`, if it is a code fence line. See
 /// [`FenceMarker`]. A trailing line ending is ignored.
+#[cfg(test)]
 #[must_use]
 pub fn fence_marker(line: &str) -> Option<FenceMarker> {
     line_class(line).top_level_fence()
@@ -84,9 +85,10 @@ pub fn fence_marker(line: &str) -> Option<FenceMarker> {
 
 /// The classification of `line` for the fence state machine. A trailing line
 /// ending is ignored.
+#[cfg(test)]
 #[must_use]
 pub(crate) fn line_class(line: &str) -> super::fence_line::LineClass {
-    let mut scanner = FenceLineScanner::default();
+    let mut scanner = super::FenceLineScanner::default();
     let _ = scanner.feed(super::line_content(line).as_bytes(), |_| {
         std::ops::ControlFlow::Continue(())
     });

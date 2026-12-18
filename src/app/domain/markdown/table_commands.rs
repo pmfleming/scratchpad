@@ -79,6 +79,7 @@ impl TableCommandSet {
         self.0 & command.bit() != 0
     }
 
+    #[cfg(test)]
     #[must_use]
     pub fn is_empty(self) -> bool {
         self.0 == 0

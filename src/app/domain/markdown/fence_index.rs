@@ -8,6 +8,8 @@
 mod edit;
 mod entries;
 #[cfg(test)]
+mod test_support;
+#[cfg(test)]
 pub(crate) use entries::{STORED_ENTRY_BYTES, take_rewritten_entries};
 
 use super::fence_machine::FenceMachine;
@@ -146,21 +148,6 @@ impl FenceIndex {
         }
     }
 
-    /// Fence state of `line`; a binary search over the fence lines.
-    #[must_use]
-    pub fn state_at(&self, line: usize) -> FenceState {
-        if line >= self.frontier {
-            return FenceState::Unknown;
-        }
-        let index = self.entries.partition(|entry_line| entry_line <= line);
-        line_state(
-            index
-                .checked_sub(1)
-                .and_then(|index| self.entries.get(index)),
-            line,
-        )
-    }
-
     /// States of every line in `lines`, with one binary search.
     pub fn states(&self, lines: Range<usize>) -> impl Iterator<Item = FenceState> + '_ {
         let mut next = self
@@ -202,28 +189,10 @@ impl FenceIndex {
         self.status
     }
 
-    /// The fence lines above the frontier, in line order.
-    pub fn entries(&self) -> impl Iterator<Item = FenceEntry> + '_ {
-        self.entries.iter()
-    }
-
     /// How many fence lines it holds.
     #[must_use]
     pub fn entry_count(&self) -> usize {
         self.entries.len()
-    }
-
-    /// Entries it has room for, which it charges for.
-    #[must_use]
-    pub fn entry_capacity(&self) -> usize {
-        self.entries.capacity()
-    }
-
-    /// Changes whenever any answer of [`Self::state_at`] may have changed:
-    /// edits, scan progress, resets. Unique across all indexes.
-    #[must_use]
-    pub fn generation(&self) -> u64 {
-        self.generation
     }
 
     /// See [`FenceLayoutKey`].
@@ -295,17 +264,6 @@ impl FenceIndex {
         ) {
             self.status = FenceIndexStatus::Pending;
         }
-    }
-
-    /// Forgets everything: every line unknown, any scan cancelled.
-    pub fn reset(&mut self) {
-        self.cancel_scan();
-        self.entries.clear();
-        self.charge();
-        self.frontier = 0;
-        self.frontier_machine = FenceMachine::Outside;
-        self.status = FenceIndexStatus::Pending;
-        self.bump_edit_generation();
     }
 
     fn cancel_scan(&mut self) {

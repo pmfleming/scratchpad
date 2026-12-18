@@ -215,6 +215,7 @@ impl FenceScanJob {
         }
     }
 
+    #[cfg(test)]
     #[must_use]
     pub fn id(&self) -> u64 {
         self.id

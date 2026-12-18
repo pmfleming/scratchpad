@@ -31,6 +31,7 @@ pub enum FenceCatchUp {
 
 impl DocumentFences {
     /// An empty index for `document`, which from now on logs its edits.
+    #[cfg(test)]
     #[must_use]
     pub fn start(document: &mut TextDocument) -> Self {
         Self::start_watched(document, None)

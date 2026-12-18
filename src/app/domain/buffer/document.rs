@@ -17,7 +17,7 @@ use super::next_text_history_global_seq;
 use super::{
     ByteSpan, DocumentSnapshot, LineEndingStyle, PersistedHistoryEntry, PieceHistoryEdit,
     PieceHistoryEntry, PieceSource, PieceTreeLite, TextDocumentOperationRecord, TextHistoryBudget,
-    fingerprint_parts, platform_default_line_ending,
+    platform_default_line_ending,
 };
 use crate::app::capacity_metrics;
 use crate::app::domain::{CursorRange, buffer::OperationRecord};
@@ -283,11 +283,6 @@ impl TextDocument {
         &self.history.entries
     }
 
-    #[must_use]
-    pub fn history_revision_counter(&self) -> u64 {
-        self.history.revision_counter
-    }
-
     pub(crate) fn history_token(&self) -> HistoryToken {
         HistoryToken {
             document: self.revision_key(),
@@ -308,12 +303,6 @@ impl TextDocument {
         self.history.budget = budget.sanitized();
     }
 
-    #[must_use]
-    #[cfg(test)]
-    pub fn exported_history(&self) -> Vec<PersistedHistoryEntry> {
-        self.try_exported_history().unwrap()
-    }
-
     pub fn try_exported_history(&self) -> io::Result<Vec<PersistedHistoryEntry>> {
         let snapshot = self.history_snapshot();
         (0..snapshot.len())
@@ -321,70 +310,8 @@ impl TextDocument {
             .collect()
     }
 
-    pub fn restore_exported_history(&mut self, entries: Vec<PersistedHistoryEntry>) -> bool {
-        if entries.is_empty() {
-            return true;
-        }
-        if entries
-            .iter()
-            .any(|entry| entry.id == u64::MAX || !entry.payloads_valid())
-            || entries.iter().filter(|entry| entry.current).count() > 1
-            || entries.iter().filter(|entry| entry.selected_tip).count() > 1
-        {
-            return false;
-        }
-        let now = entries.iter().find(|e| e.current).map_or(0, |e| e.id);
-        let tip = entries.iter().find(|e| e.selected_tip).map_or(0, |e| e.id);
-        let Some(tree) = super::edit_tree::EditTree::restore(
-            entries.iter().map(|e| (e.id, e.parent_id)),
-            now,
-            tip,
-        ) else {
-            return false;
-        };
-        let Some(root_tree) = super::edit_tree::EditTree::restore(tree.links(), 0, tip) else {
-            return false;
-        };
-        let original_content = self.content.clone();
-        self.content.piece_tree = Arc::new(PieceTreeLite::from_string(String::new()));
-        let original_history = std::mem::take(&mut self.history);
-        self.history.budget = original_history.budget;
-        self.history.byte_usage = 0;
-        self.history.latest_update_at = None;
-        self.history.tree = root_tree;
-        for persisted in entries {
-            let entry = self.import_history_entry(persisted);
-            self.history.byte_usage += entry.byte_cost();
-            self.history.entries.push(entry);
-        }
-        self.history.next_id = self.history.entries.last().map_or(1, |e| e.id + 1);
-        if self.navigate_history(now).is_err() {
-            self.content = original_content;
-            self.history = original_history;
-            return false;
-        }
-        self.refresh_tree_flags();
-        self.identity = next_document_identity();
-        self.advance_history_revision();
-        self.record_fence_rescan_from(0);
-        true
-    }
-
     pub fn set_preferred_line_ending(&mut self, preferred_line_ending: LineEndingStyle) {
         self.content.preferred_line_ending = preferred_line_ending;
-    }
-
-    pub fn replace_text(&mut self, text: String) {
-        let store = self.piece_tree().store().cloned();
-        self.identity = next_document_identity();
-        self.content.piece_tree = Arc::new(PieceTreeLite::from_string(text));
-        self.record_fence_rescan_from(0);
-        if let Some(store) = store
-            && let Err(cause) = self.bind_store(store)
-        {
-            log::warn!("Text binding failed after replacement; text remains in RAM: {cause}");
-        }
-        self.clear_operation_history();
     }
 
     pub fn undo_last_operation(&mut self) -> Option<CursorRange> {
@@ -410,11 +337,6 @@ impl TextDocument {
             .expect("text ranges must be preflighted before mutation")
     }
 
-    /// Push a native operation record for undo/redo.
-    pub fn push_edit_operation(&mut self, record: OperationRecord) {
-        self.push_edit_operation_with_source(record, PieceSource::Edit);
-    }
-
     pub fn push_edit_operation_with_source(
         &mut self,
         record: OperationRecord,
@@ -427,29 +349,10 @@ impl TextDocument {
         };
         self.push_operation_record(converted, source);
     }
-
-    fn fingerprint_for_history_edits(&self, edits: &[PieceHistoryEdit]) -> u64 {
-        // Persistence joins deleted spans into one payload. Hash logical payloads
-        // rather than storage boundaries so recovery and compaction agree.
-        fingerprint_parts(edits.iter().flat_map(|edit| {
-            let deleted = match edit.deleted_spans() {
-                [] => None,
-                [span] => Some(self.content.piece_tree.text_for_span(*span)),
-                spans => Some(super::PieceTreeText::owned(self.text_for_spans(spans))),
-            };
-            let inserted = edit
-                .inserted_span()
-                .map(|span| self.content.piece_tree.text_for_span(span));
-            deleted.into_iter().chain(inserted)
-        }))
-    }
-
-    #[cfg(test)]
-    fn visible_generation(&self) -> u64 {
-        self.content.piece_tree.generation()
-    }
 }
 
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod tests;
 
@@ -710,11 +613,6 @@ impl TextDocument {
         self.seal_history_group();
         self.advance_history_revision();
         Ok(selection)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn replace_exact_with_history(&mut self, text: &str) {
-        self.replace_exact_with_history_source(text, PieceSource::Load);
     }
 
     /// The loaded state becomes installed after its Opened observation. Updating

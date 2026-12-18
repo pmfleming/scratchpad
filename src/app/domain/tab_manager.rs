@@ -108,6 +108,7 @@ impl TabManager {
         }
     }
 
+    #[cfg(test)]
     pub fn append_tab(&mut self, tab: WorkspaceTab) {
         self.tabs.push(tab);
         self.active_tab_index = self.tabs.len() - 1;
@@ -136,6 +137,7 @@ impl TabManager {
         self.mark_session_dirty();
     }
 
+    #[cfg(test)]
     pub fn create_untitled_tab(&mut self) {
         self.append_tab(WorkspaceTab::untitled());
     }

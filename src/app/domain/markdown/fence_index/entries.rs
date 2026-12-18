@@ -78,11 +78,6 @@ impl FenceEntries {
         })
     }
 
-    /// Every entry, with its real line, in order.
-    pub(super) fn iter(&self) -> impl Iterator<Item = FenceEntry> + '_ {
-        (0..self.len()).filter_map(|index| self.get(index))
-    }
-
     /// How many entries, from the first, have a line for which `before`
     /// holds (`before` holds for a prefix of the lines, as for
     /// `slice::partition_point`).
@@ -112,6 +107,7 @@ impl FenceEntries {
         self.forget_empty_tail();
     }
 
+    #[cfg(test)]
     pub(super) fn clear(&mut self) {
         self.entries = Vec::new();
         self.split = 0;

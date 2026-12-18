@@ -1,50 +1,10 @@
 mod export;
-use super::super::super::history::{persist_cursor_range, restore_cursor_range};
+use super::super::super::history::persist_cursor_range;
 use super::super::super::{
-    PersistedHistoryEdit, PersistedHistoryEntry, PieceHistoryEdit, PieceHistoryEdits,
-    PieceHistoryEntry, PieceSource, register_text_history_global_seq,
+    PersistedHistoryEntry, PieceHistoryEdit, PieceHistoryEntry, register_text_history_global_seq,
 };
 use super::super::TextDocument;
 use std::sync::Arc;
-
-impl TextDocument {
-    pub(in crate::app::domain::buffer::document) fn import_history_entry(
-        &mut self,
-        persisted: PersistedHistoryEntry,
-    ) -> PieceHistoryEntry {
-        let all_payloads = persisted.has_all_payloads();
-        let edits = persisted
-            .edits
-            .into_iter()
-            .map(|edit| self.import_history_edit(edit, persisted.source))
-            .collect::<PieceHistoryEdits>();
-        let restored_fingerprint = self.fingerprint_for_history_edits(&edits);
-        let mut flags = persisted.flags;
-        flags.replayable &= all_payloads && restored_fingerprint == persisted.fingerprint;
-        register_text_history_global_seq(persisted.global_seq);
-        PieceHistoryEntry {
-            id: persisted.id,
-            parent_id: persisted.parent_id,
-            edited_at: persisted.edited_at,
-            global_seq: persisted.global_seq,
-            source: persisted.source,
-            summary: persisted.summary,
-            edits,
-            flags,
-            previous_selection: restore_cursor_range(persisted.previous_selection),
-            next_selection: restore_cursor_range(persisted.next_selection),
-        }
-    }
-
-    fn import_history_edit(
-        &mut self,
-        edit: PersistedHistoryEdit,
-        source: PieceSource,
-    ) -> PieceHistoryEdit {
-        let tree = Arc::make_mut(&mut self.content.piece_tree);
-        edit.into_piece(|text| tree.append_history_text(text, source))
-    }
-}
 
 fn export_entry(
     entry: &PieceHistoryEntry,

@@ -91,6 +91,7 @@ impl FenceEdit {
     /// Describes one operation of several replacements. A single replacement
     /// is described exactly; several are rescanned from the first line any of
     /// them touched (text before the smallest start offset is unchanged).
+    #[cfg(test)]
     #[must_use]
     pub fn after_edits(tree: &PieceTreeLite, edits: &[EditedSpan<'_>]) -> Self {
         if let [edit] = edits {

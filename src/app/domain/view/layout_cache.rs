@@ -89,6 +89,7 @@ impl LayoutCache {
         Some(found)
     }
 
+    #[cfg(test)]
     pub fn insert(&mut self, key: LayoutCacheKey, galley: Arc<egui::Galley>, input_bytes: usize) {
         self.insert_with_parts(key, galley, input_bytes, None);
     }
@@ -154,6 +155,7 @@ impl LayoutCache {
         }
     }
 
+    #[cfg(test)]
     #[must_use]
     pub fn len(&self) -> usize {
         self.entries.len()

@@ -344,6 +344,7 @@ impl PieceTreeLite {
         }
     }
 
+    #[cfg(test)]
     #[must_use]
     pub fn anchor_bias(&self, id: AnchorId) -> Option<AnchorBias> {
         self.anchor_state.entry(id).map(|entry| entry.bias)
