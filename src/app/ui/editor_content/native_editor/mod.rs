@@ -356,21 +356,7 @@ fn process_editor_input(
     );
     let cursor_after_mouse = view.cursor_range;
     let suppress_cursor_reveal = request.response.dragged_by(egui::PointerButton::Primary);
-    let pointer_interacted = request.response.clicked()
-        || request.response.secondary_clicked()
-        || request.response.middle_clicked()
-        || request.response.dragged();
-    // egui-winit emits PRIMARY paste on middle-button press. Suppress keyboard
-    // delivery to the old focused split even if it is rendered before the target.
-    let middle_pressed =
-        ui.input(|input| input.pointer.button_pressed(egui::PointerButton::Middle));
-    let focused = if middle_pressed {
-        request.response.contains_pointer()
-    } else {
-        request.response.has_focus()
-            || request.response.gained_focus()
-            || request.options.request_focus
-    };
+    let (pointer_interacted, focused) = pointer_and_focus(ui, &request);
     sync_view_cursor_before_render(view, focused);
     let changed = handle_focused_keyboard_input(ui, buffer, view, &request, focused);
     request_cursor_reveal_after_input(
@@ -393,18 +379,47 @@ fn process_editor_input(
         && !changed
         && cursor_after_mouse == prev_cursor
         && view.cursor_range != prev_cursor;
-    let snap_cursor_animation = changed
-        || pointer_interacted
-        || !editor_was_focused
-        || request.response.gained_focus()
-        || request.options.request_focus
-        || view.ime_preedit.is_some();
     EditorInputOutcome {
         focused,
         changed,
         animate_cursor_transition,
-        snap_cursor_animation,
+        snap_cursor_animation: changed
+            || pointer_interacted
+            || snaps_on_focus(&request, view, editor_was_focused),
     }
+}
+
+/// Whether the pointer acted on the editor this frame, and whether the
+/// editor takes this frame's keyboard input.
+fn pointer_and_focus(ui: &egui::Ui, request: &EditorInputRequest<'_>) -> (bool, bool) {
+    let response = request.response;
+    let pointer_interacted = response.clicked()
+        || response.secondary_clicked()
+        || response.middle_clicked()
+        || response.dragged();
+    // egui-winit emits PRIMARY paste on middle-button press. Suppress keyboard
+    // delivery to the old focused split even if it is rendered before the target.
+    let middle_pressed =
+        ui.input(|input| input.pointer.button_pressed(egui::PointerButton::Middle));
+    let focused = if middle_pressed {
+        response.contains_pointer()
+    } else {
+        response.has_focus() || response.gained_focus() || request.options.request_focus
+    };
+    (pointer_interacted, focused)
+}
+
+/// Whether focus arriving, or an IME preedit, makes the caret jump rather
+/// than glide.
+fn snaps_on_focus(
+    request: &EditorInputRequest<'_>,
+    view: &EditorViewState,
+    editor_was_focused: bool,
+) -> bool {
+    !editor_was_focused
+        || request.response.gained_focus()
+        || request.options.request_focus
+        || view.ime_preedit.is_some()
 }
 
 fn request_cursor_reveal_after_input(
