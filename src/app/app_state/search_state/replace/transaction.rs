@@ -5,7 +5,7 @@ use super::super::{ReplacementPlan, ScratchpadApp, runtime};
 use crate::app::{
     app_state::StatusDomain,
     domain::{
-        CursorRevealMode, PieceSource,
+        BufferState, CursorRange, CursorRevealMode, PieceSource, WorkspaceTab,
         buffer::{PrepareTextRequest, PreparedText},
     },
 };
@@ -185,44 +185,24 @@ fn publish(
     staged: Vec<StagedTarget>,
     locked_updated: Option<super::super::selection::LockedSelection>,
 ) {
+    use crate::app::services::session_store::activity::{ActivityEvent, ActivityKind};
     let all = pending.all;
-    let mut event = None;
-    for StagedTarget {
-        index,
-        id,
-        buffer,
-        selection,
-        views,
-    } in staged
-    {
-        if all && event.is_none() {
-            let e = crate::app::services::session_store::activity::ActivityEvent::new(
-                crate::app::services::session_store::activity::ActivityKind::ReplaceAll {
-                    operation_id: operation,
-                    files: pending.plan.targets.len(),
-                    matches: pending.plan.total_match_count,
-                },
-                &buffer,
-            );
-            event = Some(e);
-        }
+    let (files, matches) = (pending.plan.targets.len(), pending.plan.total_match_count);
+    let event = staged.first().filter(|_| all).map(|first| {
+        let kind = ActivityKind::ReplaceAll {
+            operation_id: operation,
+            files,
+            matches,
+        };
+        ActivityEvent::new(kind, &first.buffer)
+    });
+    for target in staged {
+        let (index, id) = (target.index, target.id);
         let tab = &mut app.tab_manager.tabs.as_mut_slice()[index];
-        // The entire target set was checked before publication, and this loop
-        // never removes a buffer or yields to another event.
-        if let Some(destination) = tab.buffer_by_id_mut(id) {
-            *destination = buffer;
-        }
-        for (view_id, transformed) in views {
-            if let Some((buffer, view)) = tab.buffer_and_view_mut(view_id) {
-                view.layout_cache.clear();
-                view.set_cursor_range_anchored(buffer, transformed);
-                view.set_pending_cursor_range_anchored(buffer, transformed);
-                view.request_cursor_reveal(CursorRevealMode::KeepVisible);
-            }
-        }
+        install_staged(tab, id, target.buffer, target.views, true);
         if !all {
             app.state.search_state.replace.navigate_after =
-                Some((id, selection.sorted_indices().1));
+                Some((id, target.selection.sorted_indices().1));
         }
         super::finalize_tab_buffer_mutation(app, index, id);
     }
@@ -232,18 +212,13 @@ fn publish(
     if let Some(event) = event {
         app.state.persistence.pending_activity.push(event);
     }
-    let message = format!(
-        "Replaced {} matches in {} files.",
-        pending.plan.total_match_count,
-        pending.plan.targets.len()
-    );
+    let message = format!("Replaced {matches} matches in {files} files.");
     app.state
         .status
         .set_info_status_in_domain(StatusDomain::Search, message.clone());
     app.state.search_state.replace.outcome = Some(message);
     if all {
-        app.state.search_state.replace.last_operation =
-            Some((operation, pending.plan.targets.len()));
+        app.state.search_state.replace.last_operation = Some((operation, files));
     }
     app.state
         .search_state
@@ -251,6 +226,30 @@ fn publish(
         .pending_replace_all_confirmation = None;
     app.tab_manager.mark_session_dirty();
     runtime::mark_search_dirty(app);
+}
+/// Puts a staged clone in place of its buffer and moves the buffer's views to
+/// their new selections. The whole target set was checked before, and
+/// installing never removes a buffer or yields to another event.
+fn install_staged(
+    tab: &mut WorkspaceTab,
+    id: u64,
+    buffer: BufferState,
+    views: Vec<(u64, CursorRange)>,
+    reveal: bool,
+) {
+    if let Some(destination) = tab.buffer_by_id_mut(id) {
+        *destination = buffer;
+    }
+    for (view_id, selection) in views {
+        if let Some((buffer, view)) = tab.buffer_and_view_mut(view_id) {
+            view.layout_cache.clear();
+            view.set_cursor_range_anchored(buffer, selection);
+            view.set_pending_cursor_range_anchored(buffer, selection);
+            if reveal {
+                view.request_cursor_reveal(CursorRevealMode::KeepVisible);
+            }
+        }
+    }
 }
 fn fail(app: &mut ScratchpadApp, message: &str) {
     app.state.search_state.replace.last_operation = None;
@@ -262,69 +261,61 @@ fn fail(app: &mut ScratchpadApp, message: &str) {
     runtime::mark_search_dirty(app);
 }
 
+/// Whether `buffer`'s history holds the search replacement `operation`.
+fn replaced_by(buffer: &BufferState, operation: u64) -> bool {
+    buffer
+        .document()
+        .history_entries()
+        .iter()
+        .any(|e| e.global_seq == operation && e.source == PieceSource::SearchReplace)
+}
 pub(crate) fn can_undo(app: &ScratchpadApp, operation: u64, files: usize) -> bool {
-    let buffers: Vec<_> = app
+    let mut found = 0;
+    let all_current = app
         .tab_manager
         .tabs
         .as_slice()
         .iter()
         .flat_map(|t| t.buffers())
-        .filter(|b| {
-            b.document()
-                .history_entries()
-                .iter()
-                .any(|e| e.global_seq == operation && e.source == PieceSource::SearchReplace)
-        })
-        .collect();
-    buffers.len() == files
-        && buffers.iter().all(|b| {
+        .filter(|b| replaced_by(b, operation))
+        .all(|b| {
+            found += 1;
+            let document = b.document();
             !b.is_preparing_text()
-                && b.document()
+                && document
                     .history_entries()
                     .iter()
-                    .any(|e| e.global_seq == operation && b.document().history_now() == e.id)
-        })
+                    .any(|e| e.global_seq == operation && document.history_now() == e.id)
+        });
+    all_current && found == files
 }
 pub(crate) fn undo(app: &mut ScratchpadApp, operation: u64, files: usize) -> bool {
     if !can_undo(app, operation, files) {
         return false;
     }
-    let mut staged = Vec::new();
-    for (index, tab) in app.tab_manager.tabs.as_slice().iter().enumerate() {
-        for b in tab.buffers().filter(|b| {
-            b.document()
-                .history_entries()
-                .iter()
-                .any(|e| e.global_seq == operation && e.source == PieceSource::SearchReplace)
-        }) {
-            let mut next = b.clone();
-            let Some(selection) = next.undo_last_text_operation() else {
-                return false;
-            };
-            staged.push((index, b.id, next, selection));
-        }
-    }
-    for (index, id, buffer, selection) in staged {
+    let tabs = app.tab_manager.tabs.as_slice().iter().enumerate();
+    let staged: Option<Vec<_>> = tabs
+        .flat_map(|(index, tab)| {
+            let replaced = tab.buffers().filter(|b| replaced_by(b, operation));
+            replaced.map(move |b| {
+                let mut next = b.clone();
+                let selection = next.undo_last_text_operation()?;
+                let views = tab.layout.views().iter().filter(|v| v.buffer_id == b.id);
+                Some((
+                    index,
+                    b.id,
+                    next,
+                    views.map(|v| (v.id, selection)).collect(),
+                ))
+            })
+        })
+        .collect();
+    let Some(staged) = staged else {
+        return false;
+    };
+    for (index, id, buffer, views) in staged {
         let tab = &mut app.tab_manager.tabs.as_mut_slice()[index];
-        // The entire target set was checked before publication, and this loop
-        // never removes a buffer or yields to another event.
-        if let Some(destination) = tab.buffer_by_id_mut(id) {
-            *destination = buffer;
-        }
-        let views: Vec<_> = tab
-            .layout
-            .views()
-            .iter()
-            .filter(|v| v.buffer_id == id)
-            .map(|v| v.id)
-            .collect();
-        for id in views {
-            if let Some((buffer, view)) = tab.buffer_and_view_mut(id) {
-                view.layout_cache.clear();
-                view.set_cursor_range_anchored(buffer, selection);
-                view.set_pending_cursor_range_anchored(buffer, selection);
-            }
-        }
+        install_staged(tab, id, buffer, views, false);
         super::finalize_tab_buffer_mutation(app, index, id);
     }
     app.state.search_state.replace.outcome = Some("Undid replacement in every file.".into());
