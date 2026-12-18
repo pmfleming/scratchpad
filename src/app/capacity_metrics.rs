@@ -99,33 +99,44 @@ pub struct CapacityMetricsSnapshot {
     pub markdown_read_beyond_slice_bytes: u64,
 }
 
-macro_rules! capacity_counters {
-    ($($name:ident),+ $(,)?) => {
-        $(static $name: AtomicU64 = AtomicU64::new(0);)+
-        /// Every scalar counter above, for resetting between measurements.
-        static SCALAR_COUNTERS: &[&AtomicU64] = &[$(&$name),+];
-    };
-}
+static FULL_TEXT_FLATTEN_COUNT: AtomicU64 = AtomicU64::new(0);
+static FULL_TEXT_FLATTEN_BYTES: AtomicU64 = AtomicU64::new(0);
+static RANGE_FLATTEN_COUNT: AtomicU64 = AtomicU64::new(0);
+static RANGE_FLATTEN_BYTES: AtomicU64 = AtomicU64::new(0);
+static LAYOUT_JOB_COUNT: AtomicU64 = AtomicU64::new(0);
+static LAYOUT_INPUT_BYTES: AtomicU64 = AtomicU64::new(0);
+static LAYOUT_TIME_NS: AtomicU64 = AtomicU64::new(0);
+static SEARCH_REQUEST_COUNT: AtomicU64 = AtomicU64::new(0);
+static SEARCH_RESULT_GROUPS_RENDERED: AtomicU64 = AtomicU64::new(0);
+static SEARCH_RESULT_GROUPS_SKIPPED: AtomicU64 = AtomicU64::new(0);
+static SEARCH_TARGET_COUNT: AtomicU64 = AtomicU64::new(0);
+static SEARCH_CHUNK_COUNT: AtomicU64 = AtomicU64::new(0);
+static SEARCH_INTRA_BUFFER_MAX_WORKERS: AtomicU64 = AtomicU64::new(0);
+static SEARCH_WORKER_ACTIVE_NS: AtomicU64 = AtomicU64::new(0);
+static SEARCH_MAX_QUEUE_DEPTH: AtomicU64 = AtomicU64::new(0);
+static LAYOUT_CACHE_HIT_COUNT: AtomicU64 = AtomicU64::new(0);
+static LAYOUT_CACHE_MISS_COUNT: AtomicU64 = AtomicU64::new(0);
 
-capacity_counters! {
-    FULL_TEXT_FLATTEN_COUNT,
-    FULL_TEXT_FLATTEN_BYTES,
-    RANGE_FLATTEN_COUNT,
-    RANGE_FLATTEN_BYTES,
-    LAYOUT_JOB_COUNT,
-    LAYOUT_INPUT_BYTES,
-    LAYOUT_TIME_NS,
-    SEARCH_REQUEST_COUNT,
-    SEARCH_RESULT_GROUPS_RENDERED,
-    SEARCH_RESULT_GROUPS_SKIPPED,
-    SEARCH_TARGET_COUNT,
-    SEARCH_CHUNK_COUNT,
-    SEARCH_INTRA_BUFFER_MAX_WORKERS,
-    SEARCH_WORKER_ACTIVE_NS,
-    SEARCH_MAX_QUEUE_DEPTH,
-    LAYOUT_CACHE_HIT_COUNT,
-    LAYOUT_CACHE_MISS_COUNT,
-}
+/// Every scalar counter above, for resetting between measurements.
+static SCALAR_COUNTERS: &[&AtomicU64] = &[
+    &FULL_TEXT_FLATTEN_COUNT,
+    &FULL_TEXT_FLATTEN_BYTES,
+    &RANGE_FLATTEN_COUNT,
+    &RANGE_FLATTEN_BYTES,
+    &LAYOUT_JOB_COUNT,
+    &LAYOUT_INPUT_BYTES,
+    &LAYOUT_TIME_NS,
+    &SEARCH_REQUEST_COUNT,
+    &SEARCH_RESULT_GROUPS_RENDERED,
+    &SEARCH_RESULT_GROUPS_SKIPPED,
+    &SEARCH_TARGET_COUNT,
+    &SEARCH_CHUNK_COUNT,
+    &SEARCH_INTRA_BUFFER_MAX_WORKERS,
+    &SEARCH_WORKER_ACTIVE_NS,
+    &SEARCH_MAX_QUEUE_DEPTH,
+    &LAYOUT_CACHE_HIT_COUNT,
+    &LAYOUT_CACHE_MISS_COUNT,
+];
 
 pub fn reset_capacity_metrics() {
     SCALAR_COUNTERS.iter().copied().for_each(reset_counter);
