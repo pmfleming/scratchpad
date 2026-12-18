@@ -40,23 +40,27 @@ impl TextPin {
             self.bodies.extend(other.bodies);
         }
     }
-    /// Checks that `range` cuts `body` (stored at logical offset `base`) on
-    /// UTF-8 boundaries, then keeps the body when its residency needs a pin.
-    fn hold(
+    /// Loads the body of each chunk (with its logical offset), checks that
+    /// `range` cuts it on UTF-8 boundaries, then keeps it when its residency
+    /// needs a pin.
+    #[inline]
+    fn hold_all<'c>(
         &mut self,
-        text: &ChunkText,
-        body: Arc<String>,
-        base: usize,
+        chunks: impl Iterator<Item = (&'c ChunkText, usize)>,
         range: Range<usize>,
         include_owned: bool,
+        load: impl Fn(&ChunkText) -> io::Result<Arc<String>>,
     ) -> io::Result<()> {
-        body.get(range.start.saturating_sub(base)..(range.end - base).min(body.len()))
-            .ok_or_else(invalid_span)?;
-        // Owned RAM remains alive through the tree. Retaining its Arc here
-        // would force a full tail copy during the following edit. Stored
-        // bodies need a pin because their resident handle is weak.
-        if include_owned || matches!(text, ChunkText::Stored(_)) {
-            self.bodies.push(body);
+        for (text, base) in chunks {
+            let body = load(text)?;
+            body.get(range.start.saturating_sub(base)..(range.end - base).min(body.len()))
+                .ok_or_else(invalid_span)?;
+            // Owned RAM remains alive through the tree. Retaining its Arc here
+            // would force a full tail copy during the following edit. Stored
+            // bodies need a pin because their resident handle is weak.
+            if include_owned || matches!(text, ChunkText::Stored(_)) {
+                self.bodies.push(body);
+            }
         }
         Ok(())
     }
@@ -407,36 +411,27 @@ impl PieceTreeStorage {
                 if end > original.byte_len {
                     return Err(invalid_span());
                 }
-                for chunk in original.chunks_overlapping(start, end) {
-                    let body = load(&chunk.text).map_err(|error| {
+                let chunks = original
+                    .chunks_overlapping(start, end)
+                    .map(|chunk| (&chunk.text, chunk.logical_start));
+                pin.hold_all(chunks, start..end, include_owned, |text| {
+                    load(text).map_err(|error| {
                         io::Error::new(
                             error.kind(),
                             format!("{}: {error}", original.path.display()),
                         )
-                    })?;
-                    pin.hold(
-                        &chunk.text,
-                        body,
-                        chunk.logical_start,
-                        start..end,
-                        include_owned,
-                    )?;
-                }
+                    })
+                })?;
             }
             (_, PieceBuffer::Add) => {
                 if end > self.add.len() {
                     return Err(invalid_span());
                 }
-                for chunk in self.add.chunks_overlapping(start, end) {
-                    let body = load(&chunk.text)?;
-                    pin.hold(
-                        &chunk.text,
-                        body,
-                        chunk.start_byte,
-                        start..end,
-                        include_owned,
-                    )?;
-                }
+                let chunks = self
+                    .add
+                    .chunks_overlapping(start, end)
+                    .map(|chunk| (&chunk.text, chunk.start_byte));
+                pin.hold_all(chunks, start..end, include_owned, &load)?;
             }
         }
         Ok(pin)
