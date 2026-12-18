@@ -2,7 +2,7 @@ use super::{
     SettingsUi, StorageUsage, chart, counted, details, egui, format_bytes, payload_rows,
     payload_total, summary,
 };
-use crate::app::app_state::test_support::apply_test_fonts;
+use crate::app::app_state::test_support::{Painted, apply_test_fonts, apply_test_theme};
 use egui_kittest::{Harness, kittest::Queryable};
 
 fn sample_usage() -> StorageUsage {
@@ -57,14 +57,7 @@ fn both_pies_and_exact_values_are_visible_without_nested_disclosures() {
         usage.stored.live_text = 58;
         let mut harness = Harness::builder()
             .with_size(egui::vec2(800.0, 1600.0))
-            .with_context_setup(move |ctx| {
-                apply_test_fonts(ctx);
-                ctx.set_visuals(if dark {
-                    egui::Visuals::dark()
-                } else {
-                    egui::Visuals::light()
-                });
-            })
+            .with_context_setup(move |ctx| apply_test_theme(ctx, dark))
             .build_ui_state(
                 |ui, usage| {
                     SettingsUi::apply_typography(ui);
@@ -75,11 +68,8 @@ fn both_pies_and_exact_values_are_visible_without_nested_disclosures() {
                 usage,
             );
         harness.run();
-        assert!(
-            harness
-                .query_by_role(egui::Role::DisclosureTriangle)
-                .is_none()
-        );
+        let disclosure = harness.query_by_role(egui::Role::DisclosureTriangle);
+        assert!(disclosure.is_none(), "dark: {dark}");
         assert_eq!(
             harness.get_all_by_role(egui::Role::Image).count(),
             3,
@@ -100,18 +90,11 @@ fn both_pies_and_exact_values_are_visible_without_nested_disclosures() {
         ] {
             harness.get_by_label(label);
         }
+        let painted = Painted::of(&harness.output().shapes);
         let heading_format = |label: &str| {
-            harness
-                .output()
-                .shapes
-                .iter()
-                .find_map(|shape| match &shape.shape {
-                    egui::Shape::Text(text) if text.galley.text() == label => {
-                        Some(text.galley.job.sections[0].format.clone())
-                    }
-                    _ => None,
-                })
-                .unwrap()
+            let mut texts = painted.texts.iter().map(|(_, text)| text);
+            let text = texts.find(|text| text.galley.text() == label).unwrap();
+            text.galley.job.sections[0].format.clone()
         };
         let reference = heading_format("Files on disk");
         assert_eq!(reference.font_id.size, 15.0);
@@ -141,26 +124,17 @@ fn both_pies_and_exact_values_are_visible_without_nested_disclosures() {
 }
 #[test]
 fn storage_summary_and_legend_columns_keep_their_hierarchy_when_resized() {
+    use crate::app::fonts::{EditorFontPreset, EditorFontSelection, apply_editor_fonts};
     use crate::app::ui::settings::widgets::{
         reset_settings_layout_measurements, settings_control_measurements,
     };
-    for dark in [true, false] {
+    let mono = EditorFontSelection::scratchpad(EditorFontPreset::Mono);
+    for visuals in [egui::Visuals::dark(), egui::Visuals::light()] {
         for width in [300.0, 634.0, 900.0] {
             reset_settings_layout_measurements();
             let ctx = egui::Context::default();
-            ctx.set_visuals(if dark {
-                egui::Visuals::dark()
-            } else {
-                egui::Visuals::light()
-            });
-            crate::app::fonts::apply_editor_fonts(
-                &ctx,
-                &crate::app::fonts::EditorFontSelection::scratchpad(
-                    crate::app::fonts::EditorFontPreset::Mono,
-                ),
-                4.0,
-            )
-            .unwrap();
+            ctx.set_visuals(visuals.clone());
+            apply_editor_fonts(&ctx, &mono, 4.0).unwrap();
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 ui.set_width(width);
                 ui.set_min_height(2400.0);

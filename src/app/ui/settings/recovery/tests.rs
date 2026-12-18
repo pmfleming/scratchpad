@@ -1,6 +1,6 @@
 use super::{egui, render_policy};
 use crate::app::app_state::test_support::{test_app, ui_harness};
-use crate::app::ui::settings::tests::saved_settings;
+use crate::app::ui::settings::tests::{saved_settings, settings};
 use egui_kittest::kittest::{NodeT, Queryable};
 
 #[test]
@@ -20,79 +20,41 @@ fn history_settings_explain_retention_without_expiry_controls() {
 
 #[test]
 fn inline_resets_affect_only_their_own_limits_and_persist() {
-    use crate::app::services::settings_store::SearchResultLimit;
+    use crate::app::services::settings_store::SearchResultLimit::{Recommended, Unlimited};
     let root = tempfile::tempdir().unwrap();
     let mut app = test_app(root.path());
     app.state.app_settings.history.budget.derived_from_memory = false;
     app.state.app_settings.history.failure_ram.automatic = false;
-    app.state.app_settings.search.result_limit = SearchResultLimit::Unlimited;
+    app.state.app_settings.search.result_limit = Unlimited;
     let failure = app.state.app_settings.history.failure_ram;
     let mut harness = ui_harness(egui::vec2(1000.0, 1400.0), app, |ui, app| {
         render_policy(ui, app);
         crate::app::ui::settings::search_options::render(ui, app);
     });
-    harness
-        .get_by_label("Reset memory cache to recommended")
-        .click_accesskit();
-    harness.run_steps(2);
-    assert!(
-        harness
-            .state()
-            .state
-            .app_settings
-            .history
-            .budget
-            .derived_from_memory
-    );
-    assert_eq!(
-        harness.state().state.app_settings.history.failure_ram,
-        failure
-    );
-    assert_eq!(
-        harness.state().state.app_settings.search.result_limit,
-        SearchResultLimit::Unlimited
-    );
-
-    harness
-        .get_by_label("Reset search result limit to recommended")
-        .click_accesskit();
-    harness.run_steps(2);
-    assert_eq!(
-        harness.state().state.app_settings.search.result_limit,
-        SearchResultLimit::Recommended
-    );
-    assert_eq!(
-        harness.state().state.app_settings.history.failure_ram,
-        failure
-    );
-    harness
-        .get_by_label("Reset save-failure memory limit to automatic")
-        .click_accesskit();
-    harness.run_steps(2);
-    assert!(
-        harness
-            .state()
-            .state
-            .app_settings
-            .history
-            .failure_ram
-            .automatic
-    );
-    let saved = saved_settings(&harness);
-    assert_eq!(
-        saved.history.budget,
-        harness.state().state.app_settings.history.budget
-    );
-    assert_eq!(
-        saved.history.failure_ram,
-        harness.state().state.app_settings.history.failure_ram
-    );
-    assert_eq!(saved.search.result_limit, SearchResultLimit::Recommended);
-    for label in [
+    let resets = [
         "Reset memory cache to recommended",
         "Reset search result limit to recommended",
         "Reset save-failure memory limit to automatic",
-    ] {
+    ];
+    // After each reset: the failure limit untouched, and the search limit.
+    for (reset, (failure_kept, limit)) in
+        resets
+            .into_iter()
+            .zip([(true, Unlimited), (true, Recommended), (false, Recommended)])
+    {
+        harness.get_by_label(reset).click_accesskit();
+        harness.run_steps(2);
+        let now = settings(&harness);
+        assert!(now.history.budget.derived_from_memory, "{reset}");
+        assert_eq!(now.history.failure_ram == failure, failure_kept, "{reset}");
+        assert_eq!(now.search.result_limit, limit, "{reset}");
+    }
+    let (now, saved) = (settings(&harness), saved_settings(&harness));
+    assert!(now.history.failure_ram.automatic);
+    assert_eq!(saved.history.budget, now.history.budget);
+    assert_eq!(saved.history.failure_ram, now.history.failure_ram);
+    assert_eq!(saved.search.result_limit, Recommended);
+    for label in resets {
         assert!(harness.get_by_label(label).accesskit_node().is_disabled());
     }
 }

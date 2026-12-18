@@ -151,14 +151,16 @@ fn full_status_details_and_reset_action_are_visible_without_expanding() {
     let root = tempfile::tempdir().unwrap();
     let mut app = test_app(root.path());
     app.state.persistence.session_restore_failed = true;
-    app.state
+    let chunks = app
+        .state
         .persistence
         .session_store
         .chunk_store_handle()
-        .unwrap()
-        .set_health(crate::app::services::chunk_store::Health::Unavailable(
-            "injected format failure".into(),
-        ));
+        .unwrap();
+    let failure = "injected format failure".into();
+    chunks.set_health(crate::app::services::chunk_store::Health::Unavailable(
+        failure,
+    ));
     let message = "Could not restore your previous session. Start a new session to resume session saving. This complete message should wrap rather than being cut off.";
     let detail =
         "Session format version 999 is incompatible with this build (expected version 10).";
@@ -188,20 +190,9 @@ fn full_status_details_and_reset_action_are_visible_without_expanding() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(!harness.state().state.persistence.session_restore_failed);
-    let detail = harness
-        .state()
-        .state
-        .status
-        .current
-        .as_ref()
-        .unwrap()
-        .detail
-        .as_ref()
-        .unwrap();
-    let backup = detail
-        .lines()
-        .next()
-        .unwrap()
+    let status = harness.state().state.status.current.as_ref().unwrap();
+    let first_line = status.detail.as_ref().unwrap().lines().next().unwrap();
+    let backup = first_line
         .strip_prefix("Previous session moved to: ")
         .unwrap();
     std::fs::remove_dir_all(backup).unwrap();

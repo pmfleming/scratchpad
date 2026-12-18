@@ -98,6 +98,11 @@ fn temp_root() -> std::path::PathBuf {
     tempfile::tempdir().expect("create temp app root").keep()
 }
 
+/// The settings file as the store reads it back, if one was written.
+fn stored(app: &ScratchpadApp) -> Option<crate::app::services::settings_store::AppSettings> {
+    app.state.persistence.settings_store.load().unwrap()
+}
+
 fn selected_slots(app: &ScratchpadApp) -> Vec<usize> {
     app.state.workspace_selection.selected_slots().collect()
 }
@@ -114,13 +119,7 @@ fn search_limit_changes_persist_and_restart_an_open_query() {
         SearchResultLimit::from_matches(250_000),
     );
     assert!(app.state.search_state.runtime.requested_generation > generation);
-    let stored = app
-        .state
-        .persistence
-        .settings_store
-        .load()
-        .unwrap()
-        .unwrap();
+    let stored = stored(&app).unwrap();
     assert_eq!(
         stored.search.result_limit,
         SearchResultLimit::from_matches(250_000)
@@ -133,7 +132,7 @@ fn search_limit_changes_persist_and_restart_an_open_query() {
 }
 
 mod appearance {
-    use super::{settings_controller, test_app};
+    use super::{settings_controller, stored, test_app};
     use crate::app::app_state::ScratchpadApp;
     use crate::app::app_state::settings_state;
     use crate::app::fonts::EditorFontPreset;
@@ -153,13 +152,7 @@ mod appearance {
 
     /// Settings as the next start would see them.
     fn reloaded(app: &ScratchpadApp) -> ScratchpadApp {
-        let stored = app
-            .state
-            .persistence
-            .settings_store
-            .load()
-            .unwrap()
-            .unwrap();
+        let stored = stored(&app).unwrap();
         let mut next = test_app([]);
         settings_state::apply_settings(&mut next, stored);
         next
@@ -538,7 +531,7 @@ fn setters_store_clamped_values_that_the_settings_file_keeps() {
         let path = settings_state::settings_path(&app);
         let text = std::fs::read_to_string(path).unwrap();
         assert!(text.lines().any(|l| l == line), "{line}\n{text}");
-        let stored = app.state.persistence.settings_store.load().unwrap();
+        let stored = stored(&app);
         assert!(stored.unwrap() == app.state.app_settings, "{line}: reload");
     }
 }
@@ -574,29 +567,14 @@ fn unchanged_or_unusable_values_leave_the_settings_file_alone() {
         let before = app.state.app_settings.clone();
         set(&mut app);
         assert_eq!(app.state.app_settings, before, "{label}");
-        assert!(
-            app.state
-                .persistence
-                .settings_store
-                .load()
-                .unwrap()
-                .is_none(),
-            "{label}"
-        );
+        assert!(stored(&app).is_none(), "{label}");
     }
     // A folder already remembered is not written again.
     let mut app = test_app(["one.txt"]);
     settings_controller::remember_save_folder(&mut app, Path::new("/notes/a.txt"));
     std::fs::remove_file(settings_state::settings_path(&app)).unwrap();
     settings_controller::remember_save_folder(&mut app, Path::new("/notes/b.txt"));
-    assert!(
-        app.state
-            .persistence
-            .settings_store
-            .load()
-            .unwrap()
-            .is_none()
-    );
+    assert!(stored(&app).is_none());
 }
 
 #[test]
@@ -657,13 +635,7 @@ fn toggling_the_tab_list_enables_auto_hide_then_flips_visibility() {
             "{step}"
         );
     }
-    let stored = app
-        .state
-        .persistence
-        .settings_store
-        .load()
-        .unwrap()
-        .unwrap();
+    let stored = stored(&app).unwrap();
     assert!(stored.workspace.auto_hide_tab_list);
 }
 
