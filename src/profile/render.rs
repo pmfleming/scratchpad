@@ -79,7 +79,7 @@ impl UiRenderFrameHarness {
         self.run_with_input(egui::RawInput::default())
     }
 
-    pub fn run_scroll_frame(&mut self) -> u128 {
+    pub(crate) fn run_scroll_frame(&mut self) -> u128 {
         let input = self.scroll_input();
         self.run_with_input(input)
     }

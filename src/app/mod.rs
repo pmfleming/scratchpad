@@ -25,9 +25,9 @@
 pub mod app_paths;
 pub mod app_state;
 pub mod capacity_metrics;
-pub mod chrome;
-pub mod color_contrast;
-pub mod commands;
+pub(crate) mod chrome;
+pub(crate) mod color_contrast;
+pub(crate) mod commands;
 pub mod diagnostics;
 pub mod domain;
 pub mod fonts;
@@ -35,16 +35,16 @@ pub mod memory_budget;
 pub mod platform;
 pub(crate) mod platform_file;
 pub mod services;
-pub mod shortcut_keymap;
+pub(crate) mod shortcut_keymap;
 pub(crate) mod shortcut_tooltips;
-pub mod shortcuts;
+pub(crate) mod shortcuts;
 pub mod startup;
 pub(crate) mod system_appearance;
-pub mod theme;
+pub(crate) mod theme;
 pub mod ui;
-pub mod utils;
+pub(crate) mod utils;
 
 pub use app_state::ScratchpadApp;
 
 mod path_identity;
-pub use path_identity::{CanonicalPathKey, PathMatch, paths_match};
+pub(crate) use path_identity::{CanonicalPathKey, PathMatch, paths_match};

@@ -30,17 +30,17 @@ pub(crate) enum SystemColorScheme {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SystemEditorPalette {
-    pub text: egui::Color32,
-    pub background: egui::Color32,
-    pub highlight: egui::Color32,
-    pub highlight_text: egui::Color32,
+    pub(crate) text: egui::Color32,
+    pub(crate) background: egui::Color32,
+    pub(crate) highlight: egui::Color32,
+    pub(crate) highlight_text: egui::Color32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct HyprlandBorderStyle {
-    pub active: egui::Color32,
-    pub inactive: egui::Color32,
-    pub width: f32,
+    pub(crate) active: egui::Color32,
+    pub(crate) inactive: egui::Color32,
+    pub(crate) width: f32,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

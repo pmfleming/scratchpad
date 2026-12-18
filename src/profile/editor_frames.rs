@@ -185,7 +185,7 @@ impl EditorFrameFixture {
     }
 
     #[must_use]
-    pub fn text_backing(self) -> &'static str {
+    pub(crate) fn text_backing(self) -> &'static str {
         match self {
             Self::StoreLarge
             | Self::MarkdownStore
@@ -240,7 +240,7 @@ pub enum EditorFrameInteraction {
 
 impl EditorFrameInteraction {
     #[cfg(test)]
-    pub const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 4] = [
         Self::Scroll,
         Self::Typing,
         Self::SelectionDrag,
@@ -289,11 +289,11 @@ impl EditorFrameInteraction {
 #[derive(Clone, Copy, Debug)]
 pub struct EditorFrameWorkload {
     pub fixture: EditorFrameFixture,
-    pub interaction: EditorFrameInteraction,
+    pub(crate) interaction: EditorFrameInteraction,
     /// Bytes of the edited document (per tab for [`EditorFrameFixture::ManyTabs`]).
-    pub document_bytes: usize,
+    pub(crate) document_bytes: usize,
     /// Open tabs; one except for [`EditorFrameFixture::ManyTabs`].
-    pub tab_count: usize,
+    pub(crate) tab_count: usize,
 }
 
 impl EditorFrameWorkload {
@@ -332,7 +332,7 @@ impl EditorFrameWorkload {
     }
 
     #[must_use]
-    pub fn view_count(&self) -> usize {
+    pub(crate) fn view_count(&self) -> usize {
         match self.fixture {
             EditorFrameFixture::SharedViews => 1 + SEARCH_VIEW_DUPLICATES_PER_TAB,
             _ => 1,
@@ -522,7 +522,7 @@ impl EditorFrameHarness {
 
     /// The app under test, for checks on what the frames did.
     #[must_use]
-    pub fn app(&self) -> &ScratchpadApp {
+    pub(crate) fn app(&self) -> &ScratchpadApp {
         self.frames.app()
     }
 

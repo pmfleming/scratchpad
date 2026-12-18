@@ -13,35 +13,35 @@ static READ_BEYOND_SLICE_BYTES: AtomicU64 = AtomicU64::new(0);
 
 /// One call of the Markdown line classifier (headings, fences, table rows).
 #[cfg(test)]
-pub fn record_markdown_parse() {
+pub(crate) fn record_markdown_parse() {
     super::test_support::check_test_holds_lock();
     PARSE_COUNT.fetch_add(1, Ordering::Relaxed);
 }
 
 /// `lines` classifier calls made in one batch, as the background fence scan
 /// does per step instead of one atomic increment per line.
-pub fn record_markdown_parse_lines(lines: usize) {
+pub(crate) fn record_markdown_parse_lines(lines: usize) {
     #[cfg(test)]
     super::test_support::check_test_holds_lock();
     PARSE_COUNT.fetch_add(saturating_u64(lines), Ordering::Relaxed);
 }
 
 /// One table cell measured for column alignment (a width-cache miss).
-pub fn record_markdown_cell_width_measurement() {
+pub(crate) fn record_markdown_cell_width_measurement() {
     #[cfg(test)]
     super::test_support::check_test_holds_lock();
     CELL_WIDTH_MEASUREMENT_COUNT.fetch_add(1, Ordering::Relaxed);
 }
 
 /// One fence-index build or resumed scan step.
-pub fn record_markdown_fence_index_build() {
+pub(crate) fn record_markdown_fence_index_build() {
     #[cfg(test)]
     super::test_support::check_test_holds_lock();
     FENCE_INDEX_BUILD_COUNT.fetch_add(1, Ordering::Relaxed);
 }
 
 /// One call of the table locator, cached or not.
-pub fn record_markdown_table_locator_call() {
+pub(crate) fn record_markdown_table_locator_call() {
     #[cfg(test)]
     super::test_support::check_test_holds_lock();
     TABLE_LOCATOR_CALL_COUNT.fetch_add(1, Ordering::Relaxed);
@@ -49,7 +49,7 @@ pub fn record_markdown_table_locator_call() {
 
 /// One read of document text outside the pinned visible slice, made on behalf
 /// of Markdown.
-pub fn record_markdown_read_beyond_slice(bytes: usize) {
+pub(crate) fn record_markdown_read_beyond_slice(bytes: usize) {
     #[cfg(test)]
     super::test_support::check_test_holds_lock();
     READ_BEYOND_SLICE_COUNT.fetch_add(1, Ordering::Relaxed);
@@ -92,7 +92,7 @@ pub(super) fn reset() {
 impl CapacityMetricsSnapshot {
     /// Every Markdown work counter by name, in a fixed order.
     #[must_use]
-    pub fn markdown_work(&self) -> [(&'static str, u64); 6] {
+    pub(crate) fn markdown_work(&self) -> [(&'static str, u64); 6] {
         [
             ("markdown_parse_count", self.markdown_parse_count),
             (

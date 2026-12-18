@@ -66,18 +66,18 @@ fn write_fixture(path: &Path, target_bytes: usize) -> Fixture {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct FenceBuildMeasurement {
-    pub wall_ms: f64,
-    pub steps: u64,
-    pub bytes_read: u64,
-    pub lines: u64,
-    pub lane_busy_ms: f64,
-    pub mean_step_ms: f64,
-    pub max_step_ms: f64,
-    pub max_step_bytes: u64,
-    pub throughput_mib_s: f64,
-    pub store_reads: u64,
-    pub completed: bool,
-    pub lines_known: usize,
+    pub(crate) wall_ms: f64,
+    pub(crate) steps: u64,
+    pub(crate) bytes_read: u64,
+    pub(crate) lines: u64,
+    pub(crate) lane_busy_ms: f64,
+    pub(crate) mean_step_ms: f64,
+    pub(crate) max_step_ms: f64,
+    pub(crate) max_step_bytes: u64,
+    pub(crate) throughput_mib_s: f64,
+    pub(crate) store_reads: u64,
+    pub(crate) completed: bool,
+    pub(crate) lines_known: usize,
 }
 
 impl FenceBuildMeasurement {
@@ -113,50 +113,50 @@ impl FenceBuildMeasurement {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct EditCostMeasurement {
-    pub entries: usize,
-    pub samples: usize,
+    pub(crate) entries: usize,
+    pub(crate) samples: usize,
     /// Classifying the edited lines (`FenceEdit::after_edit`, with its reads).
-    pub classify_p50_us: f64,
-    pub classify_max_us: f64,
+    pub(crate) classify_p50_us: f64,
+    pub(crate) classify_max_us: f64,
     /// Applying the edit to the index.
-    pub apply_p50_us: f64,
-    pub apply_p99_us: f64,
-    pub apply_max_us: f64,
+    pub(crate) apply_p50_us: f64,
+    pub(crate) apply_p99_us: f64,
+    pub(crate) apply_max_us: f64,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct MarkdownFenceProfile {
-    pub document_bytes: usize,
-    pub document_lines: usize,
-    pub import_ms: f64,
+    pub(crate) document_bytes: usize,
+    pub(crate) document_lines: usize,
+    pub(crate) import_ms: f64,
     /// One fallible read of the whole file, as each encoding check makes.
-    pub full_file_read_ms: f64,
-    pub entries: usize,
-    pub index_bytes: usize,
-    pub budget_peak_bytes: u64,
-    pub build: FenceBuildMeasurement,
+    pub(crate) full_file_read_ms: f64,
+    pub(crate) entries: usize,
+    pub(crate) index_bytes: usize,
+    pub(crate) budget_peak_bytes: u64,
+    pub(crate) build: FenceBuildMeasurement,
     /// Typing frames during a build started on an idle lane, capped at
     /// `TYPING_BUILD_FRAMES`; it counts steps from the build's start.
-    pub rebuild_during_typing: FenceBuildMeasurement,
+    pub(crate) rebuild_during_typing: FenceBuildMeasurement,
     /// From the last typed frame until the encoding status is current for
     /// the latest revision and the analysis lane is idle, with the status
     /// bar's per-frame request repeated as idle frames would.
-    pub typing_queue_drain_ms: f64,
-    pub shift_edit_at_top: EditCostMeasurement,
+    pub(crate) typing_queue_drain_ms: f64,
+    pub(crate) shift_edit_at_top: EditCostMeasurement,
     /// UI-thread cost of an edit that adds a fence at the top: classify,
     /// apply, snapshot and queue the resumed scan.
-    pub marker_edit_ui_us: f64,
+    pub(crate) marker_edit_ui_us: f64,
     /// Lane time to rescan the whole file after that edit.
-    pub marker_edit_rescan: FenceBuildMeasurement,
-    pub frames_scroll_idle: FrameLatencySummary,
-    pub frames_scroll_while_building: FrameLatencySummary,
-    pub frames_typing_idle: FrameLatencySummary,
-    pub frames_typing_while_building: FrameLatencySummary,
+    pub(crate) marker_edit_rescan: FenceBuildMeasurement,
+    pub(crate) frames_scroll_idle: FrameLatencySummary,
+    pub(crate) frames_scroll_while_building: FrameLatencySummary,
+    pub(crate) frames_typing_idle: FrameLatencySummary,
+    pub(crate) frames_typing_while_building: FrameLatencySummary,
     /// The pathological case: every line a fence, until the budget stops it.
-    pub saturated_entries: usize,
-    pub saturated_index_bytes: usize,
-    pub saturated_status: String,
-    pub shift_edit_at_saturation: EditCostMeasurement,
+    pub(crate) saturated_entries: usize,
+    pub(crate) saturated_index_bytes: usize,
+    pub(crate) saturated_status: String,
+    pub(crate) shift_edit_at_saturation: EditCostMeasurement,
 }
 
 const IDLE_FRAMES: usize = 1_200;

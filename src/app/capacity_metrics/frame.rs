@@ -32,21 +32,21 @@ pub enum FramePhase {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct MetricsSnapshot {
-    pub count: u64,
-    pub total_ns: u64,
-    pub max_ns: u64,
-    pub bucket_width_ns: u64,
-    pub bucket_counts: [u64; FRAME_HISTOGRAM_BUCKETS],
-    pub prepare: FramePhaseMetricsSnapshot,
-    pub background_poll: FramePhaseMetricsSnapshot,
-    pub paint: FramePhaseMetricsSnapshot,
-    pub chrome: FramePhaseMetricsSnapshot,
-    pub active_surface: FramePhaseMetricsSnapshot,
-    pub gutter: FramePhaseMetricsSnapshot,
-    pub scroll: FramePhaseMetricsSnapshot,
-    pub dialogs: FramePhaseMetricsSnapshot,
-    pub shortcuts: FramePhaseMetricsSnapshot,
-    pub finish: FramePhaseMetricsSnapshot,
+    pub(crate) count: u64,
+    pub(crate) total_ns: u64,
+    pub(crate) max_ns: u64,
+    pub(crate) bucket_width_ns: u64,
+    pub(crate) bucket_counts: [u64; FRAME_HISTOGRAM_BUCKETS],
+    pub(crate) prepare: FramePhaseMetricsSnapshot,
+    pub(crate) background_poll: FramePhaseMetricsSnapshot,
+    pub(crate) paint: FramePhaseMetricsSnapshot,
+    pub(crate) chrome: FramePhaseMetricsSnapshot,
+    pub(crate) active_surface: FramePhaseMetricsSnapshot,
+    pub(crate) gutter: FramePhaseMetricsSnapshot,
+    pub(crate) scroll: FramePhaseMetricsSnapshot,
+    pub(crate) dialogs: FramePhaseMetricsSnapshot,
+    pub(crate) shortcuts: FramePhaseMetricsSnapshot,
+    pub(crate) finish: FramePhaseMetricsSnapshot,
 }
 
 static FRAME_COUNT: AtomicU64 = AtomicU64::new(0);

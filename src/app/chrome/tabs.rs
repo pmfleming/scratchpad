@@ -11,9 +11,9 @@ use eframe::egui::{self, Rect, Sense, Stroke, Vec2};
 use std::hash::Hash;
 
 #[derive(Clone, Copy)]
-pub struct TabAttention {
-    pub color: egui::Color32,
-    pub circle: bool,
+pub(crate) struct TabAttention {
+    pub(crate) color: egui::Color32,
+    pub(crate) circle: bool,
 }
 struct TabButtonFrame {
     rect: Rect,
@@ -22,26 +22,26 @@ struct TabButtonFrame {
     surface_id: egui::Id,
 }
 
-pub struct TabButtonOptions {
-    pub show_promote_all: bool,
-    pub attention: Option<TabAttention>,
-    pub width: f32,
-    pub label_font_id: Option<egui::FontId>,
-    pub row_height: Option<f32>,
+pub(crate) struct TabButtonOptions {
+    pub(crate) show_promote_all: bool,
+    pub(crate) attention: Option<TabAttention>,
+    pub(crate) width: f32,
+    pub(crate) label_font_id: Option<egui::FontId>,
+    pub(crate) row_height: Option<f32>,
 }
 
-pub struct TabRenameEditorOptions {
-    pub active: bool,
-    pub selected: bool,
-    pub width: f32,
-    pub request_focus: bool,
-    pub label_font_id: Option<egui::FontId>,
-    pub row_height: Option<f32>,
+pub(crate) struct TabRenameEditorOptions {
+    pub(crate) active: bool,
+    pub(crate) selected: bool,
+    pub(crate) width: f32,
+    pub(crate) request_focus: bool,
+    pub(crate) label_font_id: Option<egui::FontId>,
+    pub(crate) row_height: Option<f32>,
 }
 
 impl TabRenameEditorOptions {
     #[must_use]
-    pub fn new(active: bool, selected: bool, width: f32) -> Self {
+    pub(crate) fn new(active: bool, selected: bool, width: f32) -> Self {
         Self {
             active,
             selected,
@@ -53,19 +53,19 @@ impl TabRenameEditorOptions {
     }
 
     #[must_use]
-    pub fn with_focus_request(mut self, request_focus: bool) -> Self {
+    pub(crate) fn with_focus_request(mut self, request_focus: bool) -> Self {
         self.request_focus = request_focus;
         self
     }
 
     #[must_use]
-    pub fn with_row_height(mut self, row_height: f32) -> Self {
+    pub(crate) fn with_row_height(mut self, row_height: f32) -> Self {
         self.row_height = Some(row_height);
         self
     }
 
     #[must_use]
-    pub fn with_label_font_id(mut self, label_font_id: egui::FontId) -> Self {
+    pub(crate) fn with_label_font_id(mut self, label_font_id: egui::FontId) -> Self {
         self.label_font_id = Some(label_font_id);
         self
     }
@@ -73,7 +73,7 @@ impl TabRenameEditorOptions {
 
 impl TabButtonOptions {
     #[must_use]
-    pub fn new(width: f32) -> Self {
+    pub(crate) fn new(width: f32) -> Self {
         Self {
             show_promote_all: false,
             attention: None,
@@ -84,7 +84,7 @@ impl TabButtonOptions {
     }
 
     #[must_use]
-    pub fn with_actions(
+    pub(crate) fn with_actions(
         width: f32,
         show_promote_all: bool,
         attention: Option<TabAttention>,
@@ -99,20 +99,20 @@ impl TabButtonOptions {
     }
 
     #[must_use]
-    pub fn with_row_height(mut self, row_height: f32) -> Self {
+    pub(crate) fn with_row_height(mut self, row_height: f32) -> Self {
         self.row_height = Some(row_height);
         self
     }
 
     #[must_use]
-    pub fn with_label_font_id(mut self, label_font_id: egui::FontId) -> Self {
+    pub(crate) fn with_label_font_id(mut self, label_font_id: egui::FontId) -> Self {
         self.label_font_id = Some(label_font_id);
         self
     }
 }
 
 #[must_use]
-pub fn tab_label_font_id(editor_font_size: f32) -> egui::FontId {
+pub(crate) fn tab_label_font_id(editor_font_size: f32) -> egui::FontId {
     egui::FontId::new(
         editor_font_size,
         egui::FontFamily::Name(EDITOR_FONT_FAMILY.into()),
@@ -121,18 +121,18 @@ pub fn tab_label_font_id(editor_font_size: f32) -> egui::FontId {
 
 /// Scale the label budget with the font while keeping action buttons compact.
 #[must_use]
-pub fn tab_button_width(font_size: f32) -> f32 {
+pub(crate) fn tab_button_width(font_size: f32) -> f32 {
     const CHROME_WIDTH: f32 = 36.0;
     CHROME_WIDTH + (TAB_BUTTON_WIDTH - CHROME_WIDTH) * (font_size / 14.0).max(1.0)
 }
 
 /// Reserve the actual font line height plus room for the rename field.
 #[must_use]
-pub fn tab_row_height(ctx: &egui::Context, font_size: f32) -> f32 {
+pub(crate) fn tab_row_height(ctx: &egui::Context, font_size: f32) -> f32 {
     (ctx.fonts_mut(|fonts| fonts.row_height(&tab_label_font_id(font_size))) + 12.0).max(TAB_HEIGHT)
 }
 
-pub fn tab_button_with_actions(
+pub(crate) fn tab_button_with_actions(
     ui: &mut egui::Ui,
     surface_key: impl Hash,
     label: &str,
@@ -181,7 +181,7 @@ pub fn tab_button_with_actions(
     (frame.response, promote_response, close_response, truncated)
 }
 
-pub fn tab_rename_editor_sized(
+pub(crate) fn tab_rename_editor_sized(
     ui: &mut egui::Ui,
     surface_key: impl Hash,
     text: &mut String,

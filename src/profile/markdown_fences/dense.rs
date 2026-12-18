@@ -21,16 +21,16 @@ const IDLE_FRAMES: usize = 600;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct DenseFenceProfile {
-    pub document_bytes: usize,
-    pub entries: usize,
-    pub batches: usize,
-    pub max_batch_entries: usize,
+    pub(crate) document_bytes: usize,
+    pub(crate) entries: usize,
+    pub(crate) batches: usize,
+    pub(crate) max_batch_entries: usize,
     /// UI-thread time to admit one batch into the index (`apply_batch`).
-    pub admit_p50_us: f64,
-    pub admit_max_us: f64,
-    pub build: FenceBuildMeasurement,
-    pub frames_scroll_idle: FrameLatencySummary,
-    pub frames_scroll_while_building: FrameLatencySummary,
+    pub(crate) admit_p50_us: f64,
+    pub(crate) admit_max_us: f64,
+    pub(crate) build: FenceBuildMeasurement,
+    pub(crate) frames_scroll_idle: FrameLatencySummary,
+    pub(crate) frames_scroll_while_building: FrameLatencySummary,
 }
 
 /// Builds the index over 2 MiB of fence lines twice: step by step on this

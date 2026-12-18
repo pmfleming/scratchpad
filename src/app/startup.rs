@@ -35,7 +35,7 @@ impl Default for StartupOptions {
 impl StartupOptions {
     #[cfg(test)]
     #[must_use]
-    pub fn clean() -> Self {
+    pub(crate) fn clean() -> Self {
         Self {
             restore_session: false,
             restore_session_explicit: true,

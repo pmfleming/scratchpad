@@ -4,7 +4,7 @@ use std::path::Path;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum AppDiagnosticKind {
+pub(crate) enum AppDiagnosticKind {
     SessionStarted,
     EguiIdConflict,
     EguiWarning,

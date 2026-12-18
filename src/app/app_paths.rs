@@ -69,7 +69,7 @@ fn platform_session_root(_env: &mut impl FnMut(&str) -> Option<OsString>) -> Opt
 /// The user's Documents folder when it exists. Reads the disk, so call it off
 /// the UI thread.
 #[must_use]
-pub fn documents_folder() -> Option<PathBuf> {
+pub(crate) fn documents_folder() -> Option<PathBuf> {
     platform_documents_folder(&mut |name| std::env::var_os(name)).filter(|folder| folder.is_dir())
 }
 

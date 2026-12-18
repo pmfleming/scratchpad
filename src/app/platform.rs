@@ -15,15 +15,15 @@ pub enum PlatformProfile {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlatformCapabilities {
-    pub show_window_caption_buttons: bool,
+    pub(crate) show_window_caption_buttons: bool,
     pub use_native_decorations: bool,
-    pub allow_app_resize_grips: bool,
-    pub allow_app_drag_regions: bool,
-    pub global_shortcuts_managed_externally: bool,
+    pub(crate) allow_app_resize_grips: bool,
+    pub(crate) allow_app_drag_regions: bool,
+    pub(crate) global_shortcuts_managed_externally: bool,
 }
 
 #[must_use]
-pub fn resolved_profile(configured: PlatformProfile) -> PlatformProfile {
+pub(crate) fn resolved_profile(configured: PlatformProfile) -> PlatformProfile {
     if configured != PlatformProfile::Auto {
         return configured;
     }
@@ -37,7 +37,7 @@ pub fn capabilities(configured: PlatformProfile) -> PlatformCapabilities {
 }
 
 #[must_use]
-pub fn capabilities_for_resolved_profile(profile: PlatformProfile) -> PlatformCapabilities {
+pub(crate) fn capabilities_for_resolved_profile(profile: PlatformProfile) -> PlatformCapabilities {
     match profile {
         PlatformProfile::Windows => PlatformCapabilities {
             show_window_caption_buttons: true,

@@ -4,17 +4,17 @@ use eframe::egui;
 use std::hash::Hash;
 
 /// Contents of a flat context-menu action row.
-pub struct MenuRow<'a> {
-    pub label: &'a str,
-    pub icon: Option<&'a str>,
+pub(crate) struct MenuRow<'a> {
+    pub(crate) label: &'a str,
+    pub(crate) icon: Option<&'a str>,
     /// Right-aligned shortcut keys or current value.
-    pub trailing: Option<&'a str>,
-    pub tooltip: Option<String>,
-    pub enabled: bool,
+    pub(crate) trailing: Option<&'a str>,
+    pub(crate) tooltip: Option<String>,
+    pub(crate) enabled: bool,
 }
 
 /// Renders a full-width menu action row and reports whether it was clicked.
-pub fn menu_row_button(
+pub(crate) fn menu_row_button(
     ui: &mut egui::Ui,
     surface_key: impl Hash,
     size: egui::Vec2,
@@ -53,7 +53,7 @@ pub fn menu_row_button(
 }
 
 /// Runs `add_contents` with transparent rows that highlight on hover.
-pub fn with_flat_row_visuals<R>(
+pub(crate) fn with_flat_row_visuals<R>(
     ui: &mut egui::Ui,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {

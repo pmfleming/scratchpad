@@ -68,8 +68,8 @@ pub struct BufferState {
     pub(crate) storage_attention: Option<StorageAttention>,
     pub(crate) storage_committed_revision: Option<super::SnapshotRevision>,
     pub(crate) storage_refusal: Option<String>,
-    pub path: Option<PathBuf>,
-    pub path_key: Option<CanonicalPathKey>,
+    pub(crate) path: Option<PathBuf>,
+    pub(crate) path_key: Option<CanonicalPathKey>,
     pub is_dirty: bool,
     pub is_settings_file: bool,
     /// True while this buffer contains only the bounded first-visible prefix of

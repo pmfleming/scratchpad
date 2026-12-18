@@ -9,7 +9,7 @@ use crate::app::domain::markdown::SliceLines;
 use crate::app::domain::{BufferState, WorkspaceTab};
 
 /// Tables in the document.
-pub const MANY_TABLES: usize = 5_000;
+pub(crate) const MANY_TABLES: usize = 5_000;
 /// One table and the blank line after it.
 const TABLE: &str = "| key | value |\n|---|---|\n| a | 1 |\n\n";
 const TABLE_LINES: usize = 4;
@@ -18,7 +18,7 @@ const SLICE_LINES: usize = 80;
 
 /// The document's bytes.
 #[must_use]
-pub fn document_bytes() -> usize {
+pub(crate) fn document_bytes() -> usize {
     TABLE.len() * MANY_TABLES
 }
 

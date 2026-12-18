@@ -8,7 +8,7 @@ use egui_warning::{
     extract_hexes, is_egui_target, is_egui_warning_message, should_capture_log_record,
     widget_rect_changed_fingerprint,
 };
-pub use model::AppDiagnosticKind;
+pub(crate) use model::AppDiagnosticKind;
 use model::{AppDiagnostic, TrackedWidget};
 
 use eframe::egui;

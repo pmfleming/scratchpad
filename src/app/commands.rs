@@ -14,7 +14,7 @@ pub(crate) mod workspace;
 pub(crate) use workspace::perform_close_view;
 pub(crate) use workspace::{activate_pending_view_command, finish_prompt, finish_save_dialog};
 
-pub enum AppCommand {
+pub(crate) enum AppCommand {
     Workspace(WorkspaceCommand),
     Search(SearchCommand),
     File(FileCommand),
@@ -23,7 +23,7 @@ pub enum AppCommand {
     Edit(EditCommand),
 }
 
-pub enum WorkspaceCommand {
+pub(crate) enum WorkspaceCommand {
     ActivateTab {
         index: usize,
     },
@@ -79,7 +79,7 @@ pub enum WorkspaceCommand {
     },
 }
 
-pub enum SearchCommand {
+pub(crate) enum SearchCommand {
     Open,
     OpenAndReplace,
     Close,
@@ -98,7 +98,7 @@ pub enum SearchCommand {
     ReplaceAllMatches,
 }
 
-pub enum FileCommand {
+pub(crate) enum FileCommand {
     OpenFile,
     OpenFileHere,
     OpenUserManual,
@@ -134,16 +134,16 @@ pub enum FileCommand {
     },
 }
 
-pub enum DialogCommand {
+pub(crate) enum DialogCommand {
     OpenTextHistory,
 }
 
-pub enum SettingsCommand {
+pub(crate) enum SettingsCommand {
     OpenSettings,
     CloseSettings,
 }
 
-pub enum EditCommand {
+pub(crate) enum EditCommand {
     UndoActiveBufferTextOperation,
     RedoActiveBufferTextOperation,
 }

@@ -19,12 +19,12 @@ pub(crate) use markdown::record_markdown_parse;
 #[cfg(test)]
 pub(crate) use test_support::{MetricsTestGuard, markdown_work_guard, metrics_test_guard};
 
-pub use background_io::{
+pub(crate) use background_io::{
     BackgroundIoLane, record_background_io_lane, record_background_io_queue_depth,
     record_background_io_saturation,
 };
 pub use frame::{FramePhase, FramePhaseMetricsSnapshot, record_frame, record_frame_phase};
-pub use markdown::{
+pub(crate) use markdown::{
     record_markdown_cell_width_measurement, record_markdown_fence_index_build,
     record_markdown_parse_lines, record_markdown_read_beyond_slice,
     record_markdown_table_locator_call,
@@ -34,66 +34,66 @@ const FRAME_HISTOGRAM_BUCKETS: usize = 32;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct CapacityMetricsSnapshot {
-    pub full_text_flatten_count: u64,
-    pub full_text_flatten_bytes: u64,
-    pub range_flatten_count: u64,
-    pub range_flatten_bytes: u64,
-    pub layout_job_count: u64,
-    pub layout_input_bytes: u64,
-    pub layout_time_ns: u64,
+    pub(crate) full_text_flatten_count: u64,
+    pub(crate) full_text_flatten_bytes: u64,
+    pub(crate) range_flatten_count: u64,
+    pub(crate) range_flatten_bytes: u64,
+    pub(crate) layout_job_count: u64,
+    pub(crate) layout_input_bytes: u64,
+    pub(crate) layout_time_ns: u64,
     pub layout_cache_hit_count: u64,
     pub layout_cache_miss_count: u64,
-    pub search_request_count: u64,
-    pub search_result_groups_rendered: u64,
-    pub search_result_groups_skipped: u64,
-    pub search_target_count: u64,
-    pub search_chunk_count: u64,
-    pub search_intra_buffer_max_workers: u64,
-    pub search_worker_active_ns: u64,
-    pub search_max_queue_depth: u64,
-    pub background_io_path_requests: u64,
-    pub background_io_path_active_ns: u64,
-    pub background_io_path_max_queue_depth: u64,
-    pub background_io_session_requests: u64,
-    pub background_io_session_active_ns: u64,
-    pub background_io_session_max_queue_depth: u64,
-    pub background_io_analysis_requests: u64,
-    pub background_io_analysis_active_ns: u64,
-    pub background_io_analysis_max_queue_depth: u64,
-    pub background_io_path_saturation_count: u64,
-    pub background_io_session_saturation_count: u64,
-    pub background_io_analysis_saturation_count: u64,
+    pub(crate) search_request_count: u64,
+    pub(crate) search_result_groups_rendered: u64,
+    pub(crate) search_result_groups_skipped: u64,
+    pub(crate) search_target_count: u64,
+    pub(crate) search_chunk_count: u64,
+    pub(crate) search_intra_buffer_max_workers: u64,
+    pub(crate) search_worker_active_ns: u64,
+    pub(crate) search_max_queue_depth: u64,
+    pub(crate) background_io_path_requests: u64,
+    pub(crate) background_io_path_active_ns: u64,
+    pub(crate) background_io_path_max_queue_depth: u64,
+    pub(crate) background_io_session_requests: u64,
+    pub(crate) background_io_session_active_ns: u64,
+    pub(crate) background_io_session_max_queue_depth: u64,
+    pub(crate) background_io_analysis_requests: u64,
+    pub(crate) background_io_analysis_active_ns: u64,
+    pub(crate) background_io_analysis_max_queue_depth: u64,
+    pub(crate) background_io_path_saturation_count: u64,
+    pub(crate) background_io_session_saturation_count: u64,
+    pub(crate) background_io_analysis_saturation_count: u64,
     pub frame_count: u64,
-    pub frame_time_total_ns: u64,
+    pub(crate) frame_time_total_ns: u64,
     pub frame_time_max_ns: u64,
     pub frame_time_bucket_width_ns: u64,
     pub frame_time_bucket_counts: [u64; FRAME_HISTOGRAM_BUCKETS],
-    pub frame_prepare_total_ns: u64,
-    pub frame_prepare_max_ns: u64,
-    pub frame_background_poll_total_ns: u64,
-    pub frame_background_poll_max_ns: u64,
-    pub frame_paint_total_ns: u64,
-    pub frame_paint_max_ns: u64,
-    pub frame_chrome_total_ns: u64,
-    pub frame_chrome_max_ns: u64,
-    pub frame_active_surface_total_ns: u64,
-    pub frame_active_surface_max_ns: u64,
-    pub frame_gutter_total_ns: u64,
-    pub frame_gutter_max_ns: u64,
-    pub frame_scroll_total_ns: u64,
-    pub frame_scroll_max_ns: u64,
-    pub frame_dialogs_total_ns: u64,
-    pub frame_dialogs_max_ns: u64,
-    pub frame_shortcuts_total_ns: u64,
-    pub frame_shortcuts_max_ns: u64,
-    pub frame_finish_total_ns: u64,
-    pub frame_finish_max_ns: u64,
-    pub markdown_parse_count: u64,
-    pub markdown_cell_width_measurement_count: u64,
-    pub markdown_fence_index_build_count: u64,
-    pub markdown_table_locator_call_count: u64,
-    pub markdown_read_beyond_slice_count: u64,
-    pub markdown_read_beyond_slice_bytes: u64,
+    pub(crate) frame_prepare_total_ns: u64,
+    pub(crate) frame_prepare_max_ns: u64,
+    pub(crate) frame_background_poll_total_ns: u64,
+    pub(crate) frame_background_poll_max_ns: u64,
+    pub(crate) frame_paint_total_ns: u64,
+    pub(crate) frame_paint_max_ns: u64,
+    pub(crate) frame_chrome_total_ns: u64,
+    pub(crate) frame_chrome_max_ns: u64,
+    pub(crate) frame_active_surface_total_ns: u64,
+    pub(crate) frame_active_surface_max_ns: u64,
+    pub(crate) frame_gutter_total_ns: u64,
+    pub(crate) frame_gutter_max_ns: u64,
+    pub(crate) frame_scroll_total_ns: u64,
+    pub(crate) frame_scroll_max_ns: u64,
+    pub(crate) frame_dialogs_total_ns: u64,
+    pub(crate) frame_dialogs_max_ns: u64,
+    pub(crate) frame_shortcuts_total_ns: u64,
+    pub(crate) frame_shortcuts_max_ns: u64,
+    pub(crate) frame_finish_total_ns: u64,
+    pub(crate) frame_finish_max_ns: u64,
+    pub(crate) markdown_parse_count: u64,
+    pub(crate) markdown_cell_width_measurement_count: u64,
+    pub(crate) markdown_fence_index_build_count: u64,
+    pub(crate) markdown_table_locator_call_count: u64,
+    pub(crate) markdown_read_beyond_slice_count: u64,
+    pub(crate) markdown_read_beyond_slice_bytes: u64,
 }
 
 static FULL_TEXT_FLATTEN_COUNT: AtomicU64 = AtomicU64::new(0);
@@ -216,23 +216,23 @@ pub fn capacity_metrics_snapshot() -> CapacityMetricsSnapshot {
     }
 }
 
-pub fn record_full_text_flatten(bytes: usize) {
+pub(crate) fn record_full_text_flatten(bytes: usize) {
     FULL_TEXT_FLATTEN_COUNT.fetch_add(1, Ordering::Relaxed);
     FULL_TEXT_FLATTEN_BYTES.fetch_add(saturating_u64(bytes), Ordering::Relaxed);
 }
 
-pub fn record_range_flatten(bytes: usize) {
+pub(crate) fn record_range_flatten(bytes: usize) {
     RANGE_FLATTEN_COUNT.fetch_add(1, Ordering::Relaxed);
     RANGE_FLATTEN_BYTES.fetch_add(saturating_u64(bytes), Ordering::Relaxed);
 }
 
-pub fn record_layout_job(input_bytes: usize, elapsed: Duration) {
+pub(crate) fn record_layout_job(input_bytes: usize, elapsed: Duration) {
     LAYOUT_JOB_COUNT.fetch_add(1, Ordering::Relaxed);
     LAYOUT_INPUT_BYTES.fetch_add(saturating_u64(input_bytes), Ordering::Relaxed);
     LAYOUT_TIME_NS.fetch_add(saturating_u64(elapsed.as_nanos()), Ordering::Relaxed);
 }
 
-pub fn record_search_request(target_count: usize, coalesced_queue_depth: usize) {
+pub(crate) fn record_search_request(target_count: usize, coalesced_queue_depth: usize) {
     SEARCH_REQUEST_COUNT.fetch_add(1, Ordering::Relaxed);
     SEARCH_TARGET_COUNT.fetch_add(saturating_u64(target_count), Ordering::Relaxed);
     update_max(
@@ -241,28 +241,28 @@ pub fn record_search_request(target_count: usize, coalesced_queue_depth: usize) 
     );
 }
 
-pub fn record_search_result_groups(rendered: usize, skipped: usize) {
+pub(crate) fn record_search_result_groups(rendered: usize, skipped: usize) {
     SEARCH_RESULT_GROUPS_RENDERED.fetch_add(saturating_u64(rendered), Ordering::Relaxed);
     SEARCH_RESULT_GROUPS_SKIPPED.fetch_add(saturating_u64(skipped), Ordering::Relaxed);
 }
 
-pub fn record_search_chunks(chunk_count: usize) {
+pub(crate) fn record_search_chunks(chunk_count: usize) {
     SEARCH_CHUNK_COUNT.fetch_add(saturating_u64(chunk_count), Ordering::Relaxed);
 }
 
-pub fn record_search_intra_buffer_workers(workers: usize) {
+pub(crate) fn record_search_intra_buffer_workers(workers: usize) {
     update_max(&SEARCH_INTRA_BUFFER_MAX_WORKERS, saturating_u64(workers));
 }
 
-pub fn record_search_worker_active(elapsed: Duration) {
+pub(crate) fn record_search_worker_active(elapsed: Duration) {
     SEARCH_WORKER_ACTIVE_NS.fetch_add(saturating_u64(elapsed.as_nanos()), Ordering::Relaxed);
 }
 
-pub fn record_layout_cache_hit() {
+pub(crate) fn record_layout_cache_hit() {
     LAYOUT_CACHE_HIT_COUNT.fetch_add(1, Ordering::Relaxed);
 }
 
-pub fn record_layout_cache_miss() {
+pub(crate) fn record_layout_cache_miss() {
     LAYOUT_CACHE_MISS_COUNT.fetch_add(1, Ordering::Relaxed);
 }
 

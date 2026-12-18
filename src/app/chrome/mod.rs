@@ -3,7 +3,7 @@ mod menu_row;
 mod resize;
 mod tabs;
 
-pub use self::{
+pub(crate) use self::{
     buttons::{
         PhosphorButtonColors, caption_controls, phosphor_button, phosphor_button_with_colors,
     },

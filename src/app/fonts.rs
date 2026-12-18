@@ -3,13 +3,13 @@ use serde::{Deserialize, Serialize};
 use std::io;
 use std::sync::OnceLock;
 
-pub const EDITOR_FONT_FAMILY: &str = "scratchpad-editor";
-pub const DEFAULT_OS_FONT_LABEL: &str = "Default OS font";
+pub(crate) const EDITOR_FONT_FAMILY: &str = "scratchpad-editor";
+pub(crate) const DEFAULT_OS_FONT_LABEL: &str = "Default OS font";
 const OS_EDITOR_FONT_NAME: &str = "editor-os-font";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum EditorFontSource {
+pub(crate) enum EditorFontSource {
     #[default]
     Scratchpad,
     Os,
@@ -27,10 +27,10 @@ pub enum EditorFontPreset {
 }
 
 impl EditorFontPreset {
-    pub const ALL: [Self; 4] = [Self::Standard, Self::Flex, Self::Mono, Self::Serif];
+    pub(crate) const ALL: [Self; 4] = [Self::Standard, Self::Flex, Self::Mono, Self::Serif];
 
     #[must_use]
-    pub fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Standard => "Standard",
             Self::Flex => "Flex",
@@ -62,15 +62,15 @@ impl EditorFontPreset {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EditorFontSelection {
-    pub source: EditorFontSource,
-    pub scratchpad_preset: EditorFontPreset,
-    pub os_family: Option<String>,
+pub(crate) struct EditorFontSelection {
+    pub(crate) source: EditorFontSource,
+    pub(crate) scratchpad_preset: EditorFontPreset,
+    pub(crate) os_family: Option<String>,
 }
 
 impl EditorFontSelection {
     #[must_use]
-    pub fn scratchpad(preset: EditorFontPreset) -> Self {
+    pub(crate) fn scratchpad(preset: EditorFontPreset) -> Self {
         Self {
             source: EditorFontSource::Scratchpad,
             scratchpad_preset: preset,
@@ -79,7 +79,7 @@ impl EditorFontSelection {
     }
 
     #[must_use]
-    pub fn os(os_family: Option<String>, fallback_preset: EditorFontPreset) -> Self {
+    pub(crate) fn os(os_family: Option<String>, fallback_preset: EditorFontPreset) -> Self {
         Self {
             source: EditorFontSource::Os,
             scratchpad_preset: fallback_preset,
@@ -88,7 +88,7 @@ impl EditorFontSelection {
     }
 
     #[must_use]
-    pub fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         match self.source {
             EditorFontSource::Scratchpad => self.scratchpad_preset.label().to_owned(),
             EditorFontSource::Os => self
@@ -163,7 +163,7 @@ fn font_tweak(tab_width: f32) -> egui::FontTweak {
     }
 }
 
-pub fn apply_editor_fonts(
+pub(crate) fn apply_editor_fonts(
     ctx: &egui::Context,
     selection: &EditorFontSelection,
     tab_width: f32,

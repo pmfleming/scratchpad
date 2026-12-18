@@ -223,7 +223,7 @@ pub struct EditorSettings {
     #[serde(default)]
     pub editor_font: EditorFontPreset,
     #[serde(default)]
-    pub font_source: EditorFontSource,
+    pub(crate) font_source: EditorFontSource,
     #[serde(default)]
     pub os_font_family: String,
     #[serde(default)]

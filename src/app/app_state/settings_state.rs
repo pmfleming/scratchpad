@@ -53,7 +53,7 @@ impl AppSettings {
     }
 
     #[must_use]
-    pub fn editor_font_source(&self) -> EditorFontSource {
+    pub(crate) fn editor_font_source(&self) -> EditorFontSource {
         self.editor.font_source
     }
 
@@ -63,7 +63,7 @@ impl AppSettings {
     }
 
     #[must_use]
-    pub fn editor_font_selection(&self) -> EditorFontSelection {
+    pub(crate) fn editor_font_selection(&self) -> EditorFontSelection {
         if self.editor_appearance_source() == EditorAppearanceSource::System {
             return EditorFontSelection::os(
                 crate::app::system_appearance::editor_font_family(),

@@ -4,7 +4,7 @@ use eframe::egui::{self, Key, Modifiers};
 use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ShortcutAction {
+pub(crate) enum ShortcutAction {
     OpenUserManual,
     OpenSearch,
     OpenReplace,
@@ -100,7 +100,7 @@ impl ShortcutAction {
     ];
 
     #[must_use]
-    pub const fn config_key(self) -> &'static str {
+    pub(crate) const fn config_key(self) -> &'static str {
         self.definition().config_key
     }
 
@@ -183,14 +183,14 @@ pub(crate) struct InvalidShortcutOverride {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KeyBinding {
-    pub modifiers: Modifiers,
-    pub key: Key,
+pub(crate) struct KeyBinding {
+    pub(crate) modifiers: Modifiers,
+    pub(crate) key: Key,
 }
 
 impl KeyBinding {
     #[must_use]
-    pub const fn new(modifiers: Modifiers, key: Key) -> Self {
+    pub(crate) const fn new(modifiers: Modifiers, key: Key) -> Self {
         Self { modifiers, key }
     }
 }
@@ -370,7 +370,10 @@ const MOVE_DOWN: ShortcutDefinition = ShortcutDefinition::new(
 .hyprland(&[KeyBinding::new(Modifiers::ALT, Key::ArrowDown)]);
 
 #[must_use]
-pub fn default_bindings(profile: PlatformProfile, action: ShortcutAction) -> &'static [KeyBinding] {
+pub(crate) fn default_bindings(
+    profile: PlatformProfile,
+    action: ShortcutAction,
+) -> &'static [KeyBinding] {
     let definition = action.definition();
     if resolved_profile(profile) == PlatformProfile::Hyprland {
         definition.hyprland
@@ -380,7 +383,7 @@ pub fn default_bindings(profile: PlatformProfile, action: ShortcutAction) -> &'s
 }
 
 #[must_use]
-pub fn consume_shortcut(
+pub(crate) fn consume_shortcut(
     ctx: &egui::Context,
     profile: PlatformProfile,
     shortcuts: &ShortcutSettings,
@@ -413,7 +416,7 @@ pub(crate) fn key_event_matches_binding(pressed: Modifiers, binding: KeyBinding)
 }
 
 #[must_use]
-pub fn configured_bindings(
+pub(crate) fn configured_bindings(
     shortcuts: &ShortcutSettings,
     action: ShortcutAction,
 ) -> Option<Vec<KeyBinding>> {

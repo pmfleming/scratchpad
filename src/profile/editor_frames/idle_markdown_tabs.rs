@@ -8,9 +8,9 @@ use crate::ScratchpadApp;
 use crate::app::domain::markdown::FenceIndexStatus;
 
 /// Open tabs, every one with Markdown on and its fence index built.
-pub const IDLE_MARKDOWN_TABS: usize = 1_000;
+pub(crate) const IDLE_MARKDOWN_TABS: usize = 1_000;
 /// Text per tab.
-pub const BYTES_PER_TAB: usize = 16 * 1024;
+pub(crate) const BYTES_PER_TAB: usize = 16 * 1024;
 
 pub(super) fn install(app: &mut ScratchpadApp) {
     install_navigation_workspace(app, IDLE_MARKDOWN_TABS, 1, BYTES_PER_TAB);

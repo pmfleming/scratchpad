@@ -6,15 +6,15 @@ use serde::Serialize;
 use super::{load_counter, reset_counter, saturating_u64, update_max};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-pub struct BackgroundIoLaneMetricsSnapshot {
-    pub requests: u64,
-    pub active_ns: u64,
-    pub max_queue_depth: u64,
-    pub saturation_count: u64,
+pub(crate) struct BackgroundIoLaneMetricsSnapshot {
+    pub(crate) requests: u64,
+    pub(crate) active_ns: u64,
+    pub(crate) max_queue_depth: u64,
+    pub(crate) saturation_count: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BackgroundIoLane {
+pub(crate) enum BackgroundIoLane {
     Path,
     Session,
     Analysis,
@@ -22,9 +22,9 @@ pub enum BackgroundIoLane {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct MetricsSnapshot {
-    pub path: BackgroundIoLaneMetricsSnapshot,
-    pub session: BackgroundIoLaneMetricsSnapshot,
-    pub analysis: BackgroundIoLaneMetricsSnapshot,
+    pub(crate) path: BackgroundIoLaneMetricsSnapshot,
+    pub(crate) session: BackgroundIoLaneMetricsSnapshot,
+    pub(crate) analysis: BackgroundIoLaneMetricsSnapshot,
 }
 
 /// Lane counters are indexed by `BackgroundIoLane as usize`.
@@ -51,16 +51,16 @@ pub(super) fn snapshot() -> MetricsSnapshot {
     }
 }
 
-pub fn record_background_io_lane(lane: BackgroundIoLane, elapsed: Duration) {
+pub(crate) fn record_background_io_lane(lane: BackgroundIoLane, elapsed: Duration) {
     REQUESTS[lane as usize].fetch_add(1, Ordering::Relaxed);
     ACTIVE_NS[lane as usize].fetch_add(saturating_u64(elapsed.as_nanos()), Ordering::Relaxed);
 }
 
-pub fn record_background_io_queue_depth(lane: BackgroundIoLane, depth: usize) {
+pub(crate) fn record_background_io_queue_depth(lane: BackgroundIoLane, depth: usize) {
     update_max(&MAX_QUEUE_DEPTH[lane as usize], saturating_u64(depth));
 }
 
-pub fn record_background_io_saturation(lane: BackgroundIoLane) {
+pub(crate) fn record_background_io_saturation(lane: BackgroundIoLane) {
     SATURATION_COUNT[lane as usize].fetch_add(1, Ordering::Relaxed);
 }
 

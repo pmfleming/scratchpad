@@ -22,7 +22,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 /// Tables in the document.
-pub const ADJACENT_TABLES: usize = 60;
+pub(crate) const ADJACENT_TABLES: usize = 60;
 const ROWS: usize = 40;
 const COLUMNS: usize = 8;
 /// One table and the blank line after it.
@@ -30,14 +30,14 @@ const TABLE_LINES: usize = ROWS + 1;
 const LEAD: &str = "Lead line.\n\n";
 const LEAD_LINES: usize = 2;
 /// Frames per jump: the jump, then frames with no input.
-pub const JUMP_CYCLE: usize = 4;
+pub(crate) const JUMP_CYCLE: usize = 4;
 /// Lines the caret moves down per jump: more than a slice, so every jump
 /// lands among tables the previous slice did not hold.
 const JUMP_LINES: usize = 137;
 
 /// The document's text.
 #[must_use]
-pub fn document() -> String {
+pub(crate) fn document() -> String {
     let mut text = String::from(LEAD);
     for table in 0..ADJACENT_TABLES {
         for row in 0..ROWS {
@@ -57,7 +57,7 @@ pub fn document() -> String {
 
 /// The document's bytes.
 #[must_use]
-pub fn document_bytes() -> usize {
+pub(crate) fn document_bytes() -> usize {
     document().len()
 }
 

@@ -13,7 +13,7 @@ pub(crate) fn parse_hex_color(hex: &str) -> Option<Color32> {
 }
 
 #[must_use]
-pub fn optimal_text_color(background: Color32) -> Color32 {
+pub(crate) fn optimal_text_color(background: Color32) -> Color32 {
     for candidate in complementary_text_color_candidates(background) {
         let ratio = contrast_ratio(background, candidate);
         let chroma_ok = is_chromatically_distinct(background, candidate);

@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::capacity_metrics::update_max;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum BudgetCategory {
+pub(crate) enum BudgetCategory {
     /// Cached `egui::Galley`s and bounded viewport layout records.
     Layout,
     /// Markdown fence indexes (the fence lines of documents with Markdown on).
@@ -29,26 +29,26 @@ pub enum BudgetCategory {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct MemoryBudgetSnapshot {
-    pub layout_bytes: u64,
-    pub layout_peak_bytes: u64,
-    pub markdown_fence_index_bytes: u64,
-    pub markdown_fence_index_peak_bytes: u64,
-    pub markdown_tables_bytes: u64,
-    pub markdown_tables_peak_bytes: u64,
+    pub(crate) layout_bytes: u64,
+    pub(crate) layout_peak_bytes: u64,
+    pub(crate) markdown_fence_index_bytes: u64,
+    pub(crate) markdown_fence_index_peak_bytes: u64,
+    pub(crate) markdown_tables_bytes: u64,
+    pub(crate) markdown_tables_peak_bytes: u64,
 }
 
 /// Soft cap per category; readings above the cap should trigger eviction at
 /// the next safe boundary. Layout caches are bounded to a few megabytes per
 /// view because layouts rebuild quickly.
-pub const LAYOUT_BUDGET_BYTES: u64 = 32 * 1024 * 1024;
+pub(crate) const LAYOUT_BUDGET_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Hard cap for all Markdown fence indexes together. Real documents have a
 /// few hundred fence lines; 16 MiB holds about 700,000.
-pub const MARKDOWN_FENCE_INDEX_BUDGET_BYTES: u64 = 16 * 1024 * 1024;
+pub(crate) const MARKDOWN_FENCE_INDEX_BUDGET_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Cap for all Markdown table locators together: each grid table is at most
 /// 8 KiB of text, so this holds several hundred.
-pub const MARKDOWN_TABLES_BUDGET_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const MARKDOWN_TABLES_BUDGET_BYTES: u64 = 8 * 1024 * 1024;
 
 static LAYOUT_BYTES: AtomicU64 = AtomicU64::new(0);
 static LAYOUT_PEAK: AtomicU64 = AtomicU64::new(0);
@@ -76,14 +76,14 @@ fn counters(category: BudgetCategory) -> (&'static AtomicU64, &'static AtomicU64
     }
 }
 
-pub fn record_alloc(category: BudgetCategory, bytes: usize) {
+pub(crate) fn record_alloc(category: BudgetCategory, bytes: usize) {
     let bytes = bytes as u64;
     let (current, peak, _cap) = counters(category);
     let new = current.fetch_add(bytes, Ordering::Relaxed) + bytes;
     update_max(peak, new);
 }
 
-pub fn record_free(category: BudgetCategory, bytes: usize) {
+pub(crate) fn record_free(category: BudgetCategory, bytes: usize) {
     let (current, _peak, cap) = counters(category);
     let bytes = bytes as u64;
     // `fetch_update` only fails when the closure returns `None`, which it never does.
@@ -102,7 +102,7 @@ pub fn record_free(category: BudgetCategory, bytes: usize) {
 /// result degraded by the budget can key on it to be rebuilt once, when room
 /// is freed, and not on every use while the pressure lasts.
 #[must_use]
-pub fn relief_generation(category: BudgetCategory) -> u64 {
+pub(crate) fn relief_generation(category: BudgetCategory) -> u64 {
     relief(category).load(Ordering::Relaxed)
 }
 
@@ -115,14 +115,14 @@ fn relief(category: BudgetCategory) -> &'static AtomicU64 {
 }
 
 #[must_use]
-pub fn over_budget(category: BudgetCategory) -> bool {
+pub(crate) fn over_budget(category: BudgetCategory) -> bool {
     let (current, _peak, cap) = counters(category);
     current.load(Ordering::Relaxed) > cap
 }
 
 /// Bytes still available under the category's cap.
 #[must_use]
-pub fn remaining(category: BudgetCategory) -> u64 {
+pub(crate) fn remaining(category: BudgetCategory) -> u64 {
     let (current, _peak, cap) = counters(category);
     cap.saturating_sub(current.load(Ordering::Relaxed))
 }

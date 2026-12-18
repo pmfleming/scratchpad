@@ -9,7 +9,7 @@ use std::{
 /// How a comparison pathname was obtained. Failure is retained, never lowercased
 /// or converted lossily into a supposedly canonical identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PathResolution {
+pub(crate) enum PathResolution {
     Resolved,
     Unresolved(io::ErrorKind),
     /// Even an absolute fallback could not be constructed.
@@ -18,7 +18,7 @@ pub enum PathResolution {
 
 /// Evidence from a fresh comparison, not a persistent file identifier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PathMatch {
+pub(crate) enum PathMatch {
     /// The same absolute pathname, including an exactly spelled missing target.
     SameLocation,
     /// Two simultaneously open handles identify the same file.
@@ -30,7 +30,7 @@ pub enum PathMatch {
 
 impl PathMatch {
     #[must_use]
-    pub fn is_match(self) -> bool {
+    pub(crate) fn is_match(self) -> bool {
         matches!(self, Self::SameLocation | Self::SameFile)
     }
 }
@@ -47,7 +47,7 @@ impl PathMatch {
 /// exactly the same absolute missing path yields `SameLocation`. That result
 /// describes pathname ownership, not the existence or identity of a file.
 #[derive(Clone, Debug)]
-pub struct CanonicalPathKey {
+pub(crate) struct CanonicalPathKey {
     requested: PathBuf,
     comparison: PathBuf,
     resolution: PathResolution,
@@ -68,7 +68,7 @@ impl Hash for CanonicalPathKey {
 impl CanonicalPathKey {
     /// Anchor relative paths to the current directory before filesystem lookup.
     #[must_use]
-    pub fn from_path(path: &Path) -> Self {
+    pub(crate) fn from_path(path: &Path) -> Self {
         if path.is_absolute() {
             return Self::resolve(path.to_owned());
         }
@@ -85,7 +85,7 @@ impl CanonicalPathKey {
     /// Use a caller's known absolute base. Windows drive-relative/root-relative
     /// inputs that cannot be anchored by joining remain explicitly unanchored.
     #[must_use]
-    pub fn from_path_at(path: &Path, base: &Path) -> Self {
+    pub(crate) fn from_path_at(path: &Path, base: &Path) -> Self {
         Self::resolve(base.join(path))
     }
 
@@ -111,26 +111,26 @@ impl CanonicalPathKey {
     #[must_use]
     /// The resolved pathname or fallback spelling, accompanied by `resolution`.
     /// Use only as an index hint; `compare` re-observes the original requests.
-    pub fn as_path(&self) -> &Path {
+    pub(crate) fn as_path(&self) -> &Path {
         &self.comparison
     }
 
     /// Absolute spelling supplied by the caller, before symlink resolution.
     #[must_use]
-    pub fn requested_path(&self) -> &Path {
+    pub(crate) fn requested_path(&self) -> &Path {
         &self.requested
     }
 
     #[cfg(test)]
     #[must_use]
-    pub fn resolution(&self) -> PathResolution {
+    pub(crate) fn resolution(&self) -> PathResolution {
         self.resolution
     }
 
     /// Recheck both original requests. Identity handles live only for this check;
     /// neither inode numbers nor Windows file IDs are retained in session state.
     #[must_use]
-    pub fn compare(&self, other: &Self) -> PathMatch {
+    pub(crate) fn compare(&self, other: &Self) -> PathMatch {
         let left = Self::resolve(self.requested.clone());
         let right = Self::resolve(other.requested.clone());
         if matches!(left.resolution, PathResolution::Unanchored(_))
@@ -155,7 +155,7 @@ impl CanonicalPathKey {
     /// Deliberate ownership policy: exact absolute location or verified alias.
     /// An uncertain comparison never redirects an open to a different spelling.
     #[must_use]
-    pub fn matches(&self, other: &Self) -> bool {
+    pub(crate) fn matches(&self, other: &Self) -> bool {
         self.compare(other).is_match()
     }
 }
@@ -163,7 +163,7 @@ impl CanonicalPathKey {
 /// Compare current pathname ownership, including verified physical aliases.
 /// Filesystem changes after the check remain possible; this is not a lock.
 #[must_use]
-pub fn paths_match(left: &Path, right: &Path) -> bool {
+pub(crate) fn paths_match(left: &Path, right: &Path) -> bool {
     CanonicalPathKey::from_path(left).matches(&CanonicalPathKey::from_path(right))
 }
 

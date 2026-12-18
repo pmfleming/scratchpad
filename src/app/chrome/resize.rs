@@ -5,7 +5,7 @@ const RESIZE_BORDER: f32 = 6.0;
 const RESIZE_CORNER: f32 = 18.0;
 
 #[must_use]
-pub fn handle_window_resize(ctx: &egui::Context, app_resize_grips_enabled: bool) -> bool {
+pub(crate) fn handle_window_resize(ctx: &egui::Context, app_resize_grips_enabled: bool) -> bool {
     if !window_resize_enabled(ctx, app_resize_grips_enabled) {
         return false;
     }
@@ -17,7 +17,7 @@ pub fn handle_window_resize(ctx: &egui::Context, app_resize_grips_enabled: bool)
     content_rect_changed
 }
 
-pub fn show_window_resize_cursor(ctx: &egui::Context, app_resize_grips_enabled: bool) {
+pub(crate) fn show_window_resize_cursor(ctx: &egui::Context, app_resize_grips_enabled: bool) {
     if !window_resize_enabled(ctx, app_resize_grips_enabled) {
         return;
     }

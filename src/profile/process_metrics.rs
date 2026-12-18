@@ -94,15 +94,15 @@ fn status_bytes(text: &str, name: &str) -> Option<u64> {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ProcessMeasurement {
-    pub before: ProcessSnapshot,
-    pub after: ProcessSnapshot,
-    pub cpu_elapsed_ms: Option<u64>,
+    pub(crate) before: ProcessSnapshot,
+    pub(crate) after: ProcessSnapshot,
+    pub(crate) cpu_elapsed_ms: Option<u64>,
     pub read_bytes: Option<u64>,
     pub write_bytes: Option<u64>,
-    pub minor_page_faults: Option<u64>,
-    pub major_page_faults: Option<u64>,
-    pub scope: &'static str,
-    pub peak_scope: &'static str,
+    pub(crate) minor_page_faults: Option<u64>,
+    pub(crate) major_page_faults: Option<u64>,
+    pub(crate) scope: &'static str,
+    pub(crate) peak_scope: &'static str,
 }
 
 impl ProcessMeasurement {

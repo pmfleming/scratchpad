@@ -8,21 +8,21 @@ use eframe::egui::{self, Color32, Rect, Sense, Vec2};
 use std::hash::Hash;
 
 #[derive(Clone, Copy)]
-pub struct PhosphorButtonColors {
-    pub background: Color32,
-    pub hover_background: Color32,
-    pub icon: Color32,
-    pub hover_icon: Color32,
+pub(crate) struct PhosphorButtonColors {
+    pub(crate) background: Color32,
+    pub(crate) hover_background: Color32,
+    pub(crate) icon: Color32,
+    pub(crate) hover_icon: Color32,
 }
 
 impl PhosphorButtonColors {
     #[must_use]
-    pub fn new(background: Color32, hover_background: Color32, icon: Color32) -> Self {
+    pub(crate) fn new(background: Color32, hover_background: Color32, icon: Color32) -> Self {
         Self::with_hover_icon(background, hover_background, icon, icon)
     }
 
     #[must_use]
-    pub fn with_hover_icon(
+    pub(crate) fn with_hover_icon(
         background: Color32,
         hover_background: Color32,
         icon: Color32,
@@ -46,7 +46,7 @@ impl PhosphorButtonColors {
     }
 }
 
-pub fn phosphor_button(
+pub(crate) fn phosphor_button(
     ui: &mut egui::Ui,
     surface_key: impl Hash,
     icon: &str,
@@ -59,7 +59,7 @@ pub fn phosphor_button(
     phosphor_button_with_colors(ui, surface_key, icon, size, colors, tooltip)
 }
 
-pub fn phosphor_button_with_colors(
+pub(crate) fn phosphor_button_with_colors(
     ui: &mut egui::Ui,
     surface_key: impl Hash,
     icon: &str,
@@ -93,7 +93,7 @@ pub fn phosphor_button_with_colors(
         .on_hover_text(tooltip)
 }
 
-pub fn caption_controls(ui: &mut egui::Ui, ctx: &egui::Context, width: f32) -> bool {
+pub(crate) fn caption_controls(ui: &mut egui::Ui, ctx: &egui::Context, width: f32) -> bool {
     let mut close_requested = false;
 
     ui.allocate_ui_with_layout(

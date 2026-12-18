@@ -31,11 +31,11 @@ pub enum TableShape {
 
 impl TableShape {
     #[cfg(test)]
-    pub const ALL: [Self; 3] = [Self::Rows40Cols8, Self::Rows80Cols4, Self::Rows100Cols3];
+    pub(crate) const ALL: [Self; 3] = [Self::Rows40Cols8, Self::Rows80Cols4, Self::Rows100Cols3];
 
     /// Rows (header and delimiter included), columns, and chars per cell.
     #[must_use]
-    pub fn dimensions(self) -> (usize, usize, usize) {
+    pub(crate) fn dimensions(self) -> (usize, usize, usize) {
         match self {
             Self::Rows40Cols8 => (40, 8, 14),
             Self::Rows80Cols4 => (80, 4, 22),
@@ -46,7 +46,7 @@ impl TableShape {
     }
 
     #[must_use]
-    pub fn id(self, markdown: bool) -> &'static str {
+    pub(crate) fn id(self, markdown: bool) -> &'static str {
         match (self, markdown) {
             (Self::Rows40Cols8, true) => "markdown_table_40x8",
             (Self::Rows80Cols4, true) => "markdown_table_80x4",
@@ -65,7 +65,7 @@ impl TableShape {
     /// the first cell of `SHORT_ROW` (one letter, narrower than its column)
     /// and of `WIDEST_ROW` (the widest of its column).
     #[must_use]
-    pub fn table(self) -> String {
+    pub(crate) fn table(self) -> String {
         let (rows, columns, cell_chars) = self.dimensions();
         let mut table = String::new();
         for row in 0..rows {
@@ -86,7 +86,7 @@ impl TableShape {
 
     /// Document line of the prose line just below the table's blank line.
     #[must_use]
-    pub fn line_below(self) -> usize {
+    pub(crate) fn line_below(self) -> usize {
         LEAD_LINES + self.dimensions().0 + 1
     }
 }

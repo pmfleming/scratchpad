@@ -18,9 +18,9 @@ mod resource_fixtures;
 pub use resource_fixtures::SearchResultFixture;
 pub mod support;
 mod workflows;
-pub use workflows::{run_file_first_render_preparation, search_workflow_sample};
 pub use workflows::{
-    run_live_text_bulk_profile, run_live_text_io_profile, run_live_text_paste_profile,
+    run_file_first_render_preparation, run_live_text_bulk_profile, run_live_text_io_profile,
+    run_live_text_paste_profile, search_workflow_sample,
 };
 
 use crate::ScratchpadApp;
@@ -77,42 +77,42 @@ pub fn panic_payload_message(payload: Box<dyn std::any::Any + Send>) -> String {
         "unknown panic".to_owned()
     }
 }
-pub const RECOMMENDED_TAB_OPERATION_TABS: usize = 64;
-pub const RECOMMENDED_TAB_OPERATION_VIEWS_PER_TAB: usize = 10;
-pub const RECOMMENDED_TAB_OPERATION_BYTES_PER_BUFFER: usize = 48 * KB;
-pub const RECOMMENDED_TAB_OPERATION_ITERATIONS: usize = 64;
-pub const RECOMMENDED_TAB_TILE_COUNT: usize = 16;
-pub const RECOMMENDED_TAB_TILE_BYTES: usize = 64 * KB;
-pub const RECOMMENDED_TAB_TILE_ITERATIONS: usize = 48;
-pub const RECOMMENDED_TAB_STRIP_FRAME_TABS: usize = 10_000;
-pub const RECOMMENDED_TAB_STRIP_FRAME_ITERATIONS: usize = 20;
-pub const RECOMMENDED_VIEW_NAVIGATION_VIEWS: usize = 24;
-pub const RECOMMENDED_VIEW_NAVIGATION_BYTES_PER_BUFFER: usize = 48 * KB;
-pub const RECOMMENDED_VIEW_NAVIGATION_ITERATIONS: usize = 120;
-pub const RECOMMENDED_SEARCH_CURRENT_FILES: usize = 16;
-pub const RECOMMENDED_SEARCH_CURRENT_BYTES_PER_FILE: usize = 24 * KB;
-pub const RECOMMENDED_SEARCH_CURRENT_ITERATIONS: usize = 10;
-pub const RECOMMENDED_SEARCH_ALL_TABS: usize = 16;
-pub const RECOMMENDED_SEARCH_ALL_BYTES_PER_TAB: usize = 16 * KB;
-pub const RECOMMENDED_SEARCH_ALL_ITERATIONS: usize = 10;
-pub const RECOMMENDED_SEARCH_DISPATCH_CURRENT_FILES: usize = 64;
-pub const RECOMMENDED_SEARCH_DISPATCH_ALL_TABS: usize = 64;
-pub const RECOMMENDED_SEARCH_DISPATCH_BYTES_PER_ITEM: usize = 24 * KB;
-pub const RECOMMENDED_SEARCH_DISPATCH_ITERATIONS: usize = 32;
-pub const RECOMMENDED_DOCUMENT_SNAPSHOT_BYTES: usize = 4 * MB;
-pub const RECOMMENDED_DOCUMENT_SNAPSHOT_ITERATIONS: usize = 128;
-pub const RECOMMENDED_VIEWPORT_EXTRACTION_BYTES: usize = 4 * MB;
-pub const RECOMMENDED_VIEWPORT_EXTRACTION_ITERATIONS: usize = 96;
-pub const RECOMMENDED_SCROLL_STRESS_BYTES: usize = MB;
-pub const RECOMMENDED_SCROLL_STRESS_ITERATIONS: usize = 28;
+pub(crate) const RECOMMENDED_TAB_OPERATION_TABS: usize = 64;
+pub(crate) const RECOMMENDED_TAB_OPERATION_VIEWS_PER_TAB: usize = 10;
+pub(crate) const RECOMMENDED_TAB_OPERATION_BYTES_PER_BUFFER: usize = 48 * KB;
+pub(crate) const RECOMMENDED_TAB_OPERATION_ITERATIONS: usize = 64;
+pub(crate) const RECOMMENDED_TAB_TILE_COUNT: usize = 16;
+pub(crate) const RECOMMENDED_TAB_TILE_BYTES: usize = 64 * KB;
+pub(crate) const RECOMMENDED_TAB_TILE_ITERATIONS: usize = 48;
+pub(crate) const RECOMMENDED_TAB_STRIP_FRAME_TABS: usize = 10_000;
+pub(crate) const RECOMMENDED_TAB_STRIP_FRAME_ITERATIONS: usize = 20;
+pub(crate) const RECOMMENDED_VIEW_NAVIGATION_VIEWS: usize = 24;
+pub(crate) const RECOMMENDED_VIEW_NAVIGATION_BYTES_PER_BUFFER: usize = 48 * KB;
+pub(crate) const RECOMMENDED_VIEW_NAVIGATION_ITERATIONS: usize = 120;
+pub(crate) const RECOMMENDED_SEARCH_CURRENT_FILES: usize = 16;
+pub(crate) const RECOMMENDED_SEARCH_CURRENT_BYTES_PER_FILE: usize = 24 * KB;
+pub(crate) const RECOMMENDED_SEARCH_CURRENT_ITERATIONS: usize = 10;
+pub(crate) const RECOMMENDED_SEARCH_ALL_TABS: usize = 16;
+pub(crate) const RECOMMENDED_SEARCH_ALL_BYTES_PER_TAB: usize = 16 * KB;
+pub(crate) const RECOMMENDED_SEARCH_ALL_ITERATIONS: usize = 10;
+pub(crate) const RECOMMENDED_SEARCH_DISPATCH_CURRENT_FILES: usize = 64;
+pub(crate) const RECOMMENDED_SEARCH_DISPATCH_ALL_TABS: usize = 64;
+pub(crate) const RECOMMENDED_SEARCH_DISPATCH_BYTES_PER_ITEM: usize = 24 * KB;
+pub(crate) const RECOMMENDED_SEARCH_DISPATCH_ITERATIONS: usize = 32;
+pub(crate) const RECOMMENDED_DOCUMENT_SNAPSHOT_BYTES: usize = 4 * MB;
+pub(crate) const RECOMMENDED_DOCUMENT_SNAPSHOT_ITERATIONS: usize = 128;
+pub(crate) const RECOMMENDED_VIEWPORT_EXTRACTION_BYTES: usize = 4 * MB;
+pub(crate) const RECOMMENDED_VIEWPORT_EXTRACTION_ITERATIONS: usize = 96;
+pub(crate) const RECOMMENDED_SCROLL_STRESS_BYTES: usize = MB;
+pub(crate) const RECOMMENDED_SCROLL_STRESS_ITERATIONS: usize = 28;
 pub const RECOMMENDED_UI_RENDER_FRAME_BYTES: usize = 256 * KB;
-pub const RECOMMENDED_UI_RENDER_FRAME_ITERATIONS: usize = 120;
-pub const RECOMMENDED_PASTE_STRESS_BASE_BYTES: usize = MB;
-pub const RECOMMENDED_PASTE_STRESS_INSERT_BYTES: usize = 128 * KB;
-pub const RECOMMENDED_PASTE_STRESS_ITERATIONS: usize = 20;
-pub const RECOMMENDED_SPLIT_STRESS_TILES: usize = 12;
-pub const RECOMMENDED_SPLIT_STRESS_BYTES_PER_TILE: usize = 256 * KB;
-pub const RECOMMENDED_SPLIT_STRESS_ITERATIONS: usize = 24;
+pub(crate) const RECOMMENDED_UI_RENDER_FRAME_ITERATIONS: usize = 120;
+pub(crate) const RECOMMENDED_PASTE_STRESS_BASE_BYTES: usize = MB;
+pub(crate) const RECOMMENDED_PASTE_STRESS_INSERT_BYTES: usize = 128 * KB;
+pub(crate) const RECOMMENDED_PASTE_STRESS_ITERATIONS: usize = 20;
+pub(crate) const RECOMMENDED_SPLIT_STRESS_TILES: usize = 12;
+pub(crate) const RECOMMENDED_SPLIT_STRESS_BYTES_PER_TILE: usize = 256 * KB;
+pub(crate) const RECOMMENDED_SPLIT_STRESS_ITERATIONS: usize = 24;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ManyFileFirstVisibleProfile {
@@ -478,7 +478,7 @@ pub fn run_profile_search_dispatch_bin() {
     );
 }
 
-pub fn run_tab_operations_profile(tab_count: usize, iterations: usize) -> usize {
+pub(crate) fn run_tab_operations_profile(tab_count: usize, iterations: usize) -> usize {
     with_steady_state_app("tab-operations", |app| {
         install_navigation_workspace(
             app,
@@ -522,7 +522,7 @@ pub fn run_tab_operations_profile(tab_count: usize, iterations: usize) -> usize 
     })
 }
 
-pub fn run_tab_tile_layout_profile(
+pub(crate) fn run_tab_tile_layout_profile(
     tile_count: usize,
     bytes_per_tile: usize,
     iterations: usize,
@@ -579,7 +579,7 @@ pub fn run_many_file_lazy_open_profile(paths: &[PathBuf]) -> usize {
     })
 }
 
-pub fn run_view_navigation_profile(
+pub(crate) fn run_view_navigation_profile(
     view_count: usize,
     bytes_per_buffer: usize,
     iterations: usize,
@@ -595,7 +595,7 @@ pub fn run_view_navigation_profile(
     })
 }
 
-pub fn run_search_current_app_state_profile(
+pub(crate) fn run_search_current_app_state_profile(
     file_count: usize,
     bytes_per_file: usize,
     iterations: usize,
@@ -616,7 +616,7 @@ pub fn run_search_current_app_state_profile(
     })
 }
 
-pub fn run_search_all_tabs_profile(
+pub(crate) fn run_search_all_tabs_profile(
     tab_count: usize,
     bytes_per_tab: usize,
     iterations: usize,
@@ -632,7 +632,7 @@ pub fn run_search_all_tabs_profile(
     })
 }
 
-pub fn run_search_dispatch_current_profile(
+pub(crate) fn run_search_dispatch_current_profile(
     file_count: usize,
     bytes_per_file: usize,
     iterations: usize,
@@ -650,7 +650,7 @@ pub fn run_search_dispatch_current_profile(
     })
 }
 
-pub fn run_search_dispatch_all_tabs_profile(
+pub(crate) fn run_search_dispatch_all_tabs_profile(
     tab_count: usize,
     bytes_per_tab: usize,
     iterations: usize,
@@ -668,7 +668,7 @@ pub fn run_search_dispatch_all_tabs_profile(
     })
 }
 
-pub fn run_split_stress_profile(
+pub(crate) fn run_split_stress_profile(
     tile_count: usize,
     bytes_per_tile: usize,
     iterations: usize,
