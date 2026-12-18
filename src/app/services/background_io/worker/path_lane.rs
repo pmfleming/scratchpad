@@ -122,7 +122,7 @@ fn stream_cold_file_shells(
         let selected = load_one(PathLoadRequest::Retained {
             path: path.clone(),
             session_store: store.clone(),
-            claimed: Vec::new(),
+            claimed: std::sync::Arc::default(),
         });
         if result_tx
             .send(BackgroundIoResult::PathsLoaded {

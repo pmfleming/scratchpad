@@ -28,7 +28,7 @@ pub(crate) enum PathLoadRequest {
     Retained {
         path: PathBuf,
         session_store: SessionStore,
-        claimed: Vec<crate::app::CanonicalPathKey>,
+        claimed: std::sync::Arc<[crate::app::CanonicalPathKey]>,
     },
     WithEncoding {
         path: PathBuf,

@@ -133,25 +133,79 @@ impl ScratchpadApp {
         if paths.is_empty() {
             return;
         }
-        let observe = matches!(&action,PendingBackgroundAction::ReloadBuffer(load) if load.mode==crate::app::app_state::PendingReloadMode::ObserveDiskChange);
-        let disk_reload = matches!(&action, PendingBackgroundAction::ReloadBuffer(_));
-        let materialize = matches!(&action,PendingBackgroundAction::ReloadBuffer(load) if load.materialize_replacement || load.mode==crate::app::app_state::PendingReloadMode::ExplicitReload);
-        let observed_digest = match &action {
-            PendingBackgroundAction::ReloadBuffer(load) if observe => {
-                load.expected_observed_digest.clone()
-            }
-            _ => None,
-        };
         if let PendingBackgroundAction::ReloadBuffer(load) = &mut action {
             load.expected_epoch = self.state.persistence.session_store.history_epoch();
         }
+        let leaf = self.path_load_leaf(&action);
+        let base = self.reload_preparation_base(&action);
+        let request_id = self.state.background_io.allocate_background_request_id();
+        self.state
+            .background_io
+            .insert_pending_background_action(request_id, action);
+        let store = self.state.persistence.session_store.opened_chunk_store();
+        let requests = paths
+            .into_iter()
+            .map(|path| {
+                let mut request = leaf.request(path);
+                if let Some((base, source)) = &base {
+                    request = PathLoadRequest::Reconcile {
+                        base: Box::new(base.clone()),
+                        source: *source,
+                        materialized_only: true,
+                        request: Box::new(request),
+                    };
+                }
+                if let Some(store) = &store {
+                    request = PathLoadRequest::Bound {
+                        store: store.clone(),
+                        request: Box::new(request),
+                    };
+                }
+                let cancelled = self
+                    .state
+                    .background_io
+                    .register_path_import(request.path());
+                PathLoadRequest::Cancelable {
+                    cancelled,
+                    request: Box::new(request),
+                }
+            })
+            .collect();
+        let request = BackgroundIoRequest::LoadPaths {
+            request_id,
+            requests,
+            streaming,
+        };
+        self.send_background_request(request);
+    }
 
-        let retained = !self.state.persistence.session_restore_failed
-            && matches!(
+    /// Opens go through retained history while the session store accepts
+    /// writes; the buffers already claiming a path (not loading previews) are
+    /// collected once and shared by every request of the batch.
+    fn path_load_leaf(&self, action: &PendingBackgroundAction) -> PathLoadLeaf {
+        use crate::app::app_state::PendingReloadMode;
+        if let PendingBackgroundAction::ReloadBuffer(load) = action {
+            let observe = load.mode == PendingReloadMode::ObserveDiskChange;
+            return PathLoadLeaf::Observed {
+                materialize: load.materialize_replacement
+                    || load.mode == PendingReloadMode::ExplicitReload,
+                observed_digest: if observe {
+                    load.expected_observed_digest.clone()
+                } else {
+                    None
+                },
+            };
+        }
+        let persistence = &self.state.persistence;
+        if persistence.session_restore_failed
+            || !matches!(
                 action,
                 PendingBackgroundAction::OpenTabs(_) | PendingBackgroundAction::OpenHere(_)
             )
-            && !self.state.persistence.session_store.writes_blocked();
+            || persistence.session_store.writes_blocked()
+        {
+            return PathLoadLeaf::Standard;
+        }
         let claimed: Vec<_> = self
             .tab_manager
             .tabs
@@ -161,63 +215,14 @@ impl ScratchpadApp {
             .filter(|b| !b.is_loading_preview)
             .filter_map(|b| b.path_key.clone())
             .collect();
-        let base = self.reload_preparation_base(&action);
-        let request_id = self.state.background_io.allocate_background_request_id();
-        self.state
-            .background_io
-            .insert_pending_background_action(request_id, action);
-        let store = self.state.persistence.session_store.opened_chunk_store();
-        let request = BackgroundIoRequest::LoadPaths {
-            request_id,
-            requests: paths
-                .into_iter()
-                .map(|path| {
-                    if retained {
-                        PathLoadRequest::Retained {
-                            path,
-                            session_store: self.state.persistence.session_store.clone(),
-                            claimed: claimed.clone(),
-                        }
-                    } else if disk_reload {
-                        PathLoadRequest::Observed {
-                            path,
-                            materialize,
-                            observed_digest: observed_digest.clone(),
-                        }
-                    } else {
-                        PathLoadRequest::Standard(path)
-                    }
-                })
-                .map(|request| match &base {
-                    Some((base, source)) => PathLoadRequest::Reconcile {
-                        base: Box::new(base.clone()),
-                        source: *source,
-                        materialized_only: true,
-                        request: Box::new(request),
-                    },
-                    None => request,
-                })
-                .map(|request| match &store {
-                    Some(store) => PathLoadRequest::Bound {
-                        store: store.clone(),
-                        request: Box::new(request),
-                    },
-                    None => request,
-                })
-                .map(|request| {
-                    let cancelled = self
-                        .state
-                        .background_io
-                        .register_path_import(request.path());
-                    PathLoadRequest::Cancelable {
-                        cancelled,
-                        request: Box::new(request),
-                    }
-                })
-                .collect(),
-            streaming,
-        };
-        self.send_background_request(request);
+        PathLoadLeaf::Retained {
+            session_store: persistence.session_store.clone(),
+            claimed: if claimed.is_empty() {
+                Arc::default()
+            } else {
+                Arc::from(claimed)
+            },
+        }
     }
 
     pub(crate) fn queue_background_cold_file_shells(
@@ -459,5 +464,42 @@ impl ScratchpadApp {
             self.apply_background_io_result(result);
         }
         false
+    }
+}
+
+/// The innermost request each path of one load batch starts from.
+enum PathLoadLeaf {
+    Standard,
+    Observed {
+        materialize: bool,
+        observed_digest: Option<String>,
+    },
+    Retained {
+        session_store: crate::app::services::session_store::SessionStore,
+        claimed: Arc<[crate::app::CanonicalPathKey]>,
+    },
+}
+
+impl PathLoadLeaf {
+    fn request(&self, path: PathBuf) -> PathLoadRequest {
+        match self {
+            Self::Standard => PathLoadRequest::Standard(path),
+            Self::Observed {
+                materialize,
+                observed_digest,
+            } => PathLoadRequest::Observed {
+                path,
+                materialize: *materialize,
+                observed_digest: observed_digest.clone(),
+            },
+            Self::Retained {
+                session_store,
+                claimed,
+            } => PathLoadRequest::Retained {
+                path,
+                session_store: session_store.clone(),
+                claimed: Arc::clone(claimed),
+            },
+        }
     }
 }
