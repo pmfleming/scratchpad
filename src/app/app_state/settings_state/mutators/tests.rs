@@ -4,6 +4,9 @@ use crate::app::app_state::test_support::{
 };
 use crate::app::app_state::{settings_controller, settings_state, workspace};
 
+/// A settings action, as a case table row holds it.
+type Action = fn(&mut ScratchpadApp);
+
 /// Opening Settings selects only its slot unless the tab strip keeps the
 /// selection; closing it selects only the active workspace tab.
 #[test]
@@ -11,7 +14,7 @@ fn opening_and_closing_settings_set_the_tab_selection() {
     use crate::app::app_state::{settings_state::showing_settings, workspace as ws};
     use settings_controller::{close_settings, open_settings};
     let open_keeping = settings_controller::open_settings_preserving_tab_selection;
-    let cases: [(&str, fn(&mut ScratchpadApp), bool, bool); 3] = [
+    let cases: [(&str, Action, bool, bool); 3] = [
         ("open", open_settings, true, false),
         ("open from the tab strip", open_keeping, true, true),
         ("close", close_settings, false, false),
@@ -152,7 +155,7 @@ mod appearance {
 
     /// Settings as the next start would see them.
     fn reloaded(app: &ScratchpadApp) -> ScratchpadApp {
-        let stored = stored(&app).unwrap();
+        let stored = stored(app).unwrap();
         let mut next = test_app([]);
         settings_state::apply_settings(&mut next, stored);
         next
@@ -480,12 +483,12 @@ fn setters_store_clamped_values_that_the_settings_file_keeps() {
     };
     use settings_controller as set;
     use std::path::Path;
-    let cases: [(&str, fn(&mut ScratchpadApp)); 14] = [
+    let cases: [(&str, Action); 14] = [
         ("editor_tab_width = 1", |app| {
-            set::set_editor_tab_width(app, 0)
+            set::set_editor_tab_width(app, 0);
         }),
         ("editor_tab_width = 16", |app| {
-            set::set_editor_tab_width(app, 99)
+            set::set_editor_tab_width(app, 99);
         }),
         ("editor_gutter = 32", |app| set::set_editor_gutter(app, 99)),
         ("indentation_style = \"spaces\"", |app| {
@@ -519,10 +522,10 @@ fn setters_store_clamped_values_that_the_settings_file_keeps() {
             set::remember_save_folder(app, Path::new("/notes/a.txt"));
         }),
         ("tab_list_width = 360.0", |app| {
-            set::set_tab_list_width_from_layout(app, 9e3)
+            set::set_tab_list_width_from_layout(app, 9e3);
         }),
         ("status_bar_visible = false", |app| {
-            set::set_status_bar_visible(app, false)
+            set::set_status_bar_visible(app, false);
         }),
     ];
     for (line, set) in cases {
@@ -542,7 +545,7 @@ fn setters_store_clamped_values_that_the_settings_file_keeps() {
 fn unchanged_or_unusable_values_leave_the_settings_file_alone() {
     use crate::app::services::settings_store::{SearchResultLimit, TabListPosition};
     use std::path::Path;
-    let cases: [(&str, fn(&mut ScratchpadApp)); 6] = [
+    let cases: [(&str, Action); 6] = [
         ("same position", |app| {
             settings_controller::set_tab_list_position(app, TabListPosition::Top);
         }),

@@ -70,7 +70,7 @@ fn committing_a_tab_rename() {
             "settings" => {
                 app.tab_manager.tabs.as_mut_slice()[0]
                     .active_buffer_mut()
-                    .is_settings_file = true
+                    .is_settings_file = true;
             }
             "gone" => std::fs::remove_file(root.path().join("a.txt")).unwrap(),
             "status" => app
@@ -359,7 +359,8 @@ mod lifecycle {
             app.state.app_settings.ui.settings_tab_open = false;
             app.state.app_settings.workspace.new_tab_placement = placement;
             app.tab_manager.active_tab_index = 1;
-            app.state.workspace_selection = Default::default();
+            app.state.workspace_selection =
+                crate::app::app_state::workspace::WorkspaceSelectionState::default();
             assert_eq!(
                 lifecycle::new_tab_insert_index(&app),
                 expected,
