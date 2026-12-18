@@ -28,141 +28,81 @@ fn status(app: &ScratchpadApp) -> Option<&str> {
     app.state.status.current.as_ref().map(|s| s.text.as_str())
 }
 
-/// Each row renames one tab through the rename field: what the commit
-/// returns, the tab names after it, the status line and the files on disk.
+/// Each row prepares tab `tab` (`settings`: it is the settings file;
+/// `gone`: its file was removed behind the editor; `status`: a status line
+/// is showing), commits `draft` in its rename field and checks the status
+/// line, the tab names (empty: unchanged), the files on disk, and that the
+/// field closes exactly when the rename succeeds.
 #[test]
 fn committing_a_tab_rename() {
-    struct Case {
-        label: &'static str,
-        tab: usize,
-        before: fn(&mut ScratchpadApp, &Path),
-        draft: &'static str,
-        committed: bool,
-        names: [&'static str; 3],
-        status: Option<&'static str>,
-        on_disk: &'static [&'static str],
-    }
-    let unchanged = |_: &mut ScratchpadApp, _: &Path| {};
-    let cases = [
-        Case {
-            label: "empty name",
-            tab: 0,
-            before: unchanged,
-            draft: "  ",
-            committed: false,
-            names: ["a.txt", "b.txt", "Untitled"],
-            status: Some("Could not rename this file."),
-            on_disk: &["a.txt", "b.txt"],
-        },
-        Case {
-            label: "a path, not a name",
-            tab: 0,
-            before: unchanged,
-            draft: "../a.txt",
-            committed: false,
-            names: ["a.txt", "b.txt", "Untitled"],
-            status: Some("Could not rename this file."),
-            on_disk: &["a.txt", "b.txt"],
-        },
-        Case {
-            label: "same name",
-            tab: 0,
-            before: |app, _| {
-                app.state
-                    .status
-                    .set_info_status_in_domain(crate::app::app_state::StatusDomain::File, "old")
-            },
-            draft: " a.txt ",
-            committed: true,
-            names: ["a.txt", "b.txt", "Untitled"],
-            status: None,
-            on_disk: &["a.txt", "b.txt"],
-        },
-        Case {
-            label: "untitled gets .txt",
-            tab: 2,
-            before: unchanged,
-            draft: "notes",
-            committed: true,
-            names: ["a.txt", "b.txt", "notes.txt"],
-            status: Some("Renamed Untitled to notes.txt."),
-            on_disk: &["a.txt", "b.txt"],
-        },
-        Case {
-            label: "file moves on disk",
-            tab: 0,
-            before: unchanged,
-            draft: "z.md",
-            committed: true,
-            names: ["z.md", "b.txt", "Untitled"],
-            status: Some("Renamed a.txt to z.md."),
-            on_disk: &["b.txt", "z.md"],
-        },
-        Case {
-            label: "name of an open file",
-            tab: 0,
-            before: unchanged,
-            draft: "b.txt",
-            committed: false,
-            names: ["a.txt", "b.txt", "Untitled"],
-            status: Some("That file is already open."),
-            on_disk: &["a.txt", "b.txt"],
-        },
-        Case {
-            label: "settings file",
-            tab: 0,
-            before: |app, _| {
-                app.tab_manager.tabs.as_mut_slice()[0]
-                    .active_buffer_mut()
-                    .is_settings_file = true;
-            },
-            draft: "c.txt",
-            committed: false,
-            names: ["a.txt", "b.txt", "Untitled"],
-            status: Some("Rename is unavailable for the settings file."),
-            on_disk: &["a.txt", "b.txt"],
-        },
-        Case {
-            label: "file removed behind the editor",
-            tab: 0,
-            before: |_, root| std::fs::remove_file(root.join("a.txt")).unwrap(),
-            draft: "c.txt",
-            committed: false,
-            names: ["a.txt", "b.txt", "Untitled"],
-            status: Some("Could not rename this file."),
-            on_disk: &["b.txt"],
-        },
-    ];
-    for case in cases {
+    const BAD: &str = "Could not rename this file.";
+    const OPEN: &str = "That file is already open.";
+    const SETTINGS: &str = "Rename is unavailable for the settings file.";
+    const AB: &str = "a.txt b.txt";
+    for (tab, setup, draft, line, renamed, disk) in [
+        (0, "", "  ", BAD, "", AB),
+        (0, "", "../a.txt", BAD, "", AB),
+        (0, "status", " a.txt ", "", "", AB),
+        (
+            2,
+            "",
+            "notes",
+            "Renamed Untitled to notes.txt.",
+            "a.txt b.txt notes.txt",
+            AB,
+        ),
+        (
+            0,
+            "",
+            "z.md",
+            "Renamed a.txt to z.md.",
+            "z.md b.txt Untitled",
+            "b.txt z.md",
+        ),
+        (0, "", "b.txt", OPEN, "", AB),
+        (0, "settings", "c.txt", SETTINGS, "", AB),
+        (0, "gone", "c.txt", BAD, "", "b.txt"),
+    ] {
+        let label = format!("{setup} {draft:?}");
         let root = tempfile::tempdir().unwrap();
         let mut app = rename_app(root.path());
-        (case.before)(&mut app, root.path());
-        begin_tab_rename(&mut app, case.tab);
-        *tab_rename_draft_mut(&mut app).unwrap() = case.draft.to_owned();
+        match setup {
+            "settings" => {
+                app.tab_manager.tabs.as_mut_slice()[0]
+                    .active_buffer_mut()
+                    .is_settings_file = true
+            }
+            "gone" => std::fs::remove_file(root.path().join("a.txt")).unwrap(),
+            "status" => app
+                .state
+                .status
+                .set_info_status_in_domain(crate::app::app_state::StatusDomain::File, "old"),
+            _ => {}
+        }
+        begin_tab_rename(&mut app, tab);
+        *tab_rename_draft_mut(&mut app).unwrap() = draft.to_owned();
 
+        let committed = line.is_empty() || line.starts_with("Renamed");
+        assert_eq!(commit_tab_rename(&mut app), committed, "{label}");
+        assert_eq!(status(&app).unwrap_or(""), line, "{label}");
+        let renamed = if renamed.is_empty() {
+            "a.txt b.txt Untitled"
+        } else {
+            renamed
+        };
+        assert_eq!(names(&app).join(" "), renamed, "{label}");
+        let closed = app.state.dialogs.tab_rename().is_none();
         assert_eq!(
-            commit_tab_rename(&mut app),
-            case.committed,
-            "{}",
-            case.label
-        );
-        assert_eq!(names(&app), case.names, "{}", case.label);
-        assert_eq!(status(&app), case.status, "{}", case.label);
-        assert_eq!(
-            app.state.dialogs.tab_rename().is_none(),
-            case.committed,
-            "{}: the field closes only on success",
-            case.label
+            closed, committed,
+            "{label}: the field closes only on success"
         );
         let mut on_disk: Vec<_> = std::fs::read_dir(root.path())
             .unwrap()
-            .filter_map(|entry| {
-                let name = entry.unwrap().file_name().into_string().unwrap();
-                (name != "app").then_some(name)
-            })
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != "app")
             .collect();
         on_disk.sort();
-        assert_eq!(on_disk, case.on_disk, "{}", case.label);
+        assert_eq!(on_disk.join(" "), disk, "{label}");
     }
 }
 
@@ -456,66 +396,31 @@ mod lifecycle {
 mod history {
     use crate::app::app_state::test_support::{named_tabs, test_app_with_tabs};
     use crate::app::app_state::workspace::mutation::navigate_text_history;
-    use crate::app::domain::BufferState;
-    use crate::app::ui::editor_content::native_editor::{CharCursor, CursorRange};
+    use crate::app::domain::{BufferState, CharCursor, CursorRange, WorkspaceTab};
 
-    /// Each row edits the second tab (prefilled with `base` bytes), then
-    /// steps its history from the first tab, back to before the edit or to
-    /// an unknown entry, or for a buffer no tab holds: what the step
-    /// returns, the status line, the active tab and the text once background
-    /// work settles.
+    /// Each row edits the second tab (prefilled with `bytes` bytes), then
+    /// steps its history from the first tab to `target` (`before` the edit,
+    /// an `unknown` entry, or a `closed` buffer no tab holds), following
+    /// focus or not. A step that succeeds shows no status, reverts the edit
+    /// once background work settles and, when following, activates the
+    /// second tab. (Following across split views is checked in
+    /// `mutation::tests`.)
     #[test]
     fn history_steps_on_small_large_and_closed_files() {
-        enum Target {
-            BeforeEdit,
-            Unknown,
-            ClosedFile,
-        }
-        let large = "x".repeat(256 * 1024);
-        let cases = [
-            ("undo here", "", Target::BeforeEdit, false, true, None, 0),
-            (
-                "undo and follow",
-                "",
-                Target::BeforeEdit,
-                true,
-                true,
-                None,
-                1,
-            ),
-            (
-                "large file in the background",
-                &large,
-                Target::BeforeEdit,
-                true,
-                true,
-                None,
-                1,
-            ),
-            (
-                "unknown entry",
-                "",
-                Target::Unknown,
-                true,
-                false,
-                Some("Text history entry conflicts with the current file contents."),
-                0,
-            ),
-            (
-                "closed file",
-                "",
-                Target::ClosedFile,
-                true,
-                false,
-                Some("Text history entry belongs to a closed file."),
-                0,
-            ),
-        ];
-        for (label, base, target, follow, stepped, status, active) in cases {
+        const CONFLICT: &str = "Text history entry conflicts with the current file contents.";
+        const CLOSED: &str = "Text history entry belongs to a closed file.";
+        for (bytes, target, follow, line) in [
+            (0, "before", false, ""),
+            (256 * 1024, "before", true, ""),
+            (0, "unknown", true, CONFLICT),
+            (0, "closed", true, CLOSED),
+        ] {
+            let label = format!("{bytes} bytes, {target}");
             let root = tempfile::tempdir().unwrap();
-            let mut app = test_app_with_tabs(root.path(), named_tabs(&["first.txt", "second.txt"]));
-            let buffer = BufferState::new("second.txt".into(), base.into(), None);
-            app.tab_manager.tabs.as_mut_slice()[1] = crate::app::domain::WorkspaceTab::new(buffer);
+            let mut app = test_app_with_tabs(root.path(), named_tabs(&["one", "two"]));
+            let base = "x".repeat(bytes);
+            let tab = WorkspaceTab::new(BufferState::new("two".into(), base.clone(), None));
+            app.tab_manager.tabs.as_mut_slice()[1] = tab;
             app.tab_manager.rebuild_buffer_tab_index();
             let buffer = &mut app.tab_manager.tabs.as_mut_slice()[1].buffers.buffer;
             let before = buffer
@@ -524,30 +429,34 @@ mod history {
                 .last()
                 .map_or(0, |e| e.id);
             let start = CursorRange::one(CharCursor::new(0));
+            let edit = [(0..0, "new".to_owned())];
             buffer
-                .replace_char_ranges_with_undo(&[(0..0, "new".to_owned())], start, start)
+                .replace_char_ranges_with_undo(&edit, start, start)
                 .unwrap();
             let (id, entry) = match target {
-                Target::BeforeEdit => (buffer.id, before),
-                Target::Unknown => (buffer.id, 99),
-                Target::ClosedFile => (BufferState::new("gone".into(), String::new(), None).id, 0),
+                "before" => (buffer.id, before),
+                "unknown" => (buffer.id, 99),
+                _ => (BufferState::new("gone".into(), String::new(), None).id, 0),
             };
 
+            let stepped = line.is_empty();
             assert_eq!(
                 navigate_text_history(&mut app, id, entry, follow),
                 stepped,
                 "{label}"
             );
-            let current = app.state.status.current.as_ref().map(|s| s.text.as_str());
-            assert_eq!(current, status, "{label}");
+            let current = app
+                .state
+                .status
+                .current
+                .as_ref()
+                .map_or("", |s| s.text.as_str());
+            assert_eq!(current, line, "{label}");
+            let active = usize::from(follow && stepped);
             assert_eq!(app.tab_manager.active_tab_index, active, "{label}");
             crate::app::app_state::test_support::wait_for_background_io(&mut app);
             let text = app.tab_manager.tabs.as_slice()[1].buffers.buffer.text();
-            let expected = if stepped {
-                base.to_owned()
-            } else {
-                format!("new{base}")
-            };
+            let expected = if stepped { base } else { format!("new{base}") };
             assert!(text == expected, "{label}: {} bytes", text.len());
         }
     }
