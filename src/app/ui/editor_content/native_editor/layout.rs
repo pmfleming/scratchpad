@@ -16,7 +16,7 @@ mod display_text;
 mod markdown;
 mod table;
 use build::{
-    SliceLayout, build_slice_layout, cached_layout, insert_layout, keep_layout,
+    SliceGalley, SliceLayout, build_slice_layout, cached_layout, insert_layout, keep_layout,
     should_warm_nearby_slices,
 };
 pub(super) use display_text::DisplayTextMap;
@@ -107,24 +107,19 @@ pub(super) fn build_editor_galley(
         .and_then(|range| local_range(Some(range), slice.char_range.start, slice.char_range.end));
     let display_search_highlights =
         display_search_highlights(&search_highlights, display_map.as_ref());
-    let display_selection_highlight =
-        display_selection_highlight(selection_highlight, display_map.as_ref());
     let wrap_width = editor_wrap_width(ui, options.word_wrap, Some(effective_viewport));
-    let markdown_key = slice.markdown_key(options, ui.ctx().pixels_per_point());
-    let cache_key = layout_cache_key(LayoutCacheKeyInput {
-        revision: buffer.document_revision(),
-        markdown: markdown_key,
-        char_range: slice.char_range.clone(),
+    let layout = SliceDescriptor {
+        slice: &slice,
+        text: &display_slice.text,
+        display_map: display_map.as_ref(),
+        search: &display_search_highlights,
+        selection: display_selection_highlight(selection_highlight, display_map.as_ref()),
+        preview_signature: replacement_preview_signature(view.search_replacement_preview.as_ref()),
         show_control_chars: buffer.show_control_chars,
-        options,
-        search_highlights: &display_search_highlights,
-        selection_highlight: display_selection_highlight.clone(),
-        replacement_preview_signature: replacement_preview_signature(
-            view.search_replacement_preview.as_ref(),
-        ),
         wrap_width,
-        dark_mode: ui.visuals().dark_mode,
-    });
+        markdown: slice.markdown_key(options, ui.ctx().pixels_per_point()),
+    };
+    let cache_key = layout.cache_key(ui, buffer, options);
     view.layout_cache
         .retain_revision(buffer.document_revision());
     let cache_was_warm = !view.layout_cache.is_empty();
@@ -132,24 +127,7 @@ pub(super) fn build_editor_galley(
         cached
     } else {
         crate::app::capacity_metrics::record_layout_cache_miss();
-        let headings = slice.headings(options, markdown_key.as_ref(), display_map.as_ref());
-        let built = build_slice_layout(
-            ui,
-            buffer,
-            options,
-            SliceLayout {
-                slice: &slice,
-                text: &display_slice.text,
-                highlights: highlighting::GalleyHighlights {
-                    search: &display_search_highlights,
-                    selection: display_selection_highlight,
-                    headings: &headings,
-                },
-                wrap_width,
-                tables_eligible: !buffer.show_control_chars && display_map.is_none(),
-                view: Some(&*view),
-            },
-        );
+        let built = layout.build(ui, buffer, options, Some(&*view));
         if keep_layout(ui, view, cache_key, &built, display_slice.text.len())
             && should_warm_nearby_slices(options, cache_was_warm, buffer)
         {
@@ -192,35 +170,74 @@ impl ViewportTextSlice<'_> {
     }
 }
 
-struct LayoutCacheKeyInput<'a> {
-    revision: u64,
-    markdown: Option<markdown::SliceKey>,
-    char_range: std::ops::Range<usize>,
+/// A slice as laid out: what keys its cached layout and what a miss builds
+/// it from. Warming has no preview, selection or display projection.
+struct SliceDescriptor<'a> {
+    slice: &'a ViewportTextSlice<'a>,
+    /// The display text (the slice, possibly projected).
+    text: &'a str,
+    display_map: Option<&'a DisplayTextMap>,
+    search: &'a SearchHighlightState,
+    selection: Option<std::ops::Range<usize>>,
+    preview_signature: u64,
     show_control_chars: bool,
-    options: TextEditOptions<'a>,
-    search_highlights: &'a SearchHighlightState,
-    selection_highlight: Option<std::ops::Range<usize>>,
-    replacement_preview_signature: u64,
     wrap_width: f32,
-    dark_mode: bool,
+    markdown: Option<markdown::SliceKey>,
 }
 
-fn layout_cache_key(input: LayoutCacheKeyInput<'_>) -> LayoutCacheKey {
-    LayoutCacheKey {
-        revision: input.revision,
-        char_range: input.char_range,
-        font_family: input.options.editor_font_id.family.clone(),
-        font_size_bits: input.options.editor_font_id.size.to_bits(),
-        wrap_width_bits: input.wrap_width.to_bits(),
-        word_wrap: input.options.word_wrap,
-        show_control_chars: input.show_control_chars,
-        right_to_left_reading_order: input.options.right_to_left_reading_order,
-        text_color: input.options.text_color,
-        dark_mode: input.dark_mode,
-        selection_highlight: input.selection_highlight,
-        search_highlights: input.search_highlights.clone(),
-        replacement_preview_signature: input.replacement_preview_signature,
-        markdown: input.markdown,
+impl SliceDescriptor<'_> {
+    fn cache_key(
+        &self,
+        ui: &egui::Ui,
+        buffer: &BufferState,
+        options: TextEditOptions<'_>,
+    ) -> LayoutCacheKey {
+        LayoutCacheKey {
+            revision: buffer.document_revision(),
+            char_range: self.slice.char_range.clone(),
+            font_family: options.editor_font_id.family.clone(),
+            font_size_bits: options.editor_font_id.size.to_bits(),
+            wrap_width_bits: self.wrap_width.to_bits(),
+            word_wrap: options.word_wrap,
+            show_control_chars: self.show_control_chars,
+            right_to_left_reading_order: options.right_to_left_reading_order,
+            text_color: options.text_color,
+            dark_mode: ui.visuals().dark_mode,
+            selection_highlight: self.selection.clone(),
+            search_highlights: self.search.clone(),
+            replacement_preview_signature: self.preview_signature,
+            markdown: self.markdown,
+        }
+    }
+
+    /// The layout a cache miss builds, headings evaluated only here.
+    fn build(
+        &self,
+        ui: &egui::Ui,
+        buffer: &BufferState,
+        options: TextEditOptions<'_>,
+        view: Option<&EditorViewState>,
+    ) -> SliceGalley {
+        let headings = self
+            .slice
+            .headings(options, self.markdown.as_ref(), self.display_map);
+        build_slice_layout(
+            ui,
+            buffer,
+            options,
+            SliceLayout {
+                slice: self.slice,
+                text: self.text,
+                highlights: highlighting::GalleyHighlights {
+                    search: self.search,
+                    selection: self.selection.clone(),
+                    headings: &headings,
+                },
+                wrap_width: self.wrap_width,
+                tables_eligible: !self.show_control_chars && self.display_map.is_none(),
+                view,
+            },
+        )
     }
 }
 
@@ -435,42 +452,24 @@ fn warm_nearby_layout_slices(
             slice.char_range.start,
             slice.char_range.end,
         );
-        let markdown_key = slice.markdown_key(options, ui.ctx().pixels_per_point());
-        let cache_key = layout_cache_key(LayoutCacheKeyInput {
-            revision: buffer.document_revision(),
-            markdown: markdown_key,
-            char_range: slice.char_range.clone(),
+        let layout = SliceDescriptor {
+            slice: &slice,
+            text: &slice.text,
+            display_map: None,
+            search: &search_highlights,
+            selection: None,
+            preview_signature: 0,
             show_control_chars: false,
-            options,
-            search_highlights: &search_highlights,
-            selection_highlight: None,
-            replacement_preview_signature: 0,
             wrap_width,
-            dark_mode: ui.visuals().dark_mode,
-        });
+            markdown: slice.markdown_key(options, ui.ctx().pixels_per_point()),
+        };
+        let cache_key = layout.cache_key(ui, buffer, options);
         if view.layout_cache.get(&cache_key).is_some() || !build::may_warm(buffer, options, &slice)
         {
             continue;
         }
-        let headings = slice.headings(options, markdown_key.as_ref(), None);
         // The same layout the main path builds for this slice, parts and all.
-        let built = build_slice_layout(
-            ui,
-            buffer,
-            options,
-            SliceLayout {
-                slice: &slice,
-                text: &slice.text,
-                highlights: highlighting::GalleyHighlights {
-                    search: &search_highlights,
-                    selection: None,
-                    headings: &headings,
-                },
-                wrap_width,
-                tables_eligible: true,
-                view: None,
-            },
-        );
+        let built = layout.build(ui, buffer, options, None);
         insert_layout(view, cache_key, &built, slice.text.len());
     }
 }
