@@ -8,6 +8,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::{io, path::PathBuf, time::Instant};
 
 #[cfg(test)]
+mod scenario_tests;
+
+#[cfg(test)]
 mod configuration_tests {
     #[test]
     fn configuration_reports_actual_limits_without_changing_them() {
