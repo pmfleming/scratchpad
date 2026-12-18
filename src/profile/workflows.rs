@@ -475,6 +475,8 @@ mod tests {
     }
     #[test]
     fn production_search_measures_delivery_and_tessellation_with_correct_results() {
+        // The sample reads the capacity counters around its first render.
+        let _metrics = crate::app::capacity_metrics::metrics_test_guard();
         for mode in ["active", "current", "all"] {
             let sample = super::search_workflow_sample(mode, 2, 1024);
             assert!(
