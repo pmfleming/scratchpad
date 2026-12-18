@@ -272,35 +272,9 @@ async fn run(
     incoming: mpsc::Receiver<Request>,
     ready: mpsc::SyncSender<io::Result<Option<std::path::PathBuf>>>,
 ) {
-    let result = async {
-        let database = turso::Builder::new_local(
-            path.to_str()
-                .ok_or_else(|| failed("chunk store path is not UTF-8"))?,
-        )
-        .with_io(turso::IoBackend::Syscall)
-        .build()
-        .await
-        .map_err(failed)?;
-        let connection = database.connect().map_err(failed)?;
-        connection
-            .execute_batch(
-                "PRAGMA synchronous=FULL; PRAGMA cache_size=-512; PRAGMA foreign_keys=ON;",
-            )
-            .await
-            .map_err(failed)?;
-        Ok::<_, io::Error>((database, connection))
-    }
-    .await;
-    let (_database, connection) = match result {
+    let (_database, connection) = match open_database(&path).await {
         Ok(pair) => {
-            let io_path = if cfg!(target_os = "linux") {
-                std::fs::read_link("/proc/thread-self")
-                    .ok()
-                    .map(|path| std::path::PathBuf::from("/proc").join(path).join("io"))
-            } else {
-                None
-            };
-            let _ = ready.send(Ok(io_path));
+            let _ = ready.send(Ok(thread_io_path()));
             pair
         }
         Err(cause) => {
@@ -325,6 +299,32 @@ async fn run(
             }
         };
         let _ = request.reply.send(result);
+    }
+}
+async fn open_database(path: &Path) -> io::Result<(turso::Database, turso::Connection)> {
+    let database = turso::Builder::new_local(
+        path.to_str()
+            .ok_or_else(|| failed("chunk store path is not UTF-8"))?,
+    )
+    .with_io(turso::IoBackend::Syscall)
+    .build()
+    .await
+    .map_err(failed)?;
+    let connection = database.connect().map_err(failed)?;
+    connection
+        .execute_batch("PRAGMA synchronous=FULL; PRAGMA cache_size=-512; PRAGMA foreign_keys=ON;")
+        .await
+        .map_err(failed)?;
+    Ok((database, connection))
+}
+/// The reader thread's I/O counters, where the platform has them.
+fn thread_io_path() -> Option<std::path::PathBuf> {
+    if cfg!(target_os = "linux") {
+        std::fs::read_link("/proc/thread-self")
+            .ok()
+            .map(|path| std::path::PathBuf::from("/proc").join(path).join("io"))
+    } else {
+        None
     }
 }
 async fn read(
