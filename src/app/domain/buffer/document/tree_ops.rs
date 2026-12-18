@@ -1,8 +1,9 @@
-use super::super::{PieceHistoryEdits, PieceHistoryFlags, next_text_history_global_seq};
+use super::super::{ByteSpan, PieceHistoryEdits, PieceHistoryFlags, next_text_history_global_seq};
 use super::{
     CursorRange, OperationDirection, PieceHistoryEdit, PieceHistoryEntry, PieceSource,
     TextDocument, TextDocumentOperationRecord, TextHistoryApplyError,
 };
+use std::ops::Range;
 
 impl TextDocument {
     pub(super) fn record_initial_content(&mut self) {
@@ -90,57 +91,72 @@ impl TextDocument {
             OperationDirection::Undo => edits.next_back(),
             OperationDirection::Redo => edits.next(),
         } {
-            let inserted = edit.inserted_span().into_iter().collect::<Vec<_>>();
-            let (expected, replacement) = match direction {
-                OperationDirection::Undo => (inserted.as_slice(), edit.deleted_spans()),
-                OperationDirection::Redo => (edit.deleted_spans(), inserted.as_slice()),
-            };
-            let start = usize::try_from(edit.start_char())
-                .map_err(|_| TextHistoryApplyError::OutOfBounds)?;
-            let count = expected
-                .iter()
-                .try_fold(0usize, |n, s| {
-                    usize::try_from(s.char_len)
-                        .ok()
-                        .and_then(|v| n.checked_add(v))
-                })
-                .ok_or(TextHistoryApplyError::OutOfBounds)?;
-            let end = start
-                .checked_add(count)
-                .ok_or(TextHistoryApplyError::OutOfBounds)?;
-            if end > self.piece_tree().len_chars() {
-                return Err(TextHistoryApplyError::OutOfBounds);
-            }
-            if !self
-                .piece_tree()
-                .matches_history_range(start..end, expected)
-                .map_err(|_| TextHistoryApplyError::Conflict)?
-            {
-                return Err(TextHistoryApplyError::Conflict);
-            }
-            let _pin = self
-                .piece_tree()
-                .pin_edit_boundaries(start..end)
-                .map_err(|_| TextHistoryApplyError::Conflict)?;
-            let removed_breaks = self.fence_removed_breaks(&(start..end));
-            let tree = std::sync::Arc::make_mut(&mut self.content.piece_tree);
-            tree.remove_char_range(start..end);
-            tree.insert_history_spans(start, replacement)
-                .map_err(|_| TextHistoryApplyError::Conflict)?;
-            if let Some(removed_breaks) = removed_breaks {
-                let inserted = replacement
-                    .iter()
-                    .map(|span| usize::try_from(span.char_len).unwrap_or(usize::MAX))
-                    .fold(0, usize::saturating_add);
-                self.record_fence_edit(
-                    start,
-                    removed_breaks,
-                    super::FenceInserted::Chars(inserted),
-                );
-            }
+            self.replay_history_edit(edit, direction)?;
         }
         Ok((selection, record))
     }
+
+    /// Replaces the text one stored edit expects, once it is found there,
+    /// with the edit's other side.
+    #[inline]
+    fn replay_history_edit(
+        &mut self,
+        edit: &PieceHistoryEdit,
+        direction: OperationDirection,
+    ) -> Result<(), TextHistoryApplyError> {
+        let inserted = edit.inserted_span();
+        let (expected, replacement) = match direction {
+            OperationDirection::Undo => (inserted.as_slice(), edit.deleted_spans()),
+            OperationDirection::Redo => (edit.deleted_spans(), inserted.as_slice()),
+        };
+        let range = history_edit_range(edit.start_char(), expected, self.piece_tree().len_chars())
+            .ok_or(TextHistoryApplyError::OutOfBounds)?;
+        if !self
+            .piece_tree()
+            .matches_history_range(range.clone(), expected)
+            .map_err(|_| TextHistoryApplyError::Conflict)?
+        {
+            return Err(TextHistoryApplyError::Conflict);
+        }
+        let _pin = self
+            .piece_tree()
+            .pin_edit_boundaries(range.clone())
+            .map_err(|_| TextHistoryApplyError::Conflict)?;
+        let removed_breaks = self.fence_removed_breaks(&range);
+        let tree = std::sync::Arc::make_mut(&mut self.content.piece_tree);
+        tree.remove_char_range(range.clone());
+        tree.insert_history_spans(range.start, replacement)
+            .map_err(|_| TextHistoryApplyError::Conflict)?;
+        if let Some(removed_breaks) = removed_breaks {
+            let inserted = replacement
+                .iter()
+                .map(|span| usize::try_from(span.char_len).unwrap_or(usize::MAX))
+                .fold(0, usize::saturating_add);
+            self.record_fence_edit(
+                range.start,
+                removed_breaks,
+                super::FenceInserted::Chars(inserted),
+            );
+        }
+        Ok(())
+    }
+}
+
+/// The chars `expected` covers from `start_char`, when they lie inside a
+/// text of `len_chars`.
+fn history_edit_range(
+    start_char: u64,
+    expected: &[ByteSpan],
+    len_chars: usize,
+) -> Option<Range<usize>> {
+    let start = usize::try_from(start_char).ok()?;
+    let count = expected.iter().try_fold(0usize, |n, s| {
+        usize::try_from(s.char_len)
+            .ok()
+            .and_then(|v| n.checked_add(v))
+    })?;
+    let end = start.checked_add(count)?;
+    (end <= len_chars).then_some(start..end)
 }
 
 /// Stored spans an entry's replay must visit.
