@@ -184,19 +184,7 @@ impl EditTree {
     ) -> Option<Self> {
         let mut tree = Self::default();
         for (id, parent) in links {
-            if id == ROOT
-                || parent >= id
-                || (parent != ROOT && !tree.parents.contains_key(&parent))
-                || tree.parents.contains_key(&id)
-            {
-                return None;
-            }
-            let depth = if parent == ROOT {
-                1
-            } else {
-                tree.parents[&parent].1 + 1
-            };
-            tree.parents.insert(id, (parent, depth));
+            tree.restore_link(id, parent)?;
         }
         tree.route = tree.path(tip)?;
         tree.position = if now == ROOT {
@@ -205,6 +193,20 @@ impl EditTree {
             tree.route.iter().position(|&id| id == now)? + 1
         };
         Some(tree)
+    }
+
+    /// Adds `id` under `parent`, which must be known already and older.
+    fn restore_link(&mut self, id: NodeId, parent: NodeId) -> Option<()> {
+        if id == ROOT || parent >= id || self.parents.contains_key(&id) {
+            return None;
+        }
+        let depth = if parent == ROOT {
+            1
+        } else {
+            self.parents.get(&parent)?.1 + 1
+        };
+        self.parents.insert(id, (parent, depth));
+        Some(())
     }
 }
 
