@@ -78,3 +78,34 @@ harness = false
 name = "editor_frames"
 path = "benches/editor_frames.rs"
 harness = false
+
+# Dependencies that tests spend most of their time in run optimised in dev and
+# test builds. Scratchpad's own code stays unoptimised, and debug assertions
+# and overflow checks stay on everywhere; release builds are unchanged.
+#
+# Text: font tables, shaping, glyph hinting and rasterisation, then text
+# layout and tessellation. Every egui frame of a UI test goes through them;
+# unoptimised they were over half of such a test's time.
+[profile.dev.package.font-types]
+opt-level = 3
+
+[profile.dev.package.read-fonts]
+opt-level = 3
+
+[profile.dev.package.skrifa]
+opt-level = 3
+
+[profile.dev.package.harfrust]
+opt-level = 3
+
+[profile.dev.package.fearless_simd]
+opt-level = 3
+
+[profile.dev.package.vello_common]
+opt-level = 3
+
+[profile.dev.package.vello_cpu]
+opt-level = 3
+
+[profile.dev.package.epaint]
+opt-level = 3
