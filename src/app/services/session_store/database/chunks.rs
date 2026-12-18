@@ -92,37 +92,28 @@ fn warn_overrun(work: &str, store: &ChunkStoreHandle, chunks: usize, start: Inst
         );
     }
 }
-/// A chunk's stored metrics: written once and compared on a digest hit.
+/// A chunk's stored `byte_len, char_len, newline_count, is_ascii,
+/// ends_with_lf`: converted once for the INSERT and compared on a digest hit.
 #[derive(PartialEq)]
-struct StoredMetrics {
-    byte_len: i64,
-    char_len: i64,
-    newline_count: i64,
-    is_ascii: i64,
-    ends_with_lf: i64,
-}
+struct StoredMetrics([i64; 5]);
 impl StoredMetrics {
     fn of(metadata: &Metadata) -> io::Result<Self> {
-        Ok(Self {
-            byte_len: i64::try_from(metadata.byte_len).map_err(invalid)?,
-            char_len: super::document_rows::signed(metadata.char_len)?,
-            newline_count: super::document_rows::signed(metadata.newline_count)?,
-            is_ascii: i64::from(metadata.is_ascii),
-            ends_with_lf: i64::from(metadata.ends_with_lf),
-        })
+        Ok(Self([
+            i64::try_from(metadata.byte_len).map_err(invalid)?,
+            super::document_rows::signed(metadata.char_len)?,
+            super::document_rows::signed(metadata.newline_count)?,
+            i64::from(metadata.is_ascii),
+            i64::from(metadata.ends_with_lf),
+        ]))
     }
-    /// Reads `id,byte_len,char_len,newline_count,is_ascii,ends_with_lf`.
+    /// Reads `id` (column 0), then the metrics (columns 1-5) in order.
     fn read(r: &turso::Row) -> io::Result<(i64, Self)> {
-        Ok((
-            r.get(0).map_err(error)?,
-            Self {
-                byte_len: r.get(1).map_err(error)?,
-                char_len: r.get(2).map_err(error)?,
-                newline_count: r.get(3).map_err(error)?,
-                is_ascii: r.get(4).map_err(error)?,
-                ends_with_lf: r.get(5).map_err(error)?,
-            },
-        ))
+        let id = r.get(0).map_err(error)?;
+        let mut metrics = [0; 5];
+        for (column, metric) in (1..6).zip(&mut metrics) {
+            *metric = r.get(column).map_err(error)?;
+        }
+        Ok((id, Self(metrics)))
     }
 }
 impl Database {
@@ -293,12 +284,8 @@ impl Database {
             self.blocked = Some(restore.to_string());
         }
         store.retry(batch);
-        let health = if let Some(blocked) = &self.blocked {
-            Health::Unavailable(blocked.clone())
-        } else {
-            Health::Failing(cause.to_string())
-        };
-        store.set_health(health);
+        let health = self.blocked.clone().map(Health::Unavailable);
+        store.set_health(health.unwrap_or_else(|| Health::Failing(cause.to_string())));
     }
     async fn write_chunk(
         &self,
@@ -314,7 +301,8 @@ impl Database {
         store.record_hashed(body.len());
         let metadata = Metadata::measure(&body);
         let metrics = StoredMetrics::of(&metadata)?;
-        let inserted=self.execute_count_cached("INSERT INTO chunks(digest,byte_len,char_len,newline_count,is_ascii,ends_with_lf) VALUES(?,?,?,?,?,?) ON CONFLICT(digest) DO NOTHING",params![metadata.digest.as_slice(),metrics.byte_len,metrics.char_len,metrics.newline_count,metrics.is_ascii,metrics.ends_with_lf]).await?;
+        let [byte_len, char_len, newline_count, is_ascii, ends_with_lf] = metrics.0;
+        let inserted=self.execute_count_cached("INSERT INTO chunks(digest,byte_len,char_len,newline_count,is_ascii,ends_with_lf) VALUES(?,?,?,?,?,?) ON CONFLICT(digest) DO NOTHING",params![metadata.digest.as_slice(),byte_len,char_len,newline_count,is_ascii,ends_with_lf]).await?;
         let (id, stored) = self
             .query_collect(
                 "SELECT id,byte_len,char_len,newline_count,is_ascii,ends_with_lf FROM chunks WHERE digest=?",
