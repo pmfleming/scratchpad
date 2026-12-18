@@ -445,18 +445,6 @@ pub enum SearchScope {
     AllOpenTabs,
 }
 
-impl SearchScope {
-    #[must_use]
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::SelectionOnly => "Selection",
-            Self::ActiveBuffer => "Active File",
-            Self::ActiveWorkspaceTab => "Current Tab",
-            Self::AllOpenTabs => "All Open Tabs",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum SearchScopeOrigin {
     Manual,

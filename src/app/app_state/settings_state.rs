@@ -254,11 +254,6 @@ impl AppSettings {
     }
 
     #[must_use]
-    pub fn tab_list_width(&self) -> f32 {
-        self.workspace.tab_list_width
-    }
-
-    #[must_use]
     pub fn auto_hide_tab_list(&self) -> bool {
         self.workspace.auto_hide_tab_list
     }
