@@ -4,7 +4,9 @@ use super::{
 };
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::services::session_store::{
-    capture::{CapturedSessionBuffer, CapturedSessionTab, SessionPersistRequest},
+    capture::{
+        CapturedClosedTab, CapturedSessionBuffer, CapturedSessionTab, SessionPersistRequest,
+    },
     model::SessionTab,
     validation,
 };
@@ -38,33 +40,46 @@ struct Prepared {
     old_closed: Vec<super::closed::ClosedRow>,
     contents: HashMap<String, super::content::PreparedContent>,
 }
+/// Loading previews have no durable identity or content. Captures keep their
+/// positions for close operations; the stored session omits them, and the
+/// active index moves left past those removed before it.
+fn drop_loading_previews(request: &mut SessionPersistRequest) {
+    let active = request.active_tab_index;
+    let mut position = 0;
+    let mut removed_before_active = 0;
+    request.tabs.retain(|tab| {
+        let keep = !tab.loading_preview_only;
+        if !keep && position < active {
+            removed_before_active += 1;
+        }
+        position += 1;
+        keep
+    });
+    request.active_tab_index = active.saturating_sub(removed_before_active);
+}
+/// Inventory is refreshed before preparation and consumed only by a successful
+/// commit. Only proven-new, pathless documents can bypass retained-path
+/// release and incremental history replacement.
+fn bypasses_release(inventory: &ContentInventory, id: &str, buffer: &RecoveryBuffer) -> bool {
+    !inventory.buffers.contains(id) && buffer.metadata.path_key.is_none()
+}
+/// The stored session state, with the active index clamped to the stored tabs.
+fn state_row(request: &SessionPersistRequest) -> io::Result<super::layouts::StateRow> {
+    let tab_count = request.tabs.len();
+    Ok(super::layouts::StateRow {
+        tab_count,
+        active_tab_index: request.active_tab_index.min(tab_count.saturating_sub(1)),
+        active_surface: super::document_rows::enum_name(request.active_surface)?,
+    })
+}
 impl Prepared {
     fn new(
         mut request: SessionPersistRequest,
         old_closed: Vec<super::closed::ClosedRow>,
     ) -> io::Result<Self> {
-        // Loading previews have no durable identity or content. Keep their
-        // positions in captures for close operations, then omit them here.
-        let active = request.active_tab_index;
-        let mut position = 0;
-        let mut removed_before_active = 0;
-        request.tabs.retain(|tab| {
-            let keep = !tab.loading_preview_only;
-            if !keep && position < active {
-                removed_before_active += 1;
-            }
-            position += 1;
-            keep
-        });
-        request.active_tab_index = active.saturating_sub(removed_before_active);
-        let tab_count = request.tabs.len();
-        let state = super::layouts::StateRow {
-            tab_count,
-            active_tab_index: request.active_tab_index.min(tab_count.saturating_sub(1)),
-            active_surface: super::document_rows::enum_name(request.active_surface)?,
-        };
+        drop_loading_previews(&mut request);
         let mut prepared = Self {
-            state,
+            state: state_row(&request)?,
             removed_documents: request.removed_documents,
             activity: request.activity,
             forgotten: request.forgotten.into_iter().map(|(id, _)| id).collect(),
@@ -73,35 +88,45 @@ impl Prepared {
         prepared
             .activity
             .retain(|event| !prepared.removed_documents.contains(&event.document));
-        for tab in request.tabs {
-            let (payload, _) = prepared.push_tab(tab)?;
-            prepared.tabs.push(payload);
+        let live = prepared.register_live(request.tabs)?;
+        prepared.retain_old_closed(&old_closed, &request.closed_tabs, &live);
+        prepared.add_new_closed(request.closed_tabs, &live)?;
+        prepared.closed_changed = prepared.closed != old_closed;
+        prepared.old_closed = old_closed;
+        Ok(prepared)
+    }
+    /// Registers every live tab's buffers and layout, returning the live
+    /// document IDs. A live document can never also be removed.
+    fn register_live(&mut self, tabs: Vec<CapturedSessionTab>) -> io::Result<HashSet<String>> {
+        for tab in tabs {
+            let (payload, _) = self.push_tab(tab)?;
+            self.tabs.push(payload);
         }
-        let live: HashSet<_> = prepared.buffers.keys().cloned().collect();
-        if live
-            .iter()
-            .any(|id| prepared.removed_documents.contains(id))
-        {
+        let live: HashSet<_> = self.buffers.keys().cloned().collect();
+        if live.iter().any(|id| self.removed_documents.contains(id)) {
             return Err(invalid("cannot remove a live document"));
         }
-        let pending: HashSet<_> = request
-            .closed_tabs
-            .iter()
-            .map(|c| c.token.as_str())
-            .collect();
-        let closing_layouts: HashSet<_> = request
-            .closed_tabs
+        Ok(live)
+    }
+    /// Keeps the committed archives that this request neither replaces, closes
+    /// again, nor consumes through a live or removed document.
+    fn retain_old_closed(
+        &mut self,
+        old_closed: &[super::closed::ClosedRow],
+        closing: &[CapturedClosedTab],
+        live: &HashSet<String>,
+    ) {
+        let pending: HashSet<_> = closing.iter().map(|c| c.token.as_str()).collect();
+        let closing_layouts: HashSet<_> = closing
             .iter()
             .map(|closed| closed.tab.session_tab.layout_id)
             .collect();
-        for old in &old_closed {
+        for old in old_closed {
             if !pending.contains(old.token.as_str())
                 && !closing_layouts.contains(&old.layout.id)
-                && !old.tab.buffers.iter().any(|b| {
-                    live.contains(&b.temp_id) || prepared.removed_documents.contains(&b.temp_id)
-                })
+                && !self.consumes(old, live)
             {
-                prepared.closed.push(super::closed::ClosedRow {
+                self.closed.push(super::closed::ClosedRow {
                     token: old.token.clone(),
                     closed_at: old.closed_at,
                     layout: old.layout.clone(),
@@ -109,7 +134,21 @@ impl Prepared {
                 });
             }
         }
-        for closed in request.closed_tabs {
+    }
+    /// Whether a live or removed document consumes this committed archive.
+    fn consumes(&self, old: &super::closed::ClosedRow, live: &HashSet<String>) -> bool {
+        old.tab
+            .buffers
+            .iter()
+            .any(|b| live.contains(&b.temp_id) || self.removed_documents.contains(&b.temp_id))
+    }
+    /// Archives this request's closes, except those whose documents are still live.
+    fn add_new_closed(
+        &mut self,
+        closing: Vec<CapturedClosedTab>,
+        live: &HashSet<String>,
+    ) -> io::Result<()> {
+        for closed in closing {
             if closed
                 .tab
                 .session_tab
@@ -119,17 +158,15 @@ impl Prepared {
             {
                 continue;
             }
-            let (layout, tab) = prepared.push_tab(closed.tab)?;
-            prepared.closed.push(super::closed::ClosedRow {
+            let (layout, tab) = self.push_tab(closed.tab)?;
+            self.closed.push(super::closed::ClosedRow {
                 token: closed.token,
                 closed_at: closed.closed_at,
                 layout,
                 tab,
             });
         }
-        prepared.closed_changed = prepared.closed != old_closed;
-        prepared.old_closed = old_closed;
-        Ok(prepared)
+        Ok(())
     }
     fn push_tab(
         &mut self,
@@ -222,48 +259,13 @@ impl Database {
         }
         let start = Instant::now();
         let hashed_before = self.chunk_store()?.hashed_bytes();
-        let old_closed = self
-            .prepare_closed(&mut request)
-            .await
-            .inspect_err(|cause| {
-                // Malformed committed archives must never be replaced by a fresh set.
-                self.blocked = Some(cause.to_string());
-            })?;
-        self.freeze_quarantined(&mut request);
-        if request
-            .removed_documents
-            .iter()
-            .any(|id| self.quarantined.contains_key(id))
-        {
-            return Err(invalid("cannot remove a quarantined document"));
-        }
+        let old_closed = self.prepare_request(&mut request).await?;
         let mut prepared = Prepared::new(request, old_closed)?;
         let mut profile = prepared.profile();
         self.prepare_changes(&mut prepared, &mut profile).await?;
         profile.manifest_serialize_ns = start.elapsed().as_nanos();
         if self.has_changes(&prepared) {
-            // An attempt owns the inventory until COMMIT. Failure drops it, forcing
-            // a conservative reload; no clone or post-commit invariant unwrap.
-            let inventory = self
-                .inventory
-                .take()
-                .ok_or_else(|| invalid("missing prepared inventory"))?;
-            self.conn
-                .execute("BEGIN IMMEDIATE", ())
-                .await
-                .map_err(error)?;
-            let result = self
-                .write_prepared(&mut prepared, &inventory, &mut profile)
-                .await;
-            let commit_start = Instant::now();
-            if let Err(cause) = self.finish_transaction(result).await {
-                return Err(self.protect_failed_write(cause).await);
-            }
-            profile.commit_ns = commit_start.elapsed().as_nanos();
-            profile.transaction_committed = true;
-            profile.manifest_write_ns += profile.commit_ns;
-            let connection_changes = self.integer("SELECT total_changes()").await.ok();
-            self.accept_prepared(prepared, inventory, connection_changes);
+            self.commit_prepared(prepared, &mut profile).await?;
         }
         self.latest_request = generation;
         profile.snapshot_bytes_hashed = self
@@ -272,6 +274,56 @@ impl Database {
             .saturating_sub(hashed_before);
         profile.total_ns = start.elapsed().as_nanos();
         Ok(profile)
+    }
+    /// Reads the committed archives this request affects and freezes quarantined
+    /// documents. Returns the archives that the prepared closes replace.
+    async fn prepare_request(
+        &mut self,
+        request: &mut SessionPersistRequest,
+    ) -> io::Result<Vec<super::closed::ClosedRow>> {
+        let old_closed = self.prepare_closed(request).await.inspect_err(|cause| {
+            // Malformed committed archives must never be replaced by a fresh set.
+            self.blocked = Some(cause.to_string());
+        })?;
+        self.freeze_quarantined(request);
+        if request
+            .removed_documents
+            .iter()
+            .any(|id| self.quarantined.contains_key(id))
+        {
+            return Err(invalid("cannot remove a quarantined document"));
+        }
+        Ok(old_closed)
+    }
+    /// Writes and commits one prepared attempt, then publishes its caches.
+    async fn commit_prepared(
+        &mut self,
+        mut prepared: Prepared,
+        profile: &mut SessionPersistProfile,
+    ) -> io::Result<()> {
+        // An attempt owns the inventory until COMMIT. Failure drops it, forcing
+        // a conservative reload; no clone or post-commit invariant unwrap.
+        let inventory = self
+            .inventory
+            .take()
+            .ok_or_else(|| invalid("missing prepared inventory"))?;
+        self.conn
+            .execute("BEGIN IMMEDIATE", ())
+            .await
+            .map_err(error)?;
+        let result = self
+            .write_prepared(&mut prepared, &inventory, profile)
+            .await;
+        let commit_start = Instant::now();
+        if let Err(cause) = self.finish_transaction(result).await {
+            return Err(self.protect_failed_write(cause).await);
+        }
+        profile.commit_ns = commit_start.elapsed().as_nanos();
+        profile.transaction_committed = true;
+        profile.manifest_write_ns += profile.commit_ns;
+        let connection_changes = self.integer("SELECT total_changes()").await.ok();
+        self.accept_prepared(prepared, inventory, connection_changes);
+        Ok(())
     }
 
     async fn prepare_changes(
@@ -308,41 +360,56 @@ impl Database {
         buffers: &'a HashMap<String, RecoveryBuffer>,
         snapshots: &HashMap<&str, &'a CapturedSessionBuffer>,
     ) -> Vec<(&'a String, &'a PieceTreeLite)> {
-        let stored = |id: &str| {
-            self.inventory
-                .as_ref()
-                .is_some_and(|inventory| inventory.snapshots.contains(id))
-        };
         let mut trees = Vec::new();
         for (id, buffer) in buffers {
             let Some(history) = &buffer.history else {
                 continue;
             };
             let snapshot = snapshots.get(id.as_str()).copied();
-            let changed = self.history_cache.get(id) != buffer.history_fingerprints.as_ref();
-            if !changed
-                && history.len() == 0
-                && self
-                    .document_cache
-                    .get(id)
-                    .is_some_and(|row| row.text_is_empty)
-                && stored(id)
-                && snapshot.is_none_or(|s| s.snapshot.len_bytes() == 0)
-            {
-                // Empty text with no undo references has no backing bytes to
-                // compare. Preserve its existing manifest after reopening.
-                continue;
-            }
-            if changed || snapshot.is_some() || !stored(id) {
-                let tree = match snapshot {
-                    Some(captured) if history.len() == 0 => captured.snapshot.piece_tree(),
-                    _ => history.0.piece_tree(),
-                };
+            if let Some(tree) = self.changed_tree(id, buffer, history, snapshot) {
                 trees.push((id, tree));
             }
         }
         trees.sort_unstable_by(|a, b| a.0.cmp(b.0));
         trees
+    }
+    /// The tree to store for one live buffer, or `None` when its stored text stands.
+    fn changed_tree<'a>(
+        &self,
+        id: &str,
+        buffer: &RecoveryBuffer,
+        history: &'a HistoryRows,
+        snapshot: Option<&'a CapturedSessionBuffer>,
+    ) -> Option<&'a PieceTreeLite> {
+        let changed = self.history_cache.get(id) != buffer.history_fingerprints.as_ref();
+        if !changed && self.keeps_empty_manifest(id, history, snapshot) {
+            return None;
+        }
+        (changed || snapshot.is_some() || !self.stored_snapshot(id)).then(|| match snapshot {
+            Some(captured) if history.len() == 0 => captured.snapshot.piece_tree(),
+            _ => history.0.piece_tree(),
+        })
+    }
+    /// Empty text with no undo references has no backing bytes to compare.
+    /// Its existing manifest is preserved after reopening.
+    fn keeps_empty_manifest(
+        &self,
+        id: &str,
+        history: &HistoryRows,
+        snapshot: Option<&CapturedSessionBuffer>,
+    ) -> bool {
+        history.len() == 0
+            && self
+                .document_cache
+                .get(id)
+                .is_some_and(|row| row.text_is_empty)
+            && self.stored_snapshot(id)
+            && snapshot.is_none_or(|s| s.snapshot.len_bytes() == 0)
+    }
+    fn stored_snapshot(&self, id: &str) -> bool {
+        self.inventory
+            .as_ref()
+            .is_some_and(|inventory| inventory.snapshots.contains(id))
     }
     /// Queues a bounded group before draining so small documents share body
     /// transactions. Large captures still drain before the next document.
@@ -398,6 +465,17 @@ impl Database {
     }
 
     async fn prepare_history_changes(&mut self, prepared: &mut Prepared) -> io::Result<()> {
+        self.prime_document_misses(prepared).await?;
+        self.prime_layout_misses(prepared).await?;
+        let history_ids = self.history_misses(prepared);
+        if let Err(cause) = self.prime_history_caches(&history_ids).await {
+            return Err(self.protect_failed_write(cause).await);
+        }
+        self.drop_quarantined_histories(prepared);
+        self.prepare_history_deltas(prepared).await
+    }
+    /// Caches the committed metadata rows of live documents not yet compared.
+    async fn prime_document_misses(&mut self, prepared: &Prepared) -> io::Result<()> {
         let ids: Vec<_> = prepared
             .buffers
             .keys()
@@ -418,6 +496,10 @@ impl Database {
         {
             self.document_cache.insert(row.id.clone(), row);
         }
+        Ok(())
+    }
+    /// Caches committed layouts not yet compared; layouts not stored are new.
+    async fn prime_layout_misses(&mut self, prepared: &mut Prepared) -> io::Result<()> {
         let layout_ids: Vec<_> = prepared
             .tabs
             .iter()
@@ -431,7 +513,11 @@ impl Database {
             self.layout_cache
                 .insert(id, super::layouts::LayoutRow::capture(&tab)?);
         }
-        let history_ids = prepared
+        Ok(())
+    }
+    /// Captured histories whose committed fingerprints are not cached yet.
+    fn history_misses(&self, prepared: &Prepared) -> Vec<String> {
+        prepared
             .buffers
             .iter()
             .filter(|(id, b)| {
@@ -440,16 +526,19 @@ impl Database {
                     && !self.history_cache.contains_key(*id)
             })
             .map(|(id, _)| id.clone())
-            .collect::<Vec<_>>();
-        if let Err(cause) = self.prime_history_caches(&history_ids).await {
-            return Err(self.protect_failed_write(cause).await);
-        }
+            .collect()
+    }
+    /// Quarantined documents keep their committed history untouched.
+    fn drop_quarantined_histories(&self, prepared: &mut Prepared) {
         for (id, buffer) in &mut prepared.buffers {
             if self.quarantined.contains_key(id) {
                 buffer.history = None;
                 buffer.history_fingerprints = None;
             }
         }
+    }
+    /// Fingerprints each captured history and prepares the entries that changed.
+    async fn prepare_history_deltas(&mut self, prepared: &mut Prepared) -> io::Result<()> {
         for (id, buffer) in &mut prepared.buffers {
             if let Some(history) = &buffer.history {
                 let previous = self.history_inputs.get(id).zip(self.history_cache.get(id));
@@ -472,36 +561,64 @@ impl Database {
             || !prepared.removed_documents.is_empty()
             || prepared.closed_changed
             || !prepared.snapshots.is_empty()
-            || self.state_cache.as_ref() != Some(&prepared.state)
-            || self.tab_cache != prepared.tabs.iter().map(|l| l.id).collect::<Vec<_>>()
+            || self.layout_changed(prepared)
+            || prepared
+                .buffers
+                .iter()
+                .any(|(id, buffer)| self.buffer_changed(id, buffer))
+    }
+    /// Session state, tab order or a live layout differs from the committed one.
+    fn layout_changed(&self, prepared: &Prepared) -> bool {
+        self.state_cache.as_ref() != Some(&prepared.state)
+            || !self
+                .tab_cache
+                .iter()
+                .copied()
+                .eq(prepared.tabs.iter().map(|l| l.id))
             || prepared
                 .tabs
                 .iter()
                 .any(|l| self.layout_cache.get(&l.id) != Some(l))
-            || prepared.buffers.iter().any(|(id, buffer)| {
-                self.document_cache.get(id) != Some(&buffer.metadata)
-                    || buffer
-                        .history
-                        .as_ref()
-                        .is_some_and(|h| self.history_positions.get(id) != Some(&h.positions()))
-                    || buffer
-                        .history_fingerprints
-                        .as_ref()
-                        .is_some_and(|entries| self.history_cache.get(id) != Some(entries))
-            })
+    }
+    /// Metadata, history positions or history entries differ from the committed ones.
+    fn buffer_changed(&self, id: &str, buffer: &RecoveryBuffer) -> bool {
+        self.document_cache.get(id) != Some(&buffer.metadata)
+            || buffer
+                .history
+                .as_ref()
+                .is_some_and(|h| self.history_positions.get(id) != Some(&h.positions()))
+            || buffer
+                .history_fingerprints
+                .as_ref()
+                .is_some_and(|entries| self.history_cache.get(id) != Some(entries))
     }
     fn accept_prepared(
         &mut self,
-        prepared: Prepared,
-        mut inventory: ContentInventory,
+        mut prepared: Prepared,
+        inventory: ContentInventory,
         connection_changes: Option<i64>,
     ) {
         // Only after COMMIT. A failed attempt must be fully retryable.
+        self.accept_inventory(&mut prepared, inventory, connection_changes);
+        self.retain_current_buffers(&prepared);
+        self.publish_buffer_caches(&mut prepared);
+        self.publish_layout_caches(prepared);
+    }
+    /// Adds the committed documents and contents to the inventory and forgets
+    /// every cached value of a removed document.
+    fn accept_inventory(
+        &mut self,
+        prepared: &mut Prepared,
+        mut inventory: ContentInventory,
+        connection_changes: Option<i64>,
+    ) {
         inventory
             .snapshots
             .extend(prepared.contents.keys().cloned());
         inventory.buffers.extend(prepared.buffers.keys().cloned());
-        inventory.snapshots.extend(prepared.retained_snapshots);
+        inventory
+            .snapshots
+            .extend(std::mem::take(&mut prepared.retained_snapshots));
         for id in &prepared.removed_documents {
             inventory.buffers.remove(id);
             inventory.snapshots.remove(id);
@@ -515,7 +632,9 @@ impl Database {
         inventory.full_cleanup_pending = false;
         inventory.connection_changes = connection_changes;
         self.inventory = Some(inventory);
-        // Retention is durable; comparison caches only need the current capture.
+    }
+    /// Retention is durable; comparison caches only need the current capture.
+    fn retain_current_buffers(&mut self, prepared: &Prepared) {
         self.tail_cache
             .retain(|id, _| prepared.buffers.contains_key(id));
         self.revisions
@@ -530,7 +649,10 @@ impl Database {
         });
         self.document_cache
             .retain(|id, _| prepared.buffers.contains_key(id));
-        for (id, content) in prepared.contents {
+    }
+    /// Publishes the committed tails, revisions, metadata and histories.
+    fn publish_buffer_caches(&mut self, prepared: &mut Prepared) {
+        for (id, content) in std::mem::take(&mut prepared.contents) {
             if let Some(checkpoint) = content.checkpoint {
                 self.tail_cache.insert(id, checkpoint);
             } else {
@@ -546,8 +668,7 @@ impl Database {
             }
         }
         self.revisions.extend(
-            prepared
-                .snapshots
+            std::mem::take(&mut prepared.snapshots)
                 .into_iter()
                 .map(|b| (b.temp_id, b.snapshot.revision_key())),
         );
@@ -558,11 +679,13 @@ impl Database {
                 .map(|(id, b)| (id.clone(), b.metadata.clone())),
         );
         self.history_cache.extend(
-            prepared
-                .buffers
+            std::mem::take(&mut prepared.buffers)
                 .into_iter()
                 .filter_map(|(id, b)| b.history_fingerprints.map(|h| (id, h))),
         );
+    }
+    /// Publishes the committed session state, tab order and layouts.
+    fn publish_layout_caches(&mut self, prepared: Prepared) {
         self.state_cache = Some(prepared.state);
         self.tab_cache = prepared.tabs.iter().map(|l| l.id).collect();
         let retained: HashSet<_> = prepared
@@ -616,16 +739,23 @@ impl Database {
     ) -> io::Result<()> {
         let mut buffers: Vec<_> = prepared.buffers.iter().collect();
         buffers.sort_unstable_by(|a, b| a.0.cmp(b.0));
-        // Inventory is refreshed before preparation and consumed only by a
-        // successful commit. Only proven-new, pathless documents can bypass
-        // retained-path release and incremental history replacement.
         let new: Vec<_> = buffers
             .iter()
-            .filter(|(id, buffer)| {
-                !inventory.buffers.contains(*id) && buffer.metadata.path_key.is_none()
-            })
+            .filter(|(id, buffer)| bypasses_release(inventory, id, buffer))
             .map(|(id, buffer)| (*id, *buffer))
             .collect();
+        self.insert_new_documents(&new).await?;
+        for (id, buffer) in buffers {
+            if bypasses_release(inventory, id, buffer) {
+                continue;
+            }
+            self.write_document(id, buffer, inventory, &mut prepared.retained_snapshots)
+                .await?;
+        }
+        Ok(())
+    }
+    /// Inserts proven-new documents and their complete histories in bulk.
+    async fn insert_new_documents(&self, new: &[(&String, &RecoveryBuffer)]) -> io::Result<()> {
         self.insert_document_rows(&new.iter().map(|(_, b)| &b.metadata).collect::<Vec<_>>())
             .await?;
         self.insert_histories(
@@ -637,34 +767,33 @@ impl Database {
                 })
                 .collect::<Vec<_>>(),
         )
-        .await?;
-        for (id, buffer) in buffers {
-            if !inventory.buffers.contains(id) && buffer.metadata.path_key.is_none() {
-                continue;
+        .await
+    }
+    /// Writes one document's changed metadata and history. A changed path first
+    /// releases the retained document that held it, adding to `retained`.
+    async fn write_document(
+        &self,
+        id: &str,
+        buffer: &RecoveryBuffer,
+        inventory: &ContentInventory,
+        retained: &mut Vec<String>,
+    ) -> io::Result<()> {
+        if self.document_cache.get(id) != Some(&buffer.metadata) {
+            if let Some(key) = &buffer.metadata.path_key {
+                retained.extend(self.release_retained_path(id, key).await?);
             }
-            if self.document_cache.get(id) != Some(&buffer.metadata) {
-                if let Some(key) = &buffer.metadata.path_key {
-                    prepared
-                        .retained_snapshots
-                        .extend(self.release_retained_path(id, key).await?);
-                }
-                self.write_document_row(&buffer.metadata, inventory.buffers.contains(id))
-                    .await?;
-            }
-            if let (Some(entries), Some(fingerprints)) =
-                (&buffer.history, &buffer.history_fingerprints)
-            {
-                self.write_history(id, entries, fingerprints, &buffer.changed_history)
-                    .await?;
-            } else if !inventory.buffers.contains(id) {
-                self.execute_cached("INSERT INTO history_nodes VALUES(?,0)", [id.as_str()])
-                    .await?;
-                self.execute_cached(
-                    "INSERT INTO document_history VALUES(?,0,0,0,0)",
-                    [id.as_str()],
-                )
+            self.write_document_row(&buffer.metadata, inventory.buffers.contains(id))
                 .await?;
-            }
+        }
+        if let (Some(entries), Some(fingerprints)) = (&buffer.history, &buffer.history_fingerprints)
+        {
+            self.write_history(id, entries, fingerprints, &buffer.changed_history)
+                .await?;
+        } else if !inventory.buffers.contains(id) {
+            self.execute_cached("INSERT INTO history_nodes VALUES(?,0)", [id])
+                .await?;
+            self.execute_cached("INSERT INTO document_history VALUES(?,0,0,0,0)", [id])
+                .await?;
         }
         Ok(())
     }
@@ -747,5 +876,32 @@ impl Database {
                 .await?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{drop_loading_previews, state_row};
+    use crate::app::domain::{BufferState, WorkspaceTab};
+    use crate::app::services::session_store::SessionPersistRequest;
+
+    #[test]
+    fn loading_previews_are_omitted_and_the_active_index_follows_its_tab() {
+        let tab = |preview: bool| {
+            let mut buffer = BufferState::new("a.txt".into(), "a".into(), None);
+            buffer.is_loading_preview = preview;
+            WorkspaceTab::new(buffer)
+        };
+        let tabs = [tab(true), tab(false), tab(true), tab(false)];
+        for (active, expected) in [(0, 0), (1, 0), (2, 1), (3, 1), (9, 1)] {
+            let mut request = SessionPersistRequest::capture(&tabs, active, 16.0, false);
+            drop_loading_previews(&mut request);
+            let state = state_row(&request).unwrap();
+            assert_eq!((state.tab_count, state.active_tab_index), (2, expected));
+        }
+        let mut request = SessionPersistRequest::capture(&tabs[..1], 0, 16.0, false);
+        drop_loading_previews(&mut request);
+        let state = state_row(&request).unwrap();
+        assert_eq!((state.tab_count, state.active_tab_index), (0, 0));
     }
 }
