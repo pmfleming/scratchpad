@@ -4,6 +4,7 @@ use crate::app::domain::{BufferState, WorkspaceTab};
 use crate::app::ui::editor_content::native_editor::{
     CharCursor, CursorRange, EditOperation, OperationRecord,
 };
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::{io, path::PathBuf, time::Instant};
 
 #[cfg(test)]
@@ -20,6 +21,59 @@ mod configuration_tests {
         assert_eq!(config["chunk_cache"]["smaller_than_app_default"], true);
         assert_eq!(chunks.cache_limits(), (123_456, 12345));
     }
+}
+
+/// One timed read: its duration, whether eviction succeeded, and the physical
+/// bytes the reader thread read during it, when observable.
+struct ColdRead {
+    elapsed: u128,
+    evicted: bool,
+    read_bytes: Option<u64>,
+}
+
+/// Saves continuously until `done`, counting completed saves.
+fn save_until_done(
+    store: &SessionStore,
+    tabs: &[WorkspaceTab],
+    done: &AtomicBool,
+    saves: &AtomicU64,
+) -> io::Result<()> {
+    while !done.load(Ordering::Acquire) {
+        store.persist(tabs, 0, 16.0, false)?;
+        saves.fetch_add(1, Ordering::Release);
+    }
+    Ok(())
+}
+
+/// Keeps every sample; only reads with observed physical I/O after a
+/// successful eviction count as cold timings.
+fn record_cold_read(timings: &mut Vec<u128>, raw: &mut Vec<serde_json::Value>, sample: ColdRead) {
+    let ColdRead {
+        elapsed,
+        evicted,
+        read_bytes,
+    } = sample;
+    let verified = evicted && read_bytes.is_some_and(|bytes| bytes > 0);
+    if verified {
+        timings.push(elapsed);
+    }
+    raw.push(
+        serde_json::json!({"elapsed_ns":elapsed,"eviction_succeeded":evicted,
+        "physical_read_verified":verified,"read_bytes":read_bytes}),
+    );
+}
+
+fn cold_read_report(
+    mut timings: Vec<u128>,
+    raw: Vec<serde_json::Value>,
+    saves: &AtomicU64,
+) -> serde_json::Value {
+    timings.sort_unstable();
+    let p99 = (!timings.is_empty()).then(|| timings[(timings.len() * 99).div_ceil(100) - 1]);
+    serde_json::json!({"cold_read_p99_ns":p99,"physical_read_verified_count":timings.len(),
+    "read_sample_count":raw.len(),"concurrent_saves":saves.load(Ordering::Acquire),
+    "physical_io_scope":"foreground_reader_thread_read_bytes",
+    "cold_read_samples":raw})
 }
 
 pub struct SessionMaintenanceFixture {
@@ -106,62 +160,20 @@ impl SessionMaintenanceFixture {
     /// Repeated, independently evicted reads while production saves run.
     /// A read without observed physical I/O is reported as unverified, never cold.
     pub fn cold_reads_during_saves(&mut self) -> io::Result<serde_json::Value> {
-        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
         let done = AtomicBool::new(false);
         let saves = AtomicU64::new(0);
         let store = self.store.clone();
         let tabs = self.tabs.clone();
         let mut timings = Vec::new();
         let mut raw = Vec::new();
-        // Flush dirty pages only in this disposable fixture, before timed reads.
-        for name in ["session.db", "session.db-wal"] {
-            if let Ok(file) = std::fs::File::open(self.store.root().join(name)) {
-                file.sync_all()?;
-            }
-        }
+        self.sync_database_files()?;
         std::thread::scope(|scope| -> io::Result<()> {
-            let writer = scope.spawn(|| -> io::Result<()> {
-                while !done.load(Ordering::Acquire) {
-                    store.persist(&tabs, 0, 16.0, false)?;
-                    saves.fetch_add(1, Ordering::Release);
-                }
+            let writer = scope.spawn(|| save_until_done(&store, &tabs, &done, &saves));
+            let reading = (0..128).try_for_each(|index| -> io::Result<()> {
+                let sample = self.cold_read_sample(index)?;
+                record_cold_read(&mut timings, &mut raw, sample);
                 Ok(())
             });
-            let reading = (|| -> io::Result<()> {
-                for index in 0..128 {
-                    self.store.chunk_store_handle()?.set_limits(0, 0);
-                    let mut evicted = cfg!(target_os = "linux");
-                    for name in ["session.db", "session.db-wal"] {
-                        let path = self.store.root().join(name);
-                        if path.exists() {
-                            evicted &= std::process::Command::new("fadvise")
-                                .args(["--advice", "dontneed"])
-                                .arg(&path)
-                                .output()
-                                .is_ok_and(|o| o.status.success());
-                        }
-                    }
-                    let chunk = &self.aged_chunks[(index * 97) % self.aged_chunks.len()];
-                    let epoch = self.store.chunk_store_handle()?.epoch();
-                    let before = epoch.foreground_physical_read_bytes();
-                    let started = Instant::now();
-                    let text = chunk.load(false, false)?;
-                    std::hint::black_box(text.len());
-                    let elapsed = started.elapsed().as_nanos();
-                    let read_bytes = before
-                        .zip(epoch.foreground_physical_read_bytes())
-                        .and_then(|(before, after)| after.checked_sub(before));
-                    let verified = evicted && read_bytes.is_some_and(|bytes| bytes > 0);
-                    if verified {
-                        timings.push(elapsed);
-                    }
-                    raw.push(
-                        serde_json::json!({"elapsed_ns":elapsed,"eviction_succeeded":evicted,
-                        "physical_read_verified":verified,"read_bytes":read_bytes}),
-                    );
-                }
-                Ok(())
-            })();
             done.store(true, Ordering::Release);
             let writing = writer
                 .join()
@@ -170,14 +182,55 @@ impl SessionMaintenanceFixture {
             writing?;
             Ok(())
         })?;
-        timings.sort_unstable();
-        let p99 = (!timings.is_empty()).then(|| timings[(timings.len() * 99).div_ceil(100) - 1]);
-        Ok(
-            serde_json::json!({"cold_read_p99_ns":p99,"physical_read_verified_count":timings.len(),
-            "read_sample_count":raw.len(),"concurrent_saves":saves.load(Ordering::Acquire),
-            "physical_io_scope":"foreground_reader_thread_read_bytes",
-            "cold_read_samples":raw}),
-        )
+        Ok(cold_read_report(timings, raw, &saves))
+    }
+
+    /// Flushes dirty pages only in this disposable fixture, before timed reads.
+    fn sync_database_files(&self) -> io::Result<()> {
+        for name in ["session.db", "session.db-wal"] {
+            if let Ok(file) = std::fs::File::open(self.store.root().join(name)) {
+                file.sync_all()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Evicts the database's cached pages, then times one uncached chunk load.
+    fn cold_read_sample(&self, index: usize) -> io::Result<ColdRead> {
+        self.store.chunk_store_handle()?.set_limits(0, 0);
+        let evicted = self.evict_database_pages();
+        let chunk = &self.aged_chunks[(index * 97) % self.aged_chunks.len()];
+        let epoch = self.store.chunk_store_handle()?.epoch();
+        let before = epoch.foreground_physical_read_bytes();
+        let started = Instant::now();
+        let text = chunk.load(false, false)?;
+        std::hint::black_box(text.len());
+        let elapsed = started.elapsed().as_nanos();
+        let read_bytes = before
+            .zip(epoch.foreground_physical_read_bytes())
+            .and_then(|(before, after)| after.checked_sub(before));
+        Ok(ColdRead {
+            elapsed,
+            evicted,
+            read_bytes,
+        })
+    }
+
+    /// Asks the OS to drop the database files' cached pages. True only on
+    /// Linux, and only when every existing file was evicted.
+    fn evict_database_pages(&self) -> bool {
+        let mut evicted = cfg!(target_os = "linux");
+        for name in ["session.db", "session.db-wal"] {
+            let path = self.store.root().join(name);
+            if path.exists() {
+                evicted &= std::process::Command::new("fadvise")
+                    .args(["--advice", "dontneed"])
+                    .arg(&path)
+                    .output()
+                    .is_ok_and(|o| o.status.success());
+            }
+        }
+        evicted
     }
 
     pub fn aged_operation(&mut self, operation: &str) -> io::Result<()> {
