@@ -570,21 +570,18 @@ mod tests {
     }
 
     #[test]
-    fn arrow_down_moves_past_visible_slice_boundaries_by_document_line() {
+    fn arrow_down_moves_by_document_line() {
         let tree = tree("alpha\nb\ncharlie\n");
+        // (case, caret, lines down, expected caret)
+        for (case, from, lines, expected) in [
+            ("past visible slice boundaries", 1, 2, 9),
+            ("clamped to a shorter target line", 4, 1, 7),
+        ] {
+            let target =
+                logical_line_movement_target(from, lines, tree.len_chars(), &tree).unwrap();
 
-        let target = logical_line_movement_target(1, 2, tree.len_chars(), &tree).unwrap();
-
-        assert_eq!(target.index, 9);
-    }
-
-    #[test]
-    fn arrow_down_clamps_to_shorter_target_line() {
-        let tree = tree("alpha\nb\ncharlie\n");
-
-        let target = logical_line_movement_target(4, 1, tree.len_chars(), &tree).unwrap();
-
-        assert_eq!(target.index, 7);
+            assert_eq!(target.index, expected, "{case}");
+        }
     }
 
     #[test]
