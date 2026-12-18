@@ -282,6 +282,14 @@ impl Ed {
 }
 
 /// A key press.
+/// A Markdown editor over `text`, settled, with a grid drawn.
+pub(super) fn grid(text: &str) -> Ed {
+    let mut ed = Ed::new(text, true);
+    ed.settle();
+    assert!(ed.parts().is_some(), "a grid");
+    ed
+}
+
 pub(super) fn key_event(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
     egui::Event::Key {
         key,

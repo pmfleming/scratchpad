@@ -1,17 +1,10 @@
 //! Adding a row with Tab in the last cell or Enter on the last row: the new
 //! row's text and line ending, the caret, one undo step, and the fallback
 //! when the table is full.
-use super::support::{Ed, cells, key_event, line_start, metrics_guard};
+use super::support::{cells, grid, key_event, line_start, metrics_guard};
 use crate::app::domain::markdown::{GridRow, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS};
 use eframe::egui::{self, Key, Modifiers};
 use std::fmt::Write as _;
-
-fn grid(text: &str) -> Ed {
-    let mut ed = Ed::new(text, true);
-    ed.settle();
-    assert!(ed.parts().is_some(), "a grid");
-    ed
-}
 
 /// `text` with `inserted` added at char `at`.
 fn inserted(text: &str, at: usize, inserted: &str) -> String {

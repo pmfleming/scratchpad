@@ -5,7 +5,7 @@
 //! otherwise the event is refused and the drawing invalidated, so the next
 //! frame shows the truth.
 use super::super::{MenuTableEdit, MenuTableOutcome, apply_table_command, table_edit_from_menu};
-use super::support::{Ed, cells, key_event};
+use super::support::{Ed, cells, grid, key_event};
 use crate::app::capacity_metrics::metrics_test_guard;
 use crate::app::domain::markdown::{SliceLines, TableCommand};
 use crate::app::memory_budget::{self, BudgetCategory, MARKDOWN_TABLES_BUDGET_BYTES};
@@ -45,10 +45,9 @@ impl Drop for Pressure {
     }
 }
 
-/// A view with the grid drawn.
+/// A view with the grid drawn, and exactly one table.
 fn drawn(text: &str) -> Ed {
-    let mut ed = Ed::new(text, true);
-    ed.settle();
+    let ed = grid(text);
     assert!(ed.parts().is_some_and(|parts| parts.tables.len() == 1));
     ed
 }

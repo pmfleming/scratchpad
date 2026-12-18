@@ -1,18 +1,12 @@
 //! Keyboard movement in grid tables: Left, Right, word movement, Home, End,
 //! Up, Down, Tab, Shift+Tab and Enter, at table edges and in empty cells;
 //! caret normalisation; and the keys that stay plain.
-use super::support::{Ed, cells, char_index, glyph_left, key_event, line_start, metrics_guard};
+use super::support::{
+    Ed, cells, char_index, glyph_left, grid, key_event, line_start, metrics_guard,
+};
 use eframe::egui::{self, Key, Modifiers};
 
 const TEXT: &str = "Intro\n\n| Name | Qty |\n|---|---|\n| apple pie | 3 |\n|  | 10 |\n\nAfter";
-
-/// The fixture's editor, settled, with a grid.
-fn grid(text: &str) -> Ed {
-    let mut ed = Ed::new(text, true);
-    ed.settle();
-    assert!(ed.parts().is_some(), "a grid");
-    ed
-}
 
 /// Puts the caret at `from`, presses `key` and returns the caret.
 fn after(ed: &mut Ed, from: usize, key: Key, modifiers: Modifiers) -> usize {

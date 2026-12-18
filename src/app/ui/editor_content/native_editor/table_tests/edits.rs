@@ -1,18 +1,11 @@
 //! Editing inside grid cells: typing, IME commit, paste, Backspace, Delete,
 //! word deletion and Cut, and the cell invariant (plan check 5): an edit
 //! that would change a row's cells is refused, with no undo entry.
-use super::support::{Ed, cells, char_index, key_event, metrics_guard};
+use super::support::{Ed, cells, char_index, grid, key_event, metrics_guard};
 use crate::app::domain::markdown::GridRow;
 use eframe::egui::{self, Key, Modifiers};
 
 const TEXT: &str = "Intro\n\n| Name | Note |\n|---|---|\n| a\\|b | x |\n|c|d|\n\nAfter";
-
-fn grid(text: &str) -> Ed {
-    let mut ed = Ed::new(text, true);
-    ed.settle();
-    assert!(ed.parts().is_some(), "a grid");
-    ed
-}
 
 /// `text` with chars `range` replaced by `with`.
 fn replaced(text: &str, range: std::ops::Range<usize>, with: &str) -> String {

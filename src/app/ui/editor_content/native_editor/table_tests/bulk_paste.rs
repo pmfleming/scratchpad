@@ -3,19 +3,12 @@
 //! handling when no table rule takes it), and the decision to queue looks
 //! at the size that will be written, which escaping pipes can double.
 use super::super::table_input::{CellText, TableAction, TableInput, TableOutcome};
-use super::support::{Ed, char_index, metrics_guard};
+use super::support::{Ed, char_index, grid, metrics_guard};
 use crate::app::domain::PieceSource;
 use crate::app::domain::buffer::BULK_TEXT_BYTES;
 use eframe::egui;
 
 const TEXT: &str = "Intro\n\n| Name | Note |\n|---|---|\n| a | b |\n\nAfter";
-
-fn grid() -> Ed {
-    let mut ed = Ed::new(TEXT, true);
-    ed.settle();
-    assert!(ed.parts().is_some(), "a grid");
-    ed
-}
 
 /// A paste event's text lent to table rules, as the keyboard pass lends it.
 fn paste_owned(ed: &mut Ed, text: &mut String) -> TableOutcome {
@@ -45,7 +38,7 @@ fn queued_text(ed: &mut Ed) -> *const u8 {
 #[test]
 fn a_queued_cell_paste_hands_over_the_pasted_string_itself() {
     let _metrics = metrics_guard();
-    let mut ed = grid();
+    let mut ed = grid(TEXT);
     ed.caret_at(char_index(TEXT, "Name"));
     let mut pasted = "word ".repeat(BULK_TEXT_BYTES / 5 + 1);
     let bytes = pasted.as_ptr();
@@ -58,7 +51,7 @@ fn a_queued_cell_paste_hands_over_the_pasted_string_itself() {
 #[test]
 fn a_large_paste_outside_a_cell_is_left_whole_for_plain_handling() {
     let _metrics = metrics_guard();
-    let mut ed = grid();
+    let mut ed = grid(TEXT);
     ed.caret_at(char_index(TEXT, "After"));
     let mut pasted = "word ".repeat(BULK_TEXT_BYTES / 5 + 1);
     let (bytes, len) = (pasted.as_ptr(), pasted.len());
@@ -72,7 +65,7 @@ fn a_large_paste_outside_a_cell_is_left_whole_for_plain_handling() {
 #[test]
 fn a_paste_that_escaping_doubles_past_the_bulk_size_is_queued() {
     let _metrics = metrics_guard();
-    let mut ed = grid();
+    let mut ed = grid(TEXT);
     ed.caret_at(char_index(TEXT, "Name"));
     let pipes = "|".repeat(200 * 1024);
     assert!(pipes.len() < BULK_TEXT_BYTES);
