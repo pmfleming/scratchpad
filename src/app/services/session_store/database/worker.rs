@@ -73,25 +73,16 @@ impl Actor {
         publish_notices(&mut database, &worker_notices);
         let _ = ready_tx.send(Ok(chunks.clone()));
         let mut retry = Retry::new();
-        loop {
-            chunks.refresh_headroom();
-            chunks.reap_abandoned();
-            let drain = chunks.pending_bytes() > 0
-                && !matches!(chunks.health(), Health::Unavailable(_))
-                && retry.due();
-            let wait = if drain { Duration::ZERO } else { IDLE_POLL };
-            match receiver.recv_timeout(wait) {
-                Ok(Job::Call(job)) => job(&mut database, &worker_blocked),
-                Ok(Job::Drain) => {
+        while let Ok(job) = next_job(&receiver, &chunks, &retry) {
+            match job {
+                Some(Job::Call(job)) => job(&mut database, &worker_blocked),
+                Some(Job::Drain) => {
                     worker_wake_pending.store(false, Ordering::Release);
                     continue;
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Ok(Job::Close(reply)) => {
-                    if let Err(cause) =
-                        block_on(database.checkpoint_for_replacement(&chunks, &root))
-                    {
-                        let _ = reply.send(Err(cause));
+                None => {}
+                Some(Job::Close(reply)) => {
+                    if !checkpointed(&database, &chunks, &root, &reply) {
                         continue;
                     }
                     let ownership = database.release_for_replacement();
@@ -99,17 +90,62 @@ impl Actor {
                     let _ = reply.send(Ok(ownership));
                     return;
                 }
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
-            publish_notices(&mut database, &worker_notices);
-            if let Some(cause) = &database.blocked {
-                chunks.set_health(Health::Unavailable(cause.clone()));
-                continue;
-            }
-            maintain_chunks(&mut database, &chunks, &mut retry);
+            after_job(&mut database, &worker_notices, &chunks, &mut retry);
         }
         finish_on_disconnect(&mut database, &chunks, &root);
     }
+}
+
+/// Waits for the next job: not at all while a chunk drain is due, otherwise
+/// up to the idle poll. `Ok(None)` is a timeout; `Err` a disconnected worker.
+fn next_job(
+    receiver: &mpsc::Receiver<Job>,
+    chunks: &ChunkStoreHandle,
+    retry: &Retry,
+) -> Result<Option<Job>, mpsc::RecvTimeoutError> {
+    chunks.refresh_headroom();
+    chunks.reap_abandoned();
+    let drain = chunks.pending_bytes() > 0
+        && !matches!(chunks.health(), Health::Unavailable(_))
+        && retry.due();
+    let wait = if drain { Duration::ZERO } else { IDLE_POLL };
+    match receiver.recv_timeout(wait) {
+        Ok(job) => Ok(Some(job)),
+        Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
+        Err(disconnected) => Err(disconnected),
+    }
+}
+
+/// Checkpoints before handing the session to a replacement. A failure is
+/// sent as the reply, and the actor keeps running.
+fn checkpointed(
+    database: &Database,
+    chunks: &ChunkStoreHandle,
+    root: &std::path::Path,
+    reply: &mpsc::SyncSender<io::Result<File>>,
+) -> bool {
+    if let Err(cause) = block_on(database.checkpoint_for_replacement(chunks, root)) {
+        let _ = reply.send(Err(cause));
+        return false;
+    }
+    true
+}
+
+/// After a call or an idle wait: publishes notices, then reports a blocked
+/// writer or runs one step of chunk maintenance.
+fn after_job(
+    database: &mut Database,
+    notices: &Mutex<Vec<super::super::RestoreStatus>>,
+    chunks: &ChunkStoreHandle,
+    retry: &mut Retry,
+) {
+    publish_notices(database, notices);
+    if let Some(cause) = &database.blocked {
+        chunks.set_health(Health::Unavailable(cause.clone()));
+        return;
+    }
+    maintain_chunks(database, chunks, retry);
 }
 
 const IDLE_POLL: Duration = Duration::from_millis(100);
