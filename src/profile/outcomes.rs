@@ -1,88 +1,157 @@
 //! Probe-side endpoints. This table is compiled with the operation code, not read from the manifest at runtime.
 use serde_json::{Value, json};
+
+/// Workload endpoints grouped by the residency and durability observed at
+/// them: `(residency, durability, [(workload id, endpoint)])`. The tables are
+/// written independently of the measurement manifest; a test checks that
+/// they agree with it.
+type EndpointGroup = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
+
+const RESOURCE_ENDPOINTS: &[EndpointGroup] = &[
+    (
+        "store_uncontrolled",
+        "not_required",
+        &[
+            ("large_utf8_load_peak_memory", "load_complete"),
+            ("file_backed_chunk_cache_tracking", "cache_cycle_complete"),
+            ("file_backed_random_window", "random_windows_complete"),
+            ("file_backed_search", "serial_scan_complete"),
+            ("typing_without_save", "typing_cycle_complete"),
+            ("typing_during_save", "typing_cycle_complete"),
+            (
+                "session_restore_cost",
+                "fully_reconstructed_session_retained",
+            ),
+            ("startup_visible_restore_cost", "visible_restore_complete"),
+            ("store_import", "store_import_complete"),
+            ("ui_during_store_writes", "frames_during_writes_complete"),
+            ("aged_store_save", "aged_save_complete"),
+            ("aged_store_restore", "aged_restore_complete"),
+            ("aged_store_close", "aged_close_complete"),
+            ("aged_store_forget", "aged_forget_complete"),
+        ],
+    ),
+    (
+        "not_applicable",
+        "not_required",
+        &[
+            ("large_file_first_visible_paint", "first_window_prepared"),
+            ("tab_strip_frame_rendering", "tab_frame_complete"),
+        ],
+    ),
+    (
+        "owned",
+        "not_required",
+        &[
+            ("many_file_resource_tracking", "file_cycle_complete"),
+            ("many_file_lazy_open_tracking", "lazy_open_complete"),
+            (
+                "search_file_size_resource_tracking",
+                "search_component_complete",
+            ),
+            ("search_target_resource_tracking", "target_search_complete"),
+            ("search_app_result_tracking", "results_retained"),
+            (
+                "edited_buffer_search_preview_rendering",
+                "preview_render_complete",
+            ),
+            ("paste_allocation", "paste_component_complete"),
+            ("provenance_retained_memory", "history_retained"),
+            (
+                "fragmented_long_session_mutation",
+                "mutation_cycle_complete",
+            ),
+            ("tab_count_resource_tracking", "tab_cycle_complete"),
+            ("tab_build_targeted", "tabs_constructed"),
+            ("tab_split_targeted", "tabs_split"),
+            ("tab_combine_targeted", "tabs_combined"),
+            ("view_count_resource_tracking", "view_cycle_complete"),
+            ("anchor_heavy_view_editing", "anchors_resolved"),
+        ],
+    ),
+    (
+        "store_uncontrolled",
+        "committed_full",
+        &[
+            ("session_persist_cost", "persist_complete"),
+            ("large_dirty_buffer_save", "persist_complete"),
+            ("session_steady_persist_cost", "steady_persist_complete"),
+        ],
+    ),
+    (
+        "store_cold",
+        "not_required",
+        &[("cold_reads_during_save", "cold_reads_complete")],
+    ),
+    (
+        "store_uncontrolled",
+        "published_ram",
+        &[("production_paste", "paste_published")],
+    ),
+];
+
+const CAPACITY_ENDPOINTS: &[EndpointGroup] = &[
+    (
+        "not_applicable",
+        "not_required",
+        &[
+            ("large_file_first_visible_ceiling", "first_visible"),
+            ("many_file_first_visible_ceiling", "first_visible"),
+        ],
+    ),
+    (
+        "store_uncontrolled",
+        "not_required",
+        &[
+            ("large_file_background_index_ceiling", "index_complete"),
+            (
+                "many_file_background_hydration_ceiling",
+                "hydration_complete",
+            ),
+            ("search_file_size_ceiling", "all_ranges_returned"),
+        ],
+    ),
+    (
+        "owned",
+        "not_required",
+        &[
+            ("in_memory_text_ingest_ceiling", "ingest_complete"),
+            ("text_layout_ceiling", "layout_complete"),
+            ("search_target_count_ceiling", "target_search_complete"),
+            ("tab_count_ceiling", "tab_cycle_complete"),
+            ("split_count_ceiling", "split_cycle_complete"),
+            ("view_count_ceiling", "view_cycle_complete"),
+        ],
+    ),
+    (
+        "store_uncontrolled",
+        "published_ram",
+        &[("paste_size_ceiling", "paste_published")],
+    ),
+];
+
+/// The endpoint, residency and durability of workload `id`, if listed.
+fn endpoint(
+    groups: &[EndpointGroup],
+    id: &str,
+) -> Option<(&'static str, &'static str, &'static str)> {
+    groups
+        .iter()
+        .find_map(|&(residency, durability, workloads)| {
+            workloads
+                .iter()
+                .find(|&&(workload, _)| workload == id)
+                .map(|&(_, endpoint)| (endpoint, residency, durability))
+        })
+}
+
 pub fn resource(id: &str, completed: bool, phases: &Value) -> Value {
-    let (endpoint, residency, durability) = match id {
-        "large_utf8_load_peak_memory" => ("load_complete", "store_uncontrolled", "not_required"),
-        "large_file_first_visible_paint" => {
-            ("first_window_prepared", "not_applicable", "not_required")
-        }
-        "file_backed_chunk_cache_tracking" => {
-            ("cache_cycle_complete", "store_uncontrolled", "not_required")
-        }
-        "file_backed_random_window" => (
-            "random_windows_complete",
-            "store_uncontrolled",
-            "not_required",
-        ),
-        "file_backed_search" => ("serial_scan_complete", "store_uncontrolled", "not_required"),
-        "typing_without_save" => (
-            "typing_cycle_complete",
-            "store_uncontrolled",
-            "not_required",
-        ),
-        "typing_during_save" => (
-            "typing_cycle_complete",
-            "store_uncontrolled",
-            "not_required",
-        ),
-        "many_file_resource_tracking" => ("file_cycle_complete", "owned", "not_required"),
-        "many_file_lazy_open_tracking" => ("lazy_open_complete", "owned", "not_required"),
-        "search_file_size_resource_tracking" => {
-            ("search_component_complete", "owned", "not_required")
-        }
-        "search_target_resource_tracking" => ("target_search_complete", "owned", "not_required"),
-        "search_app_result_tracking" => ("results_retained", "owned", "not_required"),
-        "edited_buffer_search_preview_rendering" => {
-            ("preview_render_complete", "owned", "not_required")
-        }
-        "paste_allocation" => ("paste_component_complete", "owned", "not_required"),
-        "provenance_retained_memory" => ("history_retained", "owned", "not_required"),
-        "fragmented_long_session_mutation" => ("mutation_cycle_complete", "owned", "not_required"),
-        "tab_count_resource_tracking" => ("tab_cycle_complete", "owned", "not_required"),
-        "tab_build_targeted" => ("tabs_constructed", "owned", "not_required"),
-        "tab_split_targeted" => ("tabs_split", "owned", "not_required"),
-        "tab_combine_targeted" => ("tabs_combined", "owned", "not_required"),
-        "tab_strip_frame_rendering" => ("tab_frame_complete", "not_applicable", "not_required"),
-        "view_count_resource_tracking" => ("view_cycle_complete", "owned", "not_required"),
-        "anchor_heavy_view_editing" => ("anchors_resolved", "owned", "not_required"),
-        "session_persist_cost" => ("persist_complete", "store_uncontrolled", "committed_full"),
-        "large_dirty_buffer_save" => ("persist_complete", "store_uncontrolled", "committed_full"),
-        "session_restore_cost" => (
-            "fully_reconstructed_session_retained",
-            "store_uncontrolled",
-            "not_required",
-        ),
-        "startup_visible_restore_cost" => (
-            "visible_restore_complete",
-            "store_uncontrolled",
-            "not_required",
-        ),
-        "session_steady_persist_cost" => (
-            "steady_persist_complete",
-            "store_uncontrolled",
-            "committed_full",
-        ),
-        "store_import" => (
-            "store_import_complete",
-            "store_uncontrolled",
-            "not_required",
-        ),
-        "ui_during_store_writes" => (
-            "frames_during_writes_complete",
-            "store_uncontrolled",
-            "not_required",
-        ),
-        "cold_reads_during_save" => ("cold_reads_complete", "store_cold", "not_required"),
-        "aged_store_save" => ("aged_save_complete", "store_uncontrolled", "not_required"),
-        "aged_store_restore" => (
-            "aged_restore_complete",
-            "store_uncontrolled",
-            "not_required",
-        ),
-        "aged_store_close" => ("aged_close_complete", "store_uncontrolled", "not_required"),
-        "aged_store_forget" => ("aged_forget_complete", "store_uncontrolled", "not_required"),
-        "production_paste" => ("paste_published", "store_uncontrolled", "published_ram"),
-        _ => return Value::Null,
+    let Some((endpoint, residency, durability)) = endpoint(RESOURCE_ENDPOINTS, id) else {
+        return Value::Null;
     };
     let mut result = json!({"endpoint":endpoint,"residency":residency,
         "durability_at_endpoint":durability,"completed":completed});
@@ -142,24 +211,8 @@ pub fn memory(phases: &Value) -> Value {
     })
 }
 pub fn capacity(id: &str, completed: bool) -> Value {
-    let (endpoint, residency, durability) = match id {
-        "large_file_first_visible_ceiling" => ("first_visible", "not_applicable", "not_required"),
-        "large_file_background_index_ceiling" => {
-            ("index_complete", "store_uncontrolled", "not_required")
-        }
-        "in_memory_text_ingest_ceiling" => ("ingest_complete", "owned", "not_required"),
-        "text_layout_ceiling" => ("layout_complete", "owned", "not_required"),
-        "many_file_first_visible_ceiling" => ("first_visible", "not_applicable", "not_required"),
-        "many_file_background_hydration_ceiling" => {
-            ("hydration_complete", "store_uncontrolled", "not_required")
-        }
-        "search_file_size_ceiling" => ("all_ranges_returned", "store_uncontrolled", "not_required"),
-        "search_target_count_ceiling" => ("target_search_complete", "owned", "not_required"),
-        "tab_count_ceiling" => ("tab_cycle_complete", "owned", "not_required"),
-        "split_count_ceiling" => ("split_cycle_complete", "owned", "not_required"),
-        "view_count_ceiling" => ("view_cycle_complete", "owned", "not_required"),
-        "paste_size_ceiling" => ("paste_published", "store_uncontrolled", "published_ram"),
-        _ => return Value::Null,
+    let Some((endpoint, residency, durability)) = endpoint(CAPACITY_ENDPOINTS, id) else {
+        return Value::Null;
     };
     // The paste runner returns only after its publication assertions succeed.
     json!({"endpoint":endpoint,"residency":residency,"durability_at_endpoint":durability,
@@ -216,5 +269,7 @@ mod tests {
                 }
             }
         }
+        assert!(resource("unlisted_workload", true, &json!({})).is_null());
+        assert!(capacity("unlisted_workload", true).is_null());
     }
 }
