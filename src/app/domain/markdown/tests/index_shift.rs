@@ -7,7 +7,7 @@ use super::index::{PIECES, assert_matches_reference, assert_matches_states, char
 use super::support::{edit, metrics_guard, reference_states, scan};
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::fence_index::{STORED_ENTRY_BYTES, take_rewritten_entries};
-use crate::app::domain::markdown::{FenceIndex, FenceIndexStatus};
+use crate::app::domain::markdown::{FenceIndex, FenceIndexStatus, FenceScanJob};
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 
 fn fenced_blocks(blocks: usize) -> String {
@@ -43,6 +43,20 @@ fn repeated_line_edits_in_one_place_rewrite_almost_no_entries() {
     );
 }
 
+/// Runs one step of `budget` bytes of the scan `job`, if one runs, applying
+/// its batch; the job is dropped once it finished.
+fn step_scan(index: &mut FenceIndex, job: &mut Option<Box<FenceScanJob>>, budget: usize) {
+    if let Some(running) = job.as_mut() {
+        let stepped = running.step(budget);
+        if let Some(batch) = stepped.batch {
+            index.apply_batch(batch);
+        }
+        if stepped.finished {
+            *job = None;
+        }
+    }
+}
+
 /// Random edits that jump between a few sites, some undone right away, with
 /// a scan of a moved frontier delivering its batches step by step between
 /// them: after every edit and every batch the index agrees with a
@@ -75,15 +89,7 @@ fn moving_edit_sites_and_batches_in_flight_match_a_reference() {
             if index.needs_scan() {
                 job = Some(index.begin_scan(seed * 1000 + step, document.snapshot()));
             }
-            if let Some(running) = job.as_mut() {
-                let stepped = running.step(64);
-                if let Some(batch) = stepped.batch {
-                    index.apply_batch(batch);
-                }
-                if stepped.finished {
-                    job = None;
-                }
-            }
+            step_scan(&mut index, &mut job, 64);
             assert_matches_states(&index, &expected, &context);
             assert_eq!(
                 index.charged_bytes(),
@@ -91,14 +97,8 @@ fn moving_edit_sites_and_batches_in_flight_match_a_reference() {
                 "{context}"
             );
         }
-        while let Some(running) = job.as_mut() {
-            let stepped = running.step(1 << 20);
-            if let Some(batch) = stepped.batch {
-                index.apply_batch(batch);
-            }
-            if stepped.finished {
-                job = None;
-            }
+        while job.is_some() {
+            step_scan(&mut index, &mut job, 1 << 20);
         }
         if index.needs_scan() {
             scan(&mut index, &document, 1 << 20);

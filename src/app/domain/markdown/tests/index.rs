@@ -1,12 +1,14 @@
 //! Check 6 (index part): the fence index never answers on a guess.
 use super::support::{
-    edit, metrics_guard, reference_states, sample_markdown, scan, scanned, states, store_document,
+    edit, metrics_guard, random_edit, random_pieces, reference_states, sample_markdown, scan,
+    scanned, states, store_document,
 };
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::{
-    EditedSpan, FenceChar, FenceEdit, FenceIndex, FenceIndexStatus, FenceScanStatus, FenceState,
+    EditedSpan, FenceChar, FenceEdit, FenceIndex, FenceIndexStatus, FenceScanJob, FenceScanStatus,
+    FenceState,
 };
-use rand::{RngExt, SeedableRng, rngs::StdRng};
+use rand::{SeedableRng, rngs::StdRng};
 
 const INSIDE_3: FenceState = FenceState::Inside {
     marker: FenceChar::Backtick,
@@ -150,6 +152,31 @@ fn cancelling_stops_the_job_and_ignores_its_batches() {
     assert!(newer.step(4096).finished);
 }
 
+/// A document of 100,000 sample lines and its index, whose scan has applied
+/// its first 4 KiB step, and the scan job, still running.
+fn partly_scanned() -> (TextDocument, FenceIndex, Box<FenceScanJob>) {
+    let document = TextDocument::new(sample_markdown(100_000, "\n"));
+    let mut index = FenceIndex::new();
+    let mut job = index.begin_scan(1, document.snapshot());
+    assert!(index.apply_batch(job.step(4096).batch.unwrap()));
+    (document, index, job)
+}
+
+/// Runs `job` to its end in 4 KiB steps, applying every batch; whether the
+/// index took them all.
+fn run_to_end(index: &mut FenceIndex, job: &mut FenceScanJob) -> bool {
+    let mut applied = true;
+    loop {
+        let step = job.step(4096);
+        if let Some(batch) = step.batch {
+            applied &= index.apply_batch(batch);
+        }
+        if step.finished {
+            return applied;
+        }
+    }
+}
+
 pub(super) fn char_offset_of_line(document: &TextDocument, line: usize) -> usize {
     document.piece_tree().line_info(line).start_char
 }
@@ -258,11 +285,7 @@ fn an_edit_that_removes_a_fence_moves_the_frontier_back() {
 #[test]
 fn edits_below_the_frontier_stop_the_running_scan_there() {
     let _metrics = metrics_guard();
-    let text = sample_markdown(100_000, "\n");
-    let mut document = TextDocument::new(text);
-    let mut index = FenceIndex::new();
-    let mut job = index.begin_scan(1, document.snapshot());
-    assert!(index.apply_batch(job.step(4096).batch.unwrap()));
+    let (mut document, mut index, mut job) = partly_scanned();
     let frontier = index.frontier();
     let edited_line = frontier + 500;
     let at = char_offset_of_line(&document, edited_line);
@@ -270,14 +293,7 @@ fn edits_below_the_frontier_stop_the_running_scan_there() {
     assert_eq!(index.frontier(), frontier, "nothing known changed");
     // The old job runs on, stops at the edited line, and the index then
     // asks for a scan of the new text from there.
-    let mut finished = false;
-    while !finished {
-        let step = job.step(4096);
-        finished = step.finished;
-        if let Some(batch) = step.batch {
-            index.apply_batch(batch);
-        }
-    }
+    run_to_end(&mut index, &mut job);
     assert_eq!(index.frontier(), edited_line);
     assert!(index.needs_scan());
     scan(&mut index, &document, 1 << 20);
@@ -288,24 +304,12 @@ fn edits_below_the_frontier_stop_the_running_scan_there() {
 #[test]
 fn edits_above_a_running_scan_shift_its_results() {
     let _metrics = metrics_guard();
-    let text = sample_markdown(100_000, "\n");
-    let mut document = TextDocument::new(text);
-    let mut index = FenceIndex::new();
-    let mut job = index.begin_scan(1, document.snapshot());
-    assert!(index.apply_batch(job.step(4096).batch.unwrap()));
+    let (mut document, mut index, mut job) = partly_scanned();
     // Two new prose lines near the top, while the scan is below them.
     let at = char_offset_of_line(&document, 1);
     index.apply_edit(&edit(&mut document, at, at, "new\nprose\n"));
     assert_eq!(index.status(), FenceIndexStatus::Scanning);
-    loop {
-        let step = job.step(4096);
-        if let Some(batch) = step.batch {
-            assert!(index.apply_batch(batch));
-        }
-        if step.finished {
-            break;
-        }
-    }
+    assert!(run_to_end(&mut index, &mut job), "every batch applies");
     assert_eq!(index.status(), FenceIndexStatus::Complete);
     assert_eq!(
         index.frontier(),
@@ -317,11 +321,7 @@ fn edits_above_a_running_scan_shift_its_results() {
 #[test]
 fn an_edit_straddling_the_frontier_keeps_only_what_it_can_prove() {
     let _metrics = metrics_guard();
-    let text = sample_markdown(100_000, "\n");
-    let mut document = TextDocument::new(text);
-    let mut index = FenceIndex::new();
-    let mut job = index.begin_scan(1, document.snapshot());
-    assert!(index.apply_batch(job.step(4096).batch.unwrap()));
+    let (mut document, mut index, mut job) = partly_scanned();
     let frontier = index.frontier();
     let start = char_offset_of_line(&document, frontier - 2);
     let end = char_offset_of_line(&document, frontier + 2);
@@ -402,21 +402,11 @@ fn randomized_edits_match_a_full_rescan() {
     let _metrics = metrics_guard();
     for seed in 0..40 {
         let mut rng = StdRng::seed_from_u64(seed);
-        let mut text = String::new();
-        for _ in 0..60 {
-            text.push_str(PIECES[rng.random_range(0..PIECES.len())]);
-        }
-        let mut document = TextDocument::new(text);
+        let mut document = TextDocument::new(random_pieces(&mut rng, PIECES, 60));
         let mut index = FenceIndex::new();
         scan(&mut index, &document, 16);
         for step in 0..60 {
-            let len = document.piece_tree().len_chars();
-            let start = rng.random_range(0..=len);
-            let end = rng.random_range(start..=len.min(start + 8));
-            let inserted: String = (0..rng.random_range(0..3))
-                .map(|_| PIECES[rng.random_range(0..PIECES.len())])
-                .collect();
-            let fence_edit = edit(&mut document, start, end, &inserted);
+            let fence_edit = random_edit(&mut rng, &mut document, PIECES, 8);
             index.apply_edit(&fence_edit);
             let context = format!("seed {seed} step {step} edit {fence_edit:?}");
             assert_matches_reference(&index, &document, &context);
@@ -483,11 +473,7 @@ fn the_entry_cap_stops_the_index_and_leaves_the_rest_unknown() {
 #[test]
 fn the_layout_key_ignores_scan_progress_outside_the_range() {
     let _metrics = metrics_guard();
-    let text = sample_markdown(100_000, "\n");
-    let document = TextDocument::new(text);
-    let mut index = FenceIndex::new();
-    let mut job = index.begin_scan(1, document.snapshot());
-    assert!(index.apply_batch(job.step(4096).batch.unwrap()));
+    let (_document, mut index, mut job) = partly_scanned();
     let near_top = 0..10;
     let far = 90_000..90_040;
     let (top_key, far_key) = (

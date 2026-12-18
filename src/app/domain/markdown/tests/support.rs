@@ -8,6 +8,7 @@ use crate::app::domain::markdown::{
 };
 use crate::app::services::chunk_store::ImportContext;
 use crate::app::services::session_store::SessionStore;
+use rand::{RngExt, rngs::StdRng};
 
 /// Fence state of every line (`\n`-separated, so a trailing newline gives a
 /// last empty line), computed line by line with the fence state machine,
@@ -157,4 +158,27 @@ pub(super) fn sample_markdown(lines: usize, line_ending: &str) -> String {
 /// assert those counters (the Markdown-off goldens) never see the work.
 pub(super) fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
     crate::app::capacity_metrics::markdown_work_guard()
+}
+
+/// `count` pieces drawn at random from `pieces`, joined.
+pub(super) fn random_pieces(rng: &mut StdRng, pieces: &[&str], count: usize) -> String {
+    (0..count)
+        .map(|_| pieces[rng.random_range(0..pieces.len())])
+        .collect()
+}
+
+/// A random edit of `document`: up to `span` chars from a random place
+/// replaced by up to two random pieces; the edit for the index.
+pub(super) fn random_edit(
+    rng: &mut StdRng,
+    document: &mut TextDocument,
+    pieces: &[&str],
+    span: usize,
+) -> FenceEdit {
+    let len = document.piece_tree().len_chars();
+    let start = rng.random_range(0..=len);
+    let end = rng.random_range(start..=len.min(start + span));
+    let count = rng.random_range(0..3);
+    let inserted = random_pieces(rng, pieces, count);
+    edit(document, start, end, &inserted)
 }

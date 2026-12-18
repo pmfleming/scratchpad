@@ -172,6 +172,20 @@ fn the_caret_at_a_cell_end_sits_against_the_last_glyph() {
     }
 }
 
+/// The selection rectangles of a frame, in either theme's fill.
+fn selection_rects(frame: &Frame) -> Vec<egui::Rect> {
+    let fills = [true, false].map(|dark| selection_style().active_background(dark));
+    let rects = frame
+        .output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if fills.contains(&rect.fill) => Some(rect.rect),
+            _ => None,
+        });
+    rects.collect()
+}
+
 #[test]
 fn an_in_cell_selection_ends_at_the_last_glyph() {
     let _metrics = metrics_guard();
@@ -180,16 +194,7 @@ fn an_in_cell_selection_ends_at_the_last_glyph() {
         let one = char_index(&text, "1 | wide");
         ed.set_cursor(CursorRange::two(one - 1, one + 2));
         let frame = ed.settle();
-        let fills = [true, false].map(|dark| selection_style().active_background(dark));
-        let rects: Vec<egui::Rect> = frame
-            .output
-            .shapes
-            .iter()
-            .filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Rect(rect) if fills.contains(&rect.fill) => Some(rect.rect),
-                _ => None,
-            })
-            .collect();
+        let rects = selection_rects(&frame);
         assert_eq!(rects.len(), 1, "ppp={scale}: {rects:?}");
         let right = frame.origin.x + glyph_right(&frame.galley, one + 1);
         let left = frame.origin.x + glyph_left(&frame.galley, one - 1).1;
@@ -261,19 +266,9 @@ fn a_selection_ending_at_a_cell_end_highlights_earlier_rows_to_their_end() {
     let cell_end = char_index(&text, "one |") + 4;
     ed.set_cursor(CursorRange::two(6, cell_end));
     let frame = ed.settle();
-    let fills = [true, false].map(|dark| selection_style().active_background(dark));
-    let row = &frame.galley.rows[0];
-    let top = frame.origin.y + row.min_y();
-    let first_row: Vec<egui::Rect> = frame
-        .output
-        .shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) if fills.contains(&rect.fill) => Some(rect.rect),
-            _ => None,
-        })
-        .filter(|rect| (rect.top() - top).abs() < 0.5)
-        .collect();
+    let top = frame.origin.y + frame.galley.rows[0].min_y();
+    let mut first_row = selection_rects(&frame);
+    first_row.retain(|rect| (rect.top() - top).abs() < 0.5);
     assert_eq!(first_row.len(), 1, "{first_row:?}");
     let row_end = frame.origin.x + glyph_right(&frame.galley, starts[1] - 1);
     assert!(

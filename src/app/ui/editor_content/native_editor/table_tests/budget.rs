@@ -119,6 +119,39 @@ fn settle_within_budget(ed: &mut Ed, max_frames: usize) -> Vec<Step> {
     }
 }
 
+/// An editor over [`adjacent_tables`] with no table widths cached, in a pane
+/// wide enough for their rows when `wide`.
+fn tables_editor(count: usize, rows: usize, long: bool, wide: bool) -> Ed {
+    super::super::forget_table_widths();
+    let mut ed = Ed::new(&adjacent_tables(count, rows, long), true);
+    if wide {
+        ed.viewport = egui::vec2(1150.0, 800.0);
+    }
+    ed
+}
+
+/// Four tables of 40 rows at the caps in a wide pane, the slice reaching
+/// into the first three, settled within the budget.
+fn settled_at_the_caps() -> Ed {
+    let mut ed = tables_editor(4, CAP_ROWS, false, true);
+    ed.top_line = header_line(1, CAP_ROWS) + 2;
+    let steps = settle_within_budget(&mut ed, 4);
+    assert!(
+        steps[0].deferred > 0,
+        "the first frame cannot take them all"
+    );
+    assert_eq!(steps[0].grids.len(), 1, "the nearest table first");
+    assert_eq!(steps[0].grids[0], header_line(1, CAP_ROWS));
+    let settled = steps.last().unwrap();
+    let expected: Vec<usize> = (0..3).map(|table| header_line(table, CAP_ROWS)).collect();
+    assert_eq!(settled.grids, expected, "every table in the slice a grid");
+    assert!(steps.len() <= 3, "one more grid per frame at least");
+    ed
+}
+
+/// Rows of the tables at the caps.
+const CAP_ROWS: usize = 40;
+
 /// Frames with no input after settling lay nothing out and spend nothing.
 fn assert_stays_cached(ed: &mut Ed) {
     for _ in 0..4 {
@@ -132,35 +165,14 @@ fn assert_stays_cached(ed: &mut Ed) {
 #[test]
 fn adjacent_tables_at_the_caps_share_the_frame_budget_and_all_become_grids() {
     let _metrics = metrics_test_guard();
-    super::super::forget_table_widths();
-    let rows = 40;
-    let text = adjacent_tables(4, rows, false);
-    let mut ed = Ed::new(&text, true);
-    ed.viewport = egui::vec2(1150.0, 800.0);
-    // The slice reaches into the first three tables.
-    ed.top_line = header_line(1, rows) + 2;
-    let steps = settle_within_budget(&mut ed, 4);
-    assert!(
-        steps[0].deferred > 0,
-        "the first frame cannot take them all"
-    );
-    assert_eq!(steps[0].grids.len(), 1, "the nearest table first");
-    assert_eq!(steps[0].grids[0], header_line(1, rows));
-    let settled = steps.last().unwrap();
-    let expected: Vec<usize> = (0..3).map(|table| header_line(table, rows)).collect();
-    assert_eq!(settled.grids, expected, "every table in the slice a grid");
-    assert!(steps.len() <= 3, "one more grid per frame at least");
+    let mut ed = settled_at_the_caps();
     assert_stays_cached(&mut ed);
 }
 
 #[test]
 fn many_small_tables_over_the_budget_are_spread_over_frames() {
     let _metrics = metrics_test_guard();
-    super::super::forget_table_widths();
-    let rows = 4;
-    let text = adjacent_tables(40, rows, false);
-    let mut ed = Ed::new(&text, true);
-    ed.viewport = egui::vec2(1150.0, 800.0);
+    let mut ed = tables_editor(40, 4, false, true);
     ed.top_line = 30;
     let steps = settle_within_budget(&mut ed, 6);
     assert!(
@@ -180,22 +192,19 @@ fn many_small_tables_over_the_budget_are_spread_over_frames() {
 #[test]
 fn deferred_tables_keep_every_row_where_their_grids_put_it() {
     let _metrics = metrics_test_guard();
-    super::super::forget_table_widths();
-    let rows = 40;
-    let text = adjacent_tables(4, rows, true);
-    let mut ed = Ed::new(&text, true);
+    let mut ed = tables_editor(4, CAP_ROWS, true, false);
     // The first table is above the viewport, in the slice's overscan.
-    ed.top_line = header_line(1, rows) + 7;
+    ed.top_line = header_line(1, CAP_ROWS) + 7;
     // The caret in view, so the first slice is the viewport's.
-    ed.caret_at(line_start(&text, ed.top_line));
+    ed.caret_at(line_start(&ed.text(), ed.top_line));
     let steps = settle_within_budget(&mut ed, 4);
     let first = &steps[0];
     assert!(
-        !first.grids.contains(&header_line(0, rows)),
+        !first.grids.contains(&header_line(0, CAP_ROWS)),
         "the table above the viewport is deferred"
     );
     let settled = steps.last().unwrap();
-    assert!(settled.grids.contains(&header_line(0, rows)));
+    assert!(settled.grids.contains(&header_line(0, CAP_ROWS)));
     let tops = |galley: &egui::Galley| -> Vec<(f32, f32)> {
         galley
             .rows
@@ -215,13 +224,7 @@ fn deferred_tables_keep_every_row_where_their_grids_put_it() {
 #[test]
 fn resizing_over_settled_tables_spends_nothing() {
     let _metrics = metrics_test_guard();
-    super::super::forget_table_widths();
-    let rows = 40;
-    let text = adjacent_tables(4, rows, false);
-    let mut ed = Ed::new(&text, true);
-    ed.viewport = egui::vec2(1150.0, 800.0);
-    ed.top_line = header_line(1, rows) + 2;
-    let _ = settle_within_budget(&mut ed, 4);
+    let mut ed = settled_at_the_caps();
     for _ in 0..10 {
         ed.viewport.x -= 20.0;
         let step = step(&mut ed, Vec::new());
@@ -237,13 +240,7 @@ fn resizing_over_settled_tables_spends_nothing() {
 #[test]
 fn a_new_scale_lays_the_tables_out_within_the_frame_budget() {
     let _metrics = metrics_test_guard();
-    super::super::forget_table_widths();
-    let rows = 40;
-    let text = adjacent_tables(4, rows, false);
-    let mut ed = Ed::new(&text, true);
-    ed.viewport = egui::vec2(1150.0, 800.0);
-    ed.top_line = header_line(1, rows) + 2;
-    let _ = settle_within_budget(&mut ed, 4);
+    let mut ed = settled_at_the_caps();
     ed.ctx.set_pixels_per_point(1.5);
     let steps = settle_within_budget(&mut ed, 5);
     assert!(steps.iter().any(|step| step.deferred > 0));
@@ -258,31 +255,23 @@ fn a_new_scale_lays_the_tables_out_within_the_frame_budget() {
 #[test]
 fn a_key_in_a_deferred_table_follows_what_is_drawn() {
     let _metrics = metrics_test_guard();
-    super::super::forget_table_widths();
-    let rows = 40;
-    let text = adjacent_tables(3, rows, false);
-    let mut ed = Ed::new(&text, true);
-    ed.viewport = egui::vec2(1150.0, 800.0);
+    let mut ed = tables_editor(3, CAP_ROWS, false, true);
+    let text = ed.text();
     ed.top_line = 20;
     // The caret in the third table, below the viewport (so the first two,
     // nearer the viewport's middle, go first), after a cell's first char.
-    let third = header_line(2, rows);
-    let caret_line = third + 2;
-    let caret = cells(&text, caret_line)[0].start + 1;
+    let third = header_line(2, CAP_ROWS);
+    let caret = cells(&text, third + 2)[0].start + 1;
     ed.caret_at(caret);
     let first = step(&mut ed, Vec::new());
-    assert_eq!(first.grids, vec![header_line(0, rows)]);
+    assert_eq!(first.grids, vec![header_line(0, CAP_ROWS)]);
     // The next frame lays the second table out, the third still waits: the
     // pipe is typed into the third as plain source.
     let pressed = step(&mut ed, vec![egui::Event::Text("|".to_owned())]);
     assert!(!pressed.grids.contains(&third));
-    let mut expected = text.clone();
-    let byte = expected
-        .char_indices()
-        .nth(caret)
-        .map_or(expected.len(), |(at, _)| at);
-    expected.insert(byte, '|');
-    assert_eq!(ed.text(), expected, "a plain pipe, as drawn");
+    // The text is ASCII: a char index is a byte index.
+    let with = |inserted: &str| format!("{}{inserted}{}", &text[..caret], &text[caret..]);
+    assert_eq!(ed.text(), with("|"), "a plain pipe, as drawn");
     // Undo, let the table become a grid, and type the pipe again.
     ed.press_with(egui::Key::Z, egui::Modifiers::COMMAND);
     assert_eq!(ed.text(), text);
@@ -290,7 +279,5 @@ fn a_key_in_a_deferred_table_follows_what_is_drawn() {
     assert!(steps.last().unwrap().grids.contains(&third));
     ed.caret_at(caret);
     ed.type_text("|");
-    let mut escaped = text.clone();
-    escaped.insert_str(byte, "\\|");
-    assert_eq!(ed.text(), escaped, "an escaped pipe in the grid");
+    assert_eq!(ed.text(), with("\\|"), "an escaped pipe in the grid");
 }

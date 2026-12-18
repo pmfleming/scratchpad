@@ -3,7 +3,9 @@
 //! item column changing), not one per list item or blank line, and the
 //! same entries whether built by one scan or kept current across edits.
 use super::index::assert_matches_reference;
-use super::support::{edit, metrics_guard, reference_states, scan, scanned, states};
+use super::support::{
+    edit, metrics_guard, random_edit, random_pieces, reference_states, scan, scanned, states,
+};
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::{FenceEntry, FenceIndex, FenceIndexStatus};
 use rand::{RngExt, SeedableRng, rngs::StdRng};
@@ -101,21 +103,11 @@ fn edits_inside_containers_keep_exactly_the_entries_of_a_full_scan() {
     let _metrics = metrics_guard();
     for seed in 0..48 {
         let mut rng = StdRng::seed_from_u64(seed);
-        let mut text = String::new();
-        for _ in 0..80 {
-            text.push_str(CONTAINER_PIECES[rng.random_range(0..CONTAINER_PIECES.len())]);
-        }
-        let mut document = TextDocument::new(text);
+        let mut document = TextDocument::new(random_pieces(&mut rng, CONTAINER_PIECES, 80));
         let mut index = FenceIndex::new();
         scan(&mut index, &document, 8);
         for step in 0..60 {
-            let len = document.piece_tree().len_chars();
-            let start = rng.random_range(0..=len);
-            let end = rng.random_range(start..=len.min(start + 6));
-            let inserted: String = (0..rng.random_range(0..3))
-                .map(|_| CONTAINER_PIECES[rng.random_range(0..CONTAINER_PIECES.len())])
-                .collect();
-            let fence_edit = edit(&mut document, start, end, &inserted);
+            let fence_edit = random_edit(&mut rng, &mut document, CONTAINER_PIECES, 6);
             index.apply_edit(&fence_edit);
             let context = format!("seed {seed} step {step} edit {fence_edit:?}");
             assert_matches_reference(&index, &document, &context);

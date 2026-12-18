@@ -4,62 +4,50 @@
 use super::support::{
     Ed, cells, char_index, glyph_left, grid, key_event, line_start, metrics_guard,
 };
+use Key::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, End, Enter, Home};
 use eframe::egui::{self, Key, Modifiers};
+use std::ops::Range;
 
 const TEXT: &str = "Intro\n\n| Name | Qty |\n|---|---|\n| apple pie | 3 |\n|  | 10 |\n\nAfter";
 
-/// Puts the caret at `from`, presses `key` and returns the caret.
-fn after(ed: &mut Ed, from: usize, key: Key, modifiers: Modifiers) -> usize {
-    ed.caret_at(from);
-    ed.press_with(key, modifiers);
-    assert!(ed.view.cursor_range.unwrap().is_empty());
-    ed.cursor()
+/// A settled grid of [`TEXT`], the cells of its header, first and last body
+/// rows, and the starts of the lines above and below the table.
+fn table() -> (Ed, [Vec<Range<usize>>; 3], [usize; 2]) {
+    let rows = [2, 4, 5].map(|line| cells(TEXT, line));
+    (grid(TEXT), rows, [1, 6].map(|line| line_start(TEXT, line)))
+}
+
+/// One key press: a label, the caret before, the key and the caret after.
+type Move = (&'static str, usize, Key, usize);
+
+/// For each case, puts the caret at the start, presses the key with
+/// `modifiers`, and expects an empty selection at the end.
+fn moves(ed: &mut Ed, modifiers: Modifiers, cases: &[Move]) {
+    for &(label, from, key, to) in cases {
+        ed.caret_at(from);
+        ed.press_with(key, modifiers);
+        let context = format!("{label}: {key:?} {modifiers:?} from {from}");
+        assert!(ed.view.cursor_range.unwrap().is_empty(), "{context}");
+        assert_eq!(ed.cursor(), to, "{context}");
+    }
 }
 
 #[test]
 fn left_and_right_step_through_cells_and_out_of_the_table() {
     let _metrics = metrics_guard();
-    let mut ed = grid(TEXT);
-    let (header, body, last) = (cells(TEXT, 2), cells(TEXT, 4), cells(TEXT, 5));
-    let none = Modifiers::NONE;
-    assert_eq!(
-        after(&mut ed, body[0].start, Key::ArrowRight, none),
-        body[0].start + 1
-    );
-    assert_eq!(
-        after(&mut ed, body[0].start + 1, Key::ArrowLeft, none),
-        body[0].start
-    );
-    assert_eq!(
-        after(&mut ed, header[0].end, Key::ArrowRight, none),
-        header[1].start
-    );
-    assert_eq!(
-        after(&mut ed, header[1].start, Key::ArrowLeft, none),
-        header[0].end
-    );
-    // Across rows, skipping the delimiter row.
-    assert_eq!(
-        after(&mut ed, header[1].end, Key::ArrowRight, none),
-        body[0].start
-    );
-    assert_eq!(
-        after(&mut ed, body[0].start, Key::ArrowLeft, none),
-        header[1].end
-    );
-    assert_eq!(
-        after(&mut ed, last[0].start, Key::ArrowLeft, none),
-        body[1].end
-    );
-    // Out of the table at its first and last cell.
-    assert_eq!(
-        after(&mut ed, header[0].start, Key::ArrowLeft, none),
-        line_start(TEXT, 1)
-    );
-    assert_eq!(
-        after(&mut ed, last[1].end, Key::ArrowRight, none),
-        line_start(TEXT, 6)
-    );
+    let (mut ed, [h, b, l], [above, below]) = table();
+    let cases: &[Move] = &[
+        ("in a cell", b[0].start, ArrowRight, b[0].start + 1),
+        ("in a cell", b[0].start + 1, ArrowLeft, b[0].start),
+        ("next cell", h[0].end, ArrowRight, h[1].start),
+        ("previous cell", h[1].start, ArrowLeft, h[0].end),
+        ("over the rule", h[1].end, ArrowRight, b[0].start),
+        ("over the rule", b[0].start, ArrowLeft, h[1].end),
+        ("previous row", l[0].start, ArrowLeft, b[1].end),
+        ("out at the first cell", h[0].start, ArrowLeft, above),
+        ("out at the last cell", l[1].end, ArrowRight, below),
+    ];
+    moves(&mut ed, Modifiers::NONE, cases);
     assert_eq!(ed.text(), TEXT, "movement changes no bytes");
 }
 
@@ -68,132 +56,76 @@ fn at_the_document_edges_the_caret_stays_in_the_table() {
     let _metrics = metrics_guard();
     let text = "| a | b |\n|---|---|\n| c | d |";
     let mut ed = grid(text);
-    let (header, body) = (cells(text, 0), cells(text, 2));
-    let none = Modifiers::NONE;
-    assert_eq!(
-        after(&mut ed, header[0].start, Key::ArrowLeft, none),
-        header[0].start
-    );
-    assert_eq!(
-        after(&mut ed, body[1].end, Key::ArrowRight, none),
-        body[1].end
-    );
-    assert_eq!(
-        after(&mut ed, header[1].start + 1, Key::ArrowUp, none),
-        header[1].start + 1
-    );
-    assert_eq!(
-        after(&mut ed, body[0].start + 1, Key::ArrowDown, none),
-        body[0].start + 1
-    );
+    let (h, b) = (cells(text, 0), cells(text, 2));
+    let cases: &[Move] = &[
+        ("first cell", h[0].start, ArrowLeft, h[0].start),
+        ("last cell", b[1].end, ArrowRight, b[1].end),
+        ("header row", h[1].start + 1, ArrowUp, h[1].start + 1),
+        ("last row", b[0].start + 1, ArrowDown, b[0].start + 1),
+    ];
+    moves(&mut ed, Modifiers::NONE, cases);
 }
 
 #[test]
 fn word_movement_stops_at_the_cell_edges() {
     let _metrics = metrics_guard();
-    let mut ed = grid(TEXT);
-    let body = cells(TEXT, 4);
-    let apple = char_index(TEXT, "apple");
-    let pie = char_index(TEXT, "pie");
-    let ctrl = Modifiers::CTRL;
-    assert_eq!(after(&mut ed, body[0].start, Key::ArrowRight, ctrl), apple);
-    assert_eq!(after(&mut ed, apple, Key::ArrowRight, ctrl), pie);
-    assert_eq!(after(&mut ed, pie, Key::ArrowRight, ctrl), body[0].end);
-    assert_eq!(
-        after(&mut ed, body[0].end, Key::ArrowRight, ctrl),
-        body[1].start
-    );
-    assert_eq!(
-        after(&mut ed, body[1].start + 2, Key::ArrowLeft, ctrl),
-        body[1].start + 1
-    );
-    assert_eq!(
-        after(&mut ed, body[1].start + 1, Key::ArrowLeft, ctrl),
-        body[1].start
-    );
-    assert_eq!(
-        after(&mut ed, body[1].start, Key::ArrowLeft, ctrl),
-        body[0].end
-    );
-    assert_eq!(after(&mut ed, apple, Key::ArrowLeft, ctrl), body[0].start);
+    let (mut ed, [_, b, _], _) = table();
+    let (apple, pie) = (char_index(TEXT, "apple"), char_index(TEXT, "pie"));
+    let cases: &[Move] = &[
+        ("first word", b[0].start, ArrowRight, apple),
+        ("next word", apple, ArrowRight, pie),
+        ("cell end", pie, ArrowRight, b[0].end),
+        ("next cell", b[0].end, ArrowRight, b[1].start),
+        ("in a cell", b[1].start + 2, ArrowLeft, b[1].start + 1),
+        ("cell start", b[1].start + 1, ArrowLeft, b[1].start),
+        ("previous cell", b[1].start, ArrowLeft, b[0].end),
+        ("first word", apple, ArrowLeft, b[0].start),
+    ];
+    moves(&mut ed, Modifiers::CTRL, cases);
 }
 
 #[test]
 fn home_and_end_go_to_the_cell_content() {
     let _metrics = metrics_guard();
-    let mut ed = grid(TEXT);
-    let (body, last) = (cells(TEXT, 4), cells(TEXT, 5));
-    let none = Modifiers::NONE;
+    let (mut ed, [_, b, l], _) = table();
     let pie = char_index(TEXT, "pie");
-    assert_eq!(after(&mut ed, pie, Key::Home, none), body[0].start + 1);
-    assert_eq!(after(&mut ed, pie, Key::End, none), body[0].end - 1);
-    // An empty cell of two spaces: between them.
-    assert_eq!(
-        after(&mut ed, last[0].start, Key::End, none),
-        last[0].start + 1
-    );
-    assert_eq!(
-        after(&mut ed, last[0].end, Key::Home, none),
-        last[0].start + 1
-    );
+    let cases: &[Move] = &[
+        ("content start", pie, Home, b[0].start + 1),
+        ("content end", pie, End, b[0].end - 1),
+        // An empty cell of two spaces: between them.
+        ("empty cell", l[0].start, End, l[0].start + 1),
+        ("empty cell", l[0].end, Home, l[0].start + 1),
+    ];
+    moves(&mut ed, Modifiers::NONE, cases);
     // Ctrl+Home and Ctrl+End stay plain: the document's start and end.
-    assert_eq!(after(&mut ed, pie, Key::Home, Modifiers::COMMAND), 0);
-    assert_eq!(
-        after(&mut ed, pie, Key::End, Modifiers::COMMAND),
-        TEXT.chars().count()
-    );
+    let end = TEXT.chars().count();
+    let cases: &[Move] = &[("start", pie, Home, 0), ("end", pie, End, end)];
+    moves(&mut ed, Modifiers::COMMAND, cases);
 }
 
 #[test]
 fn up_and_down_keep_the_column_and_skip_the_delimiter_row() {
     let _metrics = metrics_guard();
-    let mut ed = grid(TEXT);
-    let (header, body, last) = (cells(TEXT, 2), cells(TEXT, 4), cells(TEXT, 5));
-    let none = Modifiers::NONE;
+    let (mut ed, [h, b, l], [above, below]) = table();
     // " app|le pie " is 4 chars into its cell; " Name " has room for it.
-    assert_eq!(
-        after(&mut ed, body[0].start + 4, Key::ArrowUp, none),
-        header[0].start + 4
-    );
-    assert_eq!(
-        after(&mut ed, header[0].start + 4, Key::ArrowDown, none),
-        body[0].start + 4
-    );
-    // Not past the end of the target cell's content.
-    assert_eq!(
-        after(&mut ed, body[0].start + 8, Key::ArrowUp, none),
-        header[0].end - 1
-    );
-    assert_eq!(
-        after(&mut ed, header[1].start + 3, Key::ArrowDown, none),
-        body[1].end - 1
-    );
-    assert_eq!(
-        after(&mut ed, body[1].start + 2, Key::ArrowDown, none),
-        last[1].start + 2
-    );
-    // Into an empty cell: after its first padding space.
-    assert_eq!(
-        after(&mut ed, body[0].start + 4, Key::ArrowDown, none),
-        last[0].start + 1
-    );
-    // Out of the table above the header and below the last row.
-    assert_eq!(
-        after(&mut ed, header[0].start + 2, Key::ArrowUp, none),
-        line_start(TEXT, 1)
-    );
-    assert_eq!(
-        after(&mut ed, last[1].start + 1, Key::ArrowDown, none),
-        line_start(TEXT, 6)
-    );
+    let cases: &[Move] = &[
+        ("same column", b[0].start + 4, ArrowUp, h[0].start + 4),
+        ("same column", h[0].start + 4, ArrowDown, b[0].start + 4),
+        ("content end", b[0].start + 8, ArrowUp, h[0].end - 1),
+        ("content end", h[1].start + 3, ArrowDown, b[1].end - 1),
+        ("next row", b[1].start + 2, ArrowDown, l[1].start + 2),
+        ("empty cell", b[0].start + 4, ArrowDown, l[0].start + 1),
+        ("out above", h[0].start + 2, ArrowUp, above),
+        ("out below", l[1].start + 1, ArrowDown, below),
+    ];
+    moves(&mut ed, Modifiers::NONE, cases);
 }
 
 #[test]
 fn tab_and_shift_tab_select_the_next_and_previous_cell() {
     let _metrics = metrics_guard();
-    let mut ed = grid(TEXT);
-    let (header, body, last) = (cells(TEXT, 2), cells(TEXT, 4), cells(TEXT, 5));
-    let content = |cell: &std::ops::Range<usize>| cell.start + 1..cell.end - 1;
+    let (mut ed, [header, body, last], _) = table();
+    let content = |cell: &Range<usize>| cell.start + 1..cell.end - 1;
     ed.caret_at(header[0].start + 2);
     ed.press(&[Key::Tab]);
     assert_eq!(ed.selection(), content(&header[1]));
@@ -231,47 +163,30 @@ fn tab_and_shift_tab_select_the_next_and_previous_cell() {
 #[test]
 fn enter_goes_to_the_cell_below() {
     let _metrics = metrics_guard();
-    let mut ed = grid(TEXT);
-    let (header, body, last) = (cells(TEXT, 2), cells(TEXT, 4), cells(TEXT, 5));
-    assert_eq!(
-        after(&mut ed, header[1].start, Key::Enter, Modifiers::NONE),
-        body[1].end - 1
-    );
-    assert_eq!(
-        after(&mut ed, body[0].start, Key::Enter, Modifiers::NONE),
-        last[0].start + 1
-    );
+    let (mut ed, [h, b, l], _) = table();
+    let cases: &[Move] = &[
+        ("body", h[1].start, Enter, b[1].end - 1),
+        ("empty cell", b[0].start, Enter, l[0].start + 1),
+    ];
+    moves(&mut ed, Modifiers::NONE, cases);
     assert_eq!(ed.text(), TEXT);
 }
 
 #[test]
 fn a_caret_outside_the_cells_moves_into_the_nearest_cell_first() {
     let _metrics = metrics_guard();
-    let mut ed = grid(TEXT);
-    let (header, body) = (cells(TEXT, 2), cells(TEXT, 4));
+    let (mut ed, [h, b, _], _) = table();
     let (depth, revision) = (ed.undo_depth(), ed.buffer.document_revision());
-    // Before the opening pipe (as go-to-line leaves it): the first cell.
-    assert_eq!(
-        after(
-            &mut ed,
-            line_start(TEXT, 4),
-            Key::ArrowRight,
-            Modifiers::NONE
-        ),
-        body[0].start + 1
-    );
-    // After the closing pipe: the last cell.
-    let row_end = line_start(TEXT, 5) - 1;
-    assert_eq!(
-        after(&mut ed, row_end, Key::ArrowLeft, Modifiers::NONE),
-        body[1].end - 1
-    );
-    // In the delimiter row: the header row's cell above.
+    // Before the opening pipe (as go-to-line leaves it), after the closing
+    // pipe, and in the delimiter row (the header row's cell above).
+    let (row, row_end) = (line_start(TEXT, 4), line_start(TEXT, 5) - 1);
     let rule = line_start(TEXT, 3) + 6;
-    assert_eq!(
-        after(&mut ed, rule, Key::End, Modifiers::NONE),
-        header[1].end - 1
-    );
+    let cases: &[Move] = &[
+        ("first cell", row, ArrowRight, b[0].start + 1),
+        ("last cell", row_end, ArrowLeft, b[1].end - 1),
+        ("cell above", rule, End, h[1].end - 1),
+    ];
+    moves(&mut ed, Modifiers::NONE, cases);
     assert_eq!(
         (ed.undo_depth(), ed.buffer.document_revision()),
         (depth, revision)
@@ -281,9 +196,8 @@ fn a_caret_outside_the_cells_moves_into_the_nearest_cell_first() {
 #[test]
 fn a_click_in_the_delimiter_row_goes_to_a_neighbouring_row() {
     let _metrics = metrics_guard();
-    let mut ed = grid(TEXT);
+    let (mut ed, [header, body, _], _) = table();
     let frame = ed.settle();
-    let (header, body) = (cells(TEXT, 2), cells(TEXT, 4));
     let rule = line_start(TEXT, 3) + 2;
     let (row, x, middle) = glyph_left(&frame.galley, rule);
     let placed = &frame.galley.rows[row];
@@ -301,10 +215,10 @@ fn shift_movement_and_page_keys_stay_plain() {
     let _metrics = metrics_guard();
     let header = cells(TEXT, 2);
     for (from, key, modifiers) in [
-        (header[0].end, Key::ArrowRight, Modifiers::SHIFT),
-        (header[1].start, Key::ArrowLeft, Modifiers::SHIFT),
-        (header[0].start + 2, Key::ArrowDown, Modifiers::SHIFT),
-        (header[0].start + 2, Key::End, Modifiers::SHIFT),
+        (header[0].end, ArrowRight, Modifiers::SHIFT),
+        (header[1].start, ArrowLeft, Modifiers::SHIFT),
+        (header[0].start + 2, ArrowDown, Modifiers::SHIFT),
+        (header[0].start + 2, End, Modifiers::SHIFT),
         (header[0].start + 2, Key::PageDown, Modifiers::NONE),
         (header[0].start + 2, Key::PageUp, Modifiers::NONE),
     ] {

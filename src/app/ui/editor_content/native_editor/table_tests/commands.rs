@@ -5,7 +5,7 @@
 //! table still a grid; availability; two commands before a frame; a stale
 //! drawing, a failed read and two views.
 use super::super::{apply_table_command, table_commands_at_caret};
-use super::support::{Ed, cells, line_of, line_start, metrics_guard};
+use super::support::{Ed, cells, char_index, line_of, line_start, metrics_guard};
 use crate::app::domain::markdown::{GridRow, TableCommand, TableCommandSet, table_delimiter};
 use crate::app::domain::{CursorRange, EditorViewState};
 use TableCommand::{
@@ -281,16 +281,21 @@ fn a_new_row_keeps_the_tables_line_ending_in_a_mixed_file() {
     );
 }
 
+/// Checks which of [`TableCommand::ALL`] `set` offers.
+fn assert_offers(set: TableCommandSet, expected: [bool; 6], context: &str) {
+    for (table_command, offered) in TableCommand::ALL.into_iter().zip(expected) {
+        let context = format!("{context}: {table_command:?}");
+        assert_eq!(set.contains(table_command), offered, "{context}");
+    }
+}
+
 #[test]
 fn what_is_offered_follows_the_caret() {
     let _metrics = metrics_guard();
     let mut ed = grid(Ed::new(LF, true));
     caret_in(&mut ed, 0, 1);
     let header = available(&mut ed).unwrap();
-    let expected = [false, true, true, true, false, true];
-    for (table_command, offered) in TableCommand::ALL.into_iter().zip(expected) {
-        assert_eq!(header.contains(table_command), offered, "{table_command:?}");
-    }
+    assert_offers(header, [false, true, true, true, false, true], "the header");
     caret_in(&mut ed, 3, 0);
     let body = available(&mut ed).unwrap();
     assert!(TableCommand::ALL.into_iter().all(|c| body.contains(c)));
@@ -319,14 +324,11 @@ fn what_is_offered_follows_the_caret() {
     let mut ed = grid(Ed::new(&full, true));
     caret_in(&mut ed, 5, 3);
     let offered = available(&mut ed).unwrap();
-    let expected = [false, false, false, false, true, true];
-    for (table_command, offered_now) in TableCommand::ALL.into_iter().zip(expected) {
-        assert_eq!(
-            offered.contains(table_command),
-            offered_now,
-            "{table_command:?}"
-        );
-    }
+    assert_offers(
+        offered,
+        [false, false, false, false, true, true],
+        "at the caps",
+    );
     assert!(!command(&mut ed, InsertRowBelow));
     assert_eq!(ed.text(), full);
 }
@@ -417,14 +419,10 @@ fn two_views_of_one_buffer_stay_consistent() {
     ed.settle();
     let text = ed.text();
     assert_eq!(grid_shape(&text), (5, 3));
-    assert_eq!(ed.cursor(), char_index_of(&text, "b2"), "was {b2}");
+    assert_eq!(ed.cursor(), char_index(&text, "b2"), "was {b2}");
     assert_eq!(ed.parts().unwrap().tables[0].table_rows, 5);
     assert!(command(&mut ed, DeleteColumn));
     assert_eq!(caret_cell(&ed), (4, 1));
-}
-
-fn char_index_of(text: &str, needle: &str) -> usize {
-    text[..text.find(needle).unwrap()].chars().count()
 }
 
 /// A column command edits every row in one operation (here 62 rows); the

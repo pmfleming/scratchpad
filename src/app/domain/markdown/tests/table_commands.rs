@@ -59,10 +59,22 @@ fn run(text: &str, row: usize, column: usize, command: TableCommand) -> Option<S
     Some(chars.into_iter().collect())
 }
 
+/// Checks [`run`] of each `(row, column, command, expected)` on `text`.
+fn assert_runs(text: &str, cases: &[(usize, usize, TableCommand, &str)]) {
+    for &(row, column, command, expected) in cases {
+        let context = format!("{command:?} at ({row}, {column}) of {text:?}");
+        assert_eq!(
+            run(text, row, column, command).as_deref(),
+            Some(expected),
+            "{context}"
+        );
+    }
+}
+
 #[test]
 fn row_commands_at_the_table_edges() {
     let _metrics = metrics_guard();
-    for (row, column, command, expected) in [
+    let cases = [
         (
             2,
             1,
@@ -89,13 +101,8 @@ fn row_commands_at_the_table_edges() {
         ),
         (2, 0, DeleteRow, "| A | B |\n|---|---|\n| a2‸ | b2 |\n"),
         (3, 1, DeleteRow, "| A | B |\n|---|---|\n| a1 | b1‸ |\n"),
-    ] {
-        assert_eq!(
-            run(TABLE, row, column, command).as_deref(),
-            Some(expected),
-            "{command:?} at ({row}, {column})"
-        );
-    }
+    ];
+    assert_runs(TABLE, &cases);
     assert_eq!(
         run("| A |\n|---|\n| a |\n", 2, 0, DeleteRow).as_deref(),
         Some("| A‸ |\n|---|\n"),
@@ -161,18 +168,14 @@ fn row_commands_keep_crlf_and_an_unterminated_last_row() {
             "| A‸ | B |\r\n|---|---|",
         ),
     ] {
-        assert_eq!(
-            run(text, row, column, command).as_deref(),
-            Some(expected),
-            "{command:?} at ({row}, {column}) of {text:?}"
-        );
+        assert_runs(text, &[(row, column, command, expected)]);
     }
 }
 
 #[test]
 fn column_commands_at_the_table_edges() {
     let _metrics = metrics_guard();
-    for (row, column, command, expected) in [
+    let cases = [
         (
             2,
             0,
@@ -200,13 +203,8 @@ fn column_commands_at_the_table_edges() {
         (2, 0, DeleteColumn, "| B |\n|---|\n| b1‸ |\n| b2 |\n"),
         (3, 1, DeleteColumn, "| A |\n|---|\n| a1 |\n| a2‸ |\n"),
         (0, 1, DeleteColumn, "| A‸ |\n|---|\n| a1 |\n| a2 |\n"),
-    ] {
-        assert_eq!(
-            run(TABLE, row, column, command).as_deref(),
-            Some(expected),
-            "{command:?} at ({row}, {column})"
-        );
-    }
+    ];
+    assert_runs(TABLE, &cases);
 }
 
 #[test]
@@ -214,31 +212,21 @@ fn a_new_delimiter_cell_is_spaced_like_its_neighbour() {
     let _metrics = metrics_guard();
     let spaced = "| A | B |\n| --- | :-: |\n| a | b |\n";
     let expected = "| A |  | B |\n| --- | --- | :-: |\n| a | ‸ | b |\n";
-    assert_eq!(
-        run(spaced, 2, 0, InsertColumnRight).as_deref(),
-        Some(expected)
-    );
-    assert_eq!(
-        run(spaced, 2, 1, InsertColumnLeft).as_deref(),
-        Some(expected)
-    );
+    assert_runs(spaced, &[(2, 0, InsertColumnRight, expected)]);
+    assert_runs(spaced, &[(2, 1, InsertColumnLeft, expected)]);
     let one_sided = "| A | B |\n|:--- |---: |\n| a | b |\n";
-    assert_eq!(
-        run(one_sided, 2, 1, InsertColumnRight).as_deref(),
-        Some("| A | B |  |\n|:--- |---: |--- |\n| a | b | ‸ |\n")
-    );
+    let expected = "| A | B |  |\n|:--- |---: |--- |\n| a | b | ‸ |\n";
+    assert_runs(one_sided, &[(2, 1, InsertColumnRight, expected)]);
     let crlf = "| A |\r\n|---|\r\n| a |";
-    assert_eq!(
-        run(crlf, 2, 0, InsertColumnRight).as_deref(),
-        Some("| A |  |\r\n|---|---|\r\n| a | ‸ |")
-    );
+    let expected = "| A |  |\r\n|---|---|\r\n| a | ‸ |";
+    assert_runs(crlf, &[(2, 0, InsertColumnRight, expected)]);
 }
 
 #[test]
 fn commands_count_chars_past_escaped_pipes_and_non_ascii_text() {
     let _metrics = metrics_guard();
     let text = "| Name | Nöte |\n|---|---|\n| a\\|b | 東京 |\n";
-    for (row, column, command, expected) in [
+    let cases = [
         (2, 0, DeleteColumn, "| Nöte |\n|---|\n| 東京‸ |\n"),
         (
             2,
@@ -254,13 +242,8 @@ fn commands_count_chars_past_escaped_pipes_and_non_ascii_text() {
         ),
         (2, 1, DeleteRow, "| Name | Nöte‸ |\n|---|---|\n"),
         (2, 1, DeleteColumn, "| Name |\n|---|\n| a\\|b‸ |\n"),
-    ] {
-        assert_eq!(
-            run(text, row, column, command).as_deref(),
-            Some(expected),
-            "{command:?} at ({row}, {column})"
-        );
-    }
+    ];
+    assert_runs(text, &cases);
 }
 
 #[test]
@@ -308,44 +291,49 @@ fn available(text: &str, command: TableCommand) -> bool {
     TableCommand::available(&target(&grid, text, 2, 0)).contains(command)
 }
 
+/// Checks, for each `(bytes, command, available)`, the command's
+/// availability on the body row of `table(bytes)`.
+fn assert_byte_caps(table: impl Fn(usize) -> String, cases: &[(usize, TableCommand, bool)]) {
+    for &(bytes, command, expected) in cases {
+        let context = format!("{command:?} on {bytes} bytes");
+        assert_eq!(available(&table(bytes), command), expected, "{context}");
+    }
+}
+
 #[test]
 fn a_command_that_would_pass_a_cap_is_not_available() {
     let _metrics = metrics_guard();
-    // Rows.
-    assert!(available(&grid_text(MAX_TABLE_ROWS - 1, 1), InsertRowBelow));
-    assert!(!available(&grid_text(MAX_TABLE_ROWS, 1), InsertRowBelow));
-    assert!(!available(&grid_text(MAX_TABLE_ROWS, 1), InsertRowAbove));
-    assert!(available(&grid_text(MAX_TABLE_ROWS, 1), DeleteRow));
-    // Columns.
-    assert!(available(&grid_text(3, 7), InsertColumnLeft));
-    assert!(!available(&grid_text(3, 8), InsertColumnLeft));
-    assert!(!available(&grid_text(3, 8), InsertColumnRight));
-    assert!(available(&grid_text(3, 8), DeleteColumn));
-    // Cells: 40 × 8 and 64 × 5 are at 320.
-    assert!(!available(&grid_text(40, 8), InsertRowBelow));
-    assert!(available(&grid_text(39, 8), InsertRowBelow));
-    assert!(!available(&grid_text(64, 5), InsertColumnRight));
-    assert!(!available(&grid_text(64, 5), InsertRowAbove));
-    assert!(available(&grid_text(52, 6), InsertRowAbove));
+    // (rows, columns, command, available): rows, columns, and cells (40 × 8
+    // and 64 × 5 are at 320).
+    for (rows, columns, command, expected) in [
+        (MAX_TABLE_ROWS - 1, 1, InsertRowBelow, true),
+        (MAX_TABLE_ROWS, 1, InsertRowBelow, false),
+        (MAX_TABLE_ROWS, 1, InsertRowAbove, false),
+        (MAX_TABLE_ROWS, 1, DeleteRow, true),
+        (3, 7, InsertColumnLeft, true),
+        (3, 8, InsertColumnLeft, false),
+        (3, 8, InsertColumnRight, false),
+        (3, 8, DeleteColumn, true),
+        (40, 8, InsertRowBelow, false),
+        (39, 8, InsertRowBelow, true),
+        (64, 5, InsertColumnRight, false),
+        (64, 5, InsertRowAbove, false),
+        (52, 6, InsertRowAbove, true),
+    ] {
+        let context = format!("{command:?} on {rows} × {columns}");
+        let text = grid_text(rows, columns);
+        assert_eq!(available(&text, command), expected, "{context}");
+    }
     // Bytes: a row adds 8 bytes here, a column 10.
     assert_eq!(table(&table_of_bytes(8184)).bytes(), 8184);
-    assert!(available(
-        &table_of_bytes(MAX_TABLE_BYTES - 8),
-        InsertRowBelow
-    ));
-    assert!(!available(
-        &table_of_bytes(MAX_TABLE_BYTES - 7),
-        InsertRowBelow
-    ));
-    assert!(available(
-        &table_of_bytes(MAX_TABLE_BYTES - 10),
-        InsertColumnRight
-    ));
-    assert!(!available(
-        &table_of_bytes(MAX_TABLE_BYTES - 9),
-        InsertColumnLeft
-    ));
-    assert!(available(&table_of_bytes(MAX_TABLE_BYTES), DeleteColumn));
+    let cases = [
+        (MAX_TABLE_BYTES - 8, InsertRowBelow, true),
+        (MAX_TABLE_BYTES - 7, InsertRowBelow, false),
+        (MAX_TABLE_BYTES - 10, InsertColumnRight, true),
+        (MAX_TABLE_BYTES - 9, InsertColumnLeft, false),
+        (MAX_TABLE_BYTES, DeleteColumn, true),
+    ];
+    assert_byte_caps(table_of_bytes, &cases);
 }
 
 /// An unterminated last row has no line break to count: a table of exactly
@@ -361,20 +349,11 @@ fn the_byte_cap_of_an_unterminated_table_counts_no_last_line_break() {
     let lines: Vec<&str> = vec!["| A | B |", "|---|---|", "| x | y |"];
     assert!(GridTable::from_lines(0, &lines, false).is_some());
     // Inserted after the last row: a line break and the row, 8 bytes.
-    assert!(available(
-        &unterminated(MAX_TABLE_BYTES - 8),
-        InsertRowBelow
-    ));
-    assert!(!available(
-        &unterminated(MAX_TABLE_BYTES - 7),
-        InsertRowBelow
-    ));
-    assert!(available(
-        &unterminated(MAX_TABLE_BYTES - 10),
-        InsertColumnRight
-    ));
-    assert!(!available(
-        &unterminated(MAX_TABLE_BYTES - 9),
-        InsertColumnLeft
-    ));
+    let cases = [
+        (MAX_TABLE_BYTES - 8, InsertRowBelow, true),
+        (MAX_TABLE_BYTES - 7, InsertRowBelow, false),
+        (MAX_TABLE_BYTES - 10, InsertColumnRight, true),
+        (MAX_TABLE_BYTES - 9, InsertColumnLeft, false),
+    ];
+    assert_byte_caps(unterminated, &cases);
 }

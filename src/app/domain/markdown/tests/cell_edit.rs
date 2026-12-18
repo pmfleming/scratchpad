@@ -83,6 +83,24 @@ fn an_edit_keeps_the_cells_or_is_refused() {
     }
 }
 
+/// Every range inside a cell of `parsed` (the row of `line`) once widened
+/// over escapes, with the cell's column.
+fn ranges_in_cells(parsed: &GridRow, line: &str) -> Vec<(usize, std::ops::Range<usize>)> {
+    let mut ranges = Vec::new();
+    for (column, cell) in parsed.cells().iter().enumerate() {
+        let cell = cell.chars.clone();
+        for start in cell.start..=cell.end {
+            for end in start..=cell.end {
+                let range = widen_over_escapes(line, start..end);
+                if range.start >= cell.start && range.end <= cell.end {
+                    ranges.push((column, range));
+                }
+            }
+        }
+    }
+    ranges
+}
+
 /// The by-ends check agrees with parsing for text already written for a
 /// cell, wherever it goes.
 #[test]
@@ -90,27 +108,15 @@ fn the_by_ends_check_agrees_with_parsing() {
     let _metrics = metrics_guard();
     for line in ["| a\\|b | x |", "|c|d|", "|\\\\|x|", "| p\\q|"] {
         let parsed = row(line);
-        for (column, cell) in parsed.cells().iter().enumerate() {
-            for start in cell.chars.clone().chain([cell.chars.end]) {
-                for end in start..=cell.chars.end {
-                    let range = widen_over_escapes(line, start..end);
-                    if range.end > cell.chars.end || range.start < cell.chars.start {
-                        continue;
-                    }
-                    for text in ["", "y", "\\", "a\\|", "\\|"] {
-                        let written = cell_text(text);
-                        assert_eq!(
-                            keeps_cells_by_ends(
-                                &parsed,
-                                column,
-                                range.clone(),
-                                written.chars().last()
-                            ),
-                            keeps_cells(&parsed, column, range.clone(), &written),
-                            "{line:?} {range:?} {text:?}"
-                        );
-                    }
-                }
+        for (column, range) in ranges_in_cells(&parsed, line) {
+            for text in ["", "y", "\\", "a\\|", "\\|"] {
+                let written = cell_text(text);
+                let last = written.chars().last();
+                assert_eq!(
+                    keeps_cells_by_ends(&parsed, column, range.clone(), last),
+                    keeps_cells(&parsed, column, range.clone(), &written),
+                    "{line:?} {range:?} {text:?}"
+                );
             }
         }
     }

@@ -91,17 +91,21 @@ fn a_pipe_table_inside_a_fence_opened_thousands_of_lines_earlier_is_not_a_grid()
     }
 }
 
+/// 300 prose lines, then a table of `rows` body rows from line 301, then a
+/// tail line.
+fn crossing_table(rows: usize) -> String {
+    let body = (0..rows).fold(String::new(), |mut text, row| {
+        let _ = writeln!(text, "| row {row} | value |");
+        text
+    });
+    let prose = "prose\n".repeat(300);
+    format!("{prose}\n| h | v |\n|---|---|\n{body}\ntail\n")
+}
+
 #[test]
 fn a_store_bound_table_crossing_the_slice_is_a_grid_and_a_failed_read_does_not_panic() {
     let _metrics = metrics_guard();
-    let body = (0..60).fold(String::new(), |mut rows, row| {
-        let _ = writeln!(rows, "| row {row} | value |");
-        rows
-    });
-    let text = format!(
-        "{}\n| h | v |\n|---|---|\n{body}\ntail\n",
-        "prose\n".repeat(300)
-    );
+    let text = crossing_table(60);
     let mut ed = Ed::stored(&text, true);
     ed.top_line = 330;
     ed.settle();
@@ -126,14 +130,7 @@ fn a_store_bound_table_crossing_the_slice_is_a_grid_and_a_failed_read_does_not_p
 #[test]
 fn two_views_share_one_locator() {
     let _metrics = crate::app::capacity_metrics::metrics_test_guard();
-    let body = (0..90).fold(String::new(), |mut rows, row| {
-        let _ = writeln!(rows, "| row {row} | value |");
-        rows
-    });
-    let text = format!(
-        "{}\n| h | v |\n|---|---|\n{body}\ntail\n",
-        "prose\n".repeat(300)
-    );
+    let text = crossing_table(90);
     let mut ed = Ed::stored(&text, true);
     ed.top_line = 320;
     let before = capacity_metrics_snapshot();
