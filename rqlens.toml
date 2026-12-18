@@ -1,6 +1,6 @@
 project_name = "scratchpad"
 project_root = "."
-source_roots = ["src", "tests", "crates", "benches", "examples", "scripts", "xtask/src"]
+source_roots = ["src", "tests", "crates", "benches", "examples", "xtask/src"]
 output_dir = "target/analysis"
 fingerprint_inputs = ["fonts", "src/assets", "assets", "scripts/check-targets.sh", ".github/workflows", "xtask/Cargo.toml", "xtask/Cargo.lock"]
 

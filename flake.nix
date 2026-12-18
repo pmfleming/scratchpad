@@ -99,7 +99,6 @@
             ./tests
             ./benches
             ./examples
-            ./scripts/count_lines.rs
           ];
         };
         cargoVendorDir = craneLib.vendorCargoDeps { cargoLock = ./Cargo.lock; };

@@ -16,7 +16,6 @@ raw_borrows_via_references = "warn"
 
 [features]
 inspection = ["eframe/inspection"]
-count-lines = ["dep:proc-macro2", "dep:syn"]
 
 [dependencies]
 tempfile = "3.27.0"
@@ -35,8 +34,6 @@ log = "0.4.33"
 interprocess = "2.4.3"
 getrandom = "0.4.3"
 fontdb = "0.23.0"
-syn = { version = "2.0.118", features = ["full", "extra-traits", "visit"], optional = true }
-proc-macro2 = { version = "1.0.106", features = ["span-locations"], optional = true }
 rustc-hash = "2.1.2"
 smallvec = "1.15.2"
 turso = { version = "=0.8.3", default-features = false }
@@ -61,11 +58,6 @@ egui_kittest = "=0.37.0"
 egui_system_font_provider = "=0.37.0"
 criterion = "0.8.2"
 rand = "0.10.1"
-
-[[bin]]
-name = "count_lines"
-path = "scripts/count_lines.rs"
-required-features = ["count-lines"]
 
 [[bench]]
 name = "search_speed"
