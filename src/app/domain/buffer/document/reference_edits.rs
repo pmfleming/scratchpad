@@ -14,40 +14,44 @@ impl TextDocument {
         if self.piece_tree().read_fault().is_some() || loaded.piece_tree().read_fault().is_some() {
             return Err(std::io::Error::other("Replacement text is unreadable"));
         }
-        if self.piece_tree().len_bytes() == loaded.piece_tree().len_bytes()
-            && self.piece_tree().len_bytes() < 256 * 1024
-            && self.try_content_digest()? == loaded.try_content_digest()?
-        {
+        if self.same_small_contents(loaded)? {
             return Ok(());
         }
         let before = self.content.clone();
         let deleted = self
             .piece_tree()
             .reference_spans(0..self.piece_tree().len_chars())?;
-        let inserted = match self.piece_tree_mut().adopt_visible(loaded.piece_tree()) {
-            Ok(spans) => spans,
-            Err(cause) => {
-                self.content = before;
-                return Err(cause);
-            }
-        };
+        let inserted = self
+            .piece_tree_mut()
+            .adopt_visible(loaded.piece_tree())
+            .inspect_err(|_| self.content = before)?;
         self.record_fence_rescan_from(0);
         let mut edits = PieceHistoryEdits::new();
         push_reference_edits(&mut edits, 0, deleted, inserted);
         if !edits.is_empty() {
+            let summary = match source {
+                PieceSource::External => "External changes loaded",
+                _ => "Loaded contents",
+            };
             self.append_reference_entry(
                 edits,
                 CursorRange::default(),
                 CursorRange::default(),
                 source,
-                if source == PieceSource::External {
-                    "External changes loaded".into()
-                } else {
-                    "Loaded contents".into()
-                },
+                summary.into(),
             );
         }
         Ok(())
+    }
+
+    /// Whether `loaded` holds the same text, decided only for small texts
+    /// whose digests are cheap.
+    fn same_small_contents(&self, loaded: &Self) -> std::io::Result<bool> {
+        Ok(
+            self.piece_tree().len_bytes() == loaded.piece_tree().len_bytes()
+                && self.piece_tree().len_bytes() < 256 * 1024
+                && self.try_content_digest()? == loaded.try_content_digest()?,
+        )
     }
 
     pub(super) fn replace_references(
