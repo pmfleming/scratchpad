@@ -1,6 +1,9 @@
 //! The table locator with thousands of tables cached: the work of one
 //! keystroke in a cell stays bounded, and its memory charge stays exact.
-use super::support::{metrics_guard, scan};
+//! The tables charge more than the global table budget that other Markdown
+//! tests lay out within, so these tests hold the metrics lock exclusively.
+use super::support::scan;
+use crate::app::capacity_metrics::metrics_test_guard;
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::table_locator::take_table_visits;
 use crate::app::domain::markdown::{DocumentFences, FenceIndexStatus, SliceLines};
@@ -37,7 +40,7 @@ fn lookup(fences: &mut DocumentFences, document: &TextDocument, lines: Range<usi
 
 #[test]
 fn typing_in_one_cell_visits_only_the_tables_it_meets() {
-    let _metrics = metrics_guard();
+    let _metrics = metrics_test_guard();
     let mut document = TextDocument::new(TABLE.repeat(TABLES));
     let mut fences = started(&mut document);
     let lines = document.piece_tree().metrics().newlines + 1;
@@ -82,7 +85,7 @@ const EDITS: &[&str] = &[
 /// a count from scratch.
 #[test]
 fn the_running_charge_equals_a_recount_after_random_operations() {
-    let _metrics = metrics_guard();
+    let _metrics = metrics_test_guard();
     let mut document = TextDocument::new(TABLE.repeat(300));
     let mut fences = started(&mut document);
     let mut random = Lcg(17);

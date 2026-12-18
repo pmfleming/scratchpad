@@ -24,7 +24,7 @@ const DOWN: egui::Vec2 = egui::vec2(0.0, -96.0);
 const UP: egui::Vec2 = egui::vec2(0.0, 96.0);
 
 fn metrics_lock() -> crate::app::capacity_metrics::MetricsTestGuard {
-    crate::app::capacity_metrics::metrics_test_guard()
+    crate::app::capacity_metrics::markdown_work_guard()
 }
 
 /// Wrapped prose, the wide table at the caps, then more prose.
@@ -324,7 +324,7 @@ fn scrolling_sideways_changes_no_bytes() {
 /// scrolls sideways as it always has, with no wrapped-canvas state.
 #[test]
 fn markdown_off_and_word_wrap_off_are_unchanged() {
-    let _lock = metrics_lock();
+    let _lock = crate::app::capacity_metrics::metrics_test_guard();
     let before = capacity_metrics_snapshot();
     let mut plain = wide_harness(false);
     for _ in 0..200 {

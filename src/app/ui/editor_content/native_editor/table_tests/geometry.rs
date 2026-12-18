@@ -237,7 +237,7 @@ fn check_4_holds_after_resize_zoom_scale_and_toggling_markdown() {
 /// no layout, no locator call, no measurement, and the same rows.
 #[test]
 fn a_cache_hit_rejoins_the_stored_parts_without_rebuilding() {
-    let _metrics = metrics_guard();
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     let text = &fixtures()[0].1;
     let mut ed = Ed::new(text, true);
     let first = ed.settle();
@@ -272,7 +272,7 @@ fn a_cache_hit_rejoins_the_stored_parts_without_rebuilding() {
 /// With Markdown off nothing Markdown runs, and the galley is the plain one.
 #[test]
 fn markdown_off_records_no_markdown_work_over_tables() {
-    let _metrics = metrics_guard();
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     for (name, text) in fixtures() {
         let before = capacity_metrics_snapshot();
         let mut ed = Ed::new(&text, false);

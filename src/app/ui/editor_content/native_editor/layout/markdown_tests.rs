@@ -17,7 +17,7 @@ const TEXT: egui::Color32 = egui::Color32::WHITE;
 const SAMPLE: &str = "# Title\nprose under it\n## Sub\n```\n# not a heading\n```\n   ### three spaces\n    #### indented code\n#nospace\n~~~\n## fenced\n~~~\n###### six\n";
 
 fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
-    crate::app::capacity_metrics::metrics_test_guard()
+    crate::app::capacity_metrics::markdown_work_guard()
 }
 
 /// Runs the fence scan of `fences` on this thread; `steps` limits it.
@@ -443,7 +443,7 @@ fn typing_a_fence_above_a_heading_uncolours_it_in_the_same_frame() {
 /// is laid out when it is shown; a slice of plain text is still warmed.
 #[test]
 fn slices_holding_a_grid_table_are_not_warmed() {
-    let _metrics = metrics_guard();
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     let mut text = String::new();
     for block in 0..80 {
         if block < 30 {

@@ -199,7 +199,7 @@ fn unknown_fence_states_and_failed_reads_leave_plain_source() {
 
 #[test]
 fn blocks_crossing_the_slice_are_read_beyond_it_once() {
-    let _metrics = metrics_guard();
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     let body = numbered_rows(60);
     let text = format!(
         "{}\n| h | v |\n|---|---|\n{body}\n{}",
@@ -236,7 +236,7 @@ fn blocks_crossing_the_slice_are_read_beyond_it_once() {
 
 #[test]
 fn negative_results_are_cached_too() {
-    let _metrics = metrics_guard();
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     // A pipe block far over the row cap: plain source, read once.
     let body = "| r | x |\n".repeat(400);
     let text = format!("| h | v |\n|---|---|\n{body}\n");
@@ -256,7 +256,7 @@ fn negative_results_are_cached_too() {
 
 #[test]
 fn typing_in_a_cell_updates_that_row_without_reading_the_table() {
-    let _metrics = metrics_guard();
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     let body = numbered_rows(40);
     let text = format!(
         "{}\n| h | v |\n|---|---|\n{body}\nend\n",
@@ -527,7 +527,7 @@ fn bytes_read(
 /// length, without reading any of it.
 #[test]
 fn an_oversized_row_is_rejected_without_reading_it() {
-    let _metrics = metrics_guard();
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     let text = format!("intro\n\n{TABLE}\nafter\n");
     for store_bound in [false, true] {
         let mut stored = store_bound.then(|| store_document(&text));

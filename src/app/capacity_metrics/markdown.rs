@@ -132,33 +132,68 @@ impl CapacityMetricsSnapshot {
 }
 
 /// [`super::CAPACITY_METRICS_TEST_LOCK`], held by the test thread that took
-/// it.
+/// it: exclusively by a test that reads or resets the counters, shared by a
+/// test that only records Markdown work.
 #[cfg(test)]
 pub(crate) struct MetricsTestGuard {
-    _lock: std::sync::MutexGuard<'static, ()>,
+    _exclusive: Option<std::sync::RwLockWriteGuard<'static, ()>>,
+    _shared: Option<std::sync::RwLockReadGuard<'static, ()>>,
 }
 
 #[cfg(test)]
 thread_local! {
     static HOLDS_METRICS_LOCK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static SHARES_METRICS_LOCK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Serialises a test that records or asserts on the global counters with
-/// every other such test.
+/// Serialises a test that reads or resets the global counters with every
+/// other test that takes the lock, exclusively or shared.
 #[cfg(test)]
 pub(crate) fn metrics_test_guard() -> MetricsTestGuard {
     let lock = super::CAPACITY_METRICS_TEST_LOCK
-        .lock()
+        .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     HOLDS_METRICS_LOCK.set(true);
-    MetricsTestGuard { _lock: lock }
+    MetricsTestGuard {
+        _exclusive: Some(lock),
+        _shared: None,
+    }
+}
+
+/// Lets a test record Markdown work alongside other tests that only record
+/// it, but never while a test that reads or resets the counters runs. A test
+/// holding this must not read or reset the counters itself.
+#[cfg(test)]
+pub(crate) fn markdown_work_guard() -> MetricsTestGuard {
+    let lock = super::CAPACITY_METRICS_TEST_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    HOLDS_METRICS_LOCK.set(true);
+    SHARES_METRICS_LOCK.set(true);
+    MetricsTestGuard {
+        _exclusive: None,
+        _shared: Some(lock),
+    }
 }
 
 #[cfg(test)]
 impl Drop for MetricsTestGuard {
     fn drop(&mut self) {
         HOLDS_METRICS_LOCK.set(false);
+        SHARES_METRICS_LOCK.set(false);
     }
+}
+
+/// A test that shares the lock runs alongside other recording tests, so the
+/// counters it would read or reset are not its own.
+#[cfg(test)]
+pub(super) fn check_test_may_read_counters() {
+    assert!(
+        !SHARES_METRICS_LOCK.get(),
+        "{:?} reads or resets the capacity counters under markdown_work_guard; \
+         take metrics_test_guard instead",
+        std::thread::current().name()
+    );
 }
 
 /// Markdown work recorded on a test's own thread (libtest names it after
@@ -172,7 +207,7 @@ fn check_test_holds_lock() {
     assert!(
         !test_thread || HOLDS_METRICS_LOCK.get(),
         "{:?} records Markdown work without holding CAPACITY_METRICS_TEST_LOCK \
-         (take capacity_metrics::metrics_test_guard())",
+         (take capacity_metrics::markdown_work_guard())",
         thread.name()
     );
 }

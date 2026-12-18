@@ -5,7 +5,8 @@
 //! otherwise the event is refused and the drawing invalidated, so the next
 //! frame shows the truth.
 use super::super::{MenuTableEdit, MenuTableOutcome, apply_table_command, table_edit_from_menu};
-use super::support::{Ed, cells, key_event, metrics_guard};
+use super::support::{Ed, cells, key_event};
+use crate::app::capacity_metrics::metrics_test_guard;
 use crate::app::domain::markdown::{SliceLines, TableCommand};
 use crate::app::memory_budget::{self, BudgetCategory, MARKDOWN_TABLES_BUDGET_BYTES};
 use eframe::egui::{Key, Modifiers};
@@ -20,7 +21,9 @@ fn text() -> String {
     )
 }
 
-/// Holds the table budget over its cap while alive.
+/// Holds the table budget over its cap while alive. The global budget is
+/// what every other Markdown test lays its tables out within, so the tests
+/// here hold the metrics lock exclusively.
 struct Pressure;
 
 impl Pressure {
@@ -67,7 +70,7 @@ fn evicted(ed: &mut Ed, text: &str) {
 
 #[test]
 fn enter_in_an_evicted_drawn_grid_never_splits_the_row() {
-    let _metrics = metrics_guard();
+    let _metrics = metrics_test_guard();
     let text = text();
     let mut ed = drawn(&text);
     let _pressure = Pressure::on();
@@ -86,7 +89,7 @@ fn enter_in_an_evicted_drawn_grid_never_splits_the_row() {
 
 #[test]
 fn an_evicted_table_is_proven_again_when_the_budget_allows() {
-    let _metrics = metrics_guard();
+    let _metrics = metrics_test_guard();
     let text = text();
     let mut ed = drawn(&text);
     {
@@ -101,7 +104,7 @@ fn an_evicted_table_is_proven_again_when_the_budget_allows() {
 
 #[test]
 fn menu_edits_and_commands_in_an_evicted_drawn_grid_are_refused() {
-    let _metrics = metrics_guard();
+    let _metrics = metrics_test_guard();
     let text = text();
     let mut ed = drawn(&text);
     let _pressure = Pressure::on();
@@ -132,7 +135,7 @@ fn menu_edits_and_commands_in_an_evicted_drawn_grid_are_refused() {
 /// layout is kept: no frame lays the slice out again.
 #[test]
 fn a_table_laid_out_under_memory_pressure_becomes_a_grid_once_memory_is_freed() {
-    let _metrics = metrics_guard();
+    let _metrics = metrics_test_guard();
     let text = text();
     let mut ed = Ed::new(&text, true);
     let pressure = Pressure::on();

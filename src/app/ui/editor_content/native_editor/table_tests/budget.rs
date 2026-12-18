@@ -4,8 +4,9 @@
 //! wrap, and finishes them on the following frames with no input; keys
 //! pressed meanwhile act on what is drawn.
 use super::super::layout::{COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in_frame};
-use super::support::{Ed, cells, line_start, metrics_guard};
+use super::support::{Ed, cells, line_start};
 use crate::app::capacity_metrics::capacity_metrics_snapshot;
+use crate::app::capacity_metrics::metrics_test_guard;
 use crate::app::domain::markdown::MAX_TABLE_CELLS;
 use eframe::egui;
 use std::fmt::Write as _;
@@ -130,7 +131,7 @@ fn assert_stays_cached(ed: &mut Ed) {
 
 #[test]
 fn adjacent_tables_at_the_caps_share_the_frame_budget_and_all_become_grids() {
-    let _metrics = metrics_guard();
+    let _metrics = metrics_test_guard();
     super::super::forget_table_widths();
     let rows = 40;
     let text = adjacent_tables(4, rows, false);
@@ -154,7 +155,7 @@ fn adjacent_tables_at_the_caps_share_the_frame_budget_and_all_become_grids() {
 
 #[test]
 fn many_small_tables_over_the_budget_are_spread_over_frames() {
-    let _metrics = metrics_guard();
+    let _metrics = metrics_test_guard();
     super::super::forget_table_widths();
     let rows = 4;
     let text = adjacent_tables(40, rows, false);
@@ -178,7 +179,7 @@ fn many_small_tables_over_the_budget_are_spread_over_frames() {
 /// than the pane (plain text would wrap them).
 #[test]
 fn deferred_tables_keep_every_row_where_their_grids_put_it() {
-    let _metrics = metrics_guard();
+    let _metrics = metrics_test_guard();
     super::super::forget_table_widths();
     let rows = 40;
     let text = adjacent_tables(4, rows, true);
@@ -213,7 +214,7 @@ fn deferred_tables_keep_every_row_where_their_grids_put_it() {
 /// table work, nothing deferred.
 #[test]
 fn resizing_over_settled_tables_spends_nothing() {
-    let _metrics = metrics_guard();
+    let _metrics = metrics_test_guard();
     super::super::forget_table_widths();
     let rows = 40;
     let text = adjacent_tables(4, rows, false);
@@ -235,7 +236,7 @@ fn resizing_over_settled_tables_spends_nothing() {
 /// tables over frames as on first display.
 #[test]
 fn a_new_scale_lays_the_tables_out_within_the_frame_budget() {
-    let _metrics = metrics_guard();
+    let _metrics = metrics_test_guard();
     super::super::forget_table_widths();
     let rows = 40;
     let text = adjacent_tables(4, rows, false);
@@ -256,7 +257,7 @@ fn a_new_scale_lays_the_tables_out_within_the_frame_budget() {
 /// table is drawn as a grid, the same key follows the table rules.
 #[test]
 fn a_key_in_a_deferred_table_follows_what_is_drawn() {
-    let _metrics = metrics_guard();
+    let _metrics = metrics_test_guard();
     super::super::forget_table_widths();
     let rows = 40;
     let text = adjacent_tables(3, rows, false);

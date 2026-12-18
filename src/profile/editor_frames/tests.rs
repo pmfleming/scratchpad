@@ -125,7 +125,7 @@ fn latency_summary_uses_nearest_rank_percentiles() {
 /// interaction keeps the index complete and in step with the text.
 #[test]
 fn markdown_fixtures_colour_headings_and_keep_the_index_current() {
-    let _guard = crate::app::capacity_metrics::metrics_test_guard();
+    let _guard = crate::app::capacity_metrics::markdown_work_guard();
     let markdown_on = EditorFrameFixture::MARKDOWN
         .into_iter()
         .filter(|f| f.markdown());
@@ -242,7 +242,7 @@ fn table_fixtures_draw_a_grid_at_the_caps() {
 #[test]
 fn table_input_fixtures_edit_inside_the_table() {
     use super::TableShape;
-    let _guard = crate::app::capacity_metrics::metrics_test_guard();
+    let _guard = crate::app::capacity_metrics::markdown_work_guard();
     let shape = TableShape::Rows40Cols8;
     let fixture = EditorFrameFixture::MarkdownTable(shape);
     let state = |harness: &EditorFrameHarness| {
@@ -306,7 +306,7 @@ fn table_input_fixtures_edit_inside_the_table() {
 #[test]
 fn the_wide_table_fixture_widens_the_canvas_and_scrolls_sideways() {
     use super::canvas_support::Canvas;
-    let _guard = crate::app::capacity_metrics::metrics_test_guard();
+    let _guard = crate::app::capacity_metrics::markdown_work_guard();
     for fixture in EditorFrameFixture::WIDE_TABLE {
         let (EditorFrameFixture::MarkdownTable(shape)
         | EditorFrameFixture::MarkdownTableOff(shape)) = fixture
@@ -360,7 +360,7 @@ fn the_wide_table_fixture_widens_the_canvas_and_scrolls_sideways() {
 fn table_command_fixtures_apply_each_command_at_the_caps() {
     use super::{CommandFrame, TableShape};
     use crate::app::domain::markdown::TableCommand;
-    let _guard = crate::app::capacity_metrics::metrics_test_guard();
+    let _guard = crate::app::capacity_metrics::markdown_work_guard();
     // The table's rows and columns in the text, every row with the same
     // cells.
     let shape_after = |harness: &EditorFrameHarness| {
@@ -421,7 +421,7 @@ fn table_command_fixtures_apply_each_command_at_the_caps() {
 /// bytes an entry is charged.
 #[test]
 fn the_64_mib_markdown_fixture_index_fits_the_memory_budget() {
-    let _guard = crate::app::capacity_metrics::metrics_test_guard();
+    let _guard = crate::app::capacity_metrics::markdown_work_guard();
     let blocks = 64;
     let document = crate::app::domain::TextDocument::new(super::MARKDOWN_BLOCK.repeat(blocks));
     let mut index = crate::app::domain::markdown::FenceIndex::new();

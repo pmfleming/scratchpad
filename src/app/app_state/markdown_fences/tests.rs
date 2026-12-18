@@ -154,7 +154,7 @@ fn nothing_runs_until_an_index_is_started() {
 
 #[test]
 fn the_lane_builds_the_index_and_counts_its_work() {
-    let _guard = metrics_guard();
+    let _guard = crate::app::capacity_metrics::metrics_test_guard();
     let root = tempfile::tempdir().unwrap();
     let text = markdown(40_000);
     let (mut app, id) = app_with_buffer(
@@ -218,7 +218,7 @@ fn several_steps() -> String {
 
 #[test]
 fn cancelling_stops_the_lane_work() {
-    let _guard = metrics_guard();
+    let _guard = crate::app::capacity_metrics::metrics_test_guard();
     let root = tempfile::tempdir().unwrap();
     let (mut app, id) = app_with_buffer(
         root.path(),
@@ -286,7 +286,9 @@ fn an_edit_that_adds_a_fence_resumes_the_scan_on_the_lane() {
 /// after at most one more scan step, while the scan still has steps left.
 #[test]
 fn other_analysis_requests_are_answered_while_a_scan_runs() {
-    let _guard = metrics_guard();
+    // A large share of the global fence-index budget: exclusive, so no
+    // other index is cut short by it.
+    let _guard = crate::app::capacity_metrics::metrics_test_guard();
     let root = tempfile::tempdir().unwrap();
     let (mut app, id) = app_with_buffer(
         root.path(),
@@ -316,7 +318,7 @@ fn other_analysis_requests_are_answered_while_a_scan_runs() {
 /// Lane scans record into the global Markdown counters; hold this so tests
 /// that assert those counters (the Markdown-off goldens) never see the work.
 pub(super) fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
-    crate::app::capacity_metrics::metrics_test_guard()
+    crate::app::capacity_metrics::markdown_work_guard()
 }
 
 #[test]
@@ -474,7 +476,7 @@ fn preparing(app: &ScratchpadApp, id: BufferId) -> bool {
 /// work (the copy the worker edited was made while Markdown was on).
 #[test]
 fn switching_markdown_off_while_text_is_prepared_leaves_no_markdown_work() {
-    let _guard = metrics_guard();
+    let _guard = crate::app::capacity_metrics::metrics_test_guard();
     for store_bound in [false, true] {
         let (mut app, id, _root) = markdown_app(store_bound, &markdown(1_000));
         app.set_buffer_markdown(id, true);
@@ -528,7 +530,9 @@ fn switching_markdown_on_while_text_is_prepared_rescans_the_installed_text() {
 /// applied; then the scan carries on to the end.
 #[test]
 fn the_lane_runs_no_scan_step_while_its_batches_wait_for_the_ui() {
-    let _guard = metrics_guard();
+    // Half the global fence-index budget: exclusive, so no other index is
+    // cut short by it.
+    let _guard = crate::app::capacity_metrics::metrics_test_guard();
     let root = tempfile::tempdir().unwrap();
     let text = "```\n".repeat(400_000);
     let (mut app, id) = app_with_buffer(

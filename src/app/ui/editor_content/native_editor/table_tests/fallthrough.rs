@@ -129,7 +129,7 @@ fn a_selection_across_cells_is_plain_text() {
 
 #[test]
 fn markdown_off_does_no_markdown_work_while_editing_tables() {
-    let _metrics = metrics_guard();
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     let text = "x\n\n| a | b |\n|---|---|\n| c | d |\n\ny";
     let before = capacity_metrics_snapshot();
     let _ = run(text, false, caret(char_index(text, "c |")), script());

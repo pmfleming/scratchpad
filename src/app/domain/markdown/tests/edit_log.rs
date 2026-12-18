@@ -207,7 +207,7 @@ fn a_logged_edit_after_a_change_that_skipped_the_log_still_resets() {
 
 #[test]
 fn a_document_without_markdown_logs_nothing() {
-    let _metrics = metrics_guard();
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     let mut document = TextDocument::new(sample_markdown(50, "\n"));
     let before = crate::app::capacity_metrics::capacity_metrics_snapshot();
     document.insert_direct(0, "```\n");

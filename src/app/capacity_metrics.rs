@@ -12,15 +12,16 @@ pub(crate) use preparation::{PreparationPhase, preparation_metrics, record_prepa
 #[cfg(test)]
 mod tests;
 
-/// Serializes tests that record or assert on the global counters, so one
-/// test's recorded work cannot appear in another's measured interval.
-/// Take it with [`metrics_test_guard`], which also lets the Markdown
-/// recorders check that a test recording Markdown work holds it.
+/// Keeps tests that record Markdown work out of the measured interval of a
+/// test that reads or resets the global counters. A reading test takes it
+/// exclusively with [`metrics_test_guard`]; a test that only records takes
+/// it shared with [`markdown_work_guard`], so recording tests run together.
+/// Either lets the Markdown recorders check that a recording test holds it.
 #[cfg(test)]
-pub(crate) static CAPACITY_METRICS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(crate) static CAPACITY_METRICS_TEST_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
 #[cfg(test)]
-pub(crate) use markdown::{MetricsTestGuard, metrics_test_guard};
+pub(crate) use markdown::{MetricsTestGuard, markdown_work_guard, metrics_test_guard};
 
 pub use background_io::{
     BackgroundIoLane, BackgroundIoLaneMetricsSnapshot, record_background_io_lane,
@@ -139,6 +140,8 @@ static SCALAR_COUNTERS: &[&AtomicU64] = &[
 ];
 
 pub fn reset_capacity_metrics() {
+    #[cfg(test)]
+    markdown::check_test_may_read_counters();
     SCALAR_COUNTERS.iter().copied().for_each(reset_counter);
     background_io::reset();
     frame::reset();
@@ -147,6 +150,8 @@ pub fn reset_capacity_metrics() {
 
 #[must_use]
 pub fn capacity_metrics_snapshot() -> CapacityMetricsSnapshot {
+    #[cfg(test)]
+    markdown::check_test_may_read_counters();
     let background_io = background_io::snapshot();
     let frame = frame::snapshot();
     let markdown = markdown::snapshot();

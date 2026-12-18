@@ -125,7 +125,7 @@ fn a_store_bound_table_crossing_the_slice_is_a_grid_and_a_failed_read_does_not_p
 /// reads nothing beyond its slice.
 #[test]
 fn two_views_share_one_locator() {
-    let _metrics = metrics_guard();
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     let body = (0..90).fold(String::new(), |mut rows, row| {
         let _ = writeln!(rows, "| row {row} | value |");
         rows
@@ -157,7 +157,7 @@ fn two_views_share_one_locator() {
 /// with its grids.
 #[test]
 fn slices_with_tables_are_laid_out_when_shown_not_warmed() {
-    let _metrics = metrics_guard();
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     let block = format!("prose line\n\n{TABLE}\n");
     let text = block.repeat(60);
     let mut ed = Ed::new(&text, true);

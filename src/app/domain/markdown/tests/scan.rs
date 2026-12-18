@@ -112,7 +112,9 @@ fn store_bound_scan_matches_owned_scan_and_reads_from_the_store() {
 /// classification says, whatever the line endings or the text's end.
 #[test]
 fn a_dense_step_stops_at_the_batch_limit_and_resumes_at_the_next_line() {
-    let _metrics = metrics_guard();
+    // Half the global fence-index budget: exclusive, so no other index is
+    // cut short by it.
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     for text in [
         "```\n".repeat(300_000),
         "```\r\n".repeat(200_000) + "```",

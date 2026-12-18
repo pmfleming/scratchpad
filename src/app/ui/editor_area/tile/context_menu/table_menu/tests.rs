@@ -18,7 +18,7 @@ use egui_kittest::{
 const TEXT: &str = "| Name | Qty |\n|---|---|\n| a | 1 |\n| b | 2 |\n\nAfter the table.\n";
 
 fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
-    crate::app::capacity_metrics::metrics_test_guard()
+    crate::app::capacity_metrics::markdown_work_guard()
 }
 
 /// The app with one tab holding [`TEXT`], Markdown on or off, its fence
@@ -123,7 +123,7 @@ fn a_right_click_in_a_grid_cell_offers_the_table_commands() {
 
 #[test]
 fn the_menu_is_unchanged_with_markdown_off_and_outside_tables() {
-    let _metrics = metrics_guard();
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     let root = tempfile::tempdir().unwrap();
     let mut off = harness(root.path(), false);
     let before = capacity_metrics_snapshot();

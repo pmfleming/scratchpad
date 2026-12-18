@@ -17,7 +17,7 @@ fn with_markdown(mut buffer: BufferState) -> BufferState {
 /// Switching Markdown on starts a fence scan, whose work the Markdown-off
 /// zero-work assertions of other tests must not see.
 fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
-    crate::app::capacity_metrics::metrics_test_guard()
+    crate::app::capacity_metrics::markdown_work_guard()
 }
 
 #[test]

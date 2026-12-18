@@ -48,7 +48,7 @@ mod tests {
 
     #[test]
     fn installed_prepared_text_drops_the_log_markdown_was_switched_off_for() {
-        let _metrics = crate::app::capacity_metrics::metrics_test_guard();
+        let _metrics = crate::app::capacity_metrics::markdown_work_guard();
         let mut buffer = logging_buffer();
         let paste = "x".repeat(crate::app::domain::buffer::BULK_TEXT_BYTES);
         assert!(buffer.queue_text_preparation(
@@ -67,7 +67,7 @@ mod tests {
 
     #[test]
     fn installed_prepared_text_keeps_the_log_while_markdown_is_on() {
-        let _metrics = crate::app::capacity_metrics::metrics_test_guard();
+        let _metrics = crate::app::capacity_metrics::markdown_work_guard();
         let mut buffer = logging_buffer();
         assert!(buffer.queue_text_preparation(
             vec![(0..0, "pasted\n".into())],
@@ -83,7 +83,7 @@ mod tests {
 
     #[test]
     fn a_prepared_reload_drops_the_log_markdown_was_switched_off_for() {
-        let _metrics = crate::app::capacity_metrics::metrics_test_guard();
+        let _metrics = crate::app::capacity_metrics::markdown_work_guard();
         let mut buffer = logging_buffer();
         let mut base = buffer.clone();
         base.prepared_history_base = Some(buffer.document().history_token());
