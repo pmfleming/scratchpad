@@ -26,24 +26,7 @@ impl PieceTreeStorage {
         let add_base = original_base
             .checked_add(other.original_len())
             .ok_or_else(|| io::Error::other("adoption address overflow"))?;
-        match &other.original {
-            OriginalTextStorage::Owned(text) => {
-                let mut start = original_base;
-                for body in Utf8Chunks::from_slice(text.as_bytes()) {
-                    let body = body?;
-                    let len = body.len();
-                    self.add
-                        .adopt_chunk(start, ChunkText::Memory(Arc::new(body)))?;
-                    start += len;
-                }
-            }
-            OriginalTextStorage::Chunked(original) => {
-                for chunk in &original.chunks {
-                    self.add
-                        .adopt_chunk(original_base + chunk.logical_start, chunk.text.clone())?;
-                }
-            }
-        }
+        self.add.adopt_original(&other.original, original_base)?;
         for chunk in other.add.chunks.iter() {
             self.add
                 .adopt_chunk(add_base + chunk.start_byte, chunk.text.clone())?;
@@ -66,6 +49,28 @@ impl PieceTreeStorage {
 }
 
 impl AddTextStorage {
+    /// Appends another tree's original text at `base`, in its chunks, or in
+    /// chunks cut from it when it is one string.
+    fn adopt_original(&mut self, original: &OriginalTextStorage, base: usize) -> io::Result<()> {
+        match original {
+            OriginalTextStorage::Owned(text) => {
+                let mut start = base;
+                for body in Utf8Chunks::from_slice(text.as_bytes()) {
+                    let body = body?;
+                    let len = body.len();
+                    self.adopt_chunk(start, ChunkText::Memory(Arc::new(body)))?;
+                    start += len;
+                }
+            }
+            OriginalTextStorage::Chunked(original) => {
+                for chunk in &original.chunks {
+                    self.adopt_chunk(base + chunk.logical_start, chunk.text.clone())?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Appends a chunk from another tree at `start`, re-owning stored handles
     /// and sealing in-memory bodies when this storage has a store.
     fn adopt_chunk(&mut self, start: usize, text: ChunkText) -> io::Result<()> {
