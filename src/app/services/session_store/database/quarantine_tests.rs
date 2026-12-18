@@ -24,27 +24,23 @@ fn cold_damage_keeps_healthy_saves_and_retains_original_data_across_restart() {
         db.persist(request(&tabs), 1).await.unwrap();
         db.load(ReadScope::Shells).await.unwrap();
         let mut original = session_tab(&tabs, 1);
-        original
-            .buffers
-            .iter_mut()
-            .for_each(|b| b.text_history.clear());
+        let buffers = original.buffers.iter_mut();
+        buffers.for_each(|b| b.text_history.clear());
         let original_bytes = serde_json::to_vec(&original).unwrap();
         damage(&db, &id).await;
         let failure = db.hydrate(original).await.err().unwrap();
         assert!(failure.to_string().contains("quarantined"));
+        let reason = failure.to_string();
         assert!(
-            failure
-                .to_string()
-                .contains("healthy buffers can still be saved")
+            reason.contains("healthy buffers can still be saved"),
+            "{reason}"
         );
         assert!(db.blocked.is_none());
         assert_eq!(archive(&db).await, original_bytes);
 
         // Even a live snapshot and changed metadata must not replace this buffer.
-        tabs[1]
-            .buffers
-            .buffer
-            .replace_text("must not overwrite".into());
+        let precious = &mut tabs[1].buffers.buffer;
+        precious.replace_text("must not overwrite".into());
         tabs[1].buffers.buffer.name = "must not rename".into();
         tabs[0].buffers.buffer.replace_text("healthy edits".into());
         db.persist(request(&tabs), 2).await.unwrap();
@@ -83,14 +79,11 @@ fn damaged_active_tab_stays_cold_while_other_tabs_restore_and_save() {
     let tabs = vec![tab("damaged active"), tab("healthy cold")];
     store.persist(&tabs, 0, 16.0, false).unwrap();
     let id = tabs[0].buffers.buffer.temp_id.clone();
-    store
-        .worker()
-        .unwrap()
-        .call(move |db| {
-            block_on(damage(db, &id));
-            Ok(())
-        })
-        .unwrap();
+    let damaged = move |db: &mut Database| {
+        block_on(damage(db, &id));
+        Ok(())
+    };
+    store.worker().unwrap().call(damaged).unwrap();
     let mut restored = Vec::new();
     let status = store
         .load_streaming(
@@ -102,13 +95,8 @@ fn damaged_active_tab_stays_cold_while_other_tabs_restore_and_save() {
         )
         .unwrap()
         .unwrap();
-    assert!(
-        status
-            .restore_status
-            .unwrap()
-            .message
-            .contains("healthy buffers still save")
-    );
+    let message = status.restore_status.unwrap().message;
+    assert!(message.contains("healthy buffers still save"), "{message}");
     assert_eq!(restored.len(), 2);
     let (_, bad_shell, bad_payload) = restored.remove(0);
     let bad_payload = bad_payload.unwrap();
@@ -118,10 +106,8 @@ fn damaged_active_tab_stays_cold_while_other_tabs_restore_and_save() {
         .restore_cold_session_tab(healthy_payload.unwrap())
         .unwrap();
     assert_eq!(healthy.buffers.buffer.text(), "healthy cold");
-    healthy
-        .buffers
-        .buffer
-        .replace_text("protected new edit".into());
+    let edited = &mut healthy.buffers.buffer;
+    edited.replace_text("protected new edit".into());
     store
         .persist_request(SessionPersistRequest::capture_with_cold_tabs(
             &[bad_shell, healthy],
@@ -132,13 +118,8 @@ fn damaged_active_tab_stays_cold_while_other_tabs_restore_and_save() {
             false,
         ))
         .unwrap();
-    assert_eq!(
-        store.load_startup_visible().unwrap().unwrap().tabs[0]
-            .buffers
-            .buffer
-            .text(),
-        "protected new edit"
-    );
+    let visible = store.load_startup_visible().unwrap().unwrap();
+    assert_eq!(visible.tabs[0].buffers.buffer.text(), "protected new edit");
     assert!(
         store
             .export_recovery(&directory.path().join("incomplete-export"))
@@ -156,15 +137,8 @@ fn closed_documents_remain_hydratable_without_a_workspace_root() {
         let queued = session_tab(&tabs, 1);
         db.persist(request(&tabs[..1]), 2).await.unwrap();
         let tab = db.hydrate(queued).await.unwrap();
-        assert_eq!(
-            tab.buffers[0]
-                .history_document
-                .as_ref()
-                .unwrap()
-                .try_extract_text()
-                .unwrap(),
-            "closed"
-        );
+        let document = tab.buffers[0].history_document.as_ref().unwrap();
+        assert_eq!(document.try_extract_text().unwrap(), "closed");
         assert!(db.blocked.is_none());
         assert!(db.quarantined.is_empty());
         db.persist(request(&tabs[..1]), 3).await.unwrap();

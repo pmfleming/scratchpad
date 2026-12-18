@@ -95,15 +95,8 @@ fn documents_and_branches_survive_loss_of_every_workspace_reference() {
         assert_eq!(db.read_history(&id).await.unwrap(), expected);
         assert_eq!(db.read_document(&id).await.unwrap().name, "note");
         assert_eq!(db.read_all_contents().await.unwrap()[&id], "branchbaseline");
-        assert!(
-            db.load(ReadScope::Shells)
-                .await
-                .unwrap()
-                .unwrap()
-                .manifest
-                .tabs
-                .is_empty()
-        );
+        let shells = db.load(ReadScope::Shells).await.unwrap().unwrap();
+        assert!(shells.manifest.tabs.is_empty());
     });
 }
 
@@ -117,13 +110,8 @@ fn consuming_a_closed_split_layout_retains_every_other_document() {
         let other = tab("second").active_buffer().clone();
         split.buffers.push_extra(other.clone());
         let view = split.layout.active_view_id();
-        split
-            .layout
-            .views_mut()
-            .iter_mut()
-            .find(|v| v.id == view)
-            .unwrap()
-            .buffer_id = other.id;
+        let mut views = split.layout.views_mut().iter_mut();
+        views.find(|v| v.id == view).unwrap().buffer_id = other.id;
         let close = closing(&[&split]);
         db.persist(close, 1).await.unwrap();
         let ids: Vec<_> = split.buffers().map(|b| b.temp_id.clone()).collect();
@@ -244,28 +232,14 @@ fn save_as_over_a_retained_path_transfers_lookup_without_reusing_the_replaced_tr
         source.active_buffer_mut().set_path(Some(path.clone()));
         db.persist(request(&[source]), 3).await.unwrap();
         let key = crate::app::CanonicalPathKey::from_path(&path);
-        assert_eq!(
-            db.retained_tab_by_path(&key)
-                .await
-                .unwrap()
-                .unwrap()
-                .buffers[0]
-                .temp_id,
-            source_id
-        );
+        let retained = db.retained_tab_by_path(&key).await.unwrap().unwrap();
+        assert_eq!(retained.buffers[0].temp_id, source_id);
         let old = db.read_document(&old_id).await.unwrap();
         assert!(old.path.is_none());
         assert!(old.is_dirty);
         let tab = db.load_retained_document(&old_id).await.unwrap();
-        assert_eq!(
-            tab.buffers[0]
-                .history_document
-                .as_ref()
-                .unwrap()
-                .try_extract_text()
-                .unwrap(),
-            ""
-        );
+        let document = tab.buffers[0].history_document.as_ref().unwrap();
+        assert_eq!(document.try_extract_text().unwrap(), "");
     });
 }
 
@@ -294,15 +268,8 @@ fn a_cursor_move_updates_one_view_and_closing_the_first_tab_preserves_layouts() 
         db.persist(save, 3).await.unwrap();
         assert_eq!(count(&db, "metadata_writes WHERE kind<>'state'").await, 0);
         let restored = db.load(ReadScope::All).await.unwrap().unwrap();
-        assert_eq!(
-            restored
-                .manifest
-                .tabs
-                .iter()
-                .map(|t| t.layout_id)
-                .collect::<Vec<_>>(),
-            ids[1..]
-        );
+        let layouts: Vec<_> = restored.manifest.tabs.iter().map(|t| t.layout_id).collect();
+        assert_eq!(layouts, ids[1..]);
         assert_eq!(db.closed_rows().await.unwrap()[0].tab.layout_id, ids[0]);
     });
 }
