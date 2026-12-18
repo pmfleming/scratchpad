@@ -180,22 +180,14 @@ mod imp {
 
     fn replace_in_place_with_recovery(target: &Path, staged: &Path) -> io::Result<()> {
         let (recovery, mut recovery_file) = create_artifact(target, "recovery", 0o600)?;
-        let mut original = File::open(target)?;
-        io::copy(&mut original, &mut recovery_file)?;
-        recovery_file.flush()?;
-        recovery_file.sync_all()?;
+        overwrite_synced(File::open(target)?, &mut recovery_file)?;
         drop(recovery_file);
         sync_parent(target)?;
 
-        let result = (|| {
-            let mut staged_file = File::open(staged)?;
+        let result = File::open(staged).and_then(|staged| {
             let mut target_file = OpenOptions::new().write(true).open(target)?;
-            target_file.seek(io::SeekFrom::Start(0))?;
-            let written = io::copy(&mut staged_file, &mut target_file)?;
-            target_file.set_len(written)?;
-            target_file.flush()?;
-            target_file.sync_all()
-        })();
+            overwrite_synced(staged, &mut target_file)
+        });
 
         // From here on the recovery copy is either retained or removed explicitly.
         let recovery = DropGuard::dismiss(recovery);
@@ -227,6 +219,16 @@ mod imp {
         }
 
         Ok(())
+    }
+
+    /// Copies `source` over `destination` from its start, cuts off what is left
+    /// of the old contents and syncs it.
+    fn overwrite_synced(mut source: File, destination: &mut File) -> io::Result<()> {
+        destination.seek(io::SeekFrom::Start(0))?;
+        let written = io::copy(&mut source, destination)?;
+        destination.set_len(written)?;
+        destination.flush()?;
+        destination.sync_all()
     }
 
     fn create_artifact(target: &Path, label: &str, mode: u32) -> io::Result<(Artifact, File)> {
