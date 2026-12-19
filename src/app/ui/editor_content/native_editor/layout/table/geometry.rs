@@ -99,14 +99,16 @@ fn paint_one_table(
 ) {
     let pixels_per_point = painter.pixels_per_point();
     let snap = |value: f32| ((value * pixels_per_point).floor() + 0.5) / pixels_per_point;
-    let rows = table.row_count();
-    let (Some(first), Some(last)) = (
-        band(table, galley, 0),
-        band(table, galley, rows.saturating_sub(1)),
-    ) else {
+    let Some(rows) = galley
+        .rows
+        .get(table.galley_row..table.galley_row + table.row_count())
+    else {
         return;
     };
-    let left = galley.rows[table.galley_row].pos.x;
+    let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
+        return;
+    };
+    let left = first.pos.x;
     let x = |pipe: usize| {
         table
             .pipe_centre(pipe)
@@ -116,14 +118,19 @@ fn paint_one_table(
         return;
     };
     // Snapped as the rules are, so the corners meet at every scale.
-    let (top, bottom) = (snap(first.min + offset.y), snap(last.max + offset.y));
+    let (top, bottom) = (
+        snap(first.min_y() - row_shift(table, galley, 0) + offset.y),
+        snap(last.max_y() - row_shift(table, galley, rows.len() - 1) + offset.y),
+    );
     for x in (0..=table.columns).filter_map(x) {
         painter.line_segment([egui::pos2(x, top), egui::pos2(x, bottom)], stroke);
     }
-    let rules = (0..rows)
-        .filter_map(|row| rule_y(table, galley, row))
+    let rules = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(row, placed)| rule_y(table, galley, row, placed))
         .map(|y| snap(y + offset.y));
-    let bottom_border = (table.first_row + rows == table.table_rows).then_some(bottom);
+    let bottom_border = (table.first_row + table.row_count() == table.table_rows).then_some(bottom);
     for y in rules.chain(bottom_border) {
         painter.line_segment([egui::pos2(start, y), egui::pos2(end, y)], stroke);
     }
@@ -134,13 +141,18 @@ fn paint_one_table(
 /// delimiter row, and a rule above every body row but the first. A centred
 /// header with no body rows has no rule under it: the bottom border closes
 /// its cell.
-fn rule_y(table: &TableGeometry, galley: &egui::Galley, row: usize) -> Option<f32> {
-    let band = band(table, galley, row)?;
+fn rule_y(
+    table: &TableGeometry,
+    galley: &egui::Galley,
+    row: usize,
+    placed: &egui::epaint::text::PlacedRow,
+) -> Option<f32> {
     match table.first_row + row {
+        0 => Some(placed.min_y() - row_shift(table, galley, row)),
         1 if table.balanced && table.table_rows == 2 => None,
-        1 => Some(band.center()),
+        1 => Some(f32::midpoint(placed.min_y(), placed.max_y())),
         2 => None,
-        _ => Some(band.min),
+        _ => Some(placed.min_y()),
     }
 }
 
