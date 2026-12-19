@@ -239,3 +239,74 @@ both orders) is 9–12 % slower for grid-like jobs of 17 sections a row and
 3 % faster for one-section prose rows. The steady-frame slowdown was not
 traced further (no profiler on the host). Hand-written workarounds were not
 attempted; whether the upgrade stays is the owner's decision.
+
+## Frame cost brought back below 0.37
+
+The upgrade stayed on condition that frame costs return to the 0.37 numbers
+or better. Three changes on top of it (commits `7e3568a7`, `a72e640b`,
+`567976f2`, with tests):
+
+- **A kept galley is reused until egui's fonts change.** The editor asked
+  egui again for every cached galley on every frame, only so that a galley
+  laid out before an atlas reset or a scale change would never be painted.
+  egui empties its galley cache whenever kept galleys stop matching its
+  fonts (atlas started over, new text options, fonts, providers or
+  rasterizers) and keys each scale apart, so its galley for an empty job is
+  the same `Arc` from frame to frame exactly while every kept galley may
+  still be painted (`FontsEpoch`). The layout cache notes it once per frame
+  and lays a kept galley out again only when it changed.
+- **The gutter keeps its line-number galleys** (`LineNumberGalleys`) on the
+  same condition, plus an unchanged font and colour. Laying out each painted
+  number again (546 a frame in `steady_workspace`) was the largest part of a
+  steady frame and the part 0.38 made dearer.
+- **A layout miss reuses the paragraphs of the view's last two layouts**
+  (`ParagraphGalleys`). egui keeps the per-paragraph galleys of a split job
+  only until a pass that does not ask for them, so once hits stopped asking,
+  every scroll step, selection change or keystroke laid every line out again
+  (selection drag and scroll 15–48 % slower than 0.37 at that point). A
+  miss now splits its job exactly as egui does, reuses the paragraphs (or
+  the whole job) laid out in the last two passes that laid anything out,
+  asks egui only for the rest and joins them with `Galley::concat`; the
+  galley is the one `layout_job` returns. Two passes, because on 0.37 a
+  frame that edits first re-requested the slice as it was, which kept the
+  frame before's rows alive. Lookups hash only cheap parts of a job and then
+  compare it in full (hashing every section's format from this crate cost
+  more than comparing). Cleared when the fonts change; charged to the layout
+  budget and kept only while it has room.
+
+Measured with prebuilt binaries of `66ac6f29` (0.37) and `8e9939c2`, all
+four benches, both orders, mean of the two:
+
+- `editor_frames`: all 138 cases faster or within noise; none slower in
+  both orders. Grid frames: idle −16 to −32 %, cell typing −14 to −18 %,
+  cell navigation −49 to −66 %, selection drag over a grid −11 to −16 %,
+  typing in a column's widest cell −6 to −9 %; prose and Markdown scroll,
+  typing and drag −3 to −12 %; resize −7 to −17 % (adjacent tables −1 %);
+  cold table frames −3 to −11 %. The table-command layout frames are 3 to
+  8 times faster, but only because the bench undoes each command and lays
+  the table out again before repeating it, so the edited rows are from two
+  layouts back; a first application lays the table out as before. The
+  `tabs_10000` cases move by a few percent either way between orders.
+- `frame_budget`: `steady_workspace` −52 %.
+- `promise_latency`: paste and shared-snapshot edits 7–16 % faster
+  (the 128 MiB paste insert phase much faster); the rest within ±1.6 %.
+- Still slower than 0.37 in both orders, and unchanged by these commits
+  (measured against the upgrade as committed, both orders): search +1 to
+  +5 %, viewport extraction +1.8 to +2.6 %, scroll stress +1.9 to +2.6 %.
+  None of them runs an egui frame or touches the changed code (search and
+  extraction are piece-tree work; scroll stress calls `build_layouter`,
+  which lays out through egui directly); the search change came with the
+  upgrade commit (dependency and code placement), and the other two moved
+  by about 1 % more against the upgrade, within placement effects.
+- Release probes: steady repaint mean 0.154 → 0.169 → 0.092 ms (0.37,
+  upgrade, now); 1 MiB scroll 0.131 → 0.136 → 0.128 ms; 64 MiB scroll
+  0.482 → 0.454 → 0.460 ms; event to tessellation 0.545 → 0.532 → 0.515 ms
+  (p99 0.722 → 0.707 → 0.671 ms).
+
+What remains slower inside egui 0.38.1: shaping. Every shaped text run
+builds a new harfrust 0.15 `ShapePlan` (`harfrust::shape` without a plan);
+scrolling over a 40×8 grid, a laid-out text costs 89,000 instructions
+against 79,000 on 0.37 (+13 %), with as many texts laid out per frame.
+The frames do less of everything else than on 0.37 (no per-frame
+re-requests, fewer and cheaper job hashes), which more than makes up for it
+in every case measured.
