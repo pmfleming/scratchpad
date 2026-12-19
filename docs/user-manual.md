@@ -421,9 +421,13 @@ Search field commands:
 - `Alt + W`: toggle whole-word matching.
 - `Esc`: close search when search is focused.
 
-Search results are grouped by file. Click a file result to focus its first
-match, expand a file to inspect individual rows, or click a row to jump to that
-exact match.
+Search results are one flat list, one row per match: the line around the match,
+with the file's name under it and the line number on the right. Click a row, or
+press Enter on it, to go to that match in the editor. In the list, Up and Down
+step to the previous or next match and show it in its file, Home and End go to
+the first and last, and Up on the first row returns to the find field. While a
+replacement is being reviewed, Space (Shift + Space for the whole file) or a
+click on a row's dot leaves that match out of Replace all.
 
 With Settings > Search > Search file names on, the current-workspace and
 all-open-tabs scopes also match the query against each open file's name (an
