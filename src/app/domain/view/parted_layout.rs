@@ -4,8 +4,9 @@
 //! ordinary text (wrapped at the pane width) and one part per table (never
 //! wrapped), joined with `Galley::concat` into the editor's one galley. The
 //! joined galley's own job cannot rebuild it, so the cache keeps the part
-//! jobs, re-validated and joined again on every cache hit, and the tables'
-//! geometry, which hit-testing, the caret and grid painting use.
+//! jobs, laid out and joined again when egui's fonts changed (see
+//! `FontsEpoch`), and the tables' geometry, which hit-testing, the caret and
+//! grid painting use.
 use eframe::egui;
 use std::ops::Range;
 use std::sync::Arc;

@@ -119,9 +119,9 @@ pub(super) fn build(
     }
 }
 
-/// The cache-hit path: re-validates every part through egui's memoized
-/// layout (a font-atlas change rebuilds it) and joins them again. `None`
-/// if the columns no longer line up (the fonts changed): lay out again.
+/// A cache hit after egui's fonts changed: lays every part out again with
+/// the current fonts and joins them again. `None` if the columns no longer
+/// line up (the fonts changed): lay the slice out again.
 pub(super) fn revalidate(ui: &egui::Ui, parts: &PartedLayout) -> Option<Arc<egui::Galley>> {
     let pixels_per_point = ui.ctx().pixels_per_point();
     let galleys: Vec<Arc<egui::Galley>> = ui.fonts_mut(|fonts| {
