@@ -15,6 +15,7 @@ mod exits;
 mod fallthrough;
 mod fonts;
 mod geometry;
+mod grid_lines;
 mod keys;
 mod line_shift;
 mod modified_tab;

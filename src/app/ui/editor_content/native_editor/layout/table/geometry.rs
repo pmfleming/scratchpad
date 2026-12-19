@@ -116,7 +116,11 @@ fn paint_one_table(
     let (Some(start), Some(end)) = (x(0), x(table.columns)) else {
         return;
     };
-    let (top, bottom) = (first.min_y() + offset.y, last.max_y() + offset.y);
+    // Snapped as the rules are, so the corners meet at every scale.
+    let (top, bottom) = (
+        snap(first.min_y() + offset.y),
+        snap(last.max_y() + offset.y),
+    );
     for x in (0..=table.columns).filter_map(x) {
         painter.line_segment([egui::pos2(x, top), egui::pos2(x, bottom)], stroke);
     }
@@ -125,8 +129,7 @@ fn paint_one_table(
         .enumerate()
         .filter_map(|(offset_row, placed)| rule_y(table.first_row + offset_row, placed))
         .map(|y| snap(y + offset.y));
-    let bottom_border =
-        (table.first_row + table.row_count() == table.table_rows).then(|| snap(bottom));
+    let bottom_border = (table.first_row + table.row_count() == table.table_rows).then_some(bottom);
     for y in rules.chain(bottom_border) {
         painter.line_segment([egui::pos2(start, y), egui::pos2(end, y)], stroke);
     }
