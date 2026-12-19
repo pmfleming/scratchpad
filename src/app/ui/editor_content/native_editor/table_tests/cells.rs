@@ -3,8 +3,8 @@
 //! against the stored cell geometry, at four scales.
 use super::super::{CharCursor, CursorRange};
 use super::support::{
-    Ed, Frame, SCALES, char_index, glyph_left, glyph_right, metrics_guard, pipe_columns,
-    selection_style, text_shapes,
+    Ed, Frame, SCALES, caret_rect, char_index, glyph_left, glyph_right, metrics_guard,
+    pipe_columns, selection_rects, text_shapes,
 };
 use crate::app::domain::{ImePreeditState, SearchHighlightState};
 use eframe::egui;
@@ -129,21 +129,6 @@ fn cell_editor(scale: f32) -> (Ed, String, Frame) {
     (ed, text, frame)
 }
 
-/// The caret rectangle the editor publishes for IME, in screen x.
-fn caret_x(ed: &mut Ed, index: usize) -> f32 {
-    ed.set_cursor(CursorRange::one(CharCursor::new(index)));
-    ed.view.clear_ime_output();
-    let frame = ed.frame(Vec::new());
-    frame
-        .output
-        .platform_output
-        .ime
-        .unwrap()
-        .cursor_rect
-        .center()
-        .x
-}
-
 #[test]
 fn the_caret_at_a_cell_end_sits_against_the_last_glyph() {
     let _metrics = metrics_guard();
@@ -151,7 +136,7 @@ fn the_caret_at_a_cell_end_sits_against_the_last_glyph() {
         let (mut ed, text, frame) = cell_editor(scale);
         let one = char_index(&text, "1 | wide");
         let cell_end = one + 2;
-        let caret = caret_x(&mut ed, cell_end);
+        let caret = caret_rect(&mut ed, cell_end).center().x;
         let last_glyph = frame.origin.x + glyph_right(&frame.galley, cell_end - 1);
         let pipe = frame.origin.x + glyph_left(&frame.galley, cell_end).1;
         assert!(
@@ -159,31 +144,17 @@ fn the_caret_at_a_cell_end_sits_against_the_last_glyph() {
             "ppp={scale}: {caret} {last_glyph}"
         );
         assert!(pipe - caret > 40.0, "the closing pipe is across a wide gap");
-        let start = caret_x(&mut ed, one - 1);
+        let start = caret_rect(&mut ed, one - 1).center().x;
         let after_pipe = frame.origin.x + glyph_right(&frame.galley, one - 2);
         assert!(
             (start - after_pipe).abs() < 0.75,
             "ppp={scale}: a cell start"
         );
         let empty = char_index(&text, "|| z") + 1;
-        let caret = caret_x(&mut ed, empty);
+        let caret = caret_rect(&mut ed, empty).center().x;
         let opening = frame.origin.x + glyph_right(&frame.galley, empty - 1);
         assert!((caret - opening).abs() < 0.75, "ppp={scale}: an empty cell");
     }
-}
-
-/// The selection rectangles of a frame, in either theme's fill.
-fn selection_rects(frame: &Frame) -> Vec<egui::Rect> {
-    let fills = [true, false].map(|dark| selection_style().active_background(dark));
-    let rects = frame
-        .output
-        .shapes
-        .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) if fills.contains(&rect.fill) => Some(rect.rect),
-            _ => None,
-        });
-    rects.collect()
 }
 
 #[test]
@@ -239,7 +210,7 @@ fn an_ime_preedit_is_clipped_to_the_cell() {
                 clip.right() <= centre(close) + 0.75,
                 "ppp={scale} {needle}: {clip:?}"
             );
-            let caret = caret_x(&mut ed, index);
+            let caret = caret_rect(&mut ed, index).center().x;
             assert!(
                 (preedit.pos.x - caret).abs() < 1.0,
                 "the preedit starts at the caret"

@@ -53,6 +53,10 @@ pub struct TableGeometry {
     pub(crate) pipe_x: Vec<f32>,
     /// Advance width of a pipe.
     pub(crate) pipe_width: f32,
+    /// The header row and the first body row are moved to the middle of
+    /// their cells (see the table geometry's `row_shift`); false while a
+    /// highlight shows the delimiter row's characters.
+    pub(crate) balanced: bool,
 }
 
 impl TableGeometry {

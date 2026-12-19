@@ -3,6 +3,7 @@
 //! `leading_space` gaps have no cursor stops of their own, so a table row is
 //! hit-tested cell first: a point anywhere in a cell (from the middle of its
 //! opening pipe to the middle of its closing pipe) lands inside that cell.
+use super::geometry::band;
 use crate::app::domain::{PartedLayout, TableGeometry};
 use eframe::egui;
 use std::ops::Range;
@@ -31,11 +32,9 @@ pub(in crate::app::ui::editor_content::native_editor) fn hit_test(
 }
 
 fn table_hit(table: &TableGeometry, galley: &egui::Galley, pos: egui::Vec2) -> Option<CellHit> {
-    let row = (0..table.row_count()).find(|row| {
-        galley
-            .rows
-            .get(table.galley_row + row)
-            .is_some_and(|placed| placed.min_y() <= pos.y && pos.y < placed.max_y())
+    // By the rows' places in the grid: the text of some is moved.
+    let row = (0..table.row_count()).find(|&row| {
+        band(table, galley, row).is_some_and(|band| band.min <= pos.y && pos.y < band.max)
     })?;
     let row = off_delimiter_row(table, galley, row, pos.y);
     let placed = galley.rows.get(table.galley_row + row)?;

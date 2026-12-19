@@ -77,8 +77,26 @@ pub(super) fn table_job(
         columns: part.table.columns(),
         pipe_x: part.columns.pipe_x.clone(),
         pipe_width: part.columns.pipe_width,
+        balanced: !delimiter_shown(context, part),
     };
     (emitter.job, geometry)
+}
+
+/// True when a highlight (a selection, a search match) shows characters of
+/// the delimiter row in this slice: the rows beside it then stay in place,
+/// so they never cover them.
+fn delimiter_shown(context: &PartContext<'_>, part: &TablePart<'_>) -> bool {
+    let (Some(offset), Some(row)) = (1usize.checked_sub(part.first_row), part.table.rows().get(1))
+    else {
+        return false;
+    };
+    part.row_chars.get(offset).is_some_and(|&start| {
+        let end = start + row.char_len() + usize::from(row.crlf());
+        context
+            .segments
+            .pieces(start..end)
+            .any(|(_, kind)| kind.is_some())
+    })
 }
 
 fn row_role(index: usize) -> Role {

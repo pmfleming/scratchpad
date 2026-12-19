@@ -132,7 +132,7 @@ pub(super) fn revalidate(ui: &egui::Ui, parts: &PartedLayout) -> Option<Arc<egui
             .map(|job| fonts.layout_job((**job).clone()))
             .collect()
     });
-    let galley = egui::Galley::concat(Arc::clone(&parts.joined_job), &galleys, pixels_per_point);
+    let galley = join_parts(parts, &galleys, pixels_per_point);
     if geometry::aligned(parts, &galley, pixels_per_point) {
         Some(Arc::new(galley))
     } else {
@@ -184,7 +184,6 @@ fn build_once(
     );
     joined.wrap.max_width = request.wrap_width;
     let joined_job = Arc::new(joined);
-    let galley = egui::Galley::concat(Arc::clone(&joined_job), &galleys, pixels_per_point);
     let parts = PartedLayout {
         part_jobs,
         joined_job,
@@ -195,11 +194,26 @@ fn build_once(
             .count(),
         row_keys: planned.row_keys,
     };
+    let galley = join_parts(&parts, &galleys, pixels_per_point);
     if geometry::aligned(&parts, &galley, pixels_per_point) {
         Built::Parted(Arc::new(galley), parts)
     } else {
         Built::Misaligned
     }
+}
+
+/// The galleys of the parts joined into the slice's galley, each table's
+/// header and first body row centred in their cells. The rows are the
+/// joined galley's own: the parts' galleys (which may be shared and kept)
+/// are not changed.
+pub(in crate::app::ui::editor_content::native_editor) fn join_parts(
+    parts: &PartedLayout,
+    galleys: &[Arc<egui::Galley>],
+    pixels_per_point: f32,
+) -> egui::Galley {
+    let mut galley = egui::Galley::concat(Arc::clone(&parts.joined_job), galleys, pixels_per_point);
+    geometry::balance(parts, &mut galley);
+    galley
 }
 
 /// A table's geometry and the index of its part.

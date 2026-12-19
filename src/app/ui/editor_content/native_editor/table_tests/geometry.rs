@@ -2,7 +2,7 @@
 //! the gutter's logical lines, document-offset lookup and the end of the
 //! file, at four scales, after resize, zoom and toggling Markdown, and the
 //! cache-hit frame.
-use super::support::{Ed, Frame, SCALES, line_of, metrics_guard, row_starts};
+use super::support::{Ed, Frame, SCALES, line_of, metrics_guard, row_starts, uncentred_tops};
 use crate::app::capacity_metrics::capacity_metrics_snapshot;
 use crate::app::ui::scrolling::DisplayRow;
 use eframe::egui;
@@ -85,14 +85,26 @@ fn assert_check_4(name: &str, text: &str, ed: &Ed, frame: &Frame) {
     shadow.viewport = ed.viewport;
     shadow.font = ed.font.clone();
     let shadow = shadow.settle();
-    let tops = |galley: &egui::Galley| -> Vec<(f32, bool)> {
+    // Every row is where the shadow's is, but the header and first body
+    // row of each grid, whose text is moved to the middle of its cell.
+    assert!(
+        parts.tables.iter().all(|table| table.balanced),
+        "{name}: centred"
+    );
+    let breaks = |galley: &egui::Galley| -> Vec<bool> {
         galley
             .rows
             .iter()
-            .map(|row| (row.pos.y, row.ends_with_newline))
+            .map(|row| row.ends_with_newline)
             .collect()
     };
-    assert_eq!(tops(galley), tops(&shadow.galley), "{name}: row tops");
+    assert_eq!(breaks(galley), breaks(&shadow.galley), "{name}: row breaks");
+    let shadow_tops = uncentred_tops(&shadow.galley, None);
+    assert_eq!(
+        uncentred_tops(galley, Some(&parts)),
+        shadow_tops,
+        "{name}: row tops"
+    );
     assert_eq!(galley.rect.height(), shadow.galley.rect.height(), "{name}");
     assert_snapshot(name, text, ed, frame, &starts);
 }

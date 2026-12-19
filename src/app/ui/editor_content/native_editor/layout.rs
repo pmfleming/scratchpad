@@ -25,7 +25,7 @@ use display_text::{
     display_text_slice, preview_text_slice,
 };
 #[cfg(test)]
-pub(super) use table::{COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in_frame};
+pub(super) use table::{COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in_frame, join_parts};
 pub(super) use table::{caret_x, cell_rect, hit_test, paint_grid};
 
 /// Forgets the cached widths grid columns are measured with (first-display

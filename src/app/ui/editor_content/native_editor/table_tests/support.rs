@@ -461,3 +461,61 @@ pub(super) fn char_index(text: &str, needle: &str) -> usize {
 pub(super) fn line_of(text: &str, index: usize) -> usize {
     text.chars().take(index).filter(|ch| *ch == '\n').count()
 }
+
+/// How far a grid moves the text of row `row` of a table of `table_rows`
+/// rows, `height` tall, to the middle of its cell at `scale`, in whole
+/// pixels: the header a quarter row down (half a row with no body rows),
+/// the first body row a quarter row up, no other row.
+pub(super) fn centring(table_rows: usize, row: usize, height: f32, scale: f32) -> f32 {
+    let fraction = match (row, table_rows) {
+        (0, 2) => 0.5,
+        (0, _) => 0.25,
+        (2, _) => -0.25,
+        _ => return 0.0,
+    };
+    (height * fraction * scale).round() / scale
+}
+
+/// The row tops of `galley` with the centring of the grids in `parts`
+/// taken back: where the rows are in the grid.
+pub(super) fn uncentred_tops(galley: &egui::Galley, parts: Option<&PartedLayout>) -> Vec<f32> {
+    let mut tops: Vec<f32> = galley.rows.iter().map(|row| row.pos.y).collect();
+    let tables = parts.into_iter().flat_map(|parts| &parts.tables);
+    for table in tables.filter(|table| table.balanced) {
+        for row in 0..table.row_count() {
+            let index = table.galley_row + row;
+            let height = galley.rows[index].rect().height();
+            let shift = centring(
+                table.table_rows,
+                table.first_row + row,
+                height,
+                galley.pixels_per_point,
+            );
+            tops[index] -= shift;
+        }
+    }
+    tops
+}
+
+/// The caret rectangle the editor publishes for IME, with the caret at
+/// `index`, on screen.
+pub(super) fn caret_rect(ed: &mut Ed, index: usize) -> egui::Rect {
+    ed.caret_at(index);
+    ed.view.clear_ime_output();
+    let frame = ed.frame(Vec::new());
+    frame.output.platform_output.ime.unwrap().cursor_rect
+}
+
+/// The selection rectangles of a frame, in either theme's fill.
+pub(super) fn selection_rects(frame: &Frame) -> Vec<egui::Rect> {
+    let fills = [true, false].map(|dark| selection_style().active_background(dark));
+    let rects = frame
+        .output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if fills.contains(&rect.fill) => Some(rect.rect),
+            _ => None,
+        });
+    rects.collect()
+}
