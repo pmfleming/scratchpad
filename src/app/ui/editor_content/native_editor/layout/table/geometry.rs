@@ -1,13 +1,16 @@
 //! What the stored table geometry answers about a joined galley: where the
-//! caret goes at a cell's end, the cell an IME preedit is clipped to, the
-//! grid lines, whether the galley's pipes are where the geometry says, and
-//! which rows' text is moved to the middle of its cell.
+//! caret goes at a cell's end or in the hidden delimiter row, the cell an
+//! IME preedit is clipped to, the grid lines, and whether the galley's
+//! pipes are where the geometry says.
 use crate::app::domain::{PartedLayout, TableGeometry};
 use eframe::egui;
 
-/// For a caret at a cell's end: its galley row and x, against the cell's
+/// Where the caret at `index` is drawn, as its galley row and x, when that
+/// is not where the galley puts it: at a cell's end, against the cell's
 /// last content glyph (the opening pipe for an empty cell) rather than the
-/// closing pipe across the gap. `None` anywhere else.
+/// closing pipe across the gap; in the hidden delimiter row, at its x in
+/// the header row (the first body row when the slice starts below the
+/// header), as the row itself has no height. `None` anywhere else.
 pub(in crate::app::ui::editor_content::native_editor) fn caret_x(
     parts: &PartedLayout,
     galley: &egui::Galley,
@@ -15,6 +18,13 @@ pub(in crate::app::ui::editor_content::native_editor) fn caret_x(
 ) -> Option<(usize, f32)> {
     let table = parts.table_of_char(index)?;
     let row = table.row_of_char(index)?;
+    if table.hidden_row() == Some(row) {
+        let x = galley
+            .pos_from_cursor(egui::text::CCursor::new(index))
+            .min
+            .x;
+        return Some((table.galley_row + shown_row(table, row), x));
+    }
     table.row_cells(row).iter().find(|cell| cell.end == index)?;
     let placed = galley.rows.get(table.galley_row + row)?;
     let glyph = placed.glyphs.get(
@@ -28,7 +38,9 @@ pub(in crate::app::ui::editor_content::native_editor) fn caret_x(
     ))
 }
 
-/// The galley-local rectangle of the cell holding a caret at `index`.
+/// The galley-local rectangle of the cell holding a caret at `index` (for
+/// the hidden delimiter row, the same column's cell of the row its caret
+/// is drawn in).
 pub(in crate::app::ui::editor_content::native_editor) fn cell_rect(
     parts: &PartedLayout,
     galley: &egui::Galley,
@@ -36,7 +48,7 @@ pub(in crate::app::ui::editor_content::native_editor) fn cell_rect(
 ) -> Option<egui::Rect> {
     let table = parts.table_of_char(index)?;
     let (row, column) = table.cell_of_char(index)?;
-    let placed = galley.rows.get(table.galley_row + row)?;
+    let placed = galley.rows.get(table.galley_row + shown_row(table, row))?;
     Some(egui::Rect::from_min_max(
         egui::pos2(placed.pos.x + table.pipe_centre(column)?, placed.min_y()),
         egui::pos2(
@@ -44,6 +56,19 @@ pub(in crate::app::ui::editor_content::native_editor) fn cell_rect(
             placed.max_y(),
         ),
     ))
+}
+
+/// The slice row a caret in slice row `row` is drawn in: the row itself,
+/// or for the hidden delimiter row the header row above it, else the row
+/// below.
+fn shown_row(table: &TableGeometry, row: usize) -> usize {
+    if table.hidden_row() != Some(row) {
+        row
+    } else if row > 0 {
+        row - 1
+    } else {
+        (row + 1).min(table.row_count().saturating_sub(1))
+    }
 }
 
 /// True when every pipe of every table row sits where the geometry puts it.
@@ -73,8 +98,10 @@ fn row_aligned(table: &TableGeometry, galley: &egui::Galley, row: usize, toleran
 }
 
 /// Paints the grid lines of every table: a line through each pipe, the
-/// outer border, a rule through the delimiter row and one between body
-/// rows. `offset` is the galley's screen position.
+/// outer border, and a rule above every row but the hidden delimiter row
+/// (so the one under the header is at the first body row's top), with the
+/// rule under the header in a search match's colour while the delimiter
+/// row holds one. `offset` is the galley's screen position.
 pub(in crate::app::ui::editor_content::native_editor) fn paint_grid(
     parts: &PartedLayout,
     galley: &egui::Galley,
@@ -108,6 +135,10 @@ fn paint_one_table(
     let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
         return;
     };
+    if last.max_y() <= first.min_y() {
+        // Only the hidden delimiter row: nothing of the grid to draw.
+        return;
+    }
     let left = first.pos.x;
     let x = |pipe: usize| {
         table
@@ -119,90 +150,26 @@ fn paint_one_table(
     };
     // Snapped as the rules are, so the corners meet at every scale.
     let (top, bottom) = (
-        snap(first.min_y() - row_shift(table, galley, 0) + offset.y),
-        snap(last.max_y() - row_shift(table, galley, rows.len() - 1) + offset.y),
+        snap(first.min_y() + offset.y),
+        snap(last.max_y() + offset.y),
     );
     for x in (0..=table.columns).filter_map(x) {
         painter.line_segment([egui::pos2(x, top), egui::pos2(x, bottom)], stroke);
     }
+    let hidden = table.hidden_row();
     let rules = rows
         .iter()
         .enumerate()
-        .filter_map(|(row, placed)| rule_y(table, galley, row, placed))
-        .map(|y| snap(y + offset.y));
+        .filter(|(row, _)| Some(*row) != hidden)
+        .map(|(_, placed)| snap(placed.min_y() + offset.y));
     let bottom_border = (table.first_row + table.row_count() == table.table_rows).then_some(bottom);
     for y in rules.chain(bottom_border) {
         painter.line_segment([egui::pos2(start, y), egui::pos2(end, y)], stroke);
     }
-}
-
-/// The galley y of the horizontal rule slice row `row` starts with, if
-/// any: the top border above the header, a rule through the middle of the
-/// delimiter row, and a rule above every body row but the first. A centred
-/// header with no body rows has no rule under it: the bottom border closes
-/// its cell.
-fn rule_y(
-    table: &TableGeometry,
-    galley: &egui::Galley,
-    row: usize,
-    placed: &egui::epaint::text::PlacedRow,
-) -> Option<f32> {
-    match table.first_row + row {
-        0 => Some(placed.min_y() - row_shift(table, galley, row)),
-        1 if table.balanced && table.table_rows == 2 => None,
-        1 => Some(f32::midpoint(placed.min_y(), placed.max_y())),
-        2 => None,
-        _ => Some(placed.min_y()),
-    }
-}
-
-/// The galley y range slice row `row` of `table` takes in the grid: its
-/// placed row's, before `row_shift` moved it.
-pub(super) fn band(
-    table: &TableGeometry,
-    galley: &egui::Galley,
-    row: usize,
-) -> Option<egui::Rangef> {
-    let placed = galley.rows.get(table.galley_row + row)?;
-    let shift = row_shift(table, galley, row);
-    (row < table.row_count())
-        .then(|| egui::Rangef::new(placed.min_y() - shift, placed.max_y() - shift))
-}
-
-/// How far slice row `row`'s text is moved down (up when negative) to sit
-/// in the middle of its cell, in whole pixels. The hidden delimiter row
-/// keeps its height and the rule runs through its middle, so the header
-/// cell and the first body cell are each a row and a half tall: their text
-/// moves a quarter row towards the rule, or half a row for a header with no
-/// body rows, whose cell reaches the bottom border. Zero for every other
-/// row, and while the delimiter row's characters are shown.
-fn row_shift(table: &TableGeometry, galley: &egui::Galley, row: usize) -> f32 {
-    let fraction = match (table.first_row + row, table.table_rows) {
-        (0, 2) => 0.5,
-        (0, _) => 0.25,
-        (2, _) => -0.25,
-        _ => return 0.0,
-    };
-    let height = galley
-        .rows
-        .get(table.galley_row + row)
-        .filter(|_| table.balanced && row < table.row_count())
-        .map_or(0.0, |placed| placed.rect().height());
-    let pixels_per_point = galley.pixels_per_point;
-    (height * fraction * pixels_per_point).round() / pixels_per_point
-}
-
-/// Moves the rows `row_shift` names, in a galley just joined from parts.
-pub(super) fn balance(parts: &PartedLayout, galley: &mut egui::Galley) {
-    for table in &parts.tables {
-        for row in [0_usize, 2]
-            .into_iter()
-            .filter_map(|row| row.checked_sub(table.first_row))
-        {
-            let shift = row_shift(table, galley, row);
-            if let Some(placed) = galley.rows.get_mut(table.galley_row + row) {
-                placed.pos.y += shift;
-            }
-        }
+    if let (Some(color), Some(row)) = (table.rule_mark, hidden) {
+        // Two pixels across the rule under the header, which it covers.
+        let y = ((rows[row].min_y() + offset.y) * pixels_per_point).round() / pixels_per_point;
+        let mark = egui::Stroke::new(2.0 * stroke.width, color);
+        painter.line_segment([egui::pos2(start, y), egui::pos2(end, y)], mark);
     }
 }

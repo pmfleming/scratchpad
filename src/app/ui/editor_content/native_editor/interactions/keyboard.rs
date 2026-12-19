@@ -1,7 +1,7 @@
 mod table;
 
 use super::super::table_input::{TableInput, TableOutcome};
-use super::super::{CursorRange, cursor, editing, select_all_cursor};
+use super::super::{CursorRange, cursor, editing, hidden_rows, select_all_cursor};
 use super::KeyboardInputRequest;
 use crate::app::domain::{BufferState, EditorViewState, ImePreeditState, PieceSource};
 use crate::app::services::settings_store::IndentationStyle;
@@ -64,7 +64,7 @@ pub(super) fn handle_keyboard_events(
             tables,
         },
         |key_event, buffer, cursor, preferred_cursor_x| {
-            cursor::apply_cursor_movement(cursor::CursorMovementRequest {
+            let result = cursor::apply_cursor_movement(cursor::CursorMovementRequest {
                 cursor,
                 key: key_event.key,
                 modifiers: &key_event.modifiers,
@@ -76,6 +76,15 @@ pub(super) fn handle_keyboard_events(
                 slice_chars: request.slice_chars,
                 display_map: request.display_map,
                 preferred_cursor_x,
+            })?;
+            Some(match request.table {
+                Some(_) => hidden_rows::keep_moving(
+                    result,
+                    key_event.key,
+                    request.galley,
+                    request.char_offset_base..request.char_offset_base + request.slice_chars,
+                ),
+                None => result,
             })
         },
     )

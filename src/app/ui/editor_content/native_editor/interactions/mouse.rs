@@ -1,4 +1,4 @@
-use super::super::{CharCursor, CursorRange, word_boundary};
+use super::super::{CharCursor, CursorRange, hidden_rows, word_boundary};
 use super::MouseInteractionRequest;
 use crate::app::domain::{EditorViewState, PartedLayout};
 use crate::app::ui::editor_content::native_editor::layout::{DisplayTextMap, hit_test};
@@ -267,7 +267,7 @@ fn pointer_selection(
         .tables
         .and_then(|tables| hit_test(tables, context.galley, local));
     let cursor_at_pointer = hit.as_ref().map_or_else(
-        || context.galley.cursor_from_pos(local),
+        || hidden_rows::cursor_at(context.galley, local, context.tables.is_some()),
         |hit| egui::text::CCursor::new(hit.index),
     );
     let char_cursor = char_cursor_with_offset(

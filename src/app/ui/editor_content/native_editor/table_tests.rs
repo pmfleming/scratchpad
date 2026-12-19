@@ -16,6 +16,7 @@ mod fallthrough;
 mod fonts;
 mod geometry;
 mod grid_lines;
+mod hidden_caret;
 mod keys;
 mod line_shift;
 mod modified_tab;

@@ -1,5 +1,6 @@
 mod cursor;
 mod editing;
+mod hidden_rows;
 mod highlighting;
 pub(crate) mod history_feedback;
 mod interactions;
@@ -233,6 +234,9 @@ fn layout_slice(
         fences.catch_up(buffer.document_mut());
     }
     let context = build_editor_galley(ui, buffer, view, options, viewport)?;
+    if let Some(parts) = &context.tables {
+        hidden_rows::settle_caret(buffer, view, parts, context.char_offset_base);
+    }
     view.drawn_grids = context
         .tables
         .as_ref()

@@ -4,7 +4,7 @@
 //! wrap, and finishes them on the following frames with no input; keys
 //! pressed meanwhile act on what is drawn.
 use super::super::layout::{COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in_frame};
-use super::support::{Ed, cells, line_start, uncentred_tops};
+use super::support::{Ed, cells, line_start};
 use crate::app::capacity_metrics::capacity_metrics_snapshot;
 use crate::app::capacity_metrics::metrics_test_guard;
 use crate::app::domain::markdown::MAX_TABLE_CELLS;
@@ -57,7 +57,7 @@ struct Step {
     deferred: usize,
     repaint: bool,
     galley: std::sync::Arc<egui::Galley>,
-    /// Where each row is in the grid (see `uncentred_tops`), and its height.
+    /// Each row's top and height.
     rows: Vec<(f32, f32)>,
 }
 
@@ -81,9 +81,11 @@ fn step(ed: &mut Ed, events: Vec<egui::Event>) -> Step {
             .viewport_output
             .get(&egui::ViewportId::ROOT)
             .is_some_and(|viewport| viewport.repaint_delay.is_zero()),
-        rows: uncentred_tops(&frame.galley, drawn.map(AsRef::as_ref))
-            .into_iter()
-            .zip(frame.galley.rows.iter().map(|row| row.rect().height()))
+        rows: frame
+            .galley
+            .rows
+            .iter()
+            .map(|row| (row.min_y(), row.rect().height()))
             .collect(),
         galley: frame.galley,
     }
@@ -192,11 +194,10 @@ fn many_small_tables_over_the_budget_are_spread_over_frames() {
 }
 
 /// A deferred table is drawn as plain source that does not wrap, so its
-/// lines keep one display row each and every row of the slice keeps its
-/// place when the table becomes a grid (only the text of the header and the
-/// first body row moves, to the middle of their cells), also for a table
-/// above the viewport whose rows are wider than the pane (plain text would
-/// wrap them).
+/// lines keep one display row each, the delimiter line's of no height as in
+/// the grid, and every row of the slice keeps its place and height when the
+/// table becomes a grid, also for a table above the viewport whose rows are
+/// wider than the pane (plain text would wrap them).
 #[test]
 fn deferred_tables_keep_every_row_where_their_grids_put_it() {
     let _metrics = metrics_test_guard();
@@ -215,6 +216,19 @@ fn deferred_tables_keep_every_row_where_their_grids_put_it() {
     assert!(settled.grids.contains(&header_line(0, CAP_ROWS)));
     let slice_lines = first.galley.text().split('\n').count();
     assert_eq!(first.galley.rows.len(), slice_lines, "one row per line");
+    for (placed, (_, height)) in first.galley.rows.iter().zip(&first.rows) {
+        let start: String = placed
+            .glyphs
+            .iter()
+            .take(4)
+            .map(|glyph| glyph.chr)
+            .collect();
+        assert_eq!(
+            *height == 0.0,
+            start == "|---",
+            "{start}: no height for a delimiter line"
+        );
+    }
     for step in &steps {
         assert_eq!(step.rows, first.rows, "rows did not move");
     }

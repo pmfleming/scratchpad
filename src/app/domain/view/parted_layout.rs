@@ -53,10 +53,9 @@ pub struct TableGeometry {
     pub(crate) pipe_x: Vec<f32>,
     /// Advance width of a pipe.
     pub(crate) pipe_width: f32,
-    /// The header row and the first body row are moved to the middle of
-    /// their cells (see the table geometry's `row_shift`); false while a
-    /// highlight shows the delimiter row's characters.
-    pub(crate) balanced: bool,
+    /// The colour of a search match in the hidden delimiter row, which the
+    /// rule under the header is drawn in; `None` without one.
+    pub(crate) rule_mark: Option<egui::Color32>,
 }
 
 impl TableGeometry {
@@ -64,6 +63,15 @@ impl TableGeometry {
     #[must_use]
     pub(crate) fn row_count(&self) -> usize {
         self.row_starts.len()
+    }
+
+    /// The slice row of the table's delimiter row, which has no height in
+    /// the galley, if the slice holds it.
+    #[must_use]
+    pub(crate) fn hidden_row(&self) -> Option<usize> {
+        1usize
+            .checked_sub(self.first_row)
+            .filter(|row| *row < self.row_count())
     }
 
     /// Galley char range of cell `column` of slice row `row`.

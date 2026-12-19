@@ -446,7 +446,7 @@ fn cursor_rect_for_galley(
     let rect = if galley.rows.is_empty() {
         egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1.0, row_height))
     } else {
-        galley.pos_from_cursor(cursor.to_egui_ccursor())
+        super::hidden_rows::caret_rect(galley, cursor.to_egui_ccursor())
     };
 
     if !rect.is_finite() || rect.height() >= row_height * 0.5 {

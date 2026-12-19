@@ -3,7 +3,6 @@
 //! `leading_space` gaps have no cursor stops of their own, so a table row is
 //! hit-tested cell first: a point anywhere in a cell (from the middle of its
 //! opening pipe to the middle of its closing pipe) lands inside that cell.
-use super::geometry::band;
 use crate::app::domain::{PartedLayout, TableGeometry};
 use eframe::egui;
 use std::ops::Range;
@@ -32,12 +31,15 @@ pub(in crate::app::ui::editor_content::native_editor) fn hit_test(
 }
 
 fn table_hit(table: &TableGeometry, galley: &egui::Galley, pos: egui::Vec2) -> Option<CellHit> {
-    // By the rows' places in the grid: the text of some is moved.
-    let row = (0..table.row_count()).find(|&row| {
-        band(table, galley, row).is_some_and(|band| band.min <= pos.y && pos.y < band.max)
-    })?;
-    let row = off_delimiter_row(table, galley, row, pos.y);
-    let placed = galley.rows.get(table.galley_row + row)?;
+    // By the rows' own places: the hidden delimiter row, of no height,
+    // holds none.
+    let rows = galley
+        .rows
+        .get(table.galley_row..table.galley_row + table.row_count())?;
+    let row = rows
+        .iter()
+        .position(|placed| placed.min_y() <= pos.y && pos.y < placed.max_y())?;
+    let placed = &rows[row];
     let x = pos.x - placed.pos.x;
     let column = (0..table.columns)
         .find(|column| {
@@ -58,25 +60,4 @@ fn table_hit(table: &TableGeometry, galley: &egui::Galley, pos: egui::Vec2) -> O
         })
         .unwrap_or(cell.end);
     Some(CellHit { index, cell })
-}
-
-/// The caret never rests in the hidden delimiter row: a point in its upper
-/// half goes to the header row, in its lower half to the first body row
-/// (whichever of them the slice holds).
-fn off_delimiter_row(table: &TableGeometry, galley: &egui::Galley, row: usize, y: f32) -> usize {
-    if table.first_row + row != 1 {
-        return row;
-    }
-    let upper = galley
-        .rows
-        .get(table.galley_row + row)
-        .is_some_and(|placed| y < f32::midpoint(placed.min_y(), placed.max_y()));
-    let above = row.checked_sub(1);
-    let below = (row + 1 < table.row_count()).then_some(row + 1);
-    let (first, second) = if upper {
-        (above, below)
-    } else {
-        (below, above)
-    };
-    first.or(second).unwrap_or(row)
 }

@@ -32,6 +32,9 @@ pub(crate) struct DisplaySnapshot {
     row_logical_lines: Vec<Option<u32>>,
     /// Source char range in the underlying text for each display row.
     row_char_ranges: Vec<Range<u32>>,
+    /// Snapshot rows of no height (a grid's hidden delimiter line), in
+    /// order; empty, and never allocated, without grids.
+    hidden_rows: Vec<u32>,
 }
 
 impl DisplaySnapshot {
@@ -49,9 +52,13 @@ impl DisplaySnapshot {
         let mut row_char_ranges = Vec::with_capacity(galley.rows.len());
         let mut current_logical = saturating_u32(logical_line_base);
         let mut current_char = saturating_u32(char_offset_base);
+        let mut hidden_rows = Vec::new();
         let y_base = logical_line_base as f32 * row_height;
 
-        for row in &galley.rows {
+        for (index, row) in galley.rows.iter().enumerate() {
+            if row.rect().height() <= 0.0 {
+                hidden_rows.push(saturating_u32(index));
+            }
             row_tops.push(y_base + row.pos.y);
             row_logical_lines.push(Some(current_logical));
             let row_start = current_char;
@@ -73,6 +80,7 @@ impl DisplaySnapshot {
             row_tops,
             row_logical_lines,
             row_char_ranges,
+            hidden_rows,
         }
     }
 
@@ -102,6 +110,13 @@ impl DisplaySnapshot {
     #[must_use]
     pub(crate) fn row_top(&self, row: DisplayRow) -> Option<f32> {
         self.row_tops.get(row.0 as usize).copied()
+    }
+
+    /// Whether display row `row` has height: the hidden delimiter row of a
+    /// grid table has none.
+    #[must_use]
+    pub(crate) fn row_has_height(&self, row: DisplayRow) -> bool {
+        self.hidden_rows.binary_search(&row.0).is_err()
     }
 
     #[must_use]

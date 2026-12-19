@@ -155,6 +155,10 @@ fn snapshot_gutter_rows(snapshot: &DisplaySnapshot) -> impl Iterator<Item = (f32
     let mut prev_logical: Option<u32> = None;
     (0..row_count).filter_map(move |i| {
         let row = DisplayRow(i);
+        if !snapshot.row_has_height(row) {
+            // A grid's hidden delimiter line: no number.
+            return None;
+        }
         let row_top = snapshot.row_top(row)?;
         let logical = snapshot.logical_line_for(row)?;
         let is_leading = prev_logical != Some(logical);
@@ -250,6 +254,41 @@ mod tests {
                     viewport,
                     snapshot,
                     style(&font, egui::Color32::WHITE),
+                );
+            }
+        })
+        .drop_without_applying_deltas();
+    }
+
+    /// A grid's hidden delimiter line, a row of no height, has no number;
+    /// every other line keeps its own, one row apart, at the end of the text
+    /// too.
+    #[test]
+    fn a_row_of_no_height_has_no_number() {
+        let ctx = egui::Context::default();
+        let font = egui::FontId::monospace(14.0);
+        let lines = [
+            "prose\n", "| a |\n", "| - |\n", "| b |\n", "\n", "| c |\n", "| - |",
+        ];
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut job = egui::text::LayoutJob::default();
+            for text in lines {
+                let mut format = egui::TextFormat::simple(font.clone(), egui::Color32::WHITE);
+                if text.contains('-') {
+                    format.line_height = Some(0.0);
+                }
+                job.append(text, 0.0, format);
+            }
+            let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+            let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
+            let snapshot = DisplaySnapshot::from_galley(&galley, row_height, 0, 4);
+            let (tops, numbers): (Vec<f32>, Vec<usize>) = snapshot_gutter_rows(&snapshot).unzip();
+            assert_eq!(numbers, [5, 6, 8, 9, 10]);
+            for pair in tops.windows(2) {
+                assert_eq!(
+                    pair[1] - pair[0],
+                    galley.rows[0].rect().height(),
+                    "{tops:?}"
                 );
             }
         })

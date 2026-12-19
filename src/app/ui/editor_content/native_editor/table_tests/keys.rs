@@ -3,13 +3,16 @@
 //! caret normalisation; and the keys that stay plain. Movement between
 //! cells is the same in either reading order.
 use super::support::{
-    Ed, cells, char_index, glyph_left, grid, grid_in, key_event, line_start, metrics_guard,
+    Ed, cells, char_index, grid, grid_in, key_event, line_of, line_start, metrics_guard,
 };
 use Key::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, End, Enter, Home};
-use eframe::egui::{self, Key, Modifiers};
+use eframe::egui::{Key, Modifiers};
 use std::ops::Range;
 
 const TEXT: &str = "Intro\n\n| Name | Qty |\n|---|---|\n| apple pie | 3 |\n|  | 10 |\n\nAfter";
+/// A header-only table, with a line under it and at the end of the file.
+const HEADER_ONLY: &str = "| Name | Qty |\n|---|---|\n\nnext";
+const AT_END: &str = "Intro\n\n| Name | Qty |\n|---|---|";
 
 /// A settled grid of [`TEXT`], the cells of its header, first and last body
 /// rows, and the starts of the lines above and below the table.
@@ -221,31 +224,14 @@ fn a_caret_outside_the_cells_moves_into_the_nearest_cell_first() {
     );
 }
 
-#[test]
-fn a_click_in_the_delimiter_row_goes_to_a_neighbouring_row() {
-    let _metrics = metrics_guard();
-    let (mut ed, [header, body, _], _) = table(false);
-    let frame = ed.settle();
-    let rule = line_start(TEXT, 3) + 2;
-    let (row, x, middle) = glyph_left(&frame.galley, rule);
-    let placed = &frame.galley.rows[row];
-    let upper = frame.origin + egui::vec2(x, f32::midpoint(placed.min_y(), middle));
-    let lower = frame.origin + egui::vec2(x, f32::midpoint(middle, placed.max_y()));
-    ed.click(upper);
-    assert!(header[0].contains(&ed.cursor()) || ed.cursor() == header[0].end);
-    ed.click(lower);
-    assert!(body[0].contains(&ed.cursor()) || ed.cursor() == body[0].end);
-}
-
-/// Keys that are not table rules do what they do with Markdown off.
+/// Keys that are not table rules and stay off the hidden delimiter row do
+/// what they do with Markdown off.
 #[test]
 fn shift_movement_and_page_keys_stay_plain() {
     let _metrics = metrics_guard();
     let header = cells(TEXT, 2);
     for (from, key, modifiers) in [
-        (header[0].end, ArrowRight, Modifiers::SHIFT),
         (header[1].start, ArrowLeft, Modifiers::SHIFT),
-        (header[0].start + 2, ArrowDown, Modifiers::SHIFT),
         (header[0].start + 2, End, Modifiers::SHIFT),
         (header[0].start + 2, Key::PageDown, Modifiers::NONE),
         (header[0].start + 2, Key::PageUp, Modifiers::NONE),
@@ -260,4 +246,93 @@ fn shift_movement_and_page_keys_stay_plain() {
         }
         assert_eq!(results[0], results[1], "{key:?} {modifiers:?}");
     }
+}
+
+/// Plain movement that would rest on the hidden delimiter row (it has no
+/// height) continues in the same direction to the next row that has
+/// height, keeping the column going up or down; at the end of the file it
+/// stays on the last row that has height. A selection takes the hidden
+/// row whole.
+#[test]
+fn plain_movement_never_rests_on_the_hidden_row() {
+    let _metrics = metrics_guard();
+    let header = cells(TEXT, 2);
+    let body = cells(TEXT, 4);
+    let shift = Modifiers::SHIFT;
+    // Text, label, caret before, key, modifiers, and the caret after.
+    let cases: [(&str, &str, usize, Key, Modifiers, usize); 6] = [
+        (
+            TEXT,
+            "Shift+Down",
+            header[0].start + 2,
+            ArrowDown,
+            shift,
+            body[0].start + 2,
+        ),
+        (
+            TEXT,
+            "Shift+Up",
+            body[0].start + 2,
+            ArrowUp,
+            shift,
+            header[0].start + 2,
+        ),
+        (
+            TEXT,
+            "Shift+Right",
+            line_start(TEXT, 3) - 1,
+            ArrowRight,
+            shift,
+            line_start(TEXT, 4),
+        ),
+        (
+            TEXT,
+            "Shift+Left",
+            line_start(TEXT, 4),
+            ArrowLeft,
+            shift,
+            line_start(TEXT, 3) - 1,
+        ),
+        (
+            HEADER_ONLY,
+            "Up from under",
+            line_start(HEADER_ONLY, 2),
+            ArrowUp,
+            Modifiers::NONE,
+            0,
+        ),
+        (
+            AT_END,
+            "Ctrl+End",
+            0,
+            End,
+            Modifiers::COMMAND,
+            line_start(AT_END, 3) - 1,
+        ),
+    ];
+    for (text, label, from, key, modifiers, to) in cases {
+        let mut ed = grid(text);
+        ed.caret_at(from);
+        ed.press_with(key, modifiers);
+        let cursor = ed.view.cursor_range.unwrap();
+        assert_eq!(cursor.primary.index, to, "{label} from {from}");
+        let secondary = if modifiers.shift { from } else { to };
+        assert_eq!(cursor.secondary.index, secondary, "{label}: the selection");
+    }
+}
+
+/// Page Down with a page of one row passes over the hidden row as Down
+/// does.
+#[test]
+fn page_keys_pass_over_the_hidden_row() {
+    let _metrics = metrics_guard();
+    let header = cells(TEXT, 2);
+    let mut ed = grid(TEXT);
+    let row_height = ed.settle().galley.rows[0].rect().height();
+    ed.viewport.y = row_height * 1.2;
+    ed.caret_at(header[0].start + 2);
+    ed.press_with(Key::PageDown, Modifiers::NONE);
+    assert_eq!(line_of(TEXT, ed.cursor()), 4, "Page Down");
+    ed.press_with(Key::PageUp, Modifiers::NONE);
+    assert_eq!(line_of(TEXT, ed.cursor()), 2, "Page Up");
 }

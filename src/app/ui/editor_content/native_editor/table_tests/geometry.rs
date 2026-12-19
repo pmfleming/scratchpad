@@ -1,8 +1,8 @@
-//! Plan check 4 for grid tables: one display row per table line, row tops,
+//! Plan check 4 for grid s: one display row per  line, row tops,
 //! the gutter's logical lines, document-offset lookup and the end of the
 //! file, at four scales, after resize, zoom and toggling Markdown, and the
 //! cache-hit frame.
-use super::support::{Ed, Frame, SCALES, line_of, metrics_guard, row_starts, uncentred_tops};
+use super::support::{Ed, Frame, SCALES, line_of, metrics_guard, row_starts};
 use crate::app::capacity_metrics::capacity_metrics_snapshot;
 use crate::app::ui::scrolling::DisplayRow;
 use eframe::egui;
@@ -85,12 +85,6 @@ pub(super) fn assert_check_4(name: &str, text: &str, ed: &Ed, frame: &Frame) {
     shadow.viewport = ed.viewport;
     shadow.font = ed.font.clone();
     let shadow = shadow.settle();
-    // Every row is where the shadow's is, but the header and first body
-    // row of each grid, whose text is moved to the middle of its cell.
-    assert!(
-        parts.tables.iter().all(|table| table.balanced),
-        "{name}: centred"
-    );
     let breaks = |galley: &egui::Galley| -> Vec<bool> {
         galley
             .rows
@@ -99,13 +93,46 @@ pub(super) fn assert_check_4(name: &str, text: &str, ed: &Ed, frame: &Frame) {
             .collect()
     };
     assert_eq!(breaks(galley), breaks(&shadow.galley), "{name}: row breaks");
-    let shadow_tops = uncentred_tops(&shadow.galley, None);
-    assert_eq!(
-        uncentred_tops(galley, Some(&parts)),
-        shadow_tops,
-        "{name}: row tops"
+    // Each grid's delimiter row has no height; every other row has the
+    // shadow's height and sits where the shadow's does, a grid's body rows
+    // less the height of its delimiter row (left blank under the grid).
+    let hidden: Vec<usize> = parts
+        .tables
+        .iter()
+        .filter_map(|table| table.hidden_row().map(|row| table.galley_row + row))
+        .collect();
+    let grids: Vec<std::ops::Range<usize>> = parts
+        .tables
+        .iter()
+        .map(|table| table.galley_row..table.galley_row + table.row_count())
+        .collect();
+    let mut lifted = 0.0;
+    for (row, (placed, plain)) in galley.rows.iter().zip(&shadow.galley.rows).enumerate() {
+        if !grids.iter().any(|grid| grid.contains(&row)) {
+            lifted = 0.0;
+        }
+        let height = if hidden.contains(&row) {
+            0.0
+        } else {
+            plain.rect().height()
+        };
+        // Within the rounding of a row's top to a physical pixel.
+        let close = |a: f32, b: f32| (a - b).abs() <= 0.5 / ed.ctx.pixels_per_point();
+        assert!(
+            close(placed.rect().height(), height),
+            "{name}: row {row}'s height"
+        );
+        assert!(
+            close(placed.min_y(), plain.min_y() - lifted),
+            "{name}: row {row}'s top"
+        );
+        lifted += plain.rect().height() - height;
+    }
+    let height = galley.rect.height() - shadow.galley.rect.height();
+    assert!(
+        height.abs() <= 0.5 / ed.ctx.pixels_per_point(),
+        "{name}: height"
     );
-    assert_eq!(galley.rect.height(), shadow.galley.rect.height(), "{name}");
     assert_snapshot(name, text, ed, frame, &starts);
 }
 

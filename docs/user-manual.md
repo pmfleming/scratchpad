@@ -266,13 +266,20 @@ of the file plain.
 ### Tables
 
 With Markdown on, a pipe table is drawn as a grid: its columns line up, the
-pipes and the delimiter row are replaced by grid lines, and the header row takes
-the Headings colour. The hidden delimiter row keeps its line, so the header cell
-and the first body cell are each a line and a half tall (a header with no body
-rows takes both lines), their text in the middle; while a selection or search
-match shows the delimiter row, the two rows stay on their own lines. The file is
-not changed; the text is shown as written, including any padding spaces. A
-selection or search match over a hidden pipe shows the pipe.
+pipes are replaced by grid lines, the delimiter row is hidden, and the header
+row takes the Headings colour. Every row of a grid is one line of text high: the
+hidden delimiter row takes no room, and its line number is not shown (the other
+lines keep their own numbers, so the last one is still the line count). The
+line it took is left blank under the grid, so no text outside the table moves.
+The file is not changed; the text is shown as written, including any padding
+spaces. A selection or search match over a hidden pipe shows the pipe.
+
+The delimiter row stays hidden while the table is a grid; to see or edit it,
+turn Markdown view off. A selection across it selects, copies and deletes its
+characters without showing them, and a search match in it is shown by the rule
+under the header, drawn in the match's colour. The caret never rests in it: the
+arrow and page keys pass over it, and a caret put there another way (Go to line,
+undo, find) goes to the same place in the header row.
 
 Only a strict table becomes a grid:
 
@@ -292,8 +299,8 @@ When several tables come into view at once (a jump into a part of the file with
 many tables, or a change of display scale), each frame draws only as many new
 grids as fit in it, the table nearest the caret, or the middle of the view,
 first. The others are shown as their text for a frame or two, one line per row
-(not wrapped, so no line moves when they turn into grids), and become grids on
-their own. A key pressed in a table while it is shown as text edits the text, as
+and the delimiter row already hidden (not wrapped, so no line moves when they
+turn into grids), and become grids on their own. A key pressed in a table while it is shown as text edits the text, as
 in any table shown as text.
 
 A grid keeps its natural width. With word wrap on, a grid wider than the pane
@@ -318,8 +325,9 @@ so the columns cannot be lined up.
 
 A click anywhere in a cell, including the empty space after its text, puts the
 caret in that cell; right-click and middle-click do the same before the menu or
-paste acts. A click on the hidden delimiter row goes to the row above or below
-it. A double click selects a word without crossing a pipe.
+paste acts. A click just above the rule under the header goes to the header
+row, one on or below it to the first body row. A double click selects a word
+without crossing a pipe.
 
 Inside a grid, the keyboard works cell by cell:
 

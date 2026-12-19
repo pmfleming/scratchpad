@@ -170,12 +170,16 @@ fn a_double_click_selects_a_word_without_crossing_a_pipe() {
         let alpha = grid.index("alpha");
         let x = grid.left(alpha + 2);
         assert_eq!(double(&mut grid, alpha, x), alpha..alpha + 5, "a word");
-        // The delimiter row is hidden: a double click there selects in the
-        // row below (the point is in its lower half), never in the rule.
+        // The delimiter row is hidden and has no height: a double click at
+        // its place (the rule under the header) selects in the row below.
         let rule_line = grid.index("|---|---|---|");
         let rule = rule_line + 2;
-        let x = grid.left(rule);
-        let selected = double(&mut grid, rule, x);
+        let (row, x, _) = glyph_left(&grid.frame.galley, rule);
+        let pos =
+            grid.frame.origin + egui::vec2(x, grid.frame.galley.rows[row].min_y() + 0.5 / scale);
+        grid.ed.click(pos);
+        grid.ed.click(pos);
+        let selected = grid.ed.selection();
         let cell = alpha - 1..alpha + 6; // " alpha "
         assert!(
             cell.start <= selected.start && selected.end <= cell.end && selected.start > rule_line,

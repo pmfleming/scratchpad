@@ -6,7 +6,8 @@
 //! with no wrapping, so each table line is one display row by construction.
 //! The parts are joined with `Galley::concat` into the editor's one galley.
 //! The table's text stays as written and unprojected; only its colours and
-//! the gaps before its pipes differ from plain text.
+//! the gaps before its pipes differ from plain text, and its delimiter row
+//! has no height (see `rows`): each other table line is one row of text.
 //!
 //! A table keeps its natural width: with word wrap on, one wider than the
 //! pane widens the editor's canvas (see `PartedLayout::table_width`) while
@@ -23,8 +24,9 @@
 //! (see `pushes_text_off`).
 //!
 //! A table whose first layout does not fit the frame's budget (see
-//! `budget`) is drawn as plain source, unwrapped, for that frame; the
-//! layout is then provisional (`PartedLayout::deferred`), is not cached, and
+//! `budget`) is drawn as plain source, unwrapped and with its delimiter row
+//! hidden as the grid hides it, for that frame; the layout is then
+//! provisional (`PartedLayout::deferred`), is not cached, and
 //! asks for another frame, which lays it out again.
 mod budget;
 mod geometry;
@@ -53,7 +55,7 @@ use crate::app::domain::markdown::{GridTable, SliceLines};
 use crate::app::domain::{ParagraphGalleys, PartedLayout};
 use eframe::egui;
 use measure::ColumnLayout;
-use rows::{PartContext, TablePart, table_job};
+use rows::{PartContext, TablePart, hidden_format, hide_line, table_job};
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::Instant;
@@ -184,6 +186,7 @@ fn build_once(
         ui,
         text: request.text,
         segments: &segments,
+        search: request.highlights.search,
         style: &style,
         pixels_per_point,
     };
@@ -218,17 +221,35 @@ fn build_once(
     }
 }
 
-/// The galleys of the parts joined into the slice's galley, each table's
-/// header and first body row centred in their cells. The rows are the
-/// joined galley's own: the parts' galleys (which may be shared and kept)
-/// are not changed.
+/// The galleys of the parts joined into the slice's galley, the height of
+/// each table's hidden delimiter row left as blank space under the table:
+/// every row after it is where plain text puts it. The rows are the joined
+/// galley's own: the parts' galleys (which may be shared and kept) are not
+/// changed.
 pub(in crate::app::ui::editor_content::native_editor) fn join_parts(
     parts: &PartedLayout,
     galleys: &[Arc<egui::Galley>],
     pixels_per_point: f32,
 ) -> egui::Galley {
     let mut galley = egui::Galley::concat(Arc::clone(&parts.joined_job), galleys, pixels_per_point);
-    geometry::balance(parts, &mut galley);
+    let mut first = 0;
+    let mut blank = 0.0;
+    for part in galleys {
+        let rows = first..first + part.rows.len();
+        for row in &mut galley.rows[rows.clone()] {
+            row.pos.y += blank;
+        }
+        if part.rows.iter().any(|row| row.rect().height() <= 0.0) {
+            blank += part
+                .rows
+                .iter()
+                .map(|row| row.rect().height())
+                .fold(0.0, f32::max);
+        }
+        first = rows.end;
+    }
+    galley.rect.max.y += blank;
+    galley.mesh_bounds.max.y += blank;
     galley
 }
 
@@ -246,7 +267,8 @@ fn pushes_text_off(neighbours: &egui::text::LayoutJob, columns: Option<&ColumnLa
 type PartTable = (usize, crate::app::domain::TableGeometry);
 
 /// The jobs of the parts, in order, and each grid's geometry. A table with
-/// no column layout (deferred) is a part of plain source that never wraps.
+/// no column layout (deferred) is a part of plain source that never wraps,
+/// its delimiter row hidden.
 /// The line break between two parts belongs to neither.
 fn part_jobs(
     context: &PartContext<'_>,
@@ -267,8 +289,12 @@ fn part_jobs(
         }
         next_line = rows.end;
         let Some(columns) = columns else {
-            let mut job = text_job(context, lines, rows);
+            let mut job = text_job(context, lines, rows.clone());
             job.wrap.max_width = f32::INFINITY;
+            let delimiter = (table.first_line() + 1).checked_sub(first_line);
+            if let Some(line) = delimiter.filter(|line| rows.contains(line)) {
+                hide_line(&mut job, line - rows.start, &hidden_format(context.style));
+            }
             jobs.push(Arc::new(job));
             continue;
         };
