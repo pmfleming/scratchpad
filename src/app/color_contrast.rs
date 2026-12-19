@@ -119,6 +119,12 @@ fn best_grayscale_text_color(background: Color32) -> Color32 {
     }
 }
 
+/// `color` with its hue turned by `turn` (a whole turn is 1).
+#[must_use]
+pub(crate) fn hue_turned(color: Color32, turn: f32) -> Color32 {
+    Hsl::from_color32(color).with_hue_offset(turn).to_color32()
+}
+
 /// `foreground` moved toward `toward` in twentieths until it has `min` contrast
 /// on every one of `backgrounds`; the step that came closest when none does.
 #[must_use]

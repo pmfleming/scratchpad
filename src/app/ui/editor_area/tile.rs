@@ -202,9 +202,11 @@ fn render_tile_body_contents(
     let lent = markdown_buffer.and_then(|buffer_id| lend_markdown_fences(app, buffer_id));
     if let Some((_, fences)) = &lent {
         content_style.text_edit.markdown = Some(MarkdownLayout {
-            style: MarkdownStyle {
-                heading_color: app.state.app_settings.editor_heading_color(),
-            },
+            style: MarkdownStyle::cached(
+                content_style.text_edit.text_color,
+                app.state.app_settings.editor_background_color(),
+                app.state.app_settings.editor_heading_color(),
+            ),
             fences,
         });
     }

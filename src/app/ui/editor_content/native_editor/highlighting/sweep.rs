@@ -9,29 +9,52 @@ use super::GalleyHighlights;
 use crate::app::domain::SearchHighlightState;
 use std::ops::Range;
 
+/// What colours a segment. The Markdown kinds are text colours only (a
+/// code span's chip is an attribute), below every search and selection
+/// highlight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::app::ui::editor_content::native_editor) enum HighlightKind {
     Selection,
     SearchActive,
     SearchPassive,
-    /// A Markdown heading: text colour only, below every other highlight.
+    /// Delimiters of emphasis and code spans: dimmed.
+    Marker,
     Heading,
+    InlineCode,
+    Strong,
 }
 
 /// Indexed by `HighlightKind as usize`.
-const HIGHLIGHT_PRIORITY: [HighlightKind; 4] = [
+const HIGHLIGHT_PRIORITY: [HighlightKind; 7] = [
     HighlightKind::Selection,
     HighlightKind::SearchActive,
     HighlightKind::SearchPassive,
+    HighlightKind::Marker,
     HighlightKind::Heading,
+    HighlightKind::InlineCode,
+    HighlightKind::Strong,
 ];
 
 /// Attributes a segment keeps whatever colours it: bit flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in crate::app::ui::editor_content::native_editor) struct Attrs(u8);
 
+const ITALIC: usize = 0;
+const CHIP: usize = 1;
 /// How many attributes there are (bits of [`Attrs`]).
-const ATTRIBUTES: usize = 0;
+const ATTRIBUTES: usize = 2;
+
+impl Attrs {
+    /// Emphasis: drawn slanted.
+    pub(in crate::app::ui::editor_content::native_editor) fn italic(self) -> bool {
+        self.0 & 1 << ITALIC != 0
+    }
+
+    /// A code span: drawn on a chip.
+    pub(in crate::app::ui::editor_content::native_editor) fn chip(self) -> bool {
+        self.0 & 1 << CHIP != 0
+    }
+}
 
 /// The style of one segment.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,16 +88,16 @@ pub(in crate::app::ui::editor_content::native_editor) struct MarkdownSpan {
 }
 
 impl MarkdownKind {
-    /// The sweep slot this kind of span sets, if it is styled.
-    fn slot(self) -> Option<usize> {
+    /// The sweep slots this kind of span sets.
+    fn slots(self) -> &'static [usize] {
+        const KINDS: usize = HIGHLIGHT_PRIORITY.len();
         match self {
-            Self::Heading => Some(HighlightKind::Heading as usize),
-            Self::Code
-            | Self::Fence
-            | Self::Marker
-            | Self::Strong
-            | Self::Italic
-            | Self::InlineCode => None,
+            Self::Heading => &[HighlightKind::Heading as usize],
+            Self::Marker => &[HighlightKind::Marker as usize],
+            Self::Strong => &[HighlightKind::Strong as usize],
+            Self::Italic => &[KINDS + ITALIC],
+            Self::InlineCode => &[HighlightKind::InlineCode as usize, KINDS + CHIP],
+            Self::Code | Self::Fence => &[],
         }
     }
 }
@@ -148,10 +171,10 @@ pub(super) fn merged_highlight_ranges(
             .markdown
             .iter()
             .filter(|span| valid_highlight_range(&span.chars, text_char_len))
-            .filter_map(|span| {
-                Some(TextHighlightRange {
+            .flat_map(|span| {
+                span.kind.slots().iter().map(|&slot| TextHighlightRange {
                     range: span.chars.clone(),
-                    slot: span.kind.slot()?,
+                    slot,
                 })
             }),
     );

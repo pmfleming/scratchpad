@@ -14,6 +14,7 @@ use std::fmt::Write as _;
 
 const HEADING: egui::Color32 = egui::Color32::from_rgb(0x68, 0x9a, 0xe8);
 const TEXT: egui::Color32 = egui::Color32::WHITE;
+const BACKGROUND: egui::Color32 = egui::Color32::from_rgb(0x15, 0x18, 0x1d);
 const SAMPLE: &str = "# Title\nprose under it\n## Sub\n```\n# not a heading\n```\n   ### three spaces\n    #### indented code\n#nospace\n~~~\n## fenced\n~~~\n###### six\n";
 
 fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
@@ -71,9 +72,7 @@ fn options<'a>(
         EditorHighlightStyle::new(egui::Color32::YELLOW, egui::Color32::BLACK),
     );
     options.markdown = fences.map(|fences| MarkdownLayout {
-        style: MarkdownStyle {
-            heading_color: HEADING,
-        },
+        style: MarkdownStyle::from_palette(TEXT, BACKGROUND, HEADING),
         fences,
     });
     options

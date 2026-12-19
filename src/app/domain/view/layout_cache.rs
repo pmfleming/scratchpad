@@ -1,5 +1,6 @@
 use super::SearchHighlightState;
 use super::fonts_epoch::FontsEpoch;
+use super::markdown_style::MarkdownStyle;
 use super::paragraph_galleys::ParagraphGalleys;
 use super::parted_layout::PartedLayout;
 use crate::app::domain::markdown::FenceLayoutKey;
@@ -42,12 +43,6 @@ pub struct MarkdownLayoutKey {
     /// budget left no room for its grid tables shows them as plain source;
     /// it is laid out again once memory is freed, and not before.
     pub(crate) table_relief: u64,
-}
-
-/// How Markdown is drawn in a view.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct MarkdownStyle {
-    pub(crate) heading_color: egui::Color32,
 }
 
 #[derive(Clone)]

@@ -1,4 +1,5 @@
-//! Grid tables through the editor widget (Markdown on): check 4 geometry,
+//! Grid tables, and the inline styles beside them, through the editor
+//! widget (Markdown on): check 4 geometry,
 //! column alignment, the caret, selection and IME against cell geometry,
 //! what stays plain source, the shared locator, and the keyboard and
 //! editing rules inside a grid (plan check 5).
@@ -9,6 +10,7 @@ mod command_random;
 mod commands;
 mod containers;
 mod edits;
+mod emphasis;
 mod entry;
 mod eviction;
 mod exits;

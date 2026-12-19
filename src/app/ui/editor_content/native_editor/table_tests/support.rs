@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 pub(super) const SCALES: [f32; 4] = [1.0, 1.25, 1.5, 2.0];
 pub(super) const HEADING: egui::Color32 = egui::Color32::from_rgb(0x68, 0x9a, 0xe8);
+pub(super) const BACKGROUND: egui::Color32 = egui::Color32::from_rgb(0x15, 0x18, 0x1d);
 pub(super) fn selection_style() -> EditorHighlightStyle {
     EditorHighlightStyle::new(egui::Color32::YELLOW, egui::Color32::BLACK)
 }
@@ -350,9 +351,7 @@ fn editor_options<'a>(
     );
     options.right_to_left_reading_order = right_to_left;
     options.markdown = fences.map(|fences| MarkdownLayout {
-        style: MarkdownStyle {
-            heading_color: HEADING,
-        },
+        style: MarkdownStyle::from_palette(egui::Color32::WHITE, BACKGROUND, HEADING),
         fences,
     });
     options
