@@ -651,7 +651,9 @@ Close Settings with:
 - `Ctrl + W`
 - the Settings tab close button
 
-Settings are grouped into expandable cards:
+The search field at the top, marked by a magnifying glass, highlights the
+settings whose names match what you type. Settings are grouped into expandable
+cards:
 
 - Editor Appearance: app or system appearance, font, size, theme, colors,
   gutter, preview, and word wrap. Every row shows the value in use. Changing

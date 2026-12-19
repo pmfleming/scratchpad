@@ -195,3 +195,85 @@ fn matching_rows_are_highlighted_as_wide_as_the_search_field_without_changing_se
         );
     }
 }
+
+/// Every text shape of the last frame: its text, screen rect and the
+/// colour its first section is painted in.
+fn painted_texts(harness: &Harness<'_, ScratchpadApp>) -> Vec<(String, egui::Rect, egui::Color32)> {
+    let shapes = harness.output().shapes.iter();
+    let texts = shapes.filter_map(|clipped| match &clipped.shape {
+        egui::Shape::Text(text) => Some(text),
+        _ => None,
+    });
+    texts
+        .map(|text| {
+            let color = text
+                .galley
+                .job
+                .sections
+                .first()
+                .map(|section| section.format.color);
+            let color = color
+                .filter(|color| *color != egui::Color32::PLACEHOLDER)
+                .unwrap_or(text.fallback_color);
+            (
+                text.galley.text().to_owned(),
+                text.visual_bounding_rect(),
+                color,
+            )
+        })
+        .collect()
+}
+
+/// A magnifying glass sits inside the search field at its start, in the
+/// muted text colour (a category's subtitle's), on the text's line; the
+/// hint and the typed text start after it, and the field keeps its place,
+/// size and name, with nothing new to assistive technology.
+#[test]
+fn the_search_field_shows_a_magnifying_glass_before_its_text() {
+    for (scale, dark) in [(1.0, true), (1.0, false), (1.5, true), (1.5, false)] {
+        let (_root, mut harness, _) = page_harness(880.0, scale, dark);
+        let field = recorded("search_field");
+        for (query, shown) in [("", "Find a setting…"), ("tab", "tab")] {
+            let context = format!("{query:?} at x{scale}, dark {dark}");
+            search_for(&mut harness, query);
+            assert_eq!(
+                recorded("search_field"),
+                field,
+                "{context}: the field moved"
+            );
+            let texts = painted_texts(&harness);
+            let find = |wanted: &str| {
+                texts
+                    .iter()
+                    .find(|(text, ..)| text == wanted)
+                    .unwrap_or_else(|| panic!("{context}: no {wanted:?}"))
+            };
+            let (_, icon, color) = find(egui_phosphor::MAGNIFYING_GLASS);
+            let (_, text, _) = find(shown);
+            let (_, _, muted) = find("Writing and indentation");
+            assert_eq!(color, muted, "{context}: the muted colour");
+            assert!(
+                field.contains_rect(*icon),
+                "{context}: {icon:?} in {field:?}"
+            );
+            assert!(
+                icon.right() < text.left(),
+                "{context}: {icon:?} before {text:?}"
+            );
+            assert!(icon.left() - field.left() < 16.0, "{context}: at the start");
+            // On the text's line: from the top of its capitals to its baseline
+            // (the ink of the text goes on below, to its descenders).
+            assert!(
+                (icon.top() - text.top()).abs() <= 1.0 && icon.bottom() <= text.bottom() + 1.0,
+                "{context}: {icon:?} beside {text:?}"
+            );
+        }
+        harness.get_by_label("Search settings");
+        assert!(
+            harness
+                .query_by_label_contains(egui_phosphor::MAGNIFYING_GLASS)
+                .is_none(),
+            "x{scale}: the icon has no name"
+        );
+    }
+}

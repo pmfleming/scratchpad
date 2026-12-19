@@ -21,10 +21,19 @@ use layout_state::{active_settings_control_lane, with_settings_control_lane};
 pub(super) use segmented::segmented_row;
 
 /// Text selection keeps its own foreground; the focus frame uses the accent.
+/// The search field, a magnifying glass at its start (drawn, not named:
+/// the field is "Search settings").
 pub(super) fn search_field(ui: &mut egui::Ui, query: &mut String) -> egui::Response {
+    let size = egui::TextStyle::Body.resolve(ui.style()).size;
+    let icon = egui::RichText::new(egui_phosphor::MAGNIFYING_GLASS)
+        .font(egui_phosphor::font_id(size))
+        .color(text_muted(ui));
     let response = ui.add_sized(
         egui::vec2(ui.available_width(), SettingsUi::control_height(ui)),
-        egui::TextEdit::singleline(query).hint_text("Find a setting…"),
+        egui::TextEdit::singleline(query)
+            .prefix(" ")
+            .prefix(icon)
+            .hint_text("Find a setting…"),
     );
     if response.has_focus() && ui.is_enabled() {
         ui.painter().rect_stroke(
