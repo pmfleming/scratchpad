@@ -9,24 +9,37 @@ fn editor_font() -> FontId {
     FontId::new(16.0, egui::FontFamily::Name(EDITOR_FONT_FAMILY.into()))
 }
 
-#[test]
-fn bundled_text_and_icons_render_without_system_fonts_on_the_first_pass() {
+/// A context with only the configured fonts, which panics on a missing glyph.
+fn bundled_only() -> egui::Context {
     let ctx = egui::Context::default();
     ctx.set_font_providers(Vec::new());
     ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Panic);
-    for preset in EditorFontPreset::ALL {
-        apply_editor_fonts(&ctx, &EditorFontSelection::scratchpad(preset), 4.0).unwrap();
-        ctx.run_ui(egui::RawInput::default(), |ui| {
-            ui.fonts_mut(|fonts| {
-                let text = "Latin Ελληνικά Кириллица 日本語 한국어 简体中文 繁體中文 e\u{301}";
-                assert!(fonts.has_glyphs(&editor_font(), text));
-                let galley =
-                    fonts.layout_no_wrap(text.to_owned(), editor_font(), egui::Color32::WHITE);
-                assert!(galley.size().x > 0.0 && galley.size().y > 0.0);
-                assert!(fonts.has_glyphs(&egui_phosphor::font_id(16.0), egui_phosphor::GEAR));
-            });
-        })
+    ctx
+}
+
+/// Sets the editor fonts of `preset` on `ctx` and runs `check` in a frame.
+fn with_fonts(
+    ctx: &egui::Context,
+    preset: EditorFontPreset,
+    tab_width: f32,
+    mut check: impl FnMut(&mut egui::epaint::FontsView<'_>),
+) {
+    apply_editor_fonts(ctx, &EditorFontSelection::scratchpad(preset), tab_width).unwrap();
+    ctx.run_ui(egui::RawInput::default(), |ui| ui.fonts_mut(&mut check))
         .drop_without_applying_deltas();
+}
+
+#[test]
+fn bundled_text_and_icons_render_without_system_fonts_on_the_first_pass() {
+    let ctx = bundled_only();
+    for preset in EditorFontPreset::ALL {
+        with_fonts(&ctx, preset, 4.0, |fonts| {
+            let text = "Latin Ελληνικά Кириллица 日本語 한국어 简体中文 繁體中文 e\u{301}";
+            assert!(fonts.has_glyphs(&editor_font(), text));
+            let galley = fonts.layout_no_wrap(text.to_owned(), editor_font(), egui::Color32::WHITE);
+            assert!(galley.size().x > 0.0 && galley.size().y > 0.0);
+            assert!(fonts.has_glyphs(&egui_phosphor::font_id(16.0), egui_phosphor::GEAR));
+        });
     }
 }
 
@@ -49,17 +62,13 @@ fn configured_fonts_take_precedence_and_provider_survives_font_switches() {
         })
     }));
     for preset in [EditorFontPreset::Standard, EditorFontPreset::Mono] {
-        apply_editor_fonts(&ctx, &EditorFontSelection::scratchpad(preset), 4.0).unwrap();
-        ctx.run_ui(egui::RawInput::default(), |ui| {
-            ui.fonts_mut(|fonts| {
-                let before = requests.load(Ordering::Relaxed);
-                assert!(fonts.has_glyphs(&editor_font(), "Hello 日本語"));
-                assert_eq!(requests.load(Ordering::Relaxed), before);
-                assert!(fonts.has_glyphs(&editor_font(), egui_phosphor::GEAR));
-                assert!(requests.load(Ordering::Relaxed) > before);
-            });
-        })
-        .drop_without_applying_deltas();
+        with_fonts(&ctx, preset, 4.0, |fonts| {
+            let before = requests.load(Ordering::Relaxed);
+            assert!(fonts.has_glyphs(&editor_font(), "Hello 日本語"));
+            assert_eq!(requests.load(Ordering::Relaxed), before);
+            assert!(fonts.has_glyphs(&editor_font(), egui_phosphor::GEAR));
+            assert!(requests.load(Ordering::Relaxed) > before);
+        });
     }
 }
 
@@ -93,26 +102,20 @@ fn installed_fonts_render_missing_scripts_and_color_emoji() {
 
 #[test]
 fn code_is_drawn_in_the_bundled_monospace_face_whatever_the_editor_font() {
-    let ctx = egui::Context::default();
-    ctx.set_font_providers(Vec::new());
-    ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Panic);
+    let ctx = bundled_only();
     let code = FontId::new(16.0, super::code_font_family());
     for preset in EditorFontPreset::ALL {
-        apply_editor_fonts(&ctx, &EditorFontSelection::scratchpad(preset), 3.0).unwrap();
-        ctx.run_ui(egui::RawInput::default(), |ui| {
-            ui.fonts_mut(|fonts| {
-                let width = |fonts: &mut egui::epaint::FontsView<'_>, text: &str| {
-                    let text = text.to_owned();
-                    fonts
-                        .layout_no_wrap(text, code.clone(), egui::Color32::WHITE)
-                        .size()
-                        .x
-                };
-                assert!(fonts.has_glyphs(&code, "fn 日本語 한국어 ✓"), "{preset:?}");
-                assert_eq!(width(fonts, "iiii"), width(fonts, "MMMM"), "{preset:?}");
-                assert_eq!(width(fonts, "\t"), width(fonts, "   "), "{preset:?}: tab");
-            });
-        })
-        .drop_without_applying_deltas();
+        with_fonts(&ctx, preset, 3.0, |fonts| {
+            let width = |fonts: &mut egui::epaint::FontsView<'_>, text: &str| {
+                let text = text.to_owned();
+                fonts
+                    .layout_no_wrap(text, code.clone(), egui::Color32::WHITE)
+                    .size()
+                    .x
+            };
+            assert!(fonts.has_glyphs(&code, "fn 日本語 한국어 ✓"), "{preset:?}");
+            assert_eq!(width(fonts, "iiii"), width(fonts, "MMMM"), "{preset:?}");
+            assert_eq!(width(fonts, "\t"), width(fonts, "   "), "{preset:?}: tab");
+        });
     }
 }

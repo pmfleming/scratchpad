@@ -23,6 +23,24 @@ fn geometry(galley: &egui::Galley) -> Vec<(f32, Vec<f32>)> {
         .collect()
 }
 
+/// The text of every section of `job` drawn on a background (a selection,
+/// a search hit, a chip), with what `of` reads from its format.
+pub(super) fn highlighted<T>(
+    job: &egui::text::LayoutJob,
+    of: impl Fn(&egui::TextFormat) -> T,
+) -> Vec<(&str, T)> {
+    job.sections
+        .iter()
+        .filter(|s| s.format.background != egui::Color32::TRANSPARENT)
+        .map(|s| {
+            (
+                &job.text[s.byte_range.start.0..s.byte_range.end.0],
+                of(&s.format),
+            )
+        })
+        .collect()
+}
+
 fn settled(text: &str, markdown: bool, scale: f32) -> std::sync::Arc<egui::Galley> {
     let mut ed = Ed::new(text, markdown).with_proportional_font(16.0);
     ed.ctx.set_pixels_per_point(scale);
@@ -99,23 +117,11 @@ fn the_selection_colour_wins_and_the_slant_stays() {
     ed.select(start, char_index(text, "strong") + 3);
     let frame = ed.settle();
     let job = &frame.galley.job;
-    let selected: Vec<_> = job
-        .sections
-        .iter()
-        .filter(|s| s.format.background != egui::Color32::TRANSPARENT)
-        .map(|s| {
-            (
-                &job.text[s.byte_range.start.0..s.byte_range.end.0],
-                s.format.italics,
-            )
-        })
-        .collect();
+    let selected = highlighted(job, |format| format.italics);
     assert_eq!(selected, [("slanted", true), ("* and **str", false)]);
-    let colours: std::collections::HashSet<_> = job
-        .sections
-        .iter()
-        .filter(|s| s.format.background != egui::Color32::TRANSPARENT)
-        .map(|s| s.format.color)
+    let colours: std::collections::HashSet<_> = highlighted(job, |format| format.color)
+        .into_iter()
+        .map(|(_, colour)| colour)
         .collect();
     assert_eq!(colours.len(), 1, "one selection text colour: {colours:?}");
 }
@@ -132,17 +138,7 @@ fn a_search_hit_recolours_emphasis_and_keeps_its_slant() {
             active_range_index: active,
         };
         let job = ed.settle().galley.job.clone();
-        let hits: Vec<_> = job
-            .sections
-            .iter()
-            .filter(|s| s.format.background != egui::Color32::TRANSPARENT)
-            .map(|s| {
-                (
-                    &job.text[s.byte_range.start.0..s.byte_range.end.0],
-                    s.format.italics,
-                )
-            })
-            .collect();
+        let hits = highlighted(&job, |format| format.italics);
         assert_eq!(hits, [("slanted", true)], "{case}");
     }
 }

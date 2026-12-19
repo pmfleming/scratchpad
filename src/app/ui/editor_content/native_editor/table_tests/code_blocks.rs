@@ -1,6 +1,7 @@
 //! Fenced code in Markdown view: the bundled monospace face, one editor row
 //! per row at every scale, a band behind every row of the block, and the
 //! caret, pointer and selection following the code's own glyphs.
+use super::emphasis::highlighted;
 use super::support::{
     BACKGROUND, Ed, HEADING, SCALES, caret_rect, char_index, for_each_shape, glyph_left,
     metrics_guard,
@@ -152,15 +153,8 @@ fn search_and_selection_in_code_keep_the_code_font() {
     let x = char_index(CODE, "x =");
     ed.select(x, x + 3);
     let galley = ed.settle().galley;
-    let job = &galley.job;
-    let highlighted: Vec<_> = job
-        .sections
-        .iter()
-        .filter(|s| s.format.background != egui::Color32::TRANSPARENT)
-        .map(|s| {
-            let text = &job.text[s.byte_range.start.0..s.byte_range.end.0];
-            (text, s.format.font_id.family == code_font_family())
-        })
-        .collect();
-    assert_eq!(highlighted, [("main", true), ("x =", true)]);
+    let in_code = highlighted(&galley.job, |format| {
+        format.font_id.family == code_font_family()
+    });
+    assert_eq!(in_code, [("main", true), ("x =", true)]);
 }
