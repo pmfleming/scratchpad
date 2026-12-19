@@ -63,6 +63,17 @@ pub(crate) fn apply_test_fonts(ctx: &egui::Context) {
     .unwrap();
 }
 
+/// egui's default fonts with monospace text drawn in the proportional
+/// ones: the same font family and size, other glyphs.
+pub(crate) fn monospace_as_proportional_fonts() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    let proportional = fonts.families[&egui::FontFamily::Proportional].clone();
+    fonts
+        .families
+        .insert(egui::FontFamily::Monospace, proportional);
+    fonts
+}
+
 /// A kittest harness rendering `render` with standard fonts and ID-clash
 /// warnings, already stepped past first-frame layout.
 pub(crate) fn ui_harness<'a>(

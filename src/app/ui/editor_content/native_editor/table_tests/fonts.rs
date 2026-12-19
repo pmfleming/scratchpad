@@ -2,6 +2,7 @@
 //! frames, and laid out again before it is painted once egui's fonts, the
 //! display scale or the theme changed (prose and grid layouts alike).
 use super::support::{Ed, metrics_guard};
+use crate::app::app_state::test_support::monospace_as_proportional_fonts;
 use eframe::egui;
 use std::sync::Arc;
 
@@ -14,7 +15,11 @@ type Change = fn(&mut Ed);
 const CHANGES: [(&str, Change, bool); 5] = [
     ("nothing", |_| {}, true),
     ("an atlas reset", fill_font_atlas, false),
-    ("new fonts", replace_monospace_font, false),
+    (
+        "new fonts",
+        |ed| ed.ctx.set_fonts(monospace_as_proportional_fonts()),
+        false,
+    ),
     (
         "a display scale",
         |ed| ed.ctx.set_pixels_per_point(2.0),
@@ -85,14 +90,4 @@ fn fill_font_atlas(ed: &mut Ed) {
         }
         panic!("the atlas did not fill enough to be started over");
     });
-}
-
-/// The same font family and size, drawn with other fonts.
-fn replace_monospace_font(ed: &mut Ed) {
-    let mut fonts = egui::FontDefinitions::default();
-    let proportional = fonts.families[&egui::FontFamily::Proportional].clone();
-    fonts
-        .families
-        .insert(egui::FontFamily::Monospace, proportional);
-    ed.ctx.set_fonts(fonts);
 }

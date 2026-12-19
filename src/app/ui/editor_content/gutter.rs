@@ -215,6 +215,7 @@ mod tests {
         GutterStyle, fallback_gutter_row_range, gutter_digit_count, max_gutter_line_number,
         render_line_number_gutter, snapshot_gutter_rows,
     };
+    use crate::app::app_state::test_support::monospace_as_proportional_fonts;
     use crate::app::domain::{BufferState, LineNumberGalleys};
     use crate::app::ui::scrolling::DisplaySnapshot;
     use eframe::egui;
@@ -287,7 +288,7 @@ mod tests {
         ),
         (
             "new fonts",
-            |ctx, _| ctx.set_fonts(monospace_as_proportional()),
+            |ctx, _| ctx.set_fonts(monospace_as_proportional_fonts()),
             false,
         ),
         (
@@ -345,16 +346,6 @@ mod tests {
             .collect();
         output.drop_without_applying_deltas();
         numbers
-    }
-
-    /// The default fonts, with monospace text drawn in the proportional ones.
-    fn monospace_as_proportional() -> egui::FontDefinitions {
-        let mut fonts = egui::FontDefinitions::default();
-        let proportional = fonts.families[&egui::FontFamily::Proportional].clone();
-        fonts
-            .families
-            .insert(egui::FontFamily::Monospace, proportional);
-        fonts
     }
 
     #[test]
