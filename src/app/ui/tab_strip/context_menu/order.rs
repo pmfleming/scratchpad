@@ -23,12 +23,16 @@ pub(super) fn render_tab_list_actions(ui: &mut egui::Ui, app: &mut ScratchpadApp
         );
         crate::app::theme::paint_menu_row(ui, rect, Some(PUSH_PIN), "Tab list", None, true);
         let mut choice = auto_hide;
+        // The scope fills the row (its margin is inside it): the row's
+        // cursor then ends at the row's edge, where the arrow follows as in
+        // every other row.
         crate::app::ui::widget_ids::rect_scope_with_layout(
             ui,
-            rect.shrink2(egui::vec2(6.0, 3.0)),
+            rect,
             "tab_context.tab_list_mode",
             egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
+                ui.add_space(6.0);
                 ui.spacing_mut().item_spacing.x = 2.0;
                 ui.spacing_mut().button_padding = egui::vec2(6.0, 1.0);
                 ui.selectable_value(&mut choice, true, "Auto-hide")

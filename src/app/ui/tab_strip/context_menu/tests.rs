@@ -49,3 +49,27 @@ fn close_asks_to_close_the_clicked_tab_and_dismisses_the_menu() {
     );
     assert!(harness.query_by_label("Order tabs").is_none());
 }
+
+/// Every row with a submenu ("Open file", "Save", "Tab list", "Order tabs",
+/// "Close") has its arrow on the same x, within a physical pixel, at
+/// either display scale.
+#[test]
+fn the_submenu_arrows_line_up() {
+    for scale in [1.0, 1.5] {
+        let root = tempfile::tempdir().unwrap();
+        let mut harness = menu_harness(root.path());
+        harness.ctx.set_pixels_per_point(scale);
+        harness.run_steps(3);
+        let arrows: Vec<f32> = harness
+            .query_all_by_label(egui_phosphor::CARET_RIGHT)
+            .map(|node| node.rect().center().x)
+            .collect();
+        assert_eq!(arrows.len(), 5, "{scale}: the rows with a submenu");
+        for x in &arrows {
+            assert!(
+                (x - arrows[0]).abs() <= 1.0 / scale,
+                "{scale}: arrows at {arrows:?}"
+            );
+        }
+    }
+}
