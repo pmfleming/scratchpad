@@ -28,8 +28,13 @@ fn viewport_preflight_reports_unreadable_text_before_building_a_galley() {
         20.,
         None,
         None,
-        false,
-        false,
+        TextEditOptions::new(
+            false,
+            false,
+            &egui::FontId::monospace(18.0),
+            egui::Color32::WHITE,
+            EditorHighlightStyle::new(egui::Color32::YELLOW, egui::Color32::BLACK),
+        ),
     );
     assert!(result.is_err());
     assert!(buffer.document().piece_tree().read_fault().is_some());

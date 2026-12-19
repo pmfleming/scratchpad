@@ -93,39 +93,43 @@ pub(super) fn assert_check_4(name: &str, text: &str, ed: &Ed, frame: &Frame) {
             .collect()
     };
     assert_eq!(breaks(galley), breaks(&shadow.galley), "{name}: row breaks");
-    // Each grid's delimiter row has no height; every other row has the
-    // shadow's height and sits where the shadow's does, less the heights
-    // of the hidden rows above it.
+    assert_rows_lifted(name, galley, &shadow.galley, &parts);
+    assert_snapshot(name, text, ed, frame, &starts);
+}
+
+/// Each grid's delimiter row has no height; every other row has the
+/// shadow's height and sits where the shadow's does, less the heights of
+/// the hidden rows above it, within the rounding of a row's top to a
+/// physical pixel; the galley is shorter by them.
+fn assert_rows_lifted(
+    name: &str,
+    galley: &egui::Galley,
+    shadow: &egui::Galley,
+    parts: &crate::app::domain::PartedLayout,
+) {
     let hidden: Vec<usize> = parts
         .tables
         .iter()
         .filter_map(|table| table.hidden_row().map(|row| table.galley_row + row))
         .collect();
+    let close = |a: f32, b: f32| (a - b).abs() <= 0.5 / galley.pixels_per_point;
     let mut lifted = 0.0;
-    for (row, (placed, plain)) in galley.rows.iter().zip(&shadow.galley.rows).enumerate() {
+    for (row, (placed, plain)) in galley.rows.iter().zip(&shadow.rows).enumerate() {
         let height = if hidden.contains(&row) {
             0.0
         } else {
             plain.rect().height()
         };
-        // Within the rounding of a row's top to a physical pixel.
-        let close = |a: f32, b: f32| (a - b).abs() <= 0.5 / ed.ctx.pixels_per_point();
-        assert!(
-            close(placed.rect().height(), height),
-            "{name}: row {row}'s height"
-        );
+        let label = format!("{name}: row {row}");
+        assert!(close(placed.rect().height(), height), "{label}'s height");
         assert!(
             close(placed.min_y(), plain.min_y() - lifted),
-            "{name}: row {row}'s top"
+            "{label}'s top"
         );
         lifted += plain.rect().height() - height;
     }
-    let height = galley.rect.height() - (shadow.galley.rect.height() - lifted);
-    assert!(
-        height.abs() <= 0.5 / ed.ctx.pixels_per_point(),
-        "{name}: height"
-    );
-    assert_snapshot(name, text, ed, frame, &starts);
+    let height = shadow.rect.height() - lifted;
+    assert!(close(galley.rect.height(), height), "{name}: height");
 }
 
 /// The published snapshot (what the gutter and scrolling use) and the

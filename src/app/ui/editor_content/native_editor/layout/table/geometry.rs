@@ -167,9 +167,25 @@ fn paint_one_table(
         painter.line_segment([egui::pos2(start, y), egui::pos2(end, y)], stroke);
     }
     if let (Some(color), Some(row)) = (table.rule_mark, hidden) {
-        // Two pixels across the rule under the header, which it covers.
-        let y = ((rows[row].min_y() + offset.y) * pixels_per_point).round() / pixels_per_point;
-        let mark = egui::Stroke::new(2.0 * stroke.width, color);
-        painter.line_segment([egui::pos2(start, y), egui::pos2(end, y)], mark);
+        let y = rows[row].min_y() + offset.y;
+        paint_rule_mark(
+            painter,
+            y,
+            start..=end,
+            egui::Stroke::new(2.0 * stroke.width, color),
+        );
     }
+}
+
+/// The rule under a header in a search match's colour: two physical pixels
+/// across screen y `y`, which cover the rule there.
+fn paint_rule_mark(
+    painter: &egui::Painter,
+    y: f32,
+    x: std::ops::RangeInclusive<f32>,
+    stroke: egui::Stroke,
+) {
+    let pixels_per_point = painter.pixels_per_point();
+    let y = (y * pixels_per_point).round() / pixels_per_point;
+    painter.hline(x, y, stroke);
 }
