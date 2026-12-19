@@ -24,12 +24,7 @@ fn the_chooser_names_the_ends_of_the_current_side_at_every_scale() {
             app.state.app_settings.editor.font_size = size;
             app.state.app_settings.workspace.tab_list_position = position;
             reset_settings_layout_measurements();
-            let mut harness = ui_harness(egui::vec2(1000.0, 1800.0), app, |ui, app| {
-                SettingsUi::apply_appearance(ui, &app.state.app_settings);
-                SettingsUi::apply_controls(ui);
-                ui.set_width(880.0);
-                appearance::render_workspace(ui, app);
-            });
+            let mut harness = ui_harness(egui::vec2(1000.0, 1800.0), app, styled_workspace);
             let segmented = settings_control_measurements()
                 .iter()
                 .any(|m| m.label == "segments.New tab button");
@@ -85,4 +80,12 @@ fn radios(
             )
         })
         .collect()
+}
+
+/// The Workspace rows in the settings page's own style.
+fn styled_workspace(ui: &mut egui::Ui, app: &mut crate::app::app_state::ScratchpadApp) {
+    SettingsUi::apply_appearance(ui, &app.state.app_settings);
+    SettingsUi::apply_controls(ui);
+    ui.set_width(880.0);
+    appearance::render_workspace(ui, app);
 }

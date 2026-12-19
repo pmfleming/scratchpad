@@ -1,7 +1,9 @@
 //! Where the New Tab button is drawn, and the space the tab list keeps for it.
 use super::HeaderLayout;
 use crate::app::app_state::frame::estimated_tab_strip_width;
-use crate::app::app_state::test_support::{app_ui_harness, named_tabs, test_app_with_tabs};
+use crate::app::app_state::test_support::{
+    app_ui_harness, named_tabs, tab_names, test_app_with_tabs,
+};
 use crate::app::app_state::{ScratchpadApp, workspace};
 use crate::app::services::settings_store::{NewTabButton, TabListPosition};
 use crate::app::theme::BUTTON_SIZE;
@@ -19,15 +21,6 @@ fn app(root: &std::path::Path, position: TabListPosition, button: NewTabButton) 
 
 fn rect_of(harness: &Harness<'_, ScratchpadApp>, label: &str) -> egui::Rect {
     harness.get_by_role_and_label(egui::Role::Tab, label).rect()
-}
-
-fn tab_names(app: &ScratchpadApp) -> Vec<String> {
-    app.tab_manager
-        .tabs
-        .as_slice()
-        .iter()
-        .map(|tab| tab.buffers.buffer.name.clone())
-        .collect()
 }
 
 /// What the header's arithmetic works from, at a tab gap of `SPACING`.

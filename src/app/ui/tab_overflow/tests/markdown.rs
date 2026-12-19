@@ -1,8 +1,8 @@
 use super::{open_list, overflow_harness};
-use crate::app::app_state::test_support::{Painted, apply_test_theme};
-use crate::app::ui::tab_strip::markdown_label::{MARKDOWN_VIEW_ON, markdown_label_color};
+use crate::app::app_state::test_support::apply_test_theme;
+use crate::app::ui::tab_strip::markdown_label::markdown_label_color;
+use crate::app::ui::tab_strip::markdown_label::tests::drawn_tab;
 use eframe::egui;
-use egui_kittest::kittest::{NodeT, Queryable};
 
 #[test]
 fn overflow_rows_show_markdown_view_like_the_tab_strip() {
@@ -15,26 +15,19 @@ fn overflow_rows_show_markdown_view_like_the_tab_strip() {
     open_list(&mut harness);
     let ctx = egui::Context::default();
     apply_test_theme(&ctx, harness.ctx.global_style().visuals.dark_mode);
-    let mut expected = None;
+    let mut markdown = egui::Color32::PLACEHOLDER;
     let settings = &harness.state().state.app_settings;
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-        expected = Some(markdown_label_color(ui, settings));
+        markdown = markdown_label_color(ui, settings);
     });
     output.textures_delta.clear();
-    let painted = Painted::of(&harness.output().shapes);
-    let color = |label: &str| {
-        painted.text(label).unwrap().galley.job.sections[0]
-            .format
-            .color
-    };
-    for (label, markdown) in [
-        ("beta.txt", true),
-        ("alpha.txt", false),
-        ("gamma.txt", false),
+    let plain = drawn_tab(&harness, "alpha.txt").0;
+    assert_ne!(plain, markdown);
+    for (label, look) in [
+        ("beta.txt", (markdown, true)),
+        ("alpha.txt", (plain, false)),
+        ("gamma.txt", (plain, false)),
     ] {
-        assert_eq!(color(label) == expected.unwrap(), markdown, "{label}");
-        let node = harness.get_by_role_and_label(egui::Role::Tab, label);
-        let description = node.accesskit_node().description().unwrap_or_default();
-        assert_eq!(description.contains(MARKDOWN_VIEW_ON), markdown, "{label}");
+        assert_eq!(drawn_tab(&harness, label), look, "{label}");
     }
 }

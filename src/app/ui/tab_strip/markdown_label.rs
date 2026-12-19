@@ -42,4 +42,4 @@ impl super::tab_cell::TabPresentation {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

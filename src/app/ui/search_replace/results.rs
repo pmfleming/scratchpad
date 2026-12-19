@@ -49,6 +49,12 @@ impl Scroll {
     }
 }
 
+/// A clickable list row at `rect`, identified by `key`.
+#[track_caller]
+fn row_response(ui: &egui::Ui, rect: egui::Rect, key: (&'static str, usize)) -> egui::Response {
+    widget_ids::interact(ui, rect, egui::Id::unique(key), egui::Sense::click(), key.0)
+}
+
 /// List row `row`: a name hit or a text match.
 fn show_list_row(
     ui: &mut egui::Ui,
@@ -261,13 +267,7 @@ fn show_row(
         return;
     };
     let group = group_for(&state.result_groups, match_index);
-    let response = widget_ids::interact(
-        ui,
-        rect,
-        egui::Id::unique(("search.results.row", match_index)),
-        egui::Sense::click(),
-        "search-result-row",
-    );
+    let response = row_response(ui, rect, ("search.results.row", match_index));
     let file = group.map_or(entry.buffer_label.as_str(), |g| g.buffer_label.as_str());
     let label = format!(
         "Line {} · {} · {}",

@@ -303,3 +303,13 @@ pub(crate) fn buffer_mut(app: &mut ScratchpadApp) -> &mut BufferState {
         .unwrap()
         .active_buffer_mut()
 }
+
+/// The names of the workspace tabs' first buffers, in tab order.
+pub(crate) fn tab_names(app: &ScratchpadApp) -> Vec<String> {
+    app.tab_manager
+        .tabs
+        .as_slice()
+        .iter()
+        .map(|tab| tab.buffers.buffer.name.clone())
+        .collect()
+}

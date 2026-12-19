@@ -9,7 +9,10 @@ use crate::app::services::settings_store::{AppSettings, AppThemeMode};
 use crate::app::theme::{header_bg, tab_active_bg, tab_hover_bg, text_primary};
 use crate::app::ui::tab_strip::tab_cell::tab_presentation;
 use eframe::egui;
-use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable},
+};
 use std::collections::HashMap;
 
 /// Custom colours: the theme's own editor background and `heading`.
@@ -135,13 +138,6 @@ fn a_tab_is_marked_by_the_file_its_name_shows() {
 fn marked_tabs_are_described_and_drawn_in_the_markdown_colour() {
     let root = tempfile::tempdir().unwrap();
     let harness = app_ui_harness(app(root.path()));
-    let painted = Painted::of(&harness.output().shapes);
-    let color = |label: &str| {
-        let text = painted
-            .text(label)
-            .unwrap_or_else(|| panic!("{label} painted"));
-        text.galley.job.sections[0].format.color
-    };
     let settings = &harness.state().state.app_settings;
     let marked = harness.ctx.data(|data| {
         data.get_temp::<(super::Key, egui::Color32)>(egui::Id::unique(
@@ -150,17 +146,23 @@ fn marked_tabs_are_described_and_drawn_in_the_markdown_colour() {
     });
     let (key, markdown) = marked.expect("the colour was worked out for a drawn tab");
     assert_eq!(key.1, settings.editor_heading_color());
-    for (label, expected_color, described) in [
-        ("notes.md", markdown, true),
-        ("plain.txt", color("Settings"), false),
-    ] {
-        assert_eq!(color(label), expected_color, "{label}");
-        let node = harness.get_by_role_and_label(egui::Role::Tab, label);
-        let found = node.accesskit_node().description().unwrap_or_default();
-        assert_eq!(
-            found.contains(MARKDOWN_VIEW_ON),
-            described,
-            "{label}: {found:?}"
-        );
-    }
+    let plain = drawn_tab(&harness, "Settings").0;
+    assert_eq!(drawn_tab(&harness, "notes.md"), (markdown, true));
+    assert_eq!(drawn_tab(&harness, "plain.txt"), (plain, false));
+}
+
+/// Tab `label` as `harness` last drew it: its name's colour, and whether it
+/// is described as in Markdown view.
+pub(crate) fn drawn_tab(
+    harness: &Harness<'_, ScratchpadApp>,
+    label: &str,
+) -> (egui::Color32, bool) {
+    let painted = Painted::of(&harness.output().shapes);
+    let text = painted
+        .text(label)
+        .unwrap_or_else(|| panic!("{label} painted"));
+    let node = harness.get_by_role_and_label(egui::Role::Tab, label);
+    let description = node.accesskit_node().description().unwrap_or_default();
+    let color = text.galley.job.sections[0].format.color;
+    (color, description.contains(MARKDOWN_VIEW_ON))
 }

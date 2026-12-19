@@ -4,16 +4,8 @@ use super::{
     tab_texts, wait_for_search_results,
 };
 use crate::app::app_state::search_state::{SearchReplaceAvailability, SearchScope};
+use crate::app::app_state::test_support::tab_names;
 use crate::app::services::settings_store::ReviewThreshold;
-
-fn names(app: &ScratchpadApp) -> Vec<String> {
-    app.tab_manager
-        .tabs
-        .as_slice()
-        .iter()
-        .map(|tab| tab.buffers.buffer.name.clone())
-        .collect()
-}
 
 /// "one.txt" holds "foo one", "two.txt" holds "foo two foo"; All tabs with names.
 fn replacing(query: &str) -> ScratchpadApp {
@@ -46,7 +38,7 @@ fn replace_all_over_name_only_groups_changes_nothing_and_counts_nothing() {
         assert!(replace.pending_replace_all_confirmation.is_none());
     }
     assert_eq!(tab_texts(&app), ["foo one", "foo two foo"]);
-    assert_eq!(names(&app), ["one.txt", "two.txt"]);
+    assert_eq!(tab_names(&app), ["one.txt", "two.txt"]);
 }
 
 #[test]
@@ -63,7 +55,7 @@ fn replace_all_beside_a_name_hit_replaces_the_text_alone() {
     assert!(search(&mut app, SearchCommand::ReplaceAllMatches));
     wait_for_search_results(&mut app);
     assert_eq!(tab_texts(&app), ["foo X", "foo two foo"]);
-    assert_eq!(names(&app), ["one.txt", "two.txt"]);
+    assert_eq!(tab_names(&app), ["one.txt", "two.txt"]);
 }
 
 #[test]

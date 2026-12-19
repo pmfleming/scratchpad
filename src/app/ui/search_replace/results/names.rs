@@ -4,7 +4,7 @@ use super::super::result_model::match_count_label;
 use super::super::state::{SearchStripActions, SearchStripState};
 use super::{
     DOT_Y, ICON_X, RAIL_X, ROW_HEIGHT, TITLE_SIZE, TITLE_X, append, editor_font, hit_format,
-    paint_texts,
+    paint_texts, row_response,
 };
 use crate::app::theme;
 use crate::app::ui::widget_ids;
@@ -55,13 +55,7 @@ pub(super) fn show_name_row(
         return;
     };
     let active = state.names.active == Some(hit_index);
-    let response = widget_ids::interact(
-        ui,
-        rect,
-        egui::Id::unique(("search.results.name", hit_index)),
-        egui::Sense::click(),
-        "search-result-name",
-    );
+    let response = row_response(ui, rect, ("search.results.name", hit_index));
     let detail = match group.total_match_count {
         0 => "no text matches".to_owned(),
         count => match_count_label(count),

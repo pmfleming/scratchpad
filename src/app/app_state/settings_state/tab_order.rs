@@ -298,7 +298,7 @@ fn tab_total_size(tab: &WorkspaceTab) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::{ScratchpadApp, TabOrderMode};
-    use crate::app::app_state::test_support::{named_tabs, test_app_with_tabs};
+    use crate::app::app_state::test_support::{named_tabs, tab_names, test_app_with_tabs};
     use crate::app::domain::{BufferState, DiskFileState, PieceSource};
     use crate::app::services::settings_store::TabOrderDirection;
     use crate::app::ui::editor_content::native_editor::{
@@ -425,15 +425,6 @@ mod tests {
             modified_millis,
             len,
         });
-    }
-
-    fn tab_names(app: &ScratchpadApp) -> Vec<String> {
-        app.tab_manager
-            .tabs
-            .as_slice()
-            .iter()
-            .map(|tab| tab.buffers.buffer.name.clone())
-            .collect()
     }
 
     fn record_edit(buffer: &mut BufferState, text: &str) {
