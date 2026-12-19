@@ -74,6 +74,24 @@ pub(crate) fn monospace_as_proportional_fonts() -> egui::FontDefinitions {
     fonts
 }
 
+/// Fills egui's font atlas past the point where its next pass starts it
+/// over.
+pub(crate) fn fill_font_atlas(ctx: &egui::Context) {
+    ctx.fonts_mut(|fonts| {
+        for size in 40..400 {
+            fonts.layout_no_wrap(
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".into(),
+                egui::FontId::proportional(size as f32),
+                egui::Color32::WHITE,
+            );
+            if fonts.font_atlas_fill_ratio() > 0.8 {
+                return;
+            }
+        }
+        panic!("the atlas did not fill enough to be started over");
+    });
+}
+
 /// A kittest harness rendering `render` with standard fonts and ID-clash
 /// warnings, already stepped past first-frame layout.
 pub(crate) fn ui_harness<'a>(

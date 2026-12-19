@@ -2,7 +2,7 @@
 //! frames, and laid out again before it is painted once egui's fonts, the
 //! display scale or the theme changed (prose and grid layouts alike).
 use super::support::{Ed, metrics_guard};
-use crate::app::app_state::test_support::monospace_as_proportional_fonts;
+use crate::app::app_state::test_support::{fill_font_atlas, monospace_as_proportional_fonts};
 use eframe::egui;
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ type Change = fn(&mut Ed);
 /// before it is painted again after it.
 const CHANGES: [(&str, Change, bool); 5] = [
     ("nothing", |_| {}, true),
-    ("an atlas reset", fill_font_atlas, false),
+    ("an atlas reset", |ed| fill_font_atlas(&ed.ctx), false),
     (
         "new fonts",
         |ed| ed.ctx.set_fonts(monospace_as_proportional_fonts()),
@@ -72,22 +72,4 @@ fn fresh(ed: &Ed, painted: &egui::Galley) -> Arc<egui::Galley> {
         &galleys,
         pixels_per_point,
     ))
-}
-
-/// Fills egui's font atlas past the point where its next pass starts it
-/// over.
-fn fill_font_atlas(ed: &mut Ed) {
-    ed.ctx.fonts_mut(|fonts| {
-        for size in 40..400 {
-            fonts.layout_no_wrap(
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".into(),
-                egui::FontId::proportional(size as f32),
-                egui::Color32::WHITE,
-            );
-            if fonts.font_atlas_fill_ratio() > 0.8 {
-                return;
-            }
-        }
-        panic!("the atlas did not fill enough to be started over");
-    });
 }

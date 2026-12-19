@@ -2,6 +2,7 @@ use super::{
     Arc, BufferState, EditorViewState, TextEditOptions, build_editor_galley, egui,
     viewport_text_slice,
 };
+use crate::app::app_state::test_support::fill_font_atlas;
 use crate::app::ui::editor_content::native_editor::EditorHighlightStyle;
 
 #[test]
@@ -70,22 +71,6 @@ fn input() -> egui::RawInput {
     }
 }
 
-fn fill_font_atlas(ui: &egui::Ui) {
-    ui.fonts_mut(|fonts| {
-        for size in 40..140 {
-            fonts.layout_no_wrap(
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".into(),
-                egui::FontId::proportional(size as f32),
-                egui::Color32::WHITE,
-            );
-            if fonts.font_atlas_fill_ratio() > 0.8 {
-                return;
-            }
-        }
-        panic!("test did not fill the atlas enough to trigger an automatic reset");
-    });
-}
-
 fn assert_current_atlas(ui: &egui::Ui, galley: &Arc<egui::Galley>) {
     let fresh = ui.fonts_mut(|fonts| fonts.layout_job((*galley.job).clone()));
     assert!(
@@ -107,7 +92,7 @@ fn cached_text_survives_font_atlas_rollover_and_selection_toggling() {
     let mut output = ctx.run_ui(input(), |ui| {
         let galley = editor_galley(ui, &buffer, &mut view);
         assert_current_atlas(ui, &galley);
-        fill_font_atlas(ui);
+        fill_font_atlas(ui.ctx());
     });
     output.textures_delta.clear();
     let mut output = ctx.run_ui(input(), |ui| {
