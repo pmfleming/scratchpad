@@ -33,6 +33,37 @@ struct Scroll {
     viewport: f32,
 }
 
+impl Scroll {
+    /// Scrolls `area` to centre the `active` row once, when it is out of view.
+    fn reveal(&mut self, area: egui::ScrollArea, active: Option<usize>) -> egui::ScrollArea {
+        let Some(active) = active.filter(|&active| self.revealed != Some(active)) else {
+            return area;
+        };
+        self.revealed = Some(active);
+        let top = active as f32 * ROW_HEIGHT;
+        if top < self.offset || top + ROW_HEIGHT > self.offset + self.viewport {
+            area.vertical_scroll_offset((top - (self.viewport - ROW_HEIGHT) * 0.5).max(0.0))
+        } else {
+            area
+        }
+    }
+}
+
+/// List row `row`: a name hit or a text match.
+fn show_list_row(
+    ui: &mut egui::Ui,
+    app: &mut ScratchpadApp,
+    state: &SearchStripState,
+    row: usize,
+    replacing: bool,
+    actions: &mut SearchStripActions,
+) {
+    match state.row(row) {
+        Row::Text(index) => show_row(ui, app, state, index, replacing, actions),
+        Row::Name(hit) => names::show_name_row(ui, state, hit, actions),
+    }
+}
+
 fn scroll_key() -> egui::Id {
     egui::Id::unique("search.results.scroll")
 }
@@ -176,19 +207,12 @@ pub(super) fn show_search_results(
         .ctx()
         .data(|d| d.get_temp::<Scroll>(scroll_key()))
         .unwrap_or_default();
-    let mut area = egui::ScrollArea::vertical()
-        .id_salt(widget_ids::scroll_id(ui, "search_results_list"))
-        .auto_shrink([false, false]);
-    if let Some(active) = state.active_row()
-        && scroll.revealed != Some(active)
-    {
-        scroll.revealed = Some(active);
-        let top = active as f32 * ROW_HEIGHT;
-        if top < scroll.offset || top + ROW_HEIGHT > scroll.offset + scroll.viewport {
-            area =
-                area.vertical_scroll_offset((top - (scroll.viewport - ROW_HEIGHT) * 0.5).max(0.0));
-        }
-    }
+    let area = scroll.reveal(
+        egui::ScrollArea::vertical()
+            .id_salt(widget_ids::scroll_id(ui, "search_results_list"))
+            .auto_shrink([false, false]),
+        state.active_row(),
+    );
     let replacing = reviewing(app);
     keyboard(ui, app, state, total, replacing, actions);
     let output = ui
@@ -197,10 +221,7 @@ pub(super) fn show_search_results(
             area.show_rows(ui, ROW_HEIGHT, total, |ui, range| {
                 let rendered = range.len();
                 for row in range {
-                    match state.row(row) {
-                        Row::Text(index) => show_row(ui, app, state, index, replacing, actions),
-                        Row::Name(hit) => names::show_name_row(ui, state, hit, actions),
-                    }
+                    show_list_row(ui, app, state, row, replacing, actions);
                 }
                 crate::app::capacity_metrics::record_search_result_groups(
                     rendered,

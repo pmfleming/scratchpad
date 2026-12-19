@@ -105,6 +105,11 @@ impl SearchStripState {
         }
     }
 
+    /// Whether the results list has a row to move into: a match or a file name.
+    pub(super) fn has_rows(&self) -> bool {
+        self.match_count > 0 || self.names.len() > 0
+    }
+
     pub(super) fn target_focus(&self) -> SearchFocusTarget {
         self.retained_focus.unwrap_or(SearchFocusTarget::FindInput)
     }

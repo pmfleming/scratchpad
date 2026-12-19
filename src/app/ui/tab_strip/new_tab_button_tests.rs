@@ -30,49 +30,66 @@ fn tab_names(app: &ScratchpadApp) -> Vec<String> {
         .collect()
 }
 
+/// What the header's arithmetic works from, at a tab gap of `SPACING`.
+struct Widths {
+    captions: f32,
+    tabs: f32,
+    button: f32,
+}
+
+const SPACING: f32 = 4.0;
+
+/// The header measured with `shown` against the room left for the tabs.
+fn check_layout(
+    root: &std::path::Path,
+    widths: &Widths,
+    remaining: f32,
+    shown: NewTabButton,
+    overflow: bool,
+) {
+    let label = format!("{remaining} wide, {shown:?}");
+    let app = app(root, TabListPosition::Top, shown);
+    let layout = HeaderLayout::measure(&app, remaining, SPACING, true);
+    let (button, gap) = shown.footprint(BUTTON_SIZE.x, SPACING);
+    let overflow_button = f32::from(u8::from(overflow)) * widths.button;
+    let viewport = remaining - widths.captions - button - gap - overflow_button;
+    assert_eq!(layout.has_overflow, overflow, "{label}");
+    assert_eq!(
+        layout.visible_strip_width,
+        widths.tabs.min(viewport),
+        "{label}"
+    );
+    let used = layout.visible_strip_width + layout.drag_width;
+    assert!(
+        (used - viewport).abs() < 1e-3,
+        "{label}: {used} against {viewport}"
+    );
+}
+
 #[test]
 fn header_layout_keeps_room_for_the_button_only_where_it_is_shown() {
-    let spacing = 4.0;
     let root = tempfile::tempdir().unwrap();
     let probe = app(root.path(), TabListPosition::Top, NewTabButton::End);
-    let tabs = estimated_tab_strip_width(&probe, spacing);
-    let captions = HeaderLayout::measure(&probe, 2000.0, spacing, true).caption_controls_width;
-    let captions = captions + if captions > 0.0 { 8.0 } else { 0.0 };
-    let button = BUTTON_SIZE.x + spacing;
-    // Room for the tabs, the overflow button and, by case, the New Tab button.
-    for (case, remaining, overflow_unless_hidden, overflow_when_hidden) in [
-        ("wide", captions + tabs + 2.0 * button + 40.0, false, false),
-        (
-            "fits only without the button",
-            captions + tabs + button + 10.0,
-            true,
-            false,
-        ),
-        ("narrow", captions + tabs * 0.5, true, true),
+    let captions = HeaderLayout::measure(&probe, 2000.0, SPACING, true).caption_controls_width;
+    let widths = Widths {
+        captions: captions + if captions > 0.0 { 8.0 } else { 0.0 },
+        tabs: estimated_tab_strip_width(&probe, SPACING),
+        button: BUTTON_SIZE.x + SPACING,
+    };
+    let fixed = widths.captions + widths.tabs;
+    // Room for the tabs, the overflow button and, by case, the New Tab button:
+    // (remaining, overflows with the button, overflows without it).
+    for (remaining, overflow_shown, overflow_hidden) in [
+        (fixed + 2.0 * widths.button + 40.0, false, false),
+        (fixed + widths.button + 10.0, true, false),
+        (widths.captions + widths.tabs * 0.5, true, true),
     ] {
         for (shown, overflow) in [
-            (NewTabButton::Start, overflow_unless_hidden),
-            (NewTabButton::End, overflow_unless_hidden),
-            (NewTabButton::Hidden, overflow_when_hidden),
+            (NewTabButton::Start, overflow_shown),
+            (NewTabButton::End, overflow_shown),
+            (NewTabButton::Hidden, overflow_hidden),
         ] {
-            let label = format!("{case}, {shown:?}");
-            let app = app(root.path(), TabListPosition::Top, shown);
-            let layout = HeaderLayout::measure(&app, remaining, spacing, true);
-            let reserved = if shown == NewTabButton::Hidden {
-                0.0
-            } else {
-                button
-            };
-            let overflow_button = if overflow { button } else { 0.0 };
-            let viewport = remaining - captions - reserved - overflow_button;
-            assert_eq!(layout.has_overflow, overflow, "{label}");
-            assert_eq!(layout.visible_strip_width, tabs.min(viewport), "{label}");
-            assert!(
-                (layout.visible_strip_width + layout.drag_width - viewport).abs() < 1e-3,
-                "{label}: {} + {} against {viewport}",
-                layout.visible_strip_width,
-                layout.drag_width
-            );
+            check_layout(root.path(), &widths, remaining, shown, overflow);
         }
     }
 }

@@ -65,104 +65,133 @@ fn summary(result: &SearchResult) -> (Vec<(String, String)>, Vec<String>) {
     (names, texts)
 }
 
+/// A query against the three named targets: the expected name hits as
+/// (name, matched part), the names with a text match, and how many groups
+/// are there for their name alone.
+struct Case {
+    query: &'static str,
+    options: SearchOptions,
+    names: &'static [(&'static str, &'static str)],
+    texts: &'static [&'static str],
+    name_only: usize,
+}
+
+fn check_names_on(label: &str, case: &Case, result: &SearchResult) {
+    let (names, texts) = summary(result);
+    let expected = case
+        .names
+        .iter()
+        .map(|(n, p)| (n.to_string(), p.to_string()));
+    assert_eq!(names, expected.collect::<Vec<_>>(), "{label}");
+    assert_eq!(texts, case.texts, "{label}");
+    assert_eq!(result.displayed_match_count, case.texts.len(), "{label}");
+    assert_eq!(result.name_hits.name_only, case.name_only, "{label}");
+    let groups = case.texts.len() + case.name_only;
+    assert_eq!(result.result_groups.len(), groups, "{label}");
+    let status = if groups == 0 {
+        SearchStatus::NoMatches
+    } else {
+        SearchStatus::Ready
+    };
+    assert_eq!(result.status, status, "{label}");
+}
+
+/// With names off, the same request lists the text matches alone.
+fn check_names_off(label: &str, on: &SearchResult, off: &SearchResult) {
+    assert!(off.name_hits.hits.is_empty(), "{label}");
+    let text_groups = on.result_groups.iter().filter(|g| g.total_match_count > 0);
+    assert_eq!(
+        off.result_groups,
+        text_groups.cloned().collect::<Vec<_>>(),
+        "{label}"
+    );
+    assert_eq!(summary(off).1, summary(on).1, "{label}");
+    let ranges = |r: &SearchResult| {
+        r.matches
+            .iter()
+            .map(|m| m.range.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ranges(off), ranges(on), "{label}");
+}
+
 #[test]
 fn names_match_with_the_query_options_and_never_become_matches() {
-    let plain = SearchOptions::default();
-    let options = |mode, match_case, whole_word| SearchOptions {
+    let with = |mode, match_case, whole_word| SearchOptions {
         mode,
         match_case,
         whole_word,
     };
-    let regex = options(SearchMode::Regex, false, false);
-    for (case, query, options, names, texts, name_only) in [
+    let plain = SearchOptions::default();
+    let cases = [
         (
             "plain",
-            "readme",
-            plain,
-            &[("README.md", "README")][..],
-            &["notes.txt"][..],
-            1,
+            Case {
+                query: "readme",
+                options: plain,
+                names: &[("README.md", "README")],
+                texts: &["notes.txt"],
+                name_only: 1,
+            },
         ),
         (
             "case",
-            "README",
-            options(SearchMode::PlainText, true, false),
-            &[("README.md", "README")],
-            &[],
-            1,
+            Case {
+                query: "README",
+                options: with(SearchMode::PlainText, true, false),
+                names: &[("README.md", "README")],
+                texts: &[],
+                name_only: 1,
+            },
         ),
         (
             "whole word",
-            "read",
-            options(SearchMode::PlainText, false, true),
-            &[],
-            &[],
-            0,
+            Case {
+                query: "read",
+                options: with(SearchMode::PlainText, false, true),
+                names: &[],
+                texts: &[],
+                name_only: 0,
+            },
         ),
         (
             "regex",
-            r"\.(md|txt)$",
-            regex,
-            &[("README.md", ".md"), ("notes.txt", ".txt")],
-            &[],
-            2,
+            Case {
+                query: r"\.(md|txt)$",
+                options: with(SearchMode::Regex, false, false),
+                names: &[("README.md", ".md"), ("notes.txt", ".txt")],
+                texts: &[],
+                name_only: 2,
+            },
         ),
         (
             "untitled",
-            "untitled",
-            plain,
-            &[("Untitled 2", "Untitled")],
-            &[],
-            1,
+            Case {
+                query: "untitled",
+                options: plain,
+                names: &[("Untitled 2", "Untitled")],
+                texts: &[],
+                name_only: 1,
+            },
         ),
         (
             "name and text",
-            "not",
-            plain,
-            &[("notes.txt", "not")],
-            &["README.md"],
-            1,
+            Case {
+                query: "not",
+                options: plain,
+                names: &[("notes.txt", "not")],
+                texts: &["README.md"],
+                name_only: 1,
+            },
         ),
-    ] {
+    ];
+    for (name, case) in &cases {
         for padding in [0, 5] {
-            let label = format!("{case}, {} targets", 3 + padding);
-            let result = run(request(query, options, true, padding));
-            let (found_names, found_texts) = summary(&result);
-            let expected = names.iter().map(|(n, p)| (n.to_string(), p.to_string()));
-            assert_eq!(found_names, expected.collect::<Vec<_>>(), "{label}");
-            assert_eq!(found_texts, texts, "{label}");
-            assert_eq!(result.displayed_match_count, texts.len(), "{label}");
-            assert_eq!(result.name_hits.name_only, name_only, "{label}");
-            let groups = names.len() + texts.len() - (names.len() - name_only);
-            assert_eq!(result.result_groups.len(), groups, "{label}");
-            let found = !names.is_empty() || !texts.is_empty();
-            let status = if found {
-                SearchStatus::Ready
-            } else {
-                SearchStatus::NoMatches
-            };
-            assert_eq!(result.status, status, "{label}");
-
-            let off = run(request(query, options, false, padding));
-            assert!(off.name_hits.hits.is_empty(), "{label}: off");
-            let text_groups = result
-                .result_groups
-                .iter()
-                .filter(|group| group.total_match_count > 0)
-                .cloned()
-                .collect::<Vec<_>>();
-            assert_eq!(
-                off.result_groups, text_groups,
-                "{label}: off lists text alone"
-            );
-            assert_eq!(summary(&off).1, found_texts, "{label}: off");
-            let ranges = |r: &SearchResult| {
-                r.matches
-                    .iter()
-                    .map(|m| m.range.clone())
-                    .collect::<Vec<_>>()
-            };
-            assert_eq!(ranges(&off), ranges(&result), "{label}: off");
+            let label = format!("{name}, {} targets", 3 + padding);
+            let on = run(request(case.query, case.options, true, padding));
+            check_names_on(&label, case, &on);
+            let off = run(request(case.query, case.options, false, padding));
+            check_names_off(&format!("{label}, off"), &on, &off);
         }
     }
 }
