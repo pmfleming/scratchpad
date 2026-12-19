@@ -13,6 +13,7 @@ mod entry;
 mod eviction;
 mod exits;
 mod fallthrough;
+mod fonts;
 mod geometry;
 mod keys;
 mod line_shift;

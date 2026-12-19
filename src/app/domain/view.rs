@@ -1,5 +1,6 @@
 mod anchors;
 mod caret_animation;
+mod fonts_epoch;
 mod layout_cache;
 mod parted_layout;
 mod search;
@@ -9,6 +10,7 @@ use self::anchors::{
     sync_optional_cursor_anchor_range, take_cursor_anchors, take_search_anchors,
 };
 pub(crate) use caret_animation::CaretAnimationState;
+pub(crate) use fonts_epoch::FontsEpoch;
 pub use layout_cache::{LayoutCache, LayoutCacheKey, MarkdownLayoutKey, MarkdownStyle};
 pub use parted_layout::{PartedLayout, TableGeometry};
 

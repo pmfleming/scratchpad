@@ -17,7 +17,7 @@ mod markdown;
 mod table;
 use build::{
     SliceGalley, SliceLayout, build_slice_layout, cached_layout, insert_layout, keep_layout,
-    should_warm_nearby_slices,
+    note_fonts, should_warm_nearby_slices,
 };
 pub(super) use display_text::DisplayTextMap;
 use display_text::{
@@ -122,6 +122,7 @@ pub(super) fn build_editor_galley(
     let cache_key = layout.cache_key(ui, buffer, options);
     view.layout_cache
         .retain_revision(buffer.document_revision());
+    note_fonts(ui, view);
     let cache_was_warm = !view.layout_cache.is_empty();
     let (galley, tables) = if let Some(cached) = cached_layout(ui, view, &cache_key) {
         cached
@@ -464,8 +465,7 @@ fn warm_nearby_layout_slices(
             markdown: slice.markdown_key(options, ui.ctx().pixels_per_point()),
         };
         let cache_key = layout.cache_key(ui, buffer, options);
-        if view.layout_cache.get(&cache_key).is_some() || !build::may_warm(buffer, options, &slice)
-        {
+        if view.layout_cache.touch(&cache_key) || !build::may_warm(buffer, options, &slice) {
             continue;
         }
         // The same layout the main path builds for this slice, parts and all.

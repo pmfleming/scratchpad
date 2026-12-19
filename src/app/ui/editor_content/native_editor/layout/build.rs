@@ -24,25 +24,36 @@ pub(super) fn should_warm_nearby_slices(
 /// A galley and, when it was joined from parts, its parts.
 pub(super) type SliceGalley = (Arc<egui::Galley>, Option<Arc<PartedLayout>>);
 
-/// The cached layout for `key`, made current for this frame; `None` on a
-/// miss, or when a joined galley's columns no longer line up.
+/// Starts the frame's work on `view`'s layouts: records egui's current
+/// fonts, so a galley kept from an earlier frame is re-validated before it is
+/// painted if they changed since it was laid out.
+pub(super) fn note_fonts(ui: &egui::Ui, view: &mut EditorViewState) {
+    view.layout_cache
+        .note_fonts(crate::app::domain::FontsEpoch::current(ui.ctx()));
+}
+
+/// The cached layout for `key`, current for this frame; `None` on a miss,
+/// or when a joined galley's columns no longer line up.
 pub(super) fn cached_layout(
     ui: &egui::Ui,
     view: &mut EditorViewState,
     key: &LayoutCacheKey,
 ) -> Option<SliceGalley> {
-    let (galley, tables) = view.layout_cache.get_with_parts(key)?;
-    let galley = match &tables {
-        // Our cache outlives egui's font atlas. Reuse the layout job, never its
-        // mesh directly: atlas rollover and display-scale changes invalidate
-        // glyph UVs/metrics even when this pane's text and options are unchanged.
-        // egui memoizes this call and rebuilds only when its own cache requires it.
-        None => ui.fonts_mut(|fonts| fonts.layout_job((*galley.job).clone())),
-        // A joined galley's own job cannot rebuild it: re-validate its parts.
-        Some(parts) => table::revalidate(ui, parts)?,
-    };
-    crate::app::capacity_metrics::record_layout_cache_hit();
-    Some((galley, tables))
+    let found = view
+        .layout_cache
+        .get_with_parts(key, |(galley, parts)| match parts {
+            // Our cache outlives egui's font atlas: after the fonts changed
+            // (atlas rollover, display scale, new fonts), the mesh's glyph
+            // UVs and metrics are stale even though the text and options are
+            // not. Lay the job out again.
+            None => Some(ui.fonts_mut(|fonts| fonts.layout_job((*galley.job).clone()))),
+            // A joined galley's own job cannot rebuild it: re-validate its parts.
+            Some(parts) => table::revalidate(ui, parts),
+        });
+    if found.is_some() {
+        crate::app::capacity_metrics::record_layout_cache_hit();
+    }
+    found
 }
 
 /// What a slice is laid out from on a cache miss.

@@ -1,4 +1,5 @@
 use super::SearchHighlightState;
+use super::fonts_epoch::FontsEpoch;
 use super::parted_layout::PartedLayout;
 use crate::app::domain::markdown::FenceLayoutKey;
 use eframe::egui;
@@ -55,12 +56,22 @@ pub(crate) struct LayoutCacheEntry {
     pub(crate) input_bytes: usize,
     /// The parts of a galley joined from parts (a slice with grid tables).
     pub(crate) parts: Option<Arc<PartedLayout>>,
+    /// Laid out or re-validated with the cache's `fonts`.
+    current: bool,
 }
 
+/// A cached galley not yet made current, and its parts if it was joined
+/// from parts.
+pub(crate) type StaleGalley<'a> = (&'a Arc<egui::Galley>, Option<&'a PartedLayout>);
+
+/// A view's recent layouts. A galley is laid out once and reused on every
+/// frame that asks for its key, until egui's fonts change (`FontsEpoch`);
+/// it is then re-validated once, on its next hit.
 #[derive(Clone, Default)]
 pub struct LayoutCache {
     entries: VecDeque<LayoutCacheEntry>,
     bytes: usize,
+    fonts: FontsEpoch,
 }
 
 impl LayoutCache {
@@ -73,20 +84,49 @@ impl LayoutCache {
             .map(|entry| f32::from_bits(entry.key.wrap_width_bits))
     }
 
-    pub(crate) fn get(&mut self, key: &LayoutCacheKey) -> Option<Arc<egui::Galley>> {
-        self.get_with_parts(key).map(|(galley, _)| galley)
+    /// Records egui's current fonts (`FontsEpoch::current`) once per frame,
+    /// before any lookup: if they changed, each galley is re-validated on its
+    /// next hit.
+    pub(crate) fn note_fonts(&mut self, fonts: Arc<egui::Galley>) {
+        if self.fonts.advance(fonts) {
+            for entry in &mut self.entries {
+                entry.current = false;
+            }
+        }
     }
 
-    /// The cached galley and, for a galley joined from parts, its parts.
+    /// Whether `key` is cached; marks its entry used most recently.
+    pub(crate) fn touch(&mut self, key: &LayoutCacheKey) -> bool {
+        let Some(index) = self.entries.iter().position(|entry| &entry.key == key) else {
+            return false;
+        };
+        if let Some(entry) = self.entries.remove(index) {
+            self.entries.push_front(entry);
+        }
+        true
+    }
+
+    /// The cached galley and, for a galley joined from parts, its parts. A
+    /// galley not laid out with the current fonts is first replaced by what
+    /// `revalidate` makes of it; `None` from `revalidate` is a miss.
     pub(crate) fn get_with_parts(
         &mut self,
         key: &LayoutCacheKey,
+        revalidate: impl FnOnce(StaleGalley<'_>) -> Option<Arc<egui::Galley>>,
     ) -> Option<(Arc<egui::Galley>, Option<Arc<PartedLayout>>)> {
         let index = self.entries.iter().position(|entry| &entry.key == key)?;
-        let entry = self.entries.remove(index)?;
-        let found = (entry.galley.clone(), entry.parts.clone());
+        let mut entry = self.entries.remove(index)?;
+        if !entry.current
+            && let Some(galley) = revalidate((&entry.galley, entry.parts.as_deref()))
+        {
+            entry.galley = galley;
+            entry.current = true;
+        }
+        let found = entry
+            .current
+            .then(|| (Arc::clone(&entry.galley), entry.parts.clone()));
         self.entries.push_front(entry);
-        Some(found)
+        found
     }
 
     #[cfg(test)]
@@ -125,6 +165,7 @@ impl LayoutCache {
             galley,
             input_bytes,
             parts,
+            current: true,
         });
         self.evict_over_budget();
     }
