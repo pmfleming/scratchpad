@@ -131,8 +131,10 @@ impl RowEmitter<'_> {
             self.job.text.push_str(text);
             self.job.sections.push(LayoutSection {
                 leading_space: leading,
-                byte_range: ByteIndex(start)..ByteIndex(self.job.text.len()),
-                format: piece_format(context.style, kind, role),
+                ..LayoutSection::new(
+                    ByteIndex(start)..ByteIndex(self.job.text.len()),
+                    piece_format(context.style, kind, role),
+                )
             });
             leading = 0.0;
             if role != Role::Pipe {

@@ -263,7 +263,7 @@ docs/                  user, configuration, architecture, and review documents
 - [NixOS/Hyprland configuration](docs/hyprland-nixos-configuration.md)
 - [Measurement tools](docs/measurement-tools.md)
 
-Scratchpad uses Rust 2024 and upstream `eframe`/`egui` 0.37.0.
+Scratchpad uses Rust 2024 and upstream `eframe`/`egui` 0.38.1.
 See [the upgrade validation notes](docs/archive/EGUI-UPGRADE.md) for backend coverage and limitations. Unsafe Rust is forbidden
 at the crate level. Generated performance and capacity artifacts are written to
 `target/analysis/`; the measurement boundary is described in

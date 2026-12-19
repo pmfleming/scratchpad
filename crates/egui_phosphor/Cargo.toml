@@ -11,4 +11,4 @@ name = "egui_phosphor"
 path = "src/lib.rs"
 
 [dependencies]
-egui = { version = "0.37.0", default-features = false }
+egui = { version = "0.38.1", default-features = false }

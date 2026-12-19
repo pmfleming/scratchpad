@@ -19,7 +19,7 @@ inspection = ["eframe/inspection"]
 
 [dependencies]
 tempfile = "3.27.0"
-eframe = "=0.37.0"
+eframe = "=0.38.1"
 egui-phosphor = { path = "crates/egui_phosphor" }
 rfd = "0.17.2"
 regex = "1.12.4"
@@ -49,13 +49,13 @@ windows_file_identity = { path = "crates/windows_file_identity" }
 windows_file_watch = { path = "crates/windows_file_watch" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-eframe = { version = "=0.37.0", features = ["glow"] }
+eframe = { version = "=0.38.1", features = ["glow"] }
 linux_file_watch = { path = "crates/linux_file_watch" }
 rustix = { version = "1.1.4", features = ["fs"] }
 
 [dev-dependencies]
-egui_kittest = "=0.37.0"
-egui_system_font_provider = "=0.37.0"
+egui_kittest = "=0.38.1"
+egui_system_font_provider = "=0.38.1"
 criterion = "0.8.2"
 rand = "0.10.1"
 

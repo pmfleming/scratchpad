@@ -83,7 +83,7 @@ fn installed_fonts_render_missing_scripts_and_color_emoji() {
     let has_color = output.textures_delta.set.values().flatten().any(|delta| {
         let egui::ImageData::Color(image) = &delta.image;
         image
-            .pixels
+            .pixels()
             .iter()
             .any(|pixel| pixel.r() != pixel.g() || pixel.g() != pixel.b())
     });

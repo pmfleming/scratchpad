@@ -163,3 +163,79 @@ primary is running will forward to that primary, not upgrade it in place.
 Upstream references: [release](https://github.com/emilk/egui/releases/tag/0.37.0),
 [native scheduler](https://github.com/emilk/egui/blob/0.37.0/crates/eframe/src/native/run.rs),
 [Glow integration](https://github.com/emilk/egui/blob/0.37.0/crates/eframe/src/native/glow_integration.rs).
+
+# egui 0.38.1 upgrade
+
+Baseline: `66ac6f29` (eframe/egui 0.37.0). Target: eframe, egui,
+egui_kittest and egui_system_font_provider 0.38.1 (published 2026-12-15;
+no 0.38.2 existed when this was done), Rust 1.100 (the release needs 1.95).
+WGPU stays the default and Glow the Linux fallback. No settings, session or
+document format change.
+
+## Dependencies
+
+- `Cargo.toml` pins all four crates at `=0.38.1`, including the Linux Glow
+  `eframe` entry; the local Phosphor crate requires `egui` 0.38.1.
+- The lockfile was re-resolved by Cargo only where the new requirements
+  forced it (the same set `cargo update --workspace` proposes): the egui
+  family; the font stack (harfrust 0.15, skrifa 0.49, read-fonts 0.46,
+  fontique 0.13, glifo 0.5, vello_cpu and vello_common 0.4, fearless_simd
+  1.3); arboard 3.7, objc2 0.6.5 and log 0.4.35 (egui-winit and egui); toml
+  1.2.3 (egui_kittest requires `^1.2`, and the lockfile shares it with the
+  settings parser); unicode-properties and unicode-script patch releases;
+  windows-sys 0.60 left the tree. One version of each egui crate.
+- The `[profile.dev.package.*]` entries still name packages in the tree.
+- `flake.nix` vendors from `Cargo.lock` and pins no cargo hash.
+- `cargo audit`: the same 12 allowed warnings before and after, no new
+  advisory. The standalone Phosphor crate builds and passes its tests.
+
+## Source changes
+
+Four compile breaks, no other source change:
+
+| Break | Where | Change |
+| --- | --- | --- |
+| `LayoutSection` has a `wrap_indent` field | `native_editor/highlighting.rs` (empty part), `native_editor/layout/table/rows.rs` (`RowEmitter::push`) | `LayoutSection::new` (zero indent); the table keeps its `leading_space` and section boundaries |
+| `ColorImage` fields are private | `fonts/fallback_tests.rs` | `ColorImage::pixels()` |
+| `Primitive::Clear` | `profile/render.rs` | counted as zero vertices, like a callback |
+
+Strict all-target Clippy reported nothing new (no `clone_on_copy` from the
+types that became `Copy`).
+
+## Tests
+
+1,208 passed and 15 ignored before and after; no test and no Markdown-off
+golden changed expectation, and the table `aligned` tolerance and Check 4
+hold unchanged. The opt-in installed-font test passes. Suite time: 34.5 s
+before; after, 77.7 s on the first (cold) run, then 38.4 s and 33.2 s.
+
+## Speed
+
+Criterion, base saved before any change, then the four benches compared;
+the egui-sensitive cases repeated with prebuilt binaries in both orders
+(base first, then upgrade first). Changes are the upgrade relative to the
+base, the mean of the two orders.
+
+- Faster: pane resize frames 4–14 %, cold (first display) table frames
+  1–9 %, 128 MiB paste metadata phase 10 % and whole paste 7 %,
+  shared-snapshot edits 5 %, selection drag over prose 2–3 %.
+- Unchanged: plain and Markdown scroll and typing frames, tables with
+  Markdown off while typing or dragging, session restore.
+- Slower, both orders: every frame that draws a Markdown grid, 4–9 %
+  (idle 40×8 +6.8 %, adjacent tables idle +9.0 %, cell typing +5.8 to +8.0 %,
+  cell navigation +6.4 to +8.7 %, selection drag over a grid +3.7 to +7.3 %);
+  idle tables with Markdown off +1.4 to +2.7 %; `ui_render_frame_120hz`
+  (steady workspace) +6.4 %. The release probe agrees: steady repaint mean
+  0.154 → 0.169 ms; 64 MiB scroll 0.482 → 0.454 ms; event to tessellation
+  0.545 → 0.532 ms (p99 0.722 → 0.707 ms).
+- Search (+1.3 to +4.4 %) and viewport extraction (+2 to +3 %) moved without
+  touching egui or any changed source: code placement, not the release.
+
+The grid slowdown is upstream's: a cached galley is re-requested every frame
+with `layout_job(job.clone())`, and each section now carries and hashes
+`wrap_indent` and the new `TextFormat` background fields. A standalone
+measurement of that cache-hit call (epaint 0.37.0 and 0.38.1 side by side,
+both orders) is 9–12 % slower for grid-like jobs of 17 sections a row and
+3 % faster for one-section prose rows. The steady-frame slowdown was not
+traced further (no profiler on the host). Hand-written workarounds were not
+attempted; whether the upgrade stays is the owner's decision.

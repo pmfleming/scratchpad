@@ -105,6 +105,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 - Made warm session saves insert only new buffer IDs and collect only affected recovery blobs, with conservative rescans after restart, rollback, or detected damage. Positional tab-row rewrites and full capture/preparation costs remain.
 - Added Linux lint and runtime-test coverage, including the native file watcher.
 - Updated to upstream `eframe`/`egui` 0.37.0 and removed the local Wayland presentation fork, retaining WGPU by default and the Linux Glow fallback.
+- Updated to upstream `eframe`/`egui` 0.38.1 (from 0.37.0), with no change to settings, sessions or file formats. Single-line text fields centre their text vertically, scroll bars fade in their hover highlight, and text rendering takes egui's shaping and rasteriser fixes (CJK baseline, no line break at narrow and figure spaces).
 - Enabled native system-font fallback for missing scripts and color emoji while preserving bundled editor and icon fonts.
 - Added accessible names and roles for custom controls, settings, search fields and dialogs.
 - Added settled PRIMARY-selection publishing and middle-click paste targeting in the custom editor on X11/Wayland; known trackpad/momentum input no longer receives extra wheel acceleration.

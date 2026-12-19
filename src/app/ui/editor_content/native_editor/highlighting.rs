@@ -213,11 +213,10 @@ pub(super) fn text_part_job(
         append_job_segment(&mut job, &text[bytes], style.font_id, color, background);
     }
     if job.sections.is_empty() {
-        job.sections.push(egui::text::LayoutSection {
-            leading_space: 0.0,
-            byte_range: egui::text::ByteIndex(0)..egui::text::ByteIndex(0),
-            format: style.format(style.text_color, egui::Color32::TRANSPARENT),
-        });
+        job.sections.push(egui::text::LayoutSection::new(
+            egui::text::ByteIndex(0)..egui::text::ByteIndex(0),
+            style.format(style.text_color, egui::Color32::TRANSPARENT),
+        ));
     }
     job
 }
