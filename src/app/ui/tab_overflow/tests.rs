@@ -175,3 +175,5 @@ fn rows_span_the_popup_when_the_key_hints_are_its_widest_line() {
         "row {row:?} stops {gap} short of the window edge"
     );
 }
+
+mod markdown;

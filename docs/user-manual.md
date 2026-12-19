@@ -238,6 +238,12 @@ tab's active file, like Encoding. It changes how the text is drawn, not the
 file, so it never marks the file as modified. The choice is kept with the
 session, through Save a Copy, reopening a closed tab and reloading from disk.
 
+A tab whose active file has Markdown on shows its name in the Headings colour,
+in the tab list and in the overflow list, made darker or lighter where needed
+so it stays readable on the tab's background; its tooltip and its accessible
+description say "Markdown view on". The coloured marks for unsaved changes,
+automatic edits and disk or storage problems stay before the name as before.
+
 With Markdown on, ATX headings (one to six `#` at the start of a line, after
 at most three spaces, then a space or the end of the line) are drawn in the
 Headings colour (Settings > Editor Appearance > Colors). Lines inside fenced

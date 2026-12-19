@@ -28,6 +28,8 @@ pub(crate) struct TabButtonOptions {
     pub(crate) width: f32,
     pub(crate) label_font_id: Option<egui::FontId>,
     pub(crate) row_height: Option<f32>,
+    /// The name's colour while the tab's file has Markdown view on.
+    pub(crate) markdown_color: Option<egui::Color32>,
 }
 
 pub(crate) struct TabRenameEditorOptions {
@@ -80,6 +82,7 @@ impl TabButtonOptions {
             width,
             label_font_id: None,
             row_height: None,
+            markdown_color: None,
         }
     }
 
@@ -95,7 +98,15 @@ impl TabButtonOptions {
             width,
             label_font_id: None,
             row_height: None,
+            markdown_color: None,
         }
+    }
+
+    /// Draws the name in `color` and describes the tab as in Markdown view.
+    #[must_use]
+    pub(crate) fn with_markdown(mut self, color: Option<egui::Color32>) -> Self {
+        self.markdown_color = color;
+        self
     }
 
     #[must_use]
@@ -158,20 +169,16 @@ pub(crate) fn tab_button_with_actions(
     frame
         .response
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Tab, ui.is_enabled(), label));
-    ui.ctx()
-        .accesskit_node_builder(frame.response.id, |node| node.set_selected(active));
+    ui.ctx().accesskit_node_builder(frame.response.id, |node| {
+        node.set_selected(active);
+        if options.markdown_color.is_some() {
+            node.set_description(crate::app::ui::tab_strip::markdown_label::MARKDOWN_VIEW_ON);
+        }
+    });
     let promote_rect = options
         .show_promote_all
         .then(|| tab_promote_rect(frame.rect));
-    let label_font_id = options.label_font_id.clone();
-    let truncated = paint_tab_label(
-        ui,
-        frame.rect,
-        label,
-        options.show_promote_all,
-        options.attention,
-        label_font_id.as_ref(),
-    );
+    let truncated = paint_tab_label(ui, frame.rect, label, &options);
     let promote_response = promote_rect.map(|promote_rect| {
         render_tab_promote_button(ui, promote_rect, frame.surface_id, frame.drag_in_progress)
     });
@@ -299,16 +306,9 @@ fn allocate_tab_button_frame(
     }
 }
 
-fn paint_tab_label(
-    ui: &egui::Ui,
-    rect: Rect,
-    label: &str,
-    show_promote_all: bool,
-    attention: Option<TabAttention>,
-    label_font_id: Option<&egui::FontId>,
-) -> bool {
-    let right_padding = label_right_padding(show_promote_all);
-    let left_padding = if let Some(color) = attention {
+fn paint_tab_label(ui: &egui::Ui, rect: Rect, label: &str, options: &TabButtonOptions) -> bool {
+    let right_padding = label_right_padding(options.show_promote_all);
+    let left_padding = if let Some(color) = options.attention {
         if color.circle {
             ui.painter()
                 .circle_filled(rect.left_center() + Vec2::new(11.0, 0.0), 4.0, color.color);
@@ -323,8 +323,9 @@ fn paint_tab_label(
         rect.min + Vec2::new(left_padding, 0.0),
         rect.max - Vec2::new(right_padding, 0.0),
     );
-    let label_font_id = label_font_id
-        .cloned()
+    let label_font_id = options
+        .label_font_id
+        .clone()
         .unwrap_or_else(|| egui::TextStyle::Button.resolve(ui.style()));
     let (visible_label, truncated) =
         truncate_label(ui, label, text_rect.width().max(0.0), &label_font_id);
@@ -333,7 +334,7 @@ fn paint_tab_label(
         egui::Align2::LEFT_CENTER,
         &visible_label,
         label_font_id,
-        text_primary(ui),
+        options.markdown_color.unwrap_or_else(|| text_primary(ui)),
     );
     truncated
 }

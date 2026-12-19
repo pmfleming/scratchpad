@@ -182,6 +182,7 @@ fn render_tab_slot_cell(
         .expect("workspace tab slots have a presentation");
         let is_active = !context.showing_settings && context.active_slot_index == slot_index;
         let is_selected = workspace::tab_slot_selected(app, slot_index);
+        let label_color = presentation.label_color(ui, &app.state.app_settings);
         let cell_outcome = render_tab_cell_sized(
             ui,
             app,
@@ -191,6 +192,7 @@ fn render_tab_slot_cell(
                 tooltip: Some(presentation.tooltip),
                 can_promote_all_files: presentation.can_promote_all_files,
                 attention_state: presentation.attention_state,
+                label_color,
                 is_active,
                 is_selected,
                 pending_scroll_to_active: context.pending_scroll_to_active,

@@ -17,6 +17,8 @@ pub(crate) struct TabPresentation {
     pub(crate) tooltip: String,
     pub(crate) can_promote_all_files: bool,
     pub(crate) attention_state: Option<TabAttentionState>,
+    /// The active file (the one the name shows) has Markdown view on.
+    pub(crate) markdown: bool,
 }
 
 pub(crate) fn tab_presentation(
@@ -30,6 +32,7 @@ pub(crate) fn tab_presentation(
             tooltip: "Settings".to_owned(),
             can_promote_all_files: false,
             attention_state: None,
+            markdown: false,
         });
     }
 
@@ -41,8 +44,15 @@ pub(crate) fn tab_presentation(
         .unwrap_or(0)
         > 1;
     let display_name = crate::app::domain::tab::summary::full_display_name(tab, has_duplicate);
+    let markdown = tab.active_buffer().markdown;
+    let mut tooltip = storage_attention_tooltip(&display_name, tab);
+    if markdown {
+        tooltip.push('\n');
+        tooltip.push_str(super::markdown_label::MARKDOWN_VIEW_ON);
+    }
     Some(TabPresentation {
-        tooltip: storage_attention_tooltip(&display_name, tab),
+        tooltip,
+        markdown,
         display_name,
         can_promote_all_files: crate::app::domain::tab::summary::can_promote_all_files(tab),
         attention_state: crate::app::domain::tab::summary::attention_state(tab),
@@ -70,6 +80,8 @@ pub(crate) struct TabCellProps<'a> {
     pub(crate) tooltip: Option<String>,
     pub(crate) can_promote_all_files: bool,
     pub(crate) attention_state: Option<TabAttentionState>,
+    /// The name's colour when it differs from the primary text colour.
+    pub(crate) label_color: Option<egui::Color32>,
     pub(crate) is_active: bool,
     pub(crate) is_selected: bool,
     pub(crate) pending_scroll_to_active: bool,
@@ -241,7 +253,8 @@ fn tab_button_with_width(
         props.is_selected,
         TabButtonOptions::with_actions(props.width, props.can_promote_all_files, attention_marker)
             .with_label_font_id(props.label_font_id.clone())
-            .with_row_height(props.row_height),
+            .with_row_height(props.row_height)
+            .with_markdown(props.label_color),
     )
 }
 

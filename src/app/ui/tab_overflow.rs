@@ -470,7 +470,12 @@ fn show_overflow_row(
                 row_state.presentation.attention_state.map(attention_marker),
             )
             .with_label_font_id(menu.label_font_id.clone())
-            .with_row_height(row_height),
+            .with_row_height(row_height)
+            .with_markdown(
+                row_state
+                    .presentation
+                    .label_color(ui, &app.state.app_settings),
+            ),
         );
         let response = maybe_attach_overflow_row_tooltip(response, &row_state, truncated);
         tab_drag::begin_tab_drag_if_needed(

@@ -119,7 +119,36 @@ fn best_grayscale_text_color(background: Color32) -> Color32 {
     }
 }
 
-fn contrast_ratio(left: Color32, right: Color32) -> f32 {
+/// `foreground` moved toward `toward` in twentieths until it has `min` contrast
+/// on every one of `backgrounds`; the step that came closest when none does.
+#[must_use]
+pub(crate) fn ensure_contrast(
+    foreground: Color32,
+    toward: Color32,
+    backgrounds: &[Color32],
+    min: f32,
+) -> Color32 {
+    let worst = |color| {
+        backgrounds
+            .iter()
+            .map(|&background| contrast_ratio(background, color))
+            .fold(f32::INFINITY, f32::min)
+    };
+    let mut best = (f32::NEG_INFINITY, toward);
+    for step in 0..=20u8 {
+        let candidate = foreground.lerp_to_gamma(toward, f32::from(step) / 20.0);
+        let ratio = worst(candidate);
+        if ratio >= min {
+            return candidate;
+        }
+        if ratio > best.0 {
+            best = (ratio, candidate);
+        }
+    }
+    best.1
+}
+
+pub(crate) fn contrast_ratio(left: Color32, right: Color32) -> f32 {
     let l1 = relative_luminance(left) + 0.05;
     let l2 = relative_luminance(right) + 0.05;
     if l1 > l2 { l1 / l2 } else { l2 / l1 }
@@ -224,7 +253,7 @@ const MIN_CHROMA_DISTANCE: f32 = 60.0;
 
 #[cfg(test)]
 mod tests {
-    use super::{WCAG_AA_CONTRAST, contrast_ratio, optimal_text_color};
+    use super::{WCAG_AA_CONTRAST, contrast_ratio, ensure_contrast, optimal_text_color};
     use eframe::egui::Color32;
 
     #[test]
@@ -241,6 +270,36 @@ mod tests {
                 contrast_ratio(background, text) >= WCAG_AA_CONTRAST,
                 "{case}"
             );
+        }
+    }
+
+    #[test]
+    fn ensure_contrast_steps_only_as_far_as_needed_or_settles_for_the_closest() {
+        use eframe::egui::Color32;
+        let (black, white, grey) = (Color32::BLACK, Color32::WHITE, Color32::from_gray(128));
+        for (case, backgrounds, min, expected) in [
+            ("already readable", &[black][..], 4.5, Some(white)),
+            ("stepped until readable", &[white][..], 4.5, None),
+            ("unreachable on both", &[black, white][..], 10.0, None),
+        ] {
+            let color = ensure_contrast(white, black, backgrounds, min);
+            let worst = |color| {
+                backgrounds
+                    .iter()
+                    .map(|&background| contrast_ratio(background, color))
+                    .fold(f32::INFINITY, f32::min)
+            };
+            if let Some(expected) = expected {
+                assert_eq!(color, expected, "{case}");
+            } else if min <= 4.5 {
+                assert!(worst(color) >= min, "{case}: {color:?}");
+                let previous = white.lerp_to_gamma(black, 0.0);
+                assert_ne!(color, previous, "{case}: moved");
+            } else {
+                // Mid grey is the best any step does against black and white.
+                assert!(worst(color) >= worst(grey) - 0.5, "{case}: {color:?}");
+                assert!(worst(color) < min, "{case}");
+            }
         }
     }
 }

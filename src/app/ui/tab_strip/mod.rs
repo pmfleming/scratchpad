@@ -2,6 +2,7 @@ pub(crate) mod actions;
 pub(crate) mod context_menu;
 mod entries;
 pub(crate) mod layout;
+pub(crate) mod markdown_label;
 #[cfg(test)]
 mod new_tab_button_tests;
 mod outcome;
