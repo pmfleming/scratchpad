@@ -33,6 +33,11 @@ const SETTINGS: &[(&str, &str, &str)] = &[
     ("editors", "Indent width", "indentation spaces columns"),
     ("editors", "Show tabs", "tab characters guides tablines"),
     ("workspace", "Tabs", "tab position top bottom left right"),
+    (
+        "workspace",
+        "New tab button",
+        "plus new tab button position start end left right top bottom hidden invisible",
+    ),
     ("workspace", "Auto-hide tabs", "automatic hiding"),
     ("workspace", "Hide after", "auto hide tabs delay seconds"),
     ("workspace", "Status bar", "status bar visibility"),

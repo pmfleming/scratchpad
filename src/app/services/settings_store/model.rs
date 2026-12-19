@@ -281,6 +281,8 @@ pub struct WorkspaceSettings {
     #[serde(default)]
     pub(crate) new_tab_placement: NewTabPlacement,
     #[serde(default)]
+    pub(crate) new_tab_button: super::NewTabButton,
+    #[serde(default)]
     pub startup_session_behavior: StartupSessionBehavior,
     #[serde(default = "default_tab_list_width")]
     pub(crate) tab_list_width: f32,
@@ -310,6 +312,7 @@ impl Default for WorkspaceSettings {
             custom_tab_order: Vec::new(),
             file_open_disposition: FileOpenDisposition::default(),
             new_tab_placement: NewTabPlacement::default(),
+            new_tab_button: super::NewTabButton::default(),
             startup_session_behavior: StartupSessionBehavior::default(),
             tab_list_width: default_tab_list_width(),
             auto_hide_tab_list: default_auto_hide_tab_list(),

@@ -1,3 +1,4 @@
+mod new_tab_button;
 mod resolved_appearance;
 mod typography;
 

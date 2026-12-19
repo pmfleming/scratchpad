@@ -2,6 +2,8 @@ pub(crate) mod actions;
 pub(crate) mod context_menu;
 mod entries;
 pub(crate) mod layout;
+#[cfg(test)]
+mod new_tab_button_tests;
 mod outcome;
 mod panels;
 pub(crate) mod tab_cell;

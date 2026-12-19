@@ -1,9 +1,11 @@
+use super::miniature::miniature_row;
 use super::{
     ScratchpadApp, SettingsUi, TabListPosition, egui,
     widgets::{dropdown, group_heading, inner_select_row, toggle_select_row},
 };
 use crate::app::{
-    app_state::settings_controller as settings, services::settings_store::NewTabPlacement,
+    app_state::settings_controller as settings,
+    services::settings_store::{NewTabButton, NewTabPlacement},
 };
 
 const DELAYS: [f32; 13] = [
@@ -21,11 +23,10 @@ const PLACEMENTS: [NewTabPlacement; 4] = [
     NewTabPlacement::BeforeSelection,
     NewTabPlacement::AfterSelection,
 ];
-const POSITION_CHOICE_SIZE: egui::Vec2 = egui::vec2(62.0, 54.0);
-const POSITION_CHOICE_GAP: f32 = 4.0;
 
 pub(super) fn render_workspace(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
     tab_position_row(ui, app);
+    new_tab_button_row(ui, app);
     toggle_select_row(
         ui,
         "Auto-hide tabs",
@@ -102,70 +103,68 @@ fn placement_label(placement: NewTabPlacement) -> &'static str {
     }
 }
 
-/// Large UI scales use a plain segmented row; otherwise each choice shows a
-/// small window with the tab list drawn on the matching side.
+/// Each choice shows a small window with the tab list drawn on its side.
 fn tab_position_row(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
-    let mut selected = app.state.app_settings.tab_list_position();
-    if SettingsUi::scale(ui) > 1.3 {
-        let options = POSITIONS.map(|position| (position, position.label()));
-        if super::widgets::segmented_row(ui, "Tabs", &mut selected, &options) {
-            settings::set_tab_list_position(app, selected);
-        }
-        return;
+    let selected = app.state.app_settings.tab_list_position();
+    let choices = POSITIONS.map(|position| (position, position.label()));
+    let paint = |painter: &egui::Painter, window, color, position| {
+        painter.rect_filled(tab_list_bar(window, position), 1.0, color);
+    };
+    if let Some(position) = miniature_row(ui, "Tabs", selected, &choices, paint) {
+        settings::set_tab_list_position(app, position);
     }
-    inner_select_row(ui, "Tabs", None, |ui| {
-        let lane = ui.max_rect();
-        let width = 4.0 * POSITION_CHOICE_SIZE.x + 3.0 * POSITION_CHOICE_GAP;
-        let rect = egui::Rect::from_min_max(
-            egui::pos2(lane.right() - width.min(lane.width()), lane.top()),
-            lane.max,
-        );
-        super::widget_ids::rect_scope_with_layout(
-            ui,
-            rect,
-            "tab_position_choices",
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = POSITION_CHOICE_GAP;
-                for position in POSITIONS {
-                    if tab_position_choice(ui, position, position == selected) {
-                        settings::set_tab_list_position(app, position);
-                    }
-                }
-            },
-        );
-    });
 }
 
-fn tab_position_choice(ui: &mut egui::Ui, position: TabListPosition, selected: bool) -> bool {
-    let response = ui.add_sized(
-        POSITION_CHOICE_SIZE,
-        egui::Button::new("").selected(selected),
-    );
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, position.label())
-    });
-    let window = egui::Rect::from_center_size(
-        response.rect.center_top() + egui::vec2(0.0, 17.0),
-        egui::vec2(28.0, 20.0),
-    );
-    let color = super::text_muted(ui);
-    let painter = ui.painter();
-    painter.rect_stroke(
-        window,
-        3.0,
-        egui::Stroke::new(1.0, color),
-        egui::StrokeKind::Inside,
-    );
-    painter.rect_filled(tab_list_bar(window, position), 1.0, color);
-    painter.text(
-        response.rect.center_bottom() - egui::vec2(0.0, 5.0),
-        egui::Align2::CENTER_BOTTOM,
-        position.label(),
-        SettingsUi::font(ui, 12.0),
-        super::text_primary(ui),
-    );
-    response.clicked()
+/// Each choice shows the tab list on its current side with a small plus at
+/// its start or end, or none; the captions name the ends of that side.
+fn new_tab_button_row(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
+    let position = app.state.app_settings.tab_list_position();
+    let vertical = position.is_vertical();
+    let choices = NewTabButton::ALL.map(|button| (button, button.caption(vertical)));
+    let paint = |painter: &egui::Painter, window, color, button| {
+        let bar = tab_list_bar(window, position);
+        if button == NewTabButton::Hidden {
+            painter.rect_filled(bar, 1.0, color);
+            return;
+        }
+        let (rest, plus) = plus_slot(bar, vertical, button == NewTabButton::Start);
+        painter.rect_filled(rest, 1.0, color);
+        let stroke = egui::Stroke::new(1.0, color);
+        let half = PLUS_SLOT * 0.5 - 0.5;
+        painter.hline((plus.x - half)..=(plus.x + half), plus.y, stroke);
+        painter.vline(plus.x, (plus.y - half)..=(plus.y + half), stroke);
+    };
+    let selected = app.state.app_settings.new_tab_button();
+    if let Some(button) = miniature_row(ui, "New tab button", selected, &choices, paint) {
+        settings::set_new_tab_button(app, button);
+    }
+}
+
+/// Length of the bar's end that holds the plus.
+const PLUS_SLOT: f32 = 6.0;
+
+/// The bar without its first or last `PLUS_SLOT`, and that slot's centre.
+fn plus_slot(bar: egui::Rect, vertical: bool, start: bool) -> (egui::Rect, egui::Pos2) {
+    let mut rest = bar;
+    let centre = match (vertical, start) {
+        (false, true) => {
+            rest.min.x += PLUS_SLOT;
+            egui::pos2(bar.min.x + PLUS_SLOT * 0.5, bar.center().y)
+        }
+        (false, false) => {
+            rest.max.x -= PLUS_SLOT;
+            egui::pos2(bar.max.x - PLUS_SLOT * 0.5, bar.center().y)
+        }
+        (true, true) => {
+            rest.min.y += PLUS_SLOT;
+            egui::pos2(bar.center().x, bar.min.y + PLUS_SLOT * 0.5)
+        }
+        (true, false) => {
+            rest.max.y -= PLUS_SLOT;
+            egui::pos2(bar.center().x, bar.max.y - PLUS_SLOT * 0.5)
+        }
+    };
+    (rest, centre)
 }
 
 /// The tab list's bar inside the miniature `window`, on `position`'s side.

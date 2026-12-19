@@ -4,6 +4,7 @@ use super::shared::{
 use super::{DuplicateNameCounts, apply_tab_drag_feedback};
 use crate::app::app_state::ScratchpadApp;
 use crate::app::commands::{AppCommand, WorkspaceCommand};
+use crate::app::services::settings_store::NewTabButton;
 use crate::app::shortcut_keymap::ShortcutAction;
 use crate::app::shortcut_tooltips;
 use crate::app::theme::{
@@ -30,19 +31,37 @@ pub(super) fn show_vertical_tab_region(
             ui.add_space(8.0);
         }
         let drop_zones =
-            show_vertical_tab_entries_above_new_tab(ui, app, duplicate_name_counts, &mut outcome);
+            show_vertical_tab_entries_with_new_tab(ui, app, duplicate_name_counts, &mut outcome);
         apply_tab_drag_feedback(ui, app, duplicate_name_counts, &drop_zones, &mut outcome);
     });
     outcome
 }
 
-fn show_vertical_tab_entries_above_new_tab(
+/// Between the list and the New Tab button.
+const NEW_TAB_GAP: f32 = 8.0;
+
+/// The tab list's height in `available`, with room for a New Tab button below it.
+fn list_height(available: f32, button: NewTabButton) -> f32 {
+    if button == NewTabButton::End {
+        (available - BUTTON_SIZE.y - NEW_TAB_GAP).max(0.0)
+    } else {
+        available.max(0.0)
+    }
+}
+
+fn show_vertical_tab_entries_with_new_tab(
     ui: &mut egui::Ui,
     app: &mut ScratchpadApp,
     duplicate_name_counts: &DuplicateNameCounts,
     outcome: &mut TabStripOutcome,
 ) -> Vec<TabDropZone> {
-    let scroll_height = (ui.available_height() - BUTTON_SIZE.y - 8.0).max(0.0);
+    let button = app.state.app_settings.new_tab_button();
+    let mut new_tab = false;
+    if button == NewTabButton::Start {
+        new_tab = vertical_new_tab_action(ui);
+        ui.add_space(NEW_TAB_GAP);
+    }
+    let scroll_height = list_height(ui.available_height(), button);
     let output = ui.allocate_ui_with_layout(
         egui::vec2(ui.available_width(), scroll_height),
         egui::Layout::top_down(egui::Align::Min),
@@ -62,23 +81,27 @@ fn show_vertical_tab_entries_above_new_tab(
         "vertical_tab_list_background_context",
     );
 
-    ui.add_space(8.0);
-    show_vertical_new_tab_action(ui, app);
+    if button == NewTabButton::End {
+        ui.add_space(NEW_TAB_GAP);
+        new_tab = vertical_new_tab_action(ui);
+    }
+    // After the tabs are collected, so their slots stay this frame's.
+    if new_tab {
+        crate::app::commands::handle_command(app, AppCommand::Workspace(WorkspaceCommand::NewTab));
+    }
     drop_zones
 }
 
-fn show_vertical_new_tab_action(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
+/// True when clicked.
+fn vertical_new_tab_action(ui: &mut egui::Ui) -> bool {
     let width = ui.available_width().max(BUTTON_SIZE.x);
-    if vertical_new_tab_button(ui, width)
+    vertical_new_tab_button(ui, width)
         .on_hover_text(shortcut_tooltips::action(
             ui.ctx(),
             ShortcutAction::NewTab,
             "New Tab",
         ))
         .clicked()
-    {
-        crate::app::commands::handle_command(app, AppCommand::Workspace(WorkspaceCommand::NewTab));
-    }
 }
 
 fn vertical_new_tab_button(ui: &mut egui::Ui, width: f32) -> egui::Response {
@@ -89,6 +112,7 @@ fn vertical_new_tab_button(ui: &mut egui::Ui, width: f32) -> egui::Response {
         Sense::click(),
         "vertical_new_tab",
     );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "New Tab"));
     let hovered = response.hovered() && !transition::suppress_interactive_chrome(ui.ctx());
     let fill = if hovered {
         action_hover_bg(ui)
@@ -202,5 +226,31 @@ fn estimated_vertical_tab_list_height(ui: &egui::Ui, app: &ScratchpadApp, spacin
             + ((tab_count.saturating_sub(1)) as f32 * spacing)
     } else {
         0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BUTTON_SIZE, NEW_TAB_GAP, NewTabButton, list_height};
+
+    #[test]
+    fn the_list_leaves_room_below_it_only_for_a_trailing_button() {
+        for (button, available, expected) in [
+            (
+                NewTabButton::End,
+                400.0,
+                400.0 - BUTTON_SIZE.y - NEW_TAB_GAP,
+            ),
+            (NewTabButton::End, 10.0, 0.0),
+            // A leading button is drawn before the list measures what is left.
+            (NewTabButton::Start, 400.0, 400.0),
+            (NewTabButton::Hidden, 400.0, 400.0),
+        ] {
+            assert_eq!(
+                list_height(available, button),
+                expected,
+                "{button:?} in {available}"
+            );
+        }
     }
 }

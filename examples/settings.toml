@@ -28,6 +28,7 @@ tab_order_mode = "custom"       # custom, file_name, file_size, file_age, recent
 tab_order_direction = "ascending" # ascending, descending
 file_open_disposition = "new_tab" # new_tab, current_tab
 new_tab_placement = "end"       # start, end, before_selection, after_selection
+new_tab_button = "end"          # start, end, hidden
 startup_session_behavior = "continue_previous_session" # or start_fresh_session
 tab_list_width = 184.0
 auto_hide_tab_list = false

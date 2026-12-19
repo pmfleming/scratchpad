@@ -65,7 +65,11 @@ impl HeaderLayout {
         include_tabs: bool,
     ) -> Self {
         let caption_controls_width = caption_controls_width(app);
-        let tab_action_width = BUTTON_SIZE.x;
+        let (new_tab_width, new_tab_gap) = app
+            .state
+            .app_settings
+            .new_tab_button()
+            .footprint(BUTTON_SIZE.x, spacing);
         let overflow_button_width = BUTTON_SIZE.x;
         let spacer_before_captions = if caption_controls_width > 0.0 {
             8.0
@@ -88,8 +92,8 @@ impl HeaderLayout {
         let viewport_width_with_overflow = (remaining_width
             - caption_controls_width
             - spacer_before_captions
-            - tab_action_width
-            - spacing
+            - new_tab_width
+            - new_tab_gap
             - overflow_button_width
             - spacing)
             .max(0.0);
@@ -98,8 +102,8 @@ impl HeaderLayout {
         let viewport_width = (remaining_width
             - caption_controls_width
             - spacer_before_captions
-            - tab_action_width
-            - spacing
+            - new_tab_width
+            - new_tab_gap
             - if has_overflow {
                 overflow_button_width + spacing
             } else {

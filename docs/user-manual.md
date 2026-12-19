@@ -426,6 +426,14 @@ Activate and select tabs:
 - Right-click a tab, the overflow button, or empty tab-list space for tab
   commands.
 
+New tab:
+
+- `Ctrl + N`, the tab list's New Tab button, or New tab in the tab context
+  menu (also on empty tab-list space).
+- Settings > Workspace > New tab button puts the button before the tabs, after
+  them, or hides it. Its choices are named for the tab list's side: Left and
+  Right for a top or bottom list, Top and Bottom for a left or right one.
+
 Rename:
 
 - `F2`: rename the active workspace tab.

@@ -102,6 +102,7 @@ tab_order_mode = "custom"       # custom, file_name, file_size, file_age, recent
 tab_order_direction = "ascending" # ascending, descending
 file_open_disposition = "new_tab" # new_tab, current_tab
 new_tab_placement = "end"       # start, end, before_selection, after_selection
+new_tab_button = "end"          # start, end, hidden
 startup_session_behavior = "continue_previous_session" # or start_fresh_session
 tab_list_width = 184.0
 auto_hide_tab_list = false
@@ -113,6 +114,11 @@ save_folder_mode = "last_used"   # last_used, save_folder
 
 `new_tab_placement` also decides where the Settings tab appears when it is
 opened; once open, it stays where it is until closed.
+
+`new_tab_button` places the tab list's New Tab button before the tabs
+(`start`: left of a top or bottom list, above a left or right one), after them
+(`end`, the default) or nowhere (`hidden`, which gives its space to the tabs).
+New Tab stays on `Ctrl + N` and in the tab list's context menu.
 
 Scratchpad also writes `recently_closed_files` in this table. It is runtime
 history rather than a setting normally managed by hand. Entries contain `path`

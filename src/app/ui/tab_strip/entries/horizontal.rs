@@ -4,6 +4,7 @@ use super::shared::{
 use super::{DuplicateNameCounts, apply_tab_drag_feedback};
 use crate::app::app_state::ScratchpadApp;
 use crate::app::commands::{AppCommand, WorkspaceCommand};
+use crate::app::services::settings_store::NewTabButton;
 use crate::app::shortcut_keymap::ShortcutAction;
 use crate::app::shortcut_tooltips;
 use crate::app::theme::{BUTTON_SIZE, action_hover_bg};
@@ -40,6 +41,9 @@ pub(super) fn show_tab_region(
             |ui| {
                 tab_drag::sync_drag_state(ui);
                 ui.spacing_mut().item_spacing.x = 0.0;
+                let button = app.state.app_settings.new_tab_button();
+                let mut new_tab = button == NewTabButton::Start
+                    && new_tab_action(ui, layout.spacing, NewTabButton::Start);
                 let drop_zones = collect_tab_drop_zones(
                     ctx,
                     ui,
@@ -49,7 +53,15 @@ pub(super) fn show_tab_region(
                     &mut outcome,
                 );
                 apply_tab_drag_feedback(ui, app, duplicate_name_counts, &drop_zones, &mut outcome);
-                render_new_tab_action(ui, app, layout.spacing);
+                new_tab |= button == NewTabButton::End
+                    && new_tab_action(ui, layout.spacing, NewTabButton::End);
+                // After the tabs are collected, so their widths and slots stay this frame's.
+                if new_tab {
+                    crate::app::commands::handle_command(
+                        app,
+                        AppCommand::Workspace(WorkspaceCommand::NewTab),
+                    );
+                }
                 show_drag_region(ctx, ui, app, layout.drag_width);
             },
         );
@@ -197,9 +209,12 @@ fn show_scrolling_tab_strip(
     })
 }
 
-fn render_new_tab_action(ui: &mut egui::Ui, app: &mut ScratchpadApp, spacing: f32) {
-    ui.add_space(spacing);
-    if crate::app::chrome::phosphor_button(
+/// The New Tab button with its gap on the side facing the tabs; true when clicked.
+fn new_tab_action(ui: &mut egui::Ui, spacing: f32, side: NewTabButton) -> bool {
+    if side == NewTabButton::End {
+        ui.add_space(spacing);
+    }
+    let clicked = crate::app::chrome::phosphor_button(
         ui,
         "horizontal_new_tab",
         egui_phosphor::PLUS,
@@ -208,10 +223,11 @@ fn render_new_tab_action(ui: &mut egui::Ui, app: &mut ScratchpadApp, spacing: f3
         action_hover_bg(ui),
         &shortcut_tooltips::action(ui.ctx(), ShortcutAction::NewTab, "New Tab"),
     )
-    .clicked()
-    {
-        crate::app::commands::handle_command(app, AppCommand::Workspace(WorkspaceCommand::NewTab));
+    .clicked();
+    if side == NewTabButton::Start {
+        ui.add_space(spacing);
     }
+    clicked
 }
 
 fn show_overflow_controls(

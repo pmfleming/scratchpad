@@ -7,6 +7,7 @@ use crate::app::ui::widget_ids;
 use eframe::egui;
 
 mod appearance;
+mod miniature;
 mod opening;
 mod recovery;
 mod search;

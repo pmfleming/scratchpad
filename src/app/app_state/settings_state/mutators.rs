@@ -197,6 +197,14 @@ pub(crate) fn set_new_tab_placement(app: &mut ScratchpadApp, placement: NewTabPl
     apply_setting_effects(app, changed, SettingEffects::PERSIST_ONLY);
 }
 
+pub(crate) fn set_new_tab_button(
+    app: &mut ScratchpadApp,
+    button: crate::app::services::settings_store::NewTabButton,
+) {
+    let changed = replace_if_changed(&mut app.state.app_settings.workspace.new_tab_button, button);
+    apply_setting_effects(app, changed, SettingEffects::PERSIST_ONLY);
+}
+
 pub(crate) fn set_startup_session_behavior(
     app: &mut ScratchpadApp,
     behavior: StartupSessionBehavior,
