@@ -116,6 +116,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- In Settings > Workspace, the selected choice of the Tabs and New tab button rows has its caption and drawing in the colour the other selected choices use on the accent fill (dark on the default yellow), instead of pale ones that could hardly be read.
 - With Markdown on, switching a tab to right-to-left reading order no longer turns its grid tables back into plain text. A grid is right-aligned with the text around it, its columns in source order; with word wrap on, a table wider than the pane stays plain text in right-to-left order.
 - A setting highlighted by the Settings search is now highlighted across the full width of the search field, instead of the narrower inside of its card. Nothing in the row moves.
 - Every row of a Markdown grid is now one line of text high: the hidden delimiter row takes no room, instead of leaving the header and the first body row taller than the others, and its line number is not shown (the other lines keep their numbers). The text below a grid sits one line higher than in the source; the line scrolled to stays at the top of the view. The delimiter row stays hidden under a selection or search match (a match there is shown by the rule under the header, in the match's colour), and the caret passes over it. The grid's vertical lines now meet the top and bottom borders exactly at every display scale.

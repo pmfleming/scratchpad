@@ -1,7 +1,7 @@
 //! Rows of choices drawn as small windows, such as where the tab list sits.
 use super::{
     SettingsUi, egui,
-    widgets::{inner_select_row, segmented_row},
+    widgets::{choice_text_color, inner_select_row, segmented_row},
 };
 
 const CHOICE_SIZE: egui::Vec2 = egui::vec2(62.0, 54.0);
@@ -66,7 +66,13 @@ fn choice(
         response.rect.center_top() + egui::vec2(0.0, 17.0),
         egui::vec2(28.0, 20.0),
     );
-    let color = super::text_muted(ui);
+    // On the accent fill of the selected choice, the colour the other
+    // selected segments use for their text; elsewhere the muted text colour.
+    let color = if selected {
+        choice_text_color(ui, true)
+    } else {
+        super::text_muted(ui)
+    };
     let painter = ui.painter();
     painter.rect_stroke(
         window,
@@ -80,7 +86,7 @@ fn choice(
         egui::Align2::CENTER_BOTTOM,
         caption,
         SettingsUi::font(ui, 12.0),
-        super::text_primary(ui),
+        choice_text_color(ui, selected),
     );
     response.clicked()
 }
