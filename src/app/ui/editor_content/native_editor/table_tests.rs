@@ -26,3 +26,4 @@ mod right_to_left;
 mod rows;
 mod store_faults;
 mod support;
+mod zero_height;
