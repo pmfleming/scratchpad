@@ -1,7 +1,6 @@
 //! A galley kept in the layout cache is painted again as it is on later
 //! frames, and laid out again before it is painted once egui's fonts, the
 //! display scale or the theme changed (prose and grid layouts alike).
-use super::super::layout::join_parts;
 use super::support::{Ed, metrics_guard};
 use crate::app::app_state::test_support::{fill_font_atlas, monospace_as_proportional_fonts};
 use eframe::egui;
@@ -68,5 +67,10 @@ fn fresh(ed: &Ed, painted: &egui::Galley) -> Arc<egui::Galley> {
             .map(|job| fonts.layout_job((**job).clone()))
             .collect()
     });
-    Arc::new(join_parts(&parts, &galleys, ed.ctx.pixels_per_point()))
+    let ppp = ed.ctx.pixels_per_point();
+    Arc::new(egui::Galley::concat(
+        Arc::clone(&parts.joined_job),
+        &galleys,
+        ppp,
+    ))
 }

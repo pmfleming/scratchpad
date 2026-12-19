@@ -94,23 +94,15 @@ pub(super) fn assert_check_4(name: &str, text: &str, ed: &Ed, frame: &Frame) {
     };
     assert_eq!(breaks(galley), breaks(&shadow.galley), "{name}: row breaks");
     // Each grid's delimiter row has no height; every other row has the
-    // shadow's height and sits where the shadow's does, a grid's body rows
-    // less the height of its delimiter row (left blank under the grid).
+    // shadow's height and sits where the shadow's does, less the heights
+    // of the hidden rows above it.
     let hidden: Vec<usize> = parts
         .tables
         .iter()
         .filter_map(|table| table.hidden_row().map(|row| table.galley_row + row))
         .collect();
-    let grids: Vec<std::ops::Range<usize>> = parts
-        .tables
-        .iter()
-        .map(|table| table.galley_row..table.galley_row + table.row_count())
-        .collect();
     let mut lifted = 0.0;
     for (row, (placed, plain)) in galley.rows.iter().zip(&shadow.galley.rows).enumerate() {
-        if !grids.iter().any(|grid| grid.contains(&row)) {
-            lifted = 0.0;
-        }
         let height = if hidden.contains(&row) {
             0.0
         } else {
@@ -128,7 +120,7 @@ pub(super) fn assert_check_4(name: &str, text: &str, ed: &Ed, frame: &Frame) {
         );
         lifted += plain.rect().height() - height;
     }
-    let height = galley.rect.height() - shadow.galley.rect.height();
+    let height = galley.rect.height() - (shadow.galley.rect.height() - lifted);
     assert!(
         height.abs() <= 0.5 / ed.ctx.pixels_per_point(),
         "{name}: height"

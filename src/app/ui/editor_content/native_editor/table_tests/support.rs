@@ -37,6 +37,8 @@ pub(super) struct Ed {
     pub(super) right_to_left: bool,
     /// The first line of the viewport.
     pub(super) top_line: usize,
+    /// Rows scrolled past `top_line` (a fraction of a row).
+    pub(super) top_rows: f32,
     /// Frames run so far: the input clock, at 60 frames a second.
     frames: u32,
     _store: Option<(SessionStore, tempfile::TempDir)>,
@@ -95,6 +97,7 @@ impl Ed {
             word_wrap: true,
             right_to_left: false,
             top_line: 0,
+            top_rows: 0.0,
             frames: 0,
             _store: store,
         };
@@ -160,12 +163,13 @@ impl Ed {
             right_to_left,
             viewport,
             top_line,
+            top_rows,
             ..
         } = self;
         self.frames += 1;
         let mut output = ctx.run_ui(input, |ui| {
             let row_height = ui.fonts_mut(|fonts| fonts.row_height(font));
-            let top = egui::pos2(0.0, *top_line as f32 * row_height);
+            let top = egui::pos2(0.0, (*top_line as f32 + *top_rows) * row_height);
             let viewport = egui::Rect::from_min_size(top, *viewport);
             ui.set_min_size(viewport.size());
             ui.set_width(viewport.width());

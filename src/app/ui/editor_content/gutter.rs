@@ -236,7 +236,7 @@ mod tests {
             let galley = ui.fonts_mut(|fonts| {
                 fonts.layout(text.into(), font.clone(), egui::Color32::WHITE, 40.0)
             });
-            let snapshot = DisplaySnapshot::from_galley(&galley, row_height, 0, 0);
+            let snapshot = DisplaySnapshot::from_galley(&galley, row_height, 0, 0, 0.0);
             assert!(snapshot.row_count() > 3, "the middle line should wrap");
             let numbers = snapshot_gutter_rows(&snapshot)
                 .map(|(_, number)| number)
@@ -281,7 +281,7 @@ mod tests {
             }
             let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
             let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
-            let snapshot = DisplaySnapshot::from_galley(&galley, row_height, 0, 4);
+            let snapshot = DisplaySnapshot::from_galley(&galley, row_height, 0, 4, 0.0);
             let (tops, numbers): (Vec<f32>, Vec<usize>) = snapshot_gutter_rows(&snapshot).unzip();
             assert_eq!(numbers, [5, 6, 8, 9, 10]);
             for pair in tops.windows(2) {

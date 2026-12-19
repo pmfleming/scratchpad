@@ -40,12 +40,15 @@ pub(crate) struct DisplaySnapshot {
 impl DisplaySnapshot {
     /// Extract row metadata from the given galley. The galley itself is
     /// dropped at the end of this call -- only row metadata is retained.
+    /// `top_offset` is how far below its first line the galley is drawn
+    /// (see the editor's galley context).
     #[must_use]
     pub(crate) fn from_galley(
         galley: &Galley,
         row_height: f32,
         char_offset_base: usize,
         logical_line_base: usize,
+        top_offset: f32,
     ) -> Self {
         let mut row_tops = Vec::with_capacity(galley.rows.len() + 1);
         let mut row_logical_lines = Vec::with_capacity(galley.rows.len());
@@ -53,7 +56,7 @@ impl DisplaySnapshot {
         let mut current_logical = saturating_u32(logical_line_base);
         let mut current_char = saturating_u32(char_offset_base);
         let mut hidden_rows = Vec::new();
-        let y_base = logical_line_base as f32 * row_height;
+        let y_base = logical_line_base as f32 * row_height + top_offset;
 
         for (index, row) in galley.rows.iter().enumerate() {
             if row.rect().height() <= 0.0 {

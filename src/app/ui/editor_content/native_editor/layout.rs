@@ -25,7 +25,7 @@ use display_text::{
     display_text_slice, preview_text_slice,
 };
 #[cfg(test)]
-pub(super) use table::{COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in_frame, join_parts};
+pub(super) use table::{COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in_frame};
 pub(super) use table::{caret_x, cell_rect, hit_test, paint_grid};
 
 /// Forgets the cached widths grid columns are measured with (first-display
@@ -47,6 +47,11 @@ pub(super) struct EditorGalleyContext {
     /// The parts and table geometry of a galley joined from parts; `None`
     /// for a plain layout (always, with Markdown off).
     pub(super) tables: Option<Arc<PartedLayout>>,
+    /// How far below its first line's place the galley is drawn, for the
+    /// hidden rows of grids above the view (see
+    /// `PartedLayout::hidden_offset`): the first line in view stays where
+    /// its line puts it.
+    pub(super) top_offset: f32,
 }
 
 struct ViewportTextSlice<'a> {
@@ -70,13 +75,15 @@ pub(super) fn build_editor_galley(
     viewport: Option<egui::Rect>,
 ) -> io::Result<EditorGalleyContext> {
     let effective_viewport = viewport.unwrap_or_else(|| bounded_editor_viewport(ui));
+    let row_height = editor_row_height(ui, options.editor_font_id);
     let slice = viewport_text_slice(
         buffer,
         effective_viewport,
-        editor_row_height(ui, options.editor_font_id),
+        row_height,
         cursor_line_for_viewport_slice(buffer, view),
         cursor_offset_for_viewport_slice(view),
         options.word_wrap,
+        options.markdown.is_some(),
     )?;
     let tab_offsets =
         if options.tab_display == TabDisplayMode::Character && !buffer.show_control_chars {
@@ -144,7 +151,15 @@ pub(super) fn build_editor_galley(
         }
         built
     };
-    Ok(slice.into_context(galley, tables, display_map, tab_offsets))
+    let top_offset = tables.as_deref().map_or(0.0, |parts| {
+        // A row as laid out (rounded to pixels), as plain text would give it.
+        let mut laid = galley.rows.iter().map(|row| row.rect().height());
+        let laid = laid.find(|height| *height > 0.0).unwrap_or(row_height);
+        parts.hidden_offset(effective_viewport.min.y.max(0.0), row_height, laid)
+    });
+    let mut context = slice.into_context(galley, tables, display_map, tab_offsets);
+    context.top_offset = top_offset;
+    Ok(context)
 }
 
 impl ViewportTextSlice<'_> {
@@ -167,6 +182,7 @@ impl ViewportTextSlice<'_> {
             display_map,
             tab_offsets,
             tables,
+            top_offset: 0.0,
         }
     }
 }
@@ -271,6 +287,7 @@ fn viewport_text_slice(
     cursor_line: Option<usize>,
     cursor_offset: Option<usize>,
     word_wrap: bool,
+    markdown: bool,
 ) -> io::Result<ViewportTextSlice<'_>> {
     let line_count = buffer.line_count().max(1);
     let top_line = if row_height > 0.0 {
@@ -284,8 +301,14 @@ fn viewport_text_slice(
     let mut start_line = top_line
         .saturating_sub(overscan_lines)
         .min(line_count.saturating_sub(1));
-    let mut end_line =
-        (top_line + visible_lines + overscan_lines).min(line_count.saturating_sub(1));
+    // A grid's hidden row takes no room (at most one line in three): with
+    // Markdown on, enough lines below the view to fill it even then.
+    let below = if markdown {
+        overscan_lines.max(visible_lines / 2 + 1)
+    } else {
+        overscan_lines
+    };
+    let mut end_line = (top_line + visible_lines + below).min(line_count.saturating_sub(1));
     if let Some(cursor_line) = cursor_line.filter(|line| *line < line_count) {
         if cursor_line < start_line {
             start_line = cursor_line.saturating_sub(overscan_lines);
@@ -461,9 +484,15 @@ fn warm_nearby_layout_slices(
         {
             break;
         }
-        let Ok(slice) =
-            viewport_text_slice(buffer, adjacent, row_height, None, None, options.word_wrap)
-        else {
+        let Ok(slice) = viewport_text_slice(
+            buffer,
+            adjacent,
+            row_height,
+            None,
+            None,
+            options.word_wrap,
+            options.markdown.is_some(),
+        ) else {
             break;
         };
         let search_highlights = local_search_highlights(
@@ -609,8 +638,13 @@ impl EditorGalleyContext {
         rect.min
             + egui::vec2(
                 self.display_column_base as f32 * editor_column_width(row_height),
-                self.logical_line_base as f32 * row_height,
+                self.top(row_height),
             )
+    }
+
+    /// Content y of the galley's top.
+    pub(super) fn top(&self, row_height: f32) -> f32 {
+        self.logical_line_base as f32 * row_height + self.top_offset
     }
 }
 
@@ -628,14 +662,12 @@ pub(super) fn editor_viewport_height(ui: &egui::Ui, viewport: Option<egui::Rect>
 pub(super) fn total_editor_content_height(
     line_count: usize,
     row_height: f32,
-    galley: &egui::Galley,
-    logical_line_base: usize,
+    context: &EditorGalleyContext,
     viewport_height: f32,
 ) -> f32 {
     let measured_display_height = extent::based_slice_height(
-        logical_line_base,
-        row_height,
-        editor_content_height(galley, row_height),
+        context.top(row_height),
+        editor_content_height(&context.galley, row_height),
     );
     extent::content_height(
         line_count,

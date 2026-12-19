@@ -115,8 +115,7 @@ fn render_editor_frame(
     let total_content_height = total_editor_content_height(
         buffer.line_count().max(1),
         row_height,
-        &galley_context.galley,
-        galley_context.logical_line_base,
+        &galley_context,
         viewport_height,
     );
     let (mut rect, response) = allocate_editor_rect(
@@ -180,8 +179,7 @@ fn render_editor_frame(
             previous_content_height: total_content_height,
             line_count: buffer.line_count().max(1),
             row_height,
-            galley: &galley_context.galley,
-            logical_line_base: galley_context.logical_line_base,
+            context: &galley_context,
             viewport_height,
         });
     }
@@ -303,14 +301,7 @@ fn paint_editor_frame(
     consume_cursor_reveal(view, paint_outcome.reveal_attempted);
     sync_ime_output_focus(view, input.focused);
 
-    store_latest_snapshot(
-        view,
-        &galley_context.galley,
-        row_height,
-        buffer.document_revision(),
-        galley_context.char_offset_base,
-        galley_context.logical_line_base,
-    );
+    store_latest_snapshot(view, galley_context, row_height, buffer.document_revision());
 }
 
 struct EditorInputOutcome {
@@ -539,17 +530,16 @@ pub(crate) fn delete_selected_text(
 
 fn store_latest_snapshot(
     view: &mut EditorViewState,
-    galley: &egui::Galley,
+    context: &layout::EditorGalleyContext,
     row_height: f32,
     revision: u64,
-    char_offset_base: usize,
-    logical_line_base: usize,
 ) {
     view.latest_display_snapshot = Some(DisplaySnapshot::from_galley(
-        galley,
+        &context.galley,
         row_height,
-        char_offset_base,
-        logical_line_base,
+        context.char_offset_base,
+        context.logical_line_base,
+        context.top_offset,
     ));
     view.latest_display_snapshot_revision = Some(revision);
 }
@@ -611,8 +601,7 @@ struct WrappedContentHeightRepaint<'a> {
     previous_content_height: f32,
     line_count: usize,
     row_height: f32,
-    galley: &'a egui::Galley,
-    logical_line_base: usize,
+    context: &'a layout::EditorGalleyContext,
     viewport_height: f32,
 }
 
@@ -624,8 +613,7 @@ fn request_repaint_if_wrapped_content_height_changed(input: WrappedContentHeight
     let next_content_height = total_editor_content_height(
         input.line_count,
         input.row_height,
-        input.galley,
-        input.logical_line_base,
+        input.context,
         input.viewport_height,
     );
     if (next_content_height - input.previous_content_height).abs() >= 1.0 {

@@ -27,6 +27,9 @@ pub struct PartedLayout {
     /// One key per grid row laid out (its text, font and scale), sorted: the
     /// rows the next layout finds laid out already (see the table budget).
     pub(crate) row_keys: Vec<u64>,
+    /// Document lines of the tables' hidden delimiter rows in the slice
+    /// (grids and deferred tables), sorted: rows of no height.
+    pub(crate) hidden_lines: Vec<usize>,
 }
 
 /// One grid table as laid out in a slice: the rows of the table that are in
@@ -127,6 +130,21 @@ impl TableGeometry {
 }
 
 impl PartedLayout {
+    /// How far below its line the slice's galley is drawn with the view's
+    /// top at content y `top`, lines `row_height` apart in scrolling and
+    /// rows `laid_height` tall in the galley: a row for each hidden row
+    /// above the top (so the first line in view is where plain text puts
+    /// it), part of one for a hidden row the top is passing.
+    #[must_use]
+    pub(crate) fn hidden_offset(&self, top: f32, row_height: f32, laid_height: f32) -> f32 {
+        if row_height <= 0.0 {
+            return 0.0;
+        }
+        let passed = |line: usize| (top - line as f32 * row_height).clamp(0.0, row_height);
+        let rows: f32 = self.hidden_lines.iter().map(|line| passed(*line)).sum();
+        rows * laid_height / row_height
+    }
+
     /// The table holding galley char `index` in a row, if any.
     #[must_use]
     pub(crate) fn table_of_char(&self, index: usize) -> Option<&TableGeometry> {
@@ -171,6 +189,17 @@ impl PartedLayout {
             tables,
             deferred: self.deferred,
             row_keys: self.row_keys.clone(),
+            hidden_lines: self
+                .hidden_lines
+                .iter()
+                .map(|line| {
+                    if *line > edited + 1 {
+                        line.saturating_add_signed(delta)
+                    } else {
+                        *line
+                    }
+                })
+                .collect(),
         }
     }
 
@@ -194,6 +223,8 @@ impl PartedLayout {
                     + table.pipe_x.len() * std::mem::size_of::<f32>()
             })
             .sum();
-        jobs + tables + self.row_keys.len() * std::mem::size_of::<u64>()
+        jobs + tables
+            + self.row_keys.len() * std::mem::size_of::<u64>()
+            + self.hidden_lines.len() * std::mem::size_of::<usize>()
     }
 }

@@ -29,6 +29,7 @@ fn viewport_preflight_reports_unreadable_text_before_building_a_galley() {
         None,
         None,
         false,
+        false,
     );
     assert!(result.is_err());
     assert!(buffer.document().piece_tree().read_fault().is_some());

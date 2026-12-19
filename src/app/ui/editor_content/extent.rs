@@ -20,12 +20,10 @@ pub(crate) fn content_height(
     .ceil()
 }
 
-pub(crate) fn based_slice_height(
-    logical_line_base: usize,
-    row_height: f32,
-    slice_height: f32,
-) -> f32 {
-    logical_line_base as f32 * row_height.max(0.0) + slice_height.max(1.0)
+/// The content y of the bottom of a slice `slice_height` tall drawn from
+/// content y `slice_top`.
+pub(crate) fn based_slice_height(slice_top: f32, slice_height: f32) -> f32 {
+    slice_top + slice_height.max(1.0)
 }
 
 pub(crate) fn scroll_content_height(
@@ -66,8 +64,8 @@ mod tests {
     }
 
     #[test]
-    fn based_slice_height_adds_logical_line_offset() {
-        assert_eq!(based_slice_height(10, 20.0, 55.0), 255.0);
+    fn based_slice_height_adds_the_slice_top() {
+        assert_eq!(based_slice_height(200.0, 55.0), 255.0);
     }
 
     #[test]

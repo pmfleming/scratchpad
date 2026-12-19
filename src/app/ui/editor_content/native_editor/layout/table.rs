@@ -143,7 +143,7 @@ pub(super) fn revalidate(ui: &egui::Ui, parts: &PartedLayout) -> Option<Arc<egui
             .map(|job| fonts.layout_job((**job).clone()))
             .collect()
     });
-    let galley = join_parts(parts, &galleys, pixels_per_point);
+    let galley = egui::Galley::concat(Arc::clone(&parts.joined_job), &galleys, pixels_per_point);
     if geometry::aligned(parts, &galley, pixels_per_point) {
         Some(Arc::new(galley))
     } else {
@@ -212,8 +212,9 @@ fn build_once(
             .filter(|(_, columns)| columns.is_none())
             .count(),
         row_keys: planned.row_keys,
+        hidden_lines: hidden_lines(&tables, request.first_line, lines.count()),
     };
-    let galley = join_parts(&parts, &galleys, pixels_per_point);
+    let galley = egui::Galley::concat(Arc::clone(&parts.joined_job), &galleys, pixels_per_point);
     if geometry::aligned(&parts, &galley, pixels_per_point) {
         Built::Parted(Arc::new(galley), parts)
     } else {
@@ -221,36 +222,19 @@ fn build_once(
     }
 }
 
-/// The galleys of the parts joined into the slice's galley, the height of
-/// each table's hidden delimiter row left as blank space under the table:
-/// every row after it is where plain text puts it. The rows are the joined
-/// galley's own: the parts' galleys (which may be shared and kept) are not
-/// changed.
-pub(in crate::app::ui::editor_content::native_editor) fn join_parts(
-    parts: &PartedLayout,
-    galleys: &[Arc<egui::Galley>],
-    pixels_per_point: f32,
-) -> egui::Galley {
-    let mut galley = egui::Galley::concat(Arc::clone(&parts.joined_job), galleys, pixels_per_point);
-    let mut first = 0;
-    let mut blank = 0.0;
-    for part in galleys {
-        let rows = first..first + part.rows.len();
-        for row in &mut galley.rows[rows.clone()] {
-            row.pos.y += blank;
-        }
-        if part.rows.iter().any(|row| row.rect().height() <= 0.0) {
-            blank += part
-                .rows
-                .iter()
-                .map(|row| row.rect().height())
-                .fold(0.0, f32::max);
-        }
-        first = rows.end;
-    }
-    galley.rect.max.y += blank;
-    galley.mesh_bounds.max.y += blank;
-    galley
+/// The document lines of the delimiter rows of `tables` that a slice of
+/// `line_count` lines from `first_line` holds, in order.
+fn hidden_lines(
+    tables: &[(&GridTable, Option<ColumnLayout>)],
+    first_line: usize,
+    line_count: usize,
+) -> Vec<usize> {
+    let slice = first_line..first_line + line_count;
+    tables
+        .iter()
+        .map(|(table, _)| table.first_line() + 1)
+        .filter(|line| slice.contains(line))
+        .collect()
 }
 
 /// Whether a table with `columns` stays plain text beside parts laid out

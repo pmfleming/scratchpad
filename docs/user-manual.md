@@ -270,7 +270,11 @@ pipes are replaced by grid lines, the delimiter row is hidden, and the header
 row takes the Headings colour. Every row of a grid is one line of text high: the
 hidden delimiter row takes no room, and its line number is not shown (the other
 lines keep their own numbers, so the last one is still the line count). The
-line it took is left blank under the grid, so no text outside the table moves.
+text below a grid sits one line higher than in the source. Scrolling keeps the
+line you scroll to at the top of the view: while the top of the view passes a
+grid's hidden row, the text holds still for that one line of scrolling.
+Scrolled to the very end of a file, a blank line is left under the last line for
+each grid on the last screen.
 The file is not changed; the text is shown as written, including any padding
 spaces. A selection or search match over a hidden pipe shows the pipe.
 

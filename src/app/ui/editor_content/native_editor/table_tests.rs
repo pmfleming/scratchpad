@@ -25,6 +25,7 @@ mod pointer;
 mod random;
 mod right_to_left;
 mod rows;
+mod scrolling;
 mod store_faults;
 mod support;
 mod zero_height;
