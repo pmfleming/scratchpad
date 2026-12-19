@@ -1,6 +1,6 @@
 use super::types::{EditorHighlightStyle, TextEditOptions};
 use crate::app::capacity_metrics;
-use crate::app::domain::SearchHighlightState;
+use crate::app::domain::{ParagraphGalleys, SearchHighlightState};
 use eframe::egui;
 use std::ops::Range;
 use std::sync::Arc;
@@ -92,6 +92,7 @@ pub(super) fn build_galley(
     options: TextEditOptions<'_>,
     highlights: GalleyHighlights<'_>,
     wrap_width: f32,
+    paragraphs: &mut ParagraphGalleys,
 ) -> Arc<egui::Galley> {
     let started_at = Instant::now();
     let job = layout_job_with_highlights(
@@ -99,7 +100,7 @@ pub(super) fn build_galley(
         highlights,
         HighlightLayoutStyle::new(ui, options, wrap_width),
     );
-    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let galley = paragraphs.layout(ui.ctx(), job);
     capacity_metrics::record_layout_job(text.len(), started_at.elapsed());
     galley
 }

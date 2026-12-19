@@ -3,6 +3,7 @@ mod caret_animation;
 mod fonts_epoch;
 mod layout_cache;
 mod line_number_galleys;
+mod paragraph_galleys;
 mod parted_layout;
 mod search;
 
@@ -14,6 +15,7 @@ pub(crate) use caret_animation::CaretAnimationState;
 pub(crate) use fonts_epoch::FontsEpoch;
 pub use layout_cache::{LayoutCache, LayoutCacheKey, MarkdownLayoutKey, MarkdownStyle};
 pub(crate) use line_number_galleys::LineNumberGalleys;
+pub(crate) use paragraph_galleys::ParagraphGalleys;
 pub use parted_layout::{PartedLayout, TableGeometry};
 
 use crate::app::domain::BufferId;

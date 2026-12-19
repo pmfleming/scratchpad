@@ -1,8 +1,8 @@
 use super::{TextEditOptions, highlighting};
 use crate::app::domain::buffer::{PieceTreeText, TextPin};
 use crate::app::domain::{
-    BufferState, EditorViewState, LayoutCacheKey, PartedLayout, SearchHighlightState,
-    SearchReplacementPreview, ViewId,
+    BufferState, EditorViewState, LayoutCacheKey, ParagraphGalleys, PartedLayout,
+    SearchHighlightState, SearchReplacementPreview, ViewId,
 };
 use crate::app::services::settings_store::TabDisplayMode;
 use crate::app::ui::editor_content::extent;
@@ -128,7 +128,7 @@ pub(super) fn build_editor_galley(
         cached
     } else {
         crate::app::capacity_metrics::record_layout_cache_miss();
-        let built = layout.build(ui, buffer, options, Some(&*view));
+        let built = layout.build_for_view(ui, buffer, options, view);
         if keep_layout(ui, view, cache_key, &built, display_slice.text.len())
             && should_warm_nearby_slices(options, cache_was_warm, buffer)
         {
@@ -211,6 +211,22 @@ impl SliceDescriptor<'_> {
         }
     }
 
+    /// The layout a cache miss builds for `view`, reusing the paragraphs of
+    /// its last layout.
+    fn build_for_view(
+        &self,
+        ui: &egui::Ui,
+        buffer: &BufferState,
+        options: TextEditOptions<'_>,
+        view: &mut EditorViewState,
+    ) -> SliceGalley {
+        // The view lends its paragraphs to a layout that reads the view.
+        let mut paragraphs = std::mem::take(view.layout_cache.paragraphs());
+        let built = self.build(ui, buffer, options, Some(&*view), &mut paragraphs);
+        *view.layout_cache.paragraphs() = paragraphs;
+        built
+    }
+
     /// The layout a cache miss builds, headings evaluated only here.
     fn build(
         &self,
@@ -218,6 +234,7 @@ impl SliceDescriptor<'_> {
         buffer: &BufferState,
         options: TextEditOptions<'_>,
         view: Option<&EditorViewState>,
+        paragraphs: &mut ParagraphGalleys,
     ) -> SliceGalley {
         let headings = self
             .slice
@@ -238,6 +255,7 @@ impl SliceDescriptor<'_> {
                 tables_eligible: !self.show_control_chars && self.display_map.is_none(),
                 view,
             },
+            paragraphs,
         )
     }
 }
@@ -469,7 +487,7 @@ fn warm_nearby_layout_slices(
             continue;
         }
         // The same layout the main path builds for this slice, parts and all.
-        let built = layout.build(ui, buffer, options, None);
+        let built = layout.build(ui, buffer, options, None, view.layout_cache.paragraphs());
         insert_layout(view, cache_key, &built, slice.text.len());
     }
 }

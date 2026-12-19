@@ -1,8 +1,8 @@
 //! Laying a slice out on a layout-cache miss, and reusing a cached layout:
 //! in parts when Markdown proves grid tables in the slice, else plain.
 use super::{
-    BufferState, EditorViewState, LayoutCacheKey, PartedLayout, TextEditOptions, ViewportTextSlice,
-    highlighting, table,
+    BufferState, EditorViewState, LayoutCacheKey, ParagraphGalleys, PartedLayout, TextEditOptions,
+    ViewportTextSlice, highlighting, table,
 };
 use crate::app::domain::markdown::GridTable;
 use eframe::egui;
@@ -72,15 +72,18 @@ pub(super) struct SliceLayout<'a> {
 }
 
 /// Lays a slice out: in parts when Markdown proves grid tables in it, else
-/// exactly as plain text.
+/// exactly as plain text. Paragraphs laid out for the view's last layout are
+/// reused from `paragraphs`.
 pub(super) fn build_slice_layout(
     ui: &egui::Ui,
     buffer: &BufferState,
     options: TextEditOptions<'_>,
     request: SliceLayout<'_>,
+    paragraphs: &mut ParagraphGalleys,
 ) -> SliceGalley {
     if options.markdown.is_some()
-        && let Some((galley, parts)) = parted_slice_layout(ui, buffer, options, &request)
+        && let Some((galley, parts)) =
+            parted_slice_layout(ui, buffer, options, &request, paragraphs)
     {
         return (galley, Some(Arc::new(parts)));
     }
@@ -90,6 +93,7 @@ pub(super) fn build_slice_layout(
         options,
         request.highlights,
         request.wrap_width,
+        paragraphs,
     );
     (galley, None)
 }
@@ -101,6 +105,7 @@ fn parted_slice_layout(
     buffer: &BufferState,
     options: TextEditOptions<'_>,
     request: &SliceLayout<'_>,
+    paragraphs: &mut ParagraphGalleys,
 ) -> Option<(Arc<egui::Galley>, PartedLayout)> {
     let tables = slice_grid_tables(buffer, options, request.slice, request.tables_eligible);
     let focus = table::Focus {
@@ -124,6 +129,7 @@ fn parted_slice_layout(
             tree: buffer.document().piece_tree(),
             drawn: drawn.map(|(_, parts)| parts.as_ref()),
         },
+        paragraphs,
     )
 }
 

@@ -20,7 +20,7 @@ pub(crate) use tab::TabAttentionState;
 pub use tab::WorkspaceTab;
 pub use tab_manager::TabManager;
 pub(crate) use tab_manager::{DisplayTabSlot, PendingAction};
-pub(crate) use view::{CaretAnimationState, FontsEpoch, LineNumberGalleys};
+pub(crate) use view::{CaretAnimationState, FontsEpoch, LineNumberGalleys, ParagraphGalleys};
 pub use view::{
     CursorRevealMode, EditorViewState, ImePreeditState, LayoutCacheKey, MarkdownLayoutKey,
     MarkdownStyle, PartedLayout, SearchHighlightState, SearchReplacementPreview,

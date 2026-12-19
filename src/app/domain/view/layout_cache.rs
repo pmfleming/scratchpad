@@ -1,5 +1,6 @@
 use super::SearchHighlightState;
 use super::fonts_epoch::FontsEpoch;
+use super::paragraph_galleys::ParagraphGalleys;
 use super::parted_layout::PartedLayout;
 use crate::app::domain::markdown::FenceLayoutKey;
 use eframe::egui;
@@ -66,12 +67,14 @@ pub(crate) type StaleGalley<'a> = (&'a Arc<egui::Galley>, Option<&'a PartedLayou
 
 /// A view's recent layouts. A galley is laid out once and reused on every
 /// frame that asks for its key, until egui's fonts change (`FontsEpoch`);
-/// it is then re-validated once, on its next hit.
+/// it is then re-validated once, on its next hit. A miss lays the slice out
+/// reusing the paragraphs of the view's last layout (`ParagraphGalleys`).
 #[derive(Clone, Default)]
 pub struct LayoutCache {
     entries: VecDeque<LayoutCacheEntry>,
     bytes: usize,
     fonts: FontsEpoch,
+    paragraphs: ParagraphGalleys,
 }
 
 impl LayoutCache {
@@ -92,7 +95,13 @@ impl LayoutCache {
             for entry in &mut self.entries {
                 entry.current = false;
             }
+            self.paragraphs.clear();
         }
+    }
+
+    /// What a miss lays its slice out with (laid out with the current fonts).
+    pub(crate) fn paragraphs(&mut self) -> &mut ParagraphGalleys {
+        &mut self.paragraphs
     }
 
     /// Whether `key` is cached; marks its entry used most recently.
@@ -192,6 +201,7 @@ impl LayoutCache {
     pub(crate) fn clear(&mut self) {
         let freed = self.bytes;
         self.entries.clear();
+        self.paragraphs.clear();
         self.bytes = 0;
         if freed > 0 {
             crate::app::memory_budget::record_free(

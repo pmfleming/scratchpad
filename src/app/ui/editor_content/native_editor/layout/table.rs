@@ -43,9 +43,9 @@ use super::super::highlighting::{
 };
 use super::super::types::TextEditOptions;
 use crate::app::capacity_metrics;
-use crate::app::domain::PartedLayout;
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::domain::markdown::{GridTable, SliceLines};
+use crate::app::domain::{ParagraphGalleys, PartedLayout};
 use eframe::egui;
 use measure::ColumnLayout;
 use rows::{PartContext, TablePart, table_job};
@@ -100,15 +100,16 @@ pub(super) fn build(
     ui: &egui::Ui,
     options: TextEditOptions<'_>,
     request: &PartedRequest<'_>,
+    paragraphs: &mut ParagraphGalleys,
 ) -> Option<(Arc<egui::Galley>, PartedLayout)> {
     if request.tables.is_empty() {
         return None;
     }
     let started_at = Instant::now();
-    let built = match build_once(ui, options, request) {
+    let built = match build_once(ui, options, request, paragraphs) {
         Built::Misaligned => {
             measure::forget_widths();
-            build_once(ui, options, request)
+            build_once(ui, options, request, paragraphs)
         }
         built @ Built::Parted(..) => built,
     };
@@ -140,7 +141,12 @@ pub(super) fn revalidate(ui: &egui::Ui, parts: &PartedLayout) -> Option<Arc<egui
     }
 }
 
-fn build_once(ui: &egui::Ui, options: TextEditOptions<'_>, request: &PartedRequest<'_>) -> Built {
+fn build_once(
+    ui: &egui::Ui,
+    options: TextEditOptions<'_>,
+    request: &PartedRequest<'_>,
+    paragraphs: &mut ParagraphGalleys,
+) -> Built {
     let style = HighlightLayoutStyle::new(ui, options, request.wrap_width);
     let lines = LineStarts::new(request.text);
     let plan = budget::Plan {
@@ -168,12 +174,10 @@ fn build_once(ui: &egui::Ui, options: TextEditOptions<'_>, request: &PartedReque
         pixels_per_point,
     };
     let (part_jobs, table_geometry) = part_jobs(&context, &lines, request.first_line, &tables);
-    let galleys: Vec<Arc<egui::Galley>> = ui.fonts_mut(|fonts| {
-        part_jobs
-            .iter()
-            .map(|job| fonts.layout_job((**job).clone()))
-            .collect()
-    });
+    let galleys: Vec<Arc<egui::Galley>> = part_jobs
+        .iter()
+        .map(|job| paragraphs.layout(ui.ctx(), (**job).clone()))
+        .collect();
     let mut joined = egui::text::LayoutJob::single_section(
         request.text.to_owned(),
         style.format(style.text_color, egui::Color32::TRANSPARENT),
