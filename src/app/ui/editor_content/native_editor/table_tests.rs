@@ -22,6 +22,7 @@ mod modified_tab;
 mod plain;
 mod pointer;
 mod random;
+mod right_to_left;
 mod rows;
 mod store_faults;
 mod support;

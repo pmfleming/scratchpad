@@ -1,13 +1,15 @@
-//! The job of one grid table part: its rows in the slice, never wrapped,
-//! the pipes and the delimiter row transparent, the columns aligned with
-//! `leading_space`.
+//! The job of one grid table part: its rows in the slice, never wrapped and
+//! aligned as the text around it, the pipes and the delimiter row
+//! transparent, the columns aligned with `leading_space`.
 //!
 //! Sections are pushed one per highlight piece, never merged (merging a pipe
 //! into a neighbour of the same format would shape across it). The gap
 //! before each closing pipe is computed from the widths of the pieces this
 //! row actually emits, so a highlight that splits a cell (and loses a
 //! kerning pair) cannot move a column.
-use super::super::super::highlighting::{HighlightKind, HighlightLayoutStyle, StyledSegments};
+use super::super::super::highlighting::{
+    HighlightKind, HighlightLayoutStyle, StyledSegments, empty_job,
+};
 use super::measure::{ColumnLayout, text_width};
 use crate::app::domain::TableGeometry;
 use crate::app::domain::markdown::{GridRow, GridTable};
@@ -56,7 +58,7 @@ pub(super) fn table_job(
     let mut emitter = RowEmitter {
         context,
         columns: part.columns,
-        job: LayoutJob::default(),
+        job: empty_job(context.style),
         cells: Vec::with_capacity(part.row_chars.len() * part.table.columns()),
     };
     emitter.job.wrap.max_width = f32::INFINITY;

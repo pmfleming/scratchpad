@@ -141,8 +141,7 @@ fn slice_grid_tables(
     slice: &ViewportTextSlice<'_>,
     tables_eligible: bool,
 ) -> Vec<Arc<GridTable>> {
-    let eligible =
-        tables_eligible && slice.virtual_width.is_none() && !options.right_to_left_reading_order;
+    let eligible = tables_eligible && slice.virtual_width.is_none();
     table::grid_tables(
         options,
         buffer.document().piece_tree(),

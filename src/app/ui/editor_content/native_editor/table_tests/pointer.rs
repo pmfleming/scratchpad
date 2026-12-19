@@ -1,6 +1,8 @@
 //! Pointer input in grid tables: the cell under the pointer is resolved
 //! first, for clicks, right-clicks, middle-clicks, double-clicks and drags.
-use super::support::{Ed, Frame, SCALES, char_index, glyph_left, glyph_right, metrics_guard};
+use super::support::{
+    Ed, Frame, SCALES, char_index, glyph_left, glyph_right, metrics_guard, scales_and_directions,
+};
 use eframe::egui;
 
 const TABLE: &str = "| Name | A much wider header | Notes |\n|---|---|---|\n| alpha | 1 | wide content here |\n| b || z |\n";
@@ -12,9 +14,10 @@ struct Grid {
 }
 
 impl Grid {
-    fn new(scale: f32) -> Self {
+    fn new(scale: f32, right_to_left: bool) -> Self {
         let text = format!("Intro\n\n{TABLE}\nAfter");
         let mut ed = Ed::new(&text, true).with_proportional_font(18.0);
+        ed.right_to_left = right_to_left;
         ed.ctx.set_pixels_per_point(scale);
         let frame = ed.settle();
         assert!(ed.parts().is_some(), "a grid");
@@ -49,8 +52,8 @@ impl Grid {
 #[test]
 fn a_click_anywhere_in_a_cell_lands_in_that_cell() {
     let _metrics = metrics_guard();
-    for scale in SCALES {
-        let mut grid = Grid::new(scale);
+    for (scale, right_to_left) in scales_and_directions() {
+        let mut grid = Grid::new(scale, right_to_left);
         let one = grid.index("1 | wide");
         let cell_end = one + 2;
         let (content_right, pipe) = (grid.right(one + 1), grid.left(cell_end));
@@ -60,40 +63,50 @@ fn a_click_anywhere_in_a_cell_lands_in_that_cell() {
             assert_eq!(
                 grid.click_at(one, x),
                 cell_end,
-                "ppp={scale} gap {fraction}"
+                "ppp={scale} rtl={right_to_left} gap {fraction}"
             );
         }
         let pipe_right = grid.right(cell_end);
         assert_eq!(
             grid.click_at(one, pipe_right - 0.5),
             cell_end + 1,
-            "right half of a pipe"
+            "ppp={scale} rtl={right_to_left}: right half of a pipe"
         );
         assert_eq!(
             grid.click_at(one, pipe + 0.5),
             cell_end,
-            "left half of a pipe"
+            "ppp={scale} rtl={right_to_left}: left half of a pipe"
         );
         let alpha = grid.index("alpha");
         let l_left = grid.left(alpha + 1);
         assert_eq!(
             grid.click_at(alpha, l_left + 1.0),
             alpha + 1,
-            "inside a word"
+            "ppp={scale} rtl={right_to_left}: inside a word"
         );
-        assert_eq!(grid.click_at(alpha, -5.0), alpha - 1, "left of the table");
+        // The table starts at the pane's left edge: a point left of it is
+        // outside the window, within egui's interaction radius.
+        assert_eq!(
+            grid.click_at(alpha, grid.left(alpha - 2) - 2.0),
+            alpha - 1,
+            "ppp={scale} rtl={right_to_left}: left of the table"
+        );
         let last_pipe = grid.index("| wide content here |") + "| wide content here ".len();
         let beyond = grid.right(last_pipe) + 30.0;
         assert_eq!(
             grid.click_at(alpha, beyond),
             last_pipe,
-            "right of the table"
+            "ppp={scale} rtl={right_to_left}: right of the table"
         );
         let empty = grid.index("|| z") + 1;
         let (open, close) = (grid.right(empty - 1), grid.left(empty));
         for fraction in [0.2, 0.5, 0.8] {
             let x = open + (close - open) * fraction;
-            assert_eq!(grid.click_at(empty, x), empty, "ppp={scale}: an empty cell");
+            assert_eq!(
+                grid.click_at(empty, x),
+                empty,
+                "ppp={scale} rtl={right_to_left}: an empty cell"
+            );
         }
     }
 }
@@ -101,7 +114,7 @@ fn a_click_anywhere_in_a_cell_lands_in_that_cell() {
 #[test]
 fn right_and_middle_clicks_place_the_caret_in_the_cell_first() {
     let _metrics = metrics_guard();
-    let mut grid = Grid::new(1.0);
+    let mut grid = Grid::new(1.0, false);
     let one = grid.index("1 | wide");
     let gap = grid.right(one + 1) + 30.0;
     let pos = grid.point(one, gap);
@@ -143,7 +156,7 @@ fn right_and_middle_clicks_place_the_caret_in_the_cell_first() {
 fn a_double_click_selects_a_word_without_crossing_a_pipe() {
     let _metrics = metrics_guard();
     for scale in SCALES {
-        let mut grid = Grid::new(scale);
+        let mut grid = Grid::new(scale, false);
         let double = |grid: &mut Grid, index: usize, x: f32| {
             let pos = grid.point(index, x);
             grid.ed.click(pos);
@@ -181,7 +194,7 @@ fn a_double_click_selects_a_word_without_crossing_a_pipe() {
 #[test]
 fn drags_and_shift_clicks_select_across_cells() {
     let _metrics = metrics_guard();
-    let mut grid = Grid::new(1.25);
+    let mut grid = Grid::new(1.25, false);
     let alpha = grid.index("alpha");
     let wide = grid.index("wide content");
     let start = grid.point(alpha, grid.left(alpha + 1));

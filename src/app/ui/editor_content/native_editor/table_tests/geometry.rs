@@ -54,7 +54,7 @@ fn shadow_text(text: &str) -> String {
 
 /// Check 4 on one parted layout, against a plain layout of the shadow text
 /// with the same scale, width and font.
-fn assert_check_4(name: &str, text: &str, ed: &Ed, frame: &Frame) {
+pub(super) fn assert_check_4(name: &str, text: &str, ed: &Ed, frame: &Frame) {
     let parts = ed.parts().unwrap_or_else(|| panic!("{name}: no grid"));
     let galley = &frame.galley;
     let chars = text.chars().count();

@@ -301,6 +301,15 @@ once you scroll back to the left edge, or when the caret moves to text left of
 the view that fits in the pane (Home at the start of a line, or in a first cell).
 With word wrap off, the editor scrolls sideways as it does for any long line.
 
+In right-to-left reading order a grid is right-aligned with the text around it,
+as one block: its columns keep their order, the first column on the left, and
+the keys move between cells as they do left to right. With word wrap on, a table
+wider than the pane stays plain text in right-to-left order, since the text
+around it would line up with the table's right edge, off the pane. A cell that
+starts with a right-to-left letter (Hebrew, Arabic) currently keeps its table as
+plain text: the text renderer lays such a run out with more glyphs than letters,
+so the columns cannot be lined up.
+
 A click anywhere in a cell, including the empty space after its text, puts the
 caret in that cell; right-click and middle-click do the same before the menu or
 paste acts. A click on the hidden delimiter row goes to the row above or below

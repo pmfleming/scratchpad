@@ -51,9 +51,13 @@ fn slices_that_cannot_show_a_grid_stay_plain_source() {
         assert!(parts.table_width() > 150.0, "word wrap {word_wrap}");
     }
 
+    // Right to left, a grid too; one wider than the wrap width stays plain.
     let mut right_to_left = Ed::new(&text(), true);
     right_to_left.right_to_left = true;
-    assert_plain("right to left", &mut right_to_left);
+    right_to_left.settle();
+    assert!(right_to_left.parts().is_some(), "right to left: a grid");
+    right_to_left.viewport.x = 150.0;
+    assert_plain("right to left, wider than the pane", &mut right_to_left);
 
     let mut control = Ed::new(&text(), true);
     control.buffer.show_control_chars = true;

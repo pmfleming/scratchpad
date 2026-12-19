@@ -4,7 +4,7 @@
 use super::super::{CharCursor, CursorRange};
 use super::support::{
     Ed, Frame, SCALES, caret_rect, char_index, glyph_left, glyph_right, metrics_guard,
-    pipe_columns, selection_rects, text_shapes,
+    pipe_columns, scales_and_directions, selection_rects, text_shapes,
 };
 use crate::app::domain::{ImePreeditState, SearchHighlightState};
 use eframe::egui;
@@ -119,10 +119,11 @@ fn the_fixture_font_kerns_and_falls_back() {
 const CELL_TABLE: &str = "| Name | A much wider header | Notes |\n|---|---|---|\n| alpha | 1 | wide content here |\n| b || z |\n";
 
 /// A grid with a wide gap after "1" and an empty cell, in a proportional
-/// font at `scale`.
-fn cell_editor(scale: f32) -> (Ed, String, Frame) {
+/// font at `scale`, right to left when `right_to_left`.
+fn cell_editor(scale: f32, right_to_left: bool) -> (Ed, String, Frame) {
     let text = format!("Intro\n\n{CELL_TABLE}\nAfter");
     let mut ed = Ed::new(&text, true).with_proportional_font(18.0);
+    ed.right_to_left = right_to_left;
     ed.ctx.set_pixels_per_point(scale);
     let frame = ed.settle();
     assert!(ed.parts().is_some());
@@ -132,8 +133,8 @@ fn cell_editor(scale: f32) -> (Ed, String, Frame) {
 #[test]
 fn the_caret_at_a_cell_end_sits_against_the_last_glyph() {
     let _metrics = metrics_guard();
-    for scale in SCALES {
-        let (mut ed, text, frame) = cell_editor(scale);
+    for (scale, right_to_left) in scales_and_directions() {
+        let (mut ed, text, frame) = cell_editor(scale, right_to_left);
         let one = char_index(&text, "1 | wide");
         let cell_end = one + 2;
         let caret = caret_rect(&mut ed, cell_end).center().x;
@@ -141,45 +142,54 @@ fn the_caret_at_a_cell_end_sits_against_the_last_glyph() {
         let pipe = frame.origin.x + glyph_left(&frame.galley, cell_end).1;
         assert!(
             (caret - last_glyph).abs() < 0.75,
-            "ppp={scale}: {caret} {last_glyph}"
+            "ppp={scale} rtl={right_to_left}: {caret} {last_glyph}"
         );
         assert!(pipe - caret > 40.0, "the closing pipe is across a wide gap");
         let start = caret_rect(&mut ed, one - 1).center().x;
         let after_pipe = frame.origin.x + glyph_right(&frame.galley, one - 2);
         assert!(
             (start - after_pipe).abs() < 0.75,
-            "ppp={scale}: a cell start"
+            "ppp={scale} rtl={right_to_left}: a cell start"
         );
         let empty = char_index(&text, "|| z") + 1;
         let caret = caret_rect(&mut ed, empty).center().x;
         let opening = frame.origin.x + glyph_right(&frame.galley, empty - 1);
-        assert!((caret - opening).abs() < 0.75, "ppp={scale}: an empty cell");
+        assert!(
+            (caret - opening).abs() < 0.75,
+            "ppp={scale} rtl={right_to_left}: an empty cell"
+        );
     }
 }
 
 #[test]
 fn an_in_cell_selection_ends_at_the_last_glyph() {
     let _metrics = metrics_guard();
-    for scale in SCALES {
-        let (mut ed, text, _) = cell_editor(scale);
+    for (scale, right_to_left) in scales_and_directions() {
+        let (mut ed, text, _) = cell_editor(scale, right_to_left);
         let one = char_index(&text, "1 | wide");
         ed.set_cursor(CursorRange::two(one - 1, one + 2));
         let frame = ed.settle();
         let rects = selection_rects(&frame);
-        assert_eq!(rects.len(), 1, "ppp={scale}: {rects:?}");
+        assert_eq!(rects.len(), 1, "ppp={scale} rtl={right_to_left}: {rects:?}");
         let right = frame.origin.x + glyph_right(&frame.galley, one + 1);
         let left = frame.origin.x + glyph_left(&frame.galley, one - 1).1;
-        assert!((rects[0].right() - right).abs() < 0.75, "ppp={scale}");
-        assert!((rects[0].left() - left).abs() < 0.75, "ppp={scale}");
+        assert!(
+            (rects[0].right() - right).abs() < 0.75,
+            "ppp={scale} rtl={right_to_left}"
+        );
+        assert!(
+            (rects[0].left() - left).abs() < 0.75,
+            "ppp={scale} rtl={right_to_left}"
+        );
     }
 }
 
 #[test]
 fn an_ime_preedit_is_clipped_to_the_cell() {
     let _metrics = metrics_guard();
-    for scale in SCALES {
+    for (scale, right_to_left) in scales_and_directions() {
         for (needle, offset) in [("1 | wide", 1), ("|| z", 1)] {
-            let (mut ed, text, frame) = cell_editor(scale);
+            let (mut ed, text, frame) = cell_editor(scale, right_to_left);
             let index = char_index(&text, needle) + offset;
             ed.set_cursor(CursorRange::one(CharCursor::new(index)));
             ed.view.ime_preedit = Some(ImePreeditState::new(
@@ -204,11 +214,11 @@ fn an_ime_preedit_is_clipped_to_the_cell() {
             };
             assert!(
                 clip.left() >= centre(open) - 0.75,
-                "ppp={scale} {needle}: {clip:?}"
+                "ppp={scale} rtl={right_to_left} {needle}: {clip:?}"
             );
             assert!(
                 clip.right() <= centre(close) + 0.75,
-                "ppp={scale} {needle}: {clip:?}"
+                "ppp={scale} rtl={right_to_left} {needle}: {clip:?}"
             );
             let caret = caret_rect(&mut ed, index).center().x;
             assert!(

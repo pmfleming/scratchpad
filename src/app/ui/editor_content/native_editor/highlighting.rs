@@ -139,7 +139,7 @@ pub fn build_layouter(
     })
 }
 
-fn empty_job(style: &HighlightLayoutStyle<'_>) -> egui::text::LayoutJob {
+pub(super) fn empty_job(style: &HighlightLayoutStyle<'_>) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = if style.word_wrap {
         style.wrap_width

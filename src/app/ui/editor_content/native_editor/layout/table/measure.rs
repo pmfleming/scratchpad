@@ -55,6 +55,11 @@ impl ColumnLayout {
         Self::from_widest(widest, pipe_width, pixels_per_point)
     }
 
+    /// From the first pipe's left edge to the last pipe's right edge.
+    pub(super) fn width(&self) -> f32 {
+        self.pipe_x.last().copied().unwrap_or_default() + self.pipe_width
+    }
+
     /// The columns of `table` if every width they need is cached already;
     /// otherwise how many widths are still to be measured. Reads the width
     /// cache only.

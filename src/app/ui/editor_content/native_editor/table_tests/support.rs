@@ -284,7 +284,13 @@ impl Ed {
 /// A key press.
 /// A Markdown editor over `text`, settled, with a grid drawn.
 pub(super) fn grid(text: &str) -> Ed {
+    grid_in(text, false)
+}
+
+/// [`grid`] in right-to-left reading order when `right_to_left`.
+pub(super) fn grid_in(text: &str, right_to_left: bool) -> Ed {
     let mut ed = Ed::new(text, true);
+    ed.right_to_left = right_to_left;
     ed.settle();
     assert!(ed.parts().is_some(), "a grid");
     ed
@@ -518,4 +524,11 @@ pub(super) fn selection_rects(frame: &Frame) -> Vec<egui::Rect> {
             _ => None,
         });
     rects.collect()
+}
+
+/// Every scale in [`SCALES`] in each reading order (`true`: right to left).
+pub(super) fn scales_and_directions() -> impl Iterator<Item = (f32, bool)> {
+    SCALES
+        .into_iter()
+        .flat_map(|scale| [false, true].map(|right_to_left| (scale, right_to_left)))
 }

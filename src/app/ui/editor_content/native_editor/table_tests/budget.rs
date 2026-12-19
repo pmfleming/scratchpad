@@ -220,6 +220,31 @@ fn deferred_tables_keep_every_row_where_their_grids_put_it() {
     }
 }
 
+/// In right-to-left reading order a deferred table is drawn as its source,
+/// one row per line, right-aligned like the text around it, as its grid is
+/// once laid out.
+#[test]
+fn deferred_tables_right_to_left_are_right_aligned_source_rows() {
+    let _metrics = metrics_test_guard();
+    let mut ed = tables_editor(4, CAP_ROWS, false, true);
+    ed.right_to_left = true;
+    ed.top_line = header_line(1, CAP_ROWS) + 2;
+    let steps = settle_within_budget(&mut ed, 4);
+    assert!(steps[0].deferred > 0, "the first frame defers a table");
+    let slice_lines = steps[0].galley.text().split('\n').count();
+    assert_eq!(steps[0].galley.rows.len(), slice_lines, "one row per line");
+    for (frame, step) in steps.iter().enumerate() {
+        let half_pixel = 0.5 / step.galley.pixels_per_point + 1e-3;
+        for (index, row) in step.galley.rows.iter().enumerate() {
+            let right = row.pos.x + row.size.x;
+            assert!(
+                right.abs() <= half_pixel,
+                "frame {frame}: row {index} ends at {right}"
+            );
+        }
+    }
+}
+
 /// Resizing over settled grids reuses every width and laid-out row: no
 /// table work, nothing deferred.
 #[test]

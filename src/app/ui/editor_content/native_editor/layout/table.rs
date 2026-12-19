@@ -15,7 +15,12 @@
 //! A slice with no grid table takes the plain
 //! layout path unchanged. So does every slice with Markdown off, a display
 //! projection (visible control characters, a replace preview), a long-line
-//! window or right-to-left reading order.
+//! window.
+//!
+//! Under right-to-left reading order the parts are right-aligned like the
+//! plain layout's rows, a table as a block: its columns keep their order.
+//! With word wrap on, a table wider than the wrap width stays plain text
+//! (see `pushes_text_off`).
 //!
 //! A table whose first layout does not fit the frame's budget (see
 //! `budget`) is drawn as plain source, unwrapped, for that frame; the
@@ -39,7 +44,7 @@ pub(super) use measure::forget_widths;
 pub(in crate::app::ui::editor_content::native_editor) use pointer::hit_test;
 
 use super::super::highlighting::{
-    GalleyHighlights, HighlightLayoutStyle, StyledSegments, text_part_job,
+    GalleyHighlights, HighlightLayoutStyle, StyledSegments, empty_job, text_part_job,
 };
 use super::super::types::TextEditOptions;
 use crate::app::capacity_metrics;
@@ -91,11 +96,15 @@ enum Built {
     Parted(Arc<egui::Galley>, PartedLayout),
     /// The galley's pipes are not where the measured widths put them.
     Misaligned,
+    /// Every grid table of the slice stays plain text (see
+    /// `pushes_text_off`).
+    Plain,
 }
 
-/// Lays the slice out in parts. `None` when it holds no grid table, or when
-/// the columns do not line up even with freshly measured widths; the caller
-/// then lays the slice out as plain text.
+/// Lays the slice out in parts. `None` when it holds no grid table, when
+/// every one stays plain text, or when the columns do not line up even with
+/// freshly measured widths; the caller then lays the slice out as plain
+/// text.
 pub(super) fn build(
     ui: &egui::Ui,
     options: TextEditOptions<'_>,
@@ -111,12 +120,12 @@ pub(super) fn build(
             measure::forget_widths();
             build_once(ui, options, request, paragraphs)
         }
-        built @ Built::Parted(..) => built,
+        built @ (Built::Parted(..) | Built::Plain) => built,
     };
     capacity_metrics::record_layout_job(request.text.len(), started_at.elapsed());
     match built {
         Built::Parted(galley, parts) => Some((galley, parts)),
-        Built::Misaligned => None,
+        Built::Misaligned | Built::Plain => None,
     }
 }
 
@@ -158,12 +167,17 @@ fn build_once(
         drawn: request.drawn,
     };
     let planned = budget::plan(ui, style.font_id, &plan);
+    let neighbours = empty_job(&style);
     let tables: Vec<(&GridTable, Option<ColumnLayout>)> = request
         .tables
         .iter()
         .map(AsRef::as_ref)
         .zip(planned.columns)
+        .filter(|(_, columns)| !pushes_text_off(&neighbours, columns.as_ref()))
         .collect();
+    if tables.is_empty() {
+        return Built::Plain;
+    }
     let pixels_per_point = ui.ctx().pixels_per_point();
     let segments = StyledSegments::new(request.text, request.highlights.clone());
     let context = PartContext {
@@ -178,8 +192,10 @@ fn build_once(
         .iter()
         .map(|job| paragraphs.layout(ui.ctx(), (**job).clone()))
         .collect();
-    let mut joined = egui::text::LayoutJob::single_section(
-        request.text.to_owned(),
+    let mut joined = neighbours;
+    joined.append(
+        request.text,
+        0.0,
         style.format(style.text_color, egui::Color32::TRANSPARENT),
     );
     joined.wrap.max_width = request.wrap_width;
@@ -214,6 +230,16 @@ pub(in crate::app::ui::editor_content::native_editor) fn join_parts(
     let mut galley = egui::Galley::concat(Arc::clone(&parts.joined_job), galleys, pixels_per_point);
     geometry::balance(parts, &mut galley);
     galley
+}
+
+/// Whether a table with `columns` stays plain text beside parts laid out
+/// as `neighbours`: right-aligned text wrapped narrower than the table.
+/// Its rows would line up with the table's right edge, off the pane at
+/// first, so a right-to-left table wider than the wrap width is not drawn
+/// as a grid. Final, like any plain text: nothing asks for another frame.
+fn pushes_text_off(neighbours: &egui::text::LayoutJob, columns: Option<&ColumnLayout>) -> bool {
+    neighbours.halign == egui::Align::RIGHT
+        && columns.is_some_and(|columns| columns.width() > neighbours.wrap.max_width)
 }
 
 /// A table's geometry and the index of its part.

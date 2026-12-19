@@ -112,6 +112,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- With Markdown on, switching a tab to right-to-left reading order no longer turns its grid tables back into plain text. A grid is right-aligned with the text around it, its columns in source order; with word wrap on, a table wider than the pane stays plain text in right-to-left order.
 - A setting highlighted by the Settings search is now highlighted across the full width of the search field, instead of the narrower inside of its card. Nothing in the row moves.
 - The header of a Markdown grid no longer sits tight under the top border with an empty band below it, and the first body row no longer has an empty band above it: their text is in the middle of their cells, which keep their height. The grid's vertical lines now meet the top and bottom borders exactly at every display scale.
 - The window no longer stops responding ("Application Not Responding") while the Save As dialog is open. The dialog now runs off the UI thread, as Open already did; Save, Save with encoding, Save a copy, the close prompts and Save All continue once a path is chosen, and a prompt dismissed meanwhile is left alone.
