@@ -14,6 +14,7 @@ pub(crate) mod api;
 mod api_tests;
 mod fragments;
 mod helpers;
+pub(crate) mod name_hits;
 pub(crate) mod recent;
 pub(crate) mod replace;
 pub(crate) mod runtime;
@@ -21,7 +22,7 @@ pub(crate) mod selection;
 pub(crate) mod visual;
 mod worker;
 
-use worker::{SearchRequest, SearchResult, SearchTargetSnapshot, spawn_search_worker};
+use worker::{SearchRequest, SearchResult, spawn_search_worker};
 
 /// The same matcher and worker policy used by a single production search target.
 pub(crate) fn profile_snapshot_search(
@@ -116,6 +117,7 @@ pub(crate) struct SearchResultsState {
     pub(crate) total_match_count: usize,
     pub(crate) displayed_match_count: usize,
     pub(crate) result_groups: Arc<[SearchResultGroup]>,
+    pub(crate) names: name_hits::NameHits,
     pub(crate) previous_active_match: Option<SearchMatch>,
 }
 
@@ -127,6 +129,7 @@ impl Default for SearchResultsState {
             total_match_count: 0,
             displayed_match_count: 0,
             result_groups: Arc::from(Vec::<SearchResultGroup>::new()),
+            names: name_hits::NameHits::default(),
             previous_active_match: None,
         }
     }
@@ -376,6 +379,7 @@ impl SearchState {
         self.results.total_match_count = 0;
         self.results.displayed_match_count = 0;
         self.results.result_groups = Arc::from(Vec::<SearchResultGroup>::new());
+        self.results.names = name_hits::NameHits::default();
         self.preview.entries.clear();
         self.preview.order.clear();
     }
@@ -417,21 +421,6 @@ impl SearchState {
             mode: self.query.mode,
             match_case: self.query.match_case,
             whole_word: self.query.whole_word,
-        }
-    }
-
-    fn build_request(
-        &self,
-        generation: u64,
-        targets: Vec<SearchTargetSnapshot>,
-        result_limit: usize,
-    ) -> SearchRequest {
-        SearchRequest {
-            result_limit,
-            generation,
-            query: self.query.query.clone(),
-            options: self.search_options(),
-            targets,
         }
     }
 }

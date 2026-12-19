@@ -47,6 +47,7 @@ fn result_bursts_keep_the_terminal_result_and_ignore_stale_generations() {
             matches: Vec::new(),
             displayed_match_count: 0,
             result_groups: Vec::new(),
+            name_hits: crate::app::app_state::search_state::name_hits::NameHits::default(),
             status: SearchStatus::Ready,
         })
         .unwrap();

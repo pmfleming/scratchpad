@@ -20,8 +20,11 @@ const SUBTITLE_SIZE: f32 = 11.0;
 /// Characters of context kept before a hit so it stays visible in narrow windows.
 const LEADING_CONTEXT_CHARS: usize = 24;
 
+mod names;
 #[cfg(test)]
 mod tests;
+
+use names::Row;
 
 #[derive(Clone, Copy, Default)]
 struct Scroll {
@@ -74,17 +77,23 @@ fn keyboard(
     if total == 0 || !ui.memory(|m| m.has_focus(list_focus_id())) {
         return;
     }
-    let active = state.active_match_index.filter(|&i| i < total);
-    move_keys(ui, active, total - 1, actions);
+    let active = state.active_row().filter(|&i| i < total);
+    move_keys(ui, state, active, total - 1, actions);
     if replacing
-        && let Some(index) = active
+        && let Some(Row::Text(index)) = active.map(|row| state.row(row))
         && let Some(whole_file) = space_key(ui)
     {
         toggle_inclusion(app, &state.result_groups, index, whole_file);
     }
 }
 
-fn move_keys(ui: &egui::Ui, active: Option<usize>, last: usize, actions: &mut SearchStripActions) {
+fn move_keys(
+    ui: &egui::Ui,
+    state: &SearchStripState,
+    active: Option<usize>,
+    last: usize,
+    actions: &mut SearchStripActions,
+) {
     let consume = |key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
     for key in [
         egui::Key::ArrowDown,
@@ -93,14 +102,18 @@ fn move_keys(ui: &egui::Ui, active: Option<usize>, last: usize, actions: &mut Se
         egui::Key::End,
     ] {
         if consume(key) {
-            match moved(key, active, last) {
-                Some(index) => actions.preview_match_index = Some(index),
+            match moved(key, active, last).map(|row| state.row(row)) {
+                Some(Row::Text(index)) => actions.preview_match_index = Some(index),
+                Some(Row::Name(hit)) => actions.preview_name_hit = Some(hit),
                 None => actions.focus_find = true,
             }
         }
     }
     if consume(egui::Key::Enter) {
-        actions.selected_match_index = Some(active.unwrap_or(0));
+        match state.row(active.unwrap_or(0)) {
+            Row::Text(index) => actions.selected_match_index = Some(index),
+            Row::Name(hit) => actions.selected_name_hit = Some(hit),
+        }
     }
 }
 
@@ -158,7 +171,7 @@ pub(super) fn show_search_results(
         });
         return;
     }
-    let total = row_count(&state.result_groups);
+    let total = state.names.len() + row_count(&state.result_groups);
     let mut scroll = ui
         .ctx()
         .data(|d| d.get_temp::<Scroll>(scroll_key()))
@@ -166,7 +179,7 @@ pub(super) fn show_search_results(
     let mut area = egui::ScrollArea::vertical()
         .id_salt(widget_ids::scroll_id(ui, "search_results_list"))
         .auto_shrink([false, false]);
-    if let Some(active) = state.active_match_index
+    if let Some(active) = state.active_row()
         && scroll.revealed != Some(active)
     {
         scroll.revealed = Some(active);
@@ -183,8 +196,11 @@ pub(super) fn show_search_results(
             ui.spacing_mut().item_spacing.y = 0.0;
             area.show_rows(ui, ROW_HEIGHT, total, |ui, range| {
                 let rendered = range.len();
-                for match_index in range {
-                    show_row(ui, app, state, match_index, replacing, actions);
+                for row in range {
+                    match state.row(row) {
+                        Row::Text(index) => show_row(ui, app, state, index, replacing, actions),
+                        Row::Name(hit) => names::show_name_row(ui, state, hit, actions),
+                    }
                 }
                 crate::app::capacity_metrics::record_search_result_groups(
                     rendered,
@@ -295,33 +311,45 @@ fn paint_row(
     };
     theme::rail(ui, rect, rect.left() + RAIL_X, rect.top() + DOT_Y, dot);
     let title_left = paint_icon(ui, row);
-    let meta_left = rect.right() - META_WIDTH;
-    let meta = egui::Rect::from_min_max(
-        egui::pos2(meta_left, rect.top()),
-        egui::pos2(rect.right() - 8.0, rect.top() + 25.0),
-    );
-    let line = format!("Ln {}", entry.line_number);
-    theme::text_right(ui, meta, &line, SUBTITLE_SIZE, theme::text_muted(ui));
     let job = if row.replacing {
         replacement_title(ui, app, entry.match_index, row.included)
     } else {
         hit_title(ui, app, entry)
     };
-    let title = egui::Rect::from_min_max(
-        rect.min + egui::vec2(title_left, 2.0),
-        egui::pos2(meta_left - 6.0, rect.top() + 23.0),
-    );
-    paint_job(ui, title, job);
     let subtitle = if row.replacing && !row.included {
         format!("Excluded · {file}")
     } else {
         file.to_owned()
     };
+    let meta = format!("Ln {}", entry.line_number);
+    paint_texts(ui, rect, title_left, [&meta, &subtitle], job);
+}
+
+/// The right-aligned `meta` and the `subtitle` of `texts`, and the title,
+/// which starts at `title_left`.
+fn paint_texts(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    title_left: f32,
+    [meta, subtitle]: [&str; 2],
+    title: egui::text::LayoutJob,
+) {
+    let meta_left = rect.right() - META_WIDTH;
+    let meta_rect = egui::Rect::from_min_max(
+        egui::pos2(meta_left, rect.top()),
+        egui::pos2(rect.right() - 8.0, rect.top() + 25.0),
+    );
+    theme::text_right(ui, meta_rect, meta, SUBTITLE_SIZE, theme::text_muted(ui));
+    let title_rect = egui::Rect::from_min_max(
+        rect.min + egui::vec2(title_left, 2.0),
+        egui::pos2(meta_left - 6.0, rect.top() + 23.0),
+    );
+    paint_job(ui, title_rect, title);
     let place = egui::Rect::from_min_max(
         rect.min + egui::vec2(title_left, 22.0),
         egui::pos2(rect.right() - 8.0, rect.bottom() - 2.0),
     );
-    theme::text_end(ui, place, &subtitle, SUBTITLE_SIZE, theme::text_muted(ui));
+    theme::text_end(ui, place, subtitle, SUBTITLE_SIZE, theme::text_muted(ui));
 }
 
 /// The inclusion icon while reviewing a replacement; returns where the title starts.
@@ -427,15 +455,7 @@ fn hit_title(
     } else {
         append(&mut job, before, plain.clone());
     }
-    append(
-        &mut job,
-        &preview[start..end],
-        egui::TextFormat {
-            color: theme::tab_selected_accent(ui),
-            background: theme::tab_selected_bg(ui),
-            ..plain.clone()
-        },
-    );
+    append(&mut job, &preview[start..end], hit_format(ui, &plain));
     append(&mut job, &preview[end..], plain);
     job
 }
@@ -504,4 +524,13 @@ fn paint_job(ui: &egui::Ui, rect: egui::Rect, mut job: egui::text::LayoutJob) {
     ui.painter()
         .with_clip_rect(rect.intersect(ui.clip_rect()))
         .galley(pos, galley, theme::text_primary(ui));
+}
+
+/// How the matched part of a title is drawn.
+fn hit_format(ui: &egui::Ui, plain: &egui::TextFormat) -> egui::TextFormat {
+    egui::TextFormat {
+        color: theme::tab_selected_accent(ui),
+        background: theme::tab_selected_bg(ui),
+        ..plain.clone()
+    }
 }

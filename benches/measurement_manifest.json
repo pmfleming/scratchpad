@@ -94,6 +94,12 @@
         1,
         8,
         32
+      ],
+      "search_file_names_hit": [
+        10000
+      ],
+      "search_file_names_miss": [
+        10000
       ]
     },
     "frame_budget": {

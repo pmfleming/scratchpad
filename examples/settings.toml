@@ -52,6 +52,7 @@ recent_searches = 20         # 0 disables and clears recent queries
 result_limit = 100000        # minimum 50000; or "unlimited"
 review_files_above = 1       # review when exceeded; or "unlimited"
 review_matches_above = 100   # either threshold can trigger review
+include_file_names = false   # Tab and All tabs also match file names
 
 [history]
 per_file_entry_limit = 8192

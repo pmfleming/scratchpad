@@ -121,13 +121,19 @@ pub(super) fn searched_app(root: &std::path::Path, lines: usize) -> ScratchpadAp
         .join("\n");
     app.tab_manager.tabs.as_mut_slice()[0] =
         WorkspaceTab::new(BufferState::new("needles.txt".into(), text, None));
+    settle_search(&mut app, "needle");
+    app
+}
+
+/// Opens search for `query` and waits until its results are in.
+pub(super) fn settle_search(app: &mut ScratchpadApp, query: &str) {
     for command in [
         SearchCommand::Open,
         SearchCommand::SetSearchQuery {
-            query: "needle".into(),
+            query: query.into(),
         },
     ] {
-        crate::app::commands::handle_command(&mut app, AppCommand::Search(command));
+        crate::app::commands::handle_command(app, AppCommand::Search(command));
     }
     let deadline = Instant::now() + Duration::from_secs(5);
     while app.state.search_state.runtime.searching || app.state.search_state.runtime.dirty {
@@ -135,7 +141,6 @@ pub(super) fn searched_app(root: &std::path::Path, lines: usize) -> ScratchpadAp
         app.poll_search();
         std::thread::sleep(Duration::from_millis(5));
     }
-    app
 }
 
 fn find_focused(harness: &Harness<'static, ScratchpadApp>) -> bool {

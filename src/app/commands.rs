@@ -84,14 +84,34 @@ pub(crate) enum SearchCommand {
     OpenAndReplace,
     Close,
     Toggle,
-    SetSearchQuery { query: String },
-    SetSearchReplacement { replacement: String },
-    SetSearchReplaceOpen { open: bool },
-    SetSearchScope { scope: SearchScope },
-    SetSearchMode { mode: SearchMode },
-    SetSearchMatchCase { enabled: bool },
-    SetSearchWholeWord { enabled: bool },
-    ActivateSearchMatch { match_index: usize },
+    SetSearchQuery {
+        query: String,
+    },
+    SetSearchReplacement {
+        replacement: String,
+    },
+    SetSearchReplaceOpen {
+        open: bool,
+    },
+    SetSearchScope {
+        scope: SearchScope,
+    },
+    SetSearchMode {
+        mode: SearchMode,
+    },
+    SetSearchMatchCase {
+        enabled: bool,
+    },
+    SetSearchWholeWord {
+        enabled: bool,
+    },
+    ActivateSearchMatch {
+        match_index: usize,
+    },
+    /// Shows the file whose name matched; see `search_state::name_hits`.
+    ActivateSearchNameHit {
+        hit_index: usize,
+    },
     NextSearchMatch,
     PreviousSearchMatch,
     ReplaceCurrentMatch,

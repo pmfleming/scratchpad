@@ -73,12 +73,18 @@ fn submit_search_request(app: &mut ScratchpadApp) {
     crate::app::app_state::search_visual::clear_search_highlights(app);
     app.state.search_state.replace.excluded.clear();
     app.state.search_state.clear_replace_all_confirmation();
-    let targets = collect_search_targets(app, app.state.search_state.query.scope);
-    let request = app.state.search_state.build_request(
+    let search = &app.state.search_state;
+    let request = SearchRequest {
+        result_limit: app.state.app_settings.search.result_limit.max_matches(),
         generation,
-        targets,
-        app.state.app_settings.search.result_limit.max_matches(),
-    );
+        query: search.query.query.clone(),
+        options: search.search_options(),
+        include_file_names: super::name_hits::included(
+            app.state.app_settings.search.include_file_names,
+            search.query.scope,
+        ),
+        targets: collect_search_targets(app, search.query.scope),
+    };
     app.state.search_state.begin_request(generation);
 
     if let Err(error) = app.state.search_state.runtime.request_tx.send(request) {
@@ -113,6 +119,7 @@ fn apply_search_result(app: &mut ScratchpadApp, result: SearchResult) {
         matches,
         displayed_match_count,
         result_groups,
+        name_hits,
         status,
     } = result;
     let is_partial = matches!(status, SearchStatus::Searching { .. });
@@ -129,6 +136,7 @@ fn apply_search_result(app: &mut ScratchpadApp, result: SearchResult) {
     app.state.search_state.results.total_match_count = app.state.search_state.results.matches.len();
     app.state.search_state.results.displayed_match_count = displayed_match_count;
     app.state.search_state.results.result_groups = Arc::from(result_groups);
+    app.state.search_state.results.names = name_hits;
     app.state.search_state.runtime.searching = is_partial;
     if !is_partial {
         app.state.search_state.replace.navigate_after = None;
@@ -158,6 +166,7 @@ pub(crate) fn profile_build_search_request(
         generation,
         query: query.to_owned(),
         options: app.state.search_state.search_options(),
+        include_file_names: false,
         targets,
     };
     request

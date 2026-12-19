@@ -34,4 +34,20 @@
     "bytes_per_item": 16384, "processed_item_count": 1, "query": "needle", "threshold_ms": 25.0,
     "measurement_scope": "prepared_first_target_completion", "targets": ["src/app/services/search.rs"]
   }
+
+,
+  "search_file_names_hit": {
+    "description": "The step a search with file names included adds: the compiled query against each target's file name, every name a hit; held to the whole 10,000-target search promise.",
+    "mode": "all", "latency_kind": "completion", "scaling_axis": "item_count",
+    "kind": "component", "workload_family": "search", "parameter_unit": "names",
+    "query": "needle", "threshold_ms": 2.4,
+    "measurement_scope": "prepared_file_name_matching", "targets": ["src/app/services/search.rs"]
+  },
+  "search_file_names_miss": {
+    "description": "As search_file_names_hit with no name matching.",
+    "mode": "all", "latency_kind": "completion", "scaling_axis": "item_count",
+    "kind": "component", "workload_family": "search", "parameter_unit": "names",
+    "query": "needle", "threshold_ms": 2.4,
+    "measurement_scope": "prepared_file_name_matching", "targets": ["src/app/services/search.rs"]
+  }
 }

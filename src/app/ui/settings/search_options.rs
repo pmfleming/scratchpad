@@ -122,6 +122,17 @@ pub(super) fn render(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
         value.preserve_case,
         |v| value.preserve_case = v,
     );
+    super::widgets::toggle_select_row(
+        ui,
+        "Search file names",
+        Some("Tab and All tabs also find files by name. Names are never replaced."),
+        "search.include_file_names",
+        value.include_file_names,
+        |v| value.include_file_names = v,
+    );
+    if value.include_file_names != original.include_file_names {
+        settings::set_search_include_file_names(app, value.include_file_names);
+    }
     let mut recent = value.recent_searches as u64;
     let recent_custom = recent != 20;
     let recent_response = numeric_slider_row(

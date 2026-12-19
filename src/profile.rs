@@ -9,6 +9,7 @@ pub use markdown_fences::{
     DenseFenceProfile, EditCostMeasurement, FenceBuildMeasurement, MarkdownFenceProfile,
     run_dense_fence_profile, run_markdown_fence_index_profile,
 };
+pub mod file_names;
 pub mod fixtures;
 pub mod outcomes;
 pub mod process_metrics;

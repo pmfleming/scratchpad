@@ -91,6 +91,7 @@ pub(crate) fn refresh_search_visual_state(app: &mut ScratchpadApp) {
 
 pub(super) fn set_active_search_index(app: &mut ScratchpadApp, index: Option<usize>) {
     app.state.search_state.results.active_match_index = index;
+    app.state.search_state.results.names.active = None;
     sync_active_search_cursor(app);
     refresh_search_visual_state(app);
 }

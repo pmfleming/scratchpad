@@ -27,6 +27,11 @@ const SETTINGS: &[(&str, &str, &str)] = &[
         "Search result limit",
         "search matches memory budget recommended unlimited",
     ),
+    (
+        "search",
+        "Search file names",
+        "search includes file names tab names match find files by name",
+    ),
     ("editors", "Word wrap", "wrapping lines"),
     ("editors", "Editor padding", "gutter margins"),
     ("editors", "Indent with", "indentation spaces tabs"),

@@ -1,20 +1,22 @@
 use super::state::SearchStripState;
 use crate::app::app_state::SearchResultEntry;
 
+/// `count` with `one` or `many` after it.
+fn counted(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
 pub(super) fn match_count_label(match_count: usize) -> String {
-    if match_count == 1 {
-        "1 match".to_owned()
-    } else {
-        format!("{match_count} matches")
-    }
+    counted(match_count, "match", "matches")
 }
 
 pub(super) fn file_count_label(count: usize) -> String {
-    if count == 1 {
-        "1 file".to_owned()
-    } else {
-        format!("{count} files")
-    }
+    counted(count, "file", "files")
+}
+
+/// How many file names matched, beside the text matches.
+pub(super) fn name_hit_label(count: usize) -> String {
+    counted(count, "file name", "file names")
 }
 
 pub(super) fn match_preview(entry: &SearchResultEntry) -> &str {

@@ -269,7 +269,7 @@ fn find_keys(
     let older = consume(egui::Modifiers::ALT, egui::Key::ArrowUp);
     let newer = consume(egui::Modifiers::ALT, egui::Key::ArrowDown);
     if !older && !newer && consume(egui::Modifiers::NONE, egui::Key::ArrowDown) {
-        actions.focus_results = state.match_count > 0;
+        actions.focus_results = state.match_count > 0 || state.names.len() > 0;
     }
     if (older || newer) && !state.recent.is_empty() {
         let history_id = find_id.with("recent_position");

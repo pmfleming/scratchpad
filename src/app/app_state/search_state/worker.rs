@@ -20,6 +20,8 @@ pub(super) struct SearchRequest {
     pub(super) generation: u64,
     pub(super) query: String,
     pub(super) options: SearchOptions,
+    /// Also match each target's file name (see `name_hits`).
+    pub(super) include_file_names: bool,
     pub(super) targets: Vec<SearchTargetSnapshot>,
 }
 
@@ -27,6 +29,7 @@ pub(super) struct SearchResult {
     pub(super) generation: u64,
     pub(super) matches: Vec<SearchMatch>,
     pub(super) result_groups: Vec<SearchResultGroup>,
+    pub(super) name_hits: super::name_hits::NameHits,
     pub(super) displayed_match_count: usize,
     pub(super) status: SearchStatus,
 }

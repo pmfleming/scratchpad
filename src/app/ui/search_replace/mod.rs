@@ -124,13 +124,22 @@ fn apply_panel_actions(
 /// Keyboard moves through results keep focus in the list; only Enter goes to the editor.
 fn apply_list_navigation(app: &mut ScratchpadApp, actions: &SearchStripActions) {
     use crate::app::app_state::search_controller::activate_search_match_at;
+    use crate::app::app_state::search_state::name_hits::activate_search_name_hit;
     if let Some(index) = actions.preview_match_index {
         activate_search_match_at(app, index);
         search_runtime::request_search_focus(app, SearchFocusTarget::Results);
     }
+    if let Some(hit) = actions.preview_name_hit {
+        activate_search_name_hit(app, hit);
+        search_runtime::request_search_focus(app, SearchFocusTarget::Results);
+    }
     if actions.focus_results {
-        if app.state.search_state.active_match_index().is_none() {
-            activate_search_match_at(app, 0);
+        let results = &app.state.search_state.results;
+        if results.active_match_index.is_none() && results.names.active.is_none() {
+            // Row 0: the first name hit, or else the first match.
+            if !activate_search_name_hit(app, 0) {
+                activate_search_match_at(app, 0);
+            }
         }
         search_runtime::request_search_focus(app, SearchFocusTarget::Results);
     }
@@ -236,6 +245,12 @@ fn dispatch_search_actions(
             AppCommand::Search(SearchCommand::ActivateSearchMatch { match_index }),
         );
     }
+    if let Some(hit_index) = actions.selected_name_hit {
+        crate::app::commands::handle_command(
+            app,
+            AppCommand::Search(SearchCommand::ActivateSearchNameHit { hit_index }),
+        );
+    }
 }
 
 fn dispatch_requested_command(
@@ -254,3 +269,5 @@ fn dispatch_requested_command(
 
 #[cfg(test)]
 mod accessibility_tests;
+#[cfg(test)]
+mod name_hit_tests;

@@ -2,12 +2,14 @@
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use scratchpad::app::services::search::{SearchMode, SearchOptions, SearchProgram, search_program};
+use scratchpad::profile::file_names::count_file_name_hits;
 use std::hint::black_box;
 
 const QUERY: &str = "needle";
 const FILE_SIZES: &[usize] = &[16 * 1024, 128 * 1024, 1024 * 1024];
 const TARGET_COUNTS: &[usize] = &[1, 8, 32];
 const BYTES_PER_TARGET: usize = 16 * 1024;
+const FILE_NAME_TARGETS: usize = 10_000;
 
 fn plain_options() -> SearchOptions {
     SearchOptions {
@@ -98,6 +100,26 @@ fn bench_first_response(c: &mut Criterion, group_name: &str) {
     group.finish();
 }
 
+/// The extra worker step of a search with file names included: one name per
+/// target, matched once (here 10,000 targets, every name a hit or none).
+fn bench_file_names(c: &mut Criterion) {
+    let program = SearchProgram::compile(QUERY, plain_options()).expect("valid search query");
+    for (group_name, stem) in [
+        ("search_file_names_hit", "needle"),
+        ("search_file_names_miss", "notes"),
+    ] {
+        let names = (0..FILE_NAME_TARGETS)
+            .map(|index| format!("{stem}-{index}-draft.md"))
+            .collect::<Vec<_>>();
+        let mut group = c.benchmark_group(group_name);
+        let id = BenchmarkId::from_parameter(FILE_NAME_TARGETS);
+        group.bench_with_input(id, &names, |b, names| {
+            b.iter(|| black_box(count_file_name_hits(black_box(names), black_box(&program))));
+        });
+        group.finish();
+    }
+}
+
 fn make_targets(count: usize) -> Vec<String> {
     // Exact fixture sizes are part of the throughput contract. These are scanner
     // component benchmarks, not workspace dispatch or user-visible first results.
@@ -114,6 +136,7 @@ criterion_group! {
         bench_current_files_completion,
         bench_current_files_first_response,
         bench_all_tabs_completion,
-        bench_all_tabs_first_response
+        bench_all_tabs_first_response,
+        bench_file_names
 }
 criterion_main!(benches);

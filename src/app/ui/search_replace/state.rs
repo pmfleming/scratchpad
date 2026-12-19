@@ -1,3 +1,4 @@
+use crate::app::app_state::search_state::name_hits::NameHits;
 use crate::app::app_state::workspace::editing as workspace_editing;
 use crate::app::app_state::{
     ScratchpadApp, SearchFocusTarget, SearchFreshness, SearchProgress, SearchReplaceAvailability,
@@ -24,6 +25,9 @@ pub(super) struct SearchStripActions {
     pub(super) selected_match_index: Option<usize>,
     /// Moves the active match while keyboard focus stays in the results list.
     pub(super) preview_match_index: Option<usize>,
+    /// A file-name row chosen with Enter or a click, and one moved to with the keys.
+    pub(super) selected_name_hit: Option<usize>,
+    pub(super) preview_name_hit: Option<usize>,
     pub(super) focus_results: bool,
     pub(super) focus_find: bool,
 }
@@ -42,6 +46,7 @@ pub(super) struct SearchStripState {
     pub(super) active_match_index: Option<usize>,
     pub(super) progress: SearchProgressSnapshot,
     pub(super) result_groups: Arc<[SearchResultGroup]>,
+    pub(super) names: NameHits,
     pub(super) replace_availability: SearchReplaceAvailability,
     pub(super) can_undo_text_operation: bool,
     pub(super) can_redo_text_operation: bool,
@@ -78,6 +83,7 @@ impl SearchStripState {
             active_match_index: search_state.active_match_index(),
             progress: SearchProgressSnapshot::from_progress(progress),
             result_groups: search_state.result_groups_snapshot(),
+            names: search_state.results.names.clone(),
             replace_availability: search_state.replace_availability(),
             can_undo_text_operation: workspace_editing::active_buffer_can_undo_text_operation(app),
             can_redo_text_operation: workspace_editing::active_buffer_can_redo_text_operation(app),

@@ -5,6 +5,7 @@ use crate::app::app_state::search_controller::{
     set_search_query, set_search_replace_open, set_search_replacement, set_search_scope,
     set_search_whole_word, toggle_search,
 };
+use crate::app::app_state::search_state::name_hits::activate_search_name_hit;
 use crate::app::app_state::{ScratchpadApp, workspace};
 
 pub(super) fn handle_search_command(app: &mut ScratchpadApp, command: SearchCommand) -> bool {
@@ -24,6 +25,9 @@ pub(super) fn handle_search_command(app: &mut ScratchpadApp, command: SearchComm
         SearchCommand::SetSearchWholeWord { enabled } => set_search_whole_word(app, enabled),
         SearchCommand::ActivateSearchMatch { match_index } => {
             return focus_search_result(app, match_index, activate_search_match_at);
+        }
+        SearchCommand::ActivateSearchNameHit { hit_index } => {
+            return focus_search_result(app, hit_index, activate_search_name_hit);
         }
         SearchCommand::NextSearchMatch => return select_next_search_match(app),
         SearchCommand::PreviousSearchMatch => return select_previous_search_match(app),

@@ -1,3 +1,4 @@
+use super::super::name_hits::name_match;
 use super::results::SearchResultAccumulator;
 use super::{SearchRequest, SearchResult, SearchTargetSnapshot};
 use crate::app::app_state::search_state::SearchStatus;
@@ -20,6 +21,7 @@ struct TargetSearchOutcome {
     target_index: usize,
     target: SearchTargetSnapshot,
     ranges: Vec<Range<usize>>,
+    name: Option<Range<usize>>,
 }
 
 pub(crate) fn process_search_request(
@@ -106,7 +108,7 @@ fn overflow_preview(
             remaining,
         )?;
         remaining -= ranges.len();
-        previews.push_target_matches(&target, &ranges);
+        previews.push_target_matches(&target, &ranges, None);
     }
     let mut result = previews.finish(generation);
     result.status = SearchStatus::Error(SEARCH_RESULT_LIMIT_MESSAGE.into());
@@ -124,6 +126,7 @@ fn process_search_targets_serial(
     let SearchRequest {
         generation,
         targets,
+        include_file_names,
         ..
     } = request;
     let target_count = targets.len();
@@ -145,7 +148,8 @@ fn process_search_targets_serial(
         if !program.reserve_result_matches(ranges.len()) {
             return Some(());
         }
-        results.push_target_matches(&target, &ranges);
+        let name = name_match(&target, program, include_file_names);
+        results.push_target_matches(&target, &ranges, name);
 
         if let Some(emit) = partial_emit.as_deref_mut()
             && index + 1 < target_count
@@ -170,6 +174,7 @@ fn process_search_targets_parallel(
     let SearchRequest {
         generation,
         targets,
+        include_file_names,
         ..
     } = request;
     let target_count = targets.len();
@@ -189,7 +194,15 @@ fn process_search_targets_parallel(
             let tx = outcome_tx.clone();
             let stale_ref = &stale;
             scope.spawn(move || {
-                search_target_chunk(chunk, program, latest_generation, generation, stale_ref, tx);
+                search_target_chunk(
+                    chunk,
+                    program,
+                    latest_generation,
+                    generation,
+                    include_file_names,
+                    stale_ref,
+                    tx,
+                );
             });
         }
         drop(outcome_tx);
@@ -217,6 +230,7 @@ fn search_target_chunk(
     program: &SearchProgram,
     latest_generation: &AtomicU64,
     generation: u64,
+    include_file_names: bool,
     stale: &AtomicBool,
     outcome_tx: mpsc::Sender<TargetSearchOutcome>,
 ) {
@@ -242,11 +256,13 @@ fn search_target_chunk(
         if !program.reserve_result_matches(ranges.len()) {
             return;
         }
+        let name = name_match(&target, program, include_file_names);
         if outcome_tx
             .send(TargetSearchOutcome {
                 target_index,
                 target,
                 ranges,
+                name,
             })
             .is_err()
         {
@@ -269,7 +285,7 @@ fn collect_parallel_outcomes(
     while let Ok(outcome) = outcome_rx.recv() {
         pending.insert(outcome.target_index, outcome);
         while let Some(outcome) = pending.remove(&next_index) {
-            results.push_target_matches(&outcome.target, &outcome.ranges);
+            results.push_target_matches(&outcome.target, &outcome.ranges, outcome.name);
             next_index += 1;
             if let Some(emit) = partial_emit.as_deref_mut()
                 && next_index < target_count
@@ -291,6 +307,7 @@ fn invalid_query_result(generation: u64, message: &str) -> SearchResult {
         generation,
         matches: Vec::new(),
         result_groups: Vec::new(),
+        name_hits: super::super::name_hits::NameHits::default(),
         displayed_match_count: 0,
         status: SearchStatus::InvalidQuery(message.to_owned()),
     }
@@ -342,6 +359,7 @@ mod partial_tests {
             generation: 1,
             query: "needle".into(),
             options: SearchOptions::default(),
+            include_file_names: false,
             targets: (0..count)
                 .map(|index| SearchTargetSnapshot {
                     file_identity: SearchFileIdentity::Untitled(index as u64),
@@ -443,6 +461,7 @@ mod budget_tests {
                 generation: 1,
                 query: "needle".into(),
                 options: SearchOptions::default(),
+                include_file_names: false,
                 targets: (0..count)
                     .map(|index| SearchTargetSnapshot {
                         file_identity: SearchFileIdentity::Untitled(index as u64),

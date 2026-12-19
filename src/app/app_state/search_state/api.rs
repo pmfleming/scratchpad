@@ -1,7 +1,6 @@
 use super::{
-    SEARCH_PREVIEW_CACHE_LIMIT, ScratchpadApp, SearchFocusTarget, SearchMatch,
-    SearchPreviewCacheKey, SearchResultEntry, SearchScope, SearchScopeOrigin, replace, runtime,
-    visual,
+    SEARCH_PREVIEW_CACHE_LIMIT, ScratchpadApp, SearchFocusTarget, SearchPreviewCacheKey,
+    SearchResultEntry, SearchScope, SearchScopeOrigin, replace, runtime, visual,
 };
 use crate::app::app_state::settings_controller;
 use crate::app::app_state::workspace;
@@ -183,10 +182,11 @@ fn select_search_match_via(
 }
 
 pub(super) fn activate_search_match(app: &mut ScratchpadApp, index: usize) -> bool {
-    let Some(search_match) = app.state.search_state.results.matches.get(index).cloned() else {
+    let Some(search_match) = app.state.search_state.results.matches.get(index) else {
         return false;
     };
-    if !focus_search_match(app, search_match) {
+    let (buffer_id, view_id) = (search_match.buffer_id, search_match.view_id);
+    if !focus_buffer(app, buffer_id, Some(view_id)) {
         return false;
     }
 
@@ -194,8 +194,13 @@ pub(super) fn activate_search_match(app: &mut ScratchpadApp, index: usize) -> bo
     true
 }
 
-fn focus_search_match(app: &mut ScratchpadApp, mut search_match: SearchMatch) -> bool {
-    let Some((index, view)) =
+/// Activates the tab and view showing `buffer_id`, preferring `preferred_view`.
+pub(super) fn focus_buffer(
+    app: &mut ScratchpadApp,
+    buffer_id: crate::app::domain::BufferId,
+    preferred_view: Option<crate::app::domain::ViewId>,
+) -> bool {
+    let Some((tab_index, view_id)) =
         app.tab_manager
             .tabs
             .as_slice()
@@ -205,44 +210,33 @@ fn focus_search_match(app: &mut ScratchpadApp, mut search_match: SearchMatch) ->
                 tab.layout
                     .views()
                     .iter()
-                    .find(|v| v.buffer_id == search_match.buffer_id && v.id == search_match.view_id)
-                    .or_else(|| {
-                        tab.layout
-                            .views()
-                            .iter()
-                            .find(|v| v.buffer_id == search_match.buffer_id)
-                    })
+                    .find(|v| v.buffer_id == buffer_id && Some(v.id) == preferred_view)
+                    .or_else(|| tab.layout.views().iter().find(|v| v.buffer_id == buffer_id))
                     .map(|v| (index, v.id))
             })
     else {
         return false;
     };
-    search_match.tab_index = index;
-    search_match.view_id = view;
     let preserve_session_clean = !app.tab_manager.session_dirty;
 
-    if search_match.tab_index != app.tab_manager.active_tab_index {
+    if tab_index != app.tab_manager.active_tab_index {
         crate::app::commands::handle_command(
             app,
-            AppCommand::Workspace(WorkspaceCommand::ActivateTab {
-                index: search_match.tab_index,
-            }),
+            AppCommand::Workspace(WorkspaceCommand::ActivateTab { index: tab_index }),
         );
         app.state.focus.clear();
     }
     let destination_slot =
-        crate::app::app_state::workspace::slot_for_workspace_index(app, search_match.tab_index);
+        crate::app::app_state::workspace::slot_for_workspace_index(app, tab_index);
     crate::app::app_state::workspace::select_only_tab_slot(app, destination_slot);
     if app
         .tab_manager
         .active_tab()
-        .is_some_and(|tab| tab.layout.active_view_id != search_match.view_id)
+        .is_some_and(|tab| tab.layout.active_view_id != view_id)
     {
         crate::app::commands::handle_command(
             app,
-            AppCommand::Workspace(WorkspaceCommand::ActivateView {
-                view_id: search_match.view_id,
-            }),
+            AppCommand::Workspace(WorkspaceCommand::ActivateView { view_id }),
         );
         app.state.focus.clear();
     }

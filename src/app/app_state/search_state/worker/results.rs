@@ -1,3 +1,4 @@
+use super::super::name_hits::{NameHit, NameHits};
 use super::{SearchMatch, SearchResult, SearchResultGroup, SearchStatus, SearchTargetSnapshot};
 use crate::app::domain::BufferId;
 use std::{collections::HashMap, ops::Range};
@@ -7,15 +8,19 @@ pub(super) struct SearchResultAccumulator {
     matches: Vec<SearchMatch>,
     result_groups: Vec<SearchResultGroup>,
     group_lookup: HashMap<(usize, BufferId), usize>,
+    name_hits: Vec<NameHit>,
 }
 
 impl SearchResultAccumulator {
+    /// A target's text matches and, when its file name matched, that range.
+    /// A target with neither gets no group.
     pub(super) fn push_target_matches(
         &mut self,
         target: &SearchTargetSnapshot,
         ranges: &[Range<usize>],
+        name: Option<Range<usize>>,
     ) {
-        if ranges.is_empty() {
+        if ranges.is_empty() && name.is_none() {
             return;
         }
         let buffer_label: std::sync::Arc<str> = target.buffer_label.as_str().into();
@@ -53,11 +58,18 @@ impl SearchResultAccumulator {
 
         let group = &mut self.result_groups[group_index];
         group.total_match_count += ranges.len();
+        if let Some(range) = name {
+            self.name_hits.push(NameHit {
+                group: group_index,
+                range,
+            });
+        }
     }
 
     pub(super) fn finish(self, generation: u64) -> SearchResult {
         let displayed_match_count = self.match_count();
-        let status = if self.matches.is_empty() {
+        let name_hits = NameHits::new(self.name_hits, &self.result_groups);
+        let status = if self.matches.is_empty() && name_hits.len() == 0 {
             SearchStatus::NoMatches
         } else {
             SearchStatus::Ready
@@ -66,6 +78,7 @@ impl SearchResultAccumulator {
             generation,
             matches: self.matches,
             result_groups: self.result_groups,
+            name_hits,
             displayed_match_count,
             status,
         }
@@ -81,6 +94,7 @@ impl SearchResultAccumulator {
             generation,
             matches: self.matches.clone(),
             result_groups: self.result_groups.clone(),
+            name_hits: NameHits::new(self.name_hits.clone(), &self.result_groups),
             displayed_match_count: self.match_count(),
             status: SearchStatus::Searching {
                 scanned_targets,
@@ -112,13 +126,13 @@ mod tests {
             .expect("target");
         let mut accumulator = SearchResultAccumulator::default();
 
-        accumulator.push_target_matches(&target, &[]);
+        accumulator.push_target_matches(&target, &[], None);
         assert!(accumulator.result_groups.is_empty());
         assert_matches!(
             SearchResultAccumulator::default().finish(1).status,
             SearchStatus::NoMatches
         );
-        accumulator.push_target_matches(&target, &ranges);
+        accumulator.push_target_matches(&target, &ranges, None);
         let result = accumulator.finish(1);
 
         assert_matches!(result.status, SearchStatus::Ready);

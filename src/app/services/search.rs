@@ -214,6 +214,20 @@ pub fn search_program(text: &str, program: &SearchProgram) -> SearchOutcome {
     search_program_interruptible(text, program, &mut should_continue).unwrap_or_default()
 }
 
+/// The first match in a short `text` such as a file name, as a char range.
+/// It stops at that match and leaves the shared result budget alone.
+#[must_use]
+pub(crate) fn first_match(text: &str, program: &SearchProgram) -> Option<Range<usize>> {
+    let mut go_on = || true;
+    let matches = match &program.regex {
+        None => plain_text_matches(text, &program.query, program.options, 0, &mut go_on),
+        Some(regex) => {
+            collect_regex_matches(text, regex, program.options.whole_word, 0, &mut go_on)
+        }
+    };
+    matches?.into_iter().next()
+}
+
 pub(crate) fn search_program_interruptible<F>(
     text: &str,
     program: &SearchProgram,

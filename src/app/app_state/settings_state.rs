@@ -377,7 +377,8 @@ pub(super) fn apply_settings(app: &mut ScratchpadApp, settings: AppSettings) {
         .take(crate::app::app_state::RECENTLY_CLOSED_FILE_LIMIT)
         .cloned()
         .collect();
-    if app.state.app_settings.search.result_limit != settings.search.result_limit {
+    let (old, new) = (&app.state.app_settings.search, &settings.search);
+    if (old.result_limit, old.include_file_names) != (new.result_limit, new.include_file_names) {
         crate::app::app_state::search_state::runtime::mark_search_dirty(app);
     }
     app.state.app_settings = settings;

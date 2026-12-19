@@ -407,6 +407,16 @@ Search results are grouped by file. Click a file result to focus its first
 match, expand a file to inspect individual rows, or click a row to jump to that
 exact match.
 
+With Settings > Search > Search file names on, the current-workspace and
+all-open-tabs scopes also match the query against each open file's name (an
+untitled buffer's shown name counts; folders do not). Files whose name matches
+are listed first, with the matched part of the name highlighted, even when
+their text has no match. Clicking such a row, or Enter on it, shows that file
+without moving its caret; the arrow keys move over these rows like any other.
+The status line counts them apart ("4 matches in 2 files · 2 file names"). A
+name match is never a match: next and previous match skip it, and Replace and
+Replace All never change a file name.
+
 Replace is enabled only while results are current. If a buffer changes and
 results become stale, refresh search before replacing. Replace All across
 multiple files uses a confirmation step so broad edits are harder to trigger by

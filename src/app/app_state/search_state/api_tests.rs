@@ -8,6 +8,8 @@ use std::assert_matches;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
+mod name_hits;
+
 #[test]
 fn lazy_preview_lookup_builds_and_reuses_cached_entry() {
     let mut app = app_with_search_text("alpha\nplan beta\nomega");

@@ -1,5 +1,5 @@
 //! One muted status line above the results, like History's list header.
-use super::result_model::{file_count_label, match_count_label};
+use super::result_model::{file_count_label, match_count_label, name_hit_label};
 use super::state::{SearchStripActions, SearchStripState};
 use crate::app::{
     app_state::{
@@ -158,8 +158,15 @@ fn status_text(
         (true, Some(place)) => format!("In {place}"),
         (true, None) => String::new(),
         (false, Some(place)) => format!("{count} in {place}"),
-        (false, None) => format!("{count} in {}", file_count_label(state.result_groups.len())),
+        (false, None) => {
+            let text_files = state.result_groups.len() - state.names.name_only;
+            format!("{count} in {}", file_count_label(text_files))
+        }
     };
+    if state.names.len() > 0 {
+        text.push_str(" · ");
+        text.push_str(&name_hit_label(state.names.len()));
+    }
     if app.state.search_state.scope_origin() == SearchScopeOrigin::SelectionDefault {
         text.push_str(" · selected text");
     }

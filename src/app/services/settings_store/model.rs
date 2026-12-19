@@ -619,6 +619,7 @@ pub struct SearchSettings {
     pub(crate) result_limit: SearchResultLimit,
     pub(crate) review_files_above: ReviewThreshold,
     pub(crate) review_matches_above: ReviewThreshold,
+    pub(crate) include_file_names: bool,
 }
 impl Default for SearchSettings {
     fn default() -> Self {
@@ -629,6 +630,7 @@ impl Default for SearchSettings {
             result_limit: SearchResultLimit::Recommended,
             review_files_above: ReviewThreshold::Count(1),
             review_matches_above: ReviewThreshold::Count(100),
+            include_file_names: false,
         }
     }
 }

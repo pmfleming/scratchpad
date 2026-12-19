@@ -492,3 +492,14 @@ pub(crate) fn set_search_result_limit(
     crate::app::app_state::search_state::runtime::refresh_search_state(app);
     persist_settings_or_error(app);
 }
+
+pub(crate) fn set_search_include_file_names(app: &mut ScratchpadApp, include: bool) {
+    if replace_if_changed(
+        &mut app.state.app_settings.search.include_file_names,
+        include,
+    ) {
+        crate::app::app_state::search_state::runtime::mark_search_dirty(app);
+        crate::app::app_state::search_state::runtime::refresh_search_state(app);
+        persist_settings_or_error(app);
+    }
+}
