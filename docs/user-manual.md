@@ -230,7 +230,7 @@ Display controls:
 - Editor context menu > Unicode: access reading order, control characters, and
   inserted control marks.
 
-## Markdown Headings
+## Markdown View
 
 Markdown display is off for every file, `.md` files included. Switch it on for
 one tab with tab context menu > Markdown; the row shows On or Off and acts on the
@@ -247,9 +247,54 @@ automatic edits and disk or storage problems stay before the name as before.
 With Markdown on, ATX headings (one to six `#` at the start of a line, after
 at most three spaces, then a space or the end of the line) are drawn in the
 Headings colour (Settings > Editor Appearance > Colors). Lines inside fenced
-code blocks (` ``` ` or `~~~`) are never coloured. The text, wrapping and caret
-positions are exactly the same as with Markdown off; selection and search
-highlights draw over the heading colour.
+code blocks (` ``` ` or `~~~`) are never coloured. Outside fenced code blocks
+the text, wrapping and caret positions are exactly the same as with Markdown
+off; selection and search highlights draw over the Markdown colours.
+
+### Emphasis and code spans
+
+With Markdown on, `*italic*` and `_italic_` are drawn slanted, `**strong**` and
+`__strong__` in a stronger colour (the same stroke weight: there is no bold
+face), and `***both***` both; they nest, as in `**strong with *italic* inside**`.
+A code span, `` `code` ``, keeps the editor font and is drawn in the code colour
+on a faint rounded chip. The `*`, `_` and backtick characters stay visible and
+editable, dimmed. None of this moves a character. The colours follow the editor
+colours (strong text takes the Headings colour's opposite hue), keep at least
+4.5:1 contrast on the background (the dimmed characters 3:1), and selection and
+search highlights draw over them; the slant stays under a selection. In a
+heading, strong text keeps the Headings colour.
+
+The rules are CommonMark's, made stricter so that a line can be styled on its
+own:
+
+- Emphasis and code spans open and close on one line, and in a table, in one
+  cell. Text that would need the line before or after stays plain.
+- A run of `*` or `_` opens or closes emphasis by what is around it: `2 * 3 * 4`
+  and `snake_case_word` are not emphasis, nor is `** spaced **`. A backslash
+  makes the next punctuation character plain: `\*not emphasis\*`.
+- Nothing inside a code span is emphasis. A code span ends at the next run of
+  exactly as many backticks; a run longer than 32 backticks is plain.
+- Unmatched or ambiguous runs stay as they are.
+- Links, images and HTML are not recognised; their characters can take part in
+  emphasis like any other text.
+- At most 32 runs may wait to be closed on a line (the rest of that line stays
+  plain), and at most 512 emphasis and code spans are styled in the lines
+  shown at once.
+
+Nothing on a fenced line is emphasis or a heading.
+
+### Fenced code blocks
+
+With Markdown on, the lines of a fenced code block, from the opening ` ``` ` or
+`~~~` line to the closing one, are drawn in the bundled monospace font (the Mono
+font) at the editor's size, whatever the editor font, in the code colour, on a
+faint band across the whole width of the editor, empty lines included. The fence
+lines themselves are dimmed. Tabs in code follow the editor's tab width. Every
+line keeps the editor's line height, so line numbers and scrolling are as with
+Markdown off; inside a code block, text wraps and the caret moves by the
+monospace font's character widths. A block that is never closed runs to the end
+of the file. Until the background pass has reached a block, its lines are shown
+as plain text.
 
 Scratchpad finds the fenced blocks with one background pass over the file when
 Markdown is switched on, in small steps, so even a very large file stays
@@ -665,7 +710,7 @@ cards:
   on screen, so only that value changes. Colors offers Auto (follows the
   desktop's light or dark scheme), Light, Dark, and Custom; editing a swatch
   switches to Custom. The swatches are Text, Background, Search highlight and
-  Headings (the colour of Markdown headings, see Markdown Headings).
+  Headings (the colour of Markdown headings, see Markdown View).
 - Editing: indentation style and width, and tab-character display.
 - Opening: file-open behavior, startup/session behavior, and recent files.
 - Tab Position: tab-list placement, new-tab placement, auto-hide behavior, and
