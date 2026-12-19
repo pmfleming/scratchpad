@@ -458,6 +458,9 @@ fn show_overflow_row(
             return render_drag_source_placeholder(ui, menu.row_width, row_height);
         };
 
+        let label_color = row_state
+            .presentation
+            .label_color(ui, &app.state.app_settings);
         let (response, promote_response, close_response, truncated) = tab_button_with_actions(
             ui,
             ("tab_overflow.slot", slot_index),
@@ -471,11 +474,7 @@ fn show_overflow_row(
             )
             .with_label_font_id(menu.label_font_id.clone())
             .with_row_height(row_height)
-            .with_markdown(
-                row_state
-                    .presentation
-                    .label_color(ui, &app.state.app_settings),
-            ),
+            .with_markdown(label_color),
         );
         let response = maybe_attach_overflow_row_tooltip(response, &row_state, truncated);
         tab_drag::begin_tab_drag_if_needed(
