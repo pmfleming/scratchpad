@@ -2,6 +2,7 @@ mod anchors;
 mod caret_animation;
 mod fonts_epoch;
 mod layout_cache;
+mod line_number_galleys;
 mod parted_layout;
 mod search;
 
@@ -12,6 +13,7 @@ use self::anchors::{
 pub(crate) use caret_animation::CaretAnimationState;
 pub(crate) use fonts_epoch::FontsEpoch;
 pub use layout_cache::{LayoutCache, LayoutCacheKey, MarkdownLayoutKey, MarkdownStyle};
+pub(crate) use line_number_galleys::LineNumberGalleys;
 pub use parted_layout::{PartedLayout, TableGeometry};
 
 use crate::app::domain::BufferId;
@@ -120,6 +122,8 @@ pub struct EditorViewState {
     /// when the buffer hasn't changed under them.
     pub(crate) latest_display_snapshot_revision: Option<u64>,
     pub(crate) layout_cache: LayoutCache,
+    /// The gutter's line numbers as last laid out.
+    pub(crate) line_numbers: LineNumberGalleys,
     /// With Markdown on: the grid tables this view last drew, and the
     /// document revision they were laid out for. Edits made from outside the
     /// editor (the context menu) consult it before table rules apply.
@@ -176,6 +180,7 @@ impl EditorViewState {
             latest_display_snapshot: None,
             latest_display_snapshot_revision: None,
             layout_cache: LayoutCache::default(),
+            line_numbers: LineNumberGalleys::default(),
             drawn_grids: None,
             cursor_range: None,
             cursor_horizontal_goal: None,

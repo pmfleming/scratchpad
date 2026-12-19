@@ -1,29 +1,52 @@
 use crate::app::capacity_metrics::{FramePhase, record_frame_phase};
-use crate::app::domain::BufferState;
+use crate::app::domain::{BufferState, FontsEpoch, LineNumberGalleys};
 use crate::app::ui::scrolling::{DisplayRow, DisplaySnapshot};
 use crate::app::ui::widget_ids::{self, WidgetRole};
 use eframe::egui;
 use std::time::Instant;
 
+/// How the gutter is drawn.
+#[derive(Clone, Copy)]
+pub(crate) struct GutterStyle<'a> {
+    pub(crate) font_id: &'a egui::FontId,
+    pub(crate) text_color: egui::Color32,
+    pub(crate) background_color: egui::Color32,
+}
+
+/// The line numbers of a frame: their font and colour, and the galleys
+/// kept from the last frame.
+struct Numbers<'a> {
+    galleys: &'a mut LineNumberGalleys,
+    font_id: &'a egui::FontId,
+    color: egui::Color32,
+}
+
 pub(crate) fn render_line_number_gutter(
     ui: &mut egui::Ui,
     buffer: &BufferState,
+    line_numbers: &mut LineNumberGalleys,
     viewport: Option<egui::Rect>,
     previous_snapshot: Option<&DisplaySnapshot>,
-    font_id: &egui::FontId,
-    text_color: egui::Color32,
-    background_color: egui::Color32,
+    style: GutterStyle<'_>,
 ) {
     let started_at = Instant::now();
     let line_count = buffer.line_count();
-    let gutter_width = gutter_width(ui, font_id, text_color, previous_snapshot, line_count);
+    let font_id = style.font_id;
+    let color = style.text_color.gamma_multiply(0.62);
+    let gutter_width = gutter_width(ui, font_id, color, previous_snapshot, line_count);
+    line_numbers.begin(FontsEpoch::current(ui.ctx()), font_id, color);
+    let mut numbers = Numbers {
+        galleys: line_numbers,
+        font_id,
+        color,
+    };
 
     ui.allocate_ui_with_layout(
         egui::vec2(gutter_width, ui.available_height()),
         egui::Layout::top_down(egui::Align::Min),
         |ui| {
             ui.painter()
-                .rect_filled(ui.max_rect(), 0.0, background_color);
+                .rect_filled(ui.max_rect(), 0.0, style.background_color);
             ui.set_width(gutter_width);
             let row_height = ui.fonts_mut(|fonts| fonts.row_height(font_id));
             render_gutter_body(
@@ -32,8 +55,7 @@ pub(crate) fn render_line_number_gutter(
                 line_count,
                 viewport,
                 row_height,
-                font_id,
-                text_color,
+                &mut numbers,
             );
         },
     );
@@ -43,7 +65,7 @@ pub(crate) fn render_line_number_gutter(
 fn gutter_width(
     ui: &mut egui::Ui,
     font_id: &egui::FontId,
-    text_color: egui::Color32,
+    color: egui::Color32,
     previous_snapshot: Option<&DisplaySnapshot>,
     line_count: usize,
 ) -> f32 {
@@ -51,11 +73,7 @@ fn gutter_width(
     let digits = gutter_digit_count(max_number);
     ui.fonts_mut(|fonts| {
         fonts
-            .layout_no_wrap(
-                "0".repeat(digits),
-                font_id.clone(),
-                text_color.gamma_multiply(0.62),
-            )
+            .layout_no_wrap("0".repeat(digits), font_id.clone(), color)
             .size()
             .x
     }) + 16.0
@@ -71,15 +89,13 @@ fn render_gutter_body(
     line_count: usize,
     viewport: Option<egui::Rect>,
     row_height: f32,
-    font_id: &egui::FontId,
-    text_color: egui::Color32,
+    numbers: &mut Numbers<'_>,
 ) {
     if let Some(snapshot) = matching_row_height_snapshot(previous_snapshot, row_height) {
         render_gutter_rows(
             ui,
             snapshot.content_height().max(ui.available_height()),
-            font_id,
-            text_color,
+            numbers,
             snapshot_gutter_rows(snapshot),
         );
         return;
@@ -88,8 +104,7 @@ fn render_gutter_body(
     render_gutter_rows(
         ui,
         row_height * line_count.max(1) as f32,
-        font_id,
-        text_color,
+        numbers,
         fallback_gutter_rows(line_count, row_height, viewport),
     );
 }
@@ -104,8 +119,7 @@ fn matching_row_height_snapshot(
 fn render_gutter_rows(
     ui: &mut egui::Ui,
     desired_height: f32,
-    font_id: &egui::FontId,
-    text_color: egui::Color32,
+    numbers: &mut Numbers<'_>,
     rows: impl Iterator<Item = (f32, usize)>,
 ) {
     let desired_size = egui::vec2(ui.available_width(), desired_height);
@@ -120,13 +134,19 @@ fn render_gutter_rows(
     let painter = ui.painter();
 
     for (row_top, line_number) in rows {
-        painter.text(
-            egui::pos2(rect.right() - 8.0, rect.top() + row_top),
-            egui::Align2::RIGHT_TOP,
-            line_number.to_string(),
-            font_id.clone(),
-            text_color.gamma_multiply(0.62),
-        );
+        let galley = numbers.galleys.galley(line_number, || {
+            painter.layout_no_wrap(
+                line_number.to_string(),
+                numbers.font_id.clone(),
+                numbers.color,
+            )
+        });
+        // Placed as `Painter::text` places it.
+        let anchor = egui::pos2(rect.right() - 8.0, rect.top() + row_top);
+        let pos = egui::Align2::RIGHT_TOP
+            .anchor_size(anchor, galley.size())
+            .min;
+        painter.galley(pos, galley, numbers.color);
     }
 }
 
@@ -192,12 +212,13 @@ fn max_gutter_line_number(
 #[cfg(test)]
 mod tests {
     use super::{
-        fallback_gutter_row_range, gutter_digit_count, max_gutter_line_number,
+        GutterStyle, fallback_gutter_row_range, gutter_digit_count, max_gutter_line_number,
         render_line_number_gutter, snapshot_gutter_rows,
     };
-    use crate::app::domain::BufferState;
+    use crate::app::domain::{BufferState, LineNumberGalleys};
     use crate::app::ui::scrolling::DisplaySnapshot;
     use eframe::egui;
+    use std::sync::Arc;
 
     #[test]
     fn wrapped_lines_are_numbered_once_on_their_first_display_row() {
@@ -224,11 +245,10 @@ mod tests {
                 render_line_number_gutter(
                     ui,
                     &buffer,
+                    &mut LineNumberGalleys::default(),
                     viewport,
                     snapshot,
-                    &font,
-                    egui::Color32::WHITE,
-                    egui::Color32::BLACK,
+                    style(&font, egui::Color32::WHITE),
                 );
             }
         })
@@ -244,6 +264,97 @@ mod tests {
         );
         assert_eq!(fallback_gutter_row_range(12, 20.0, None), 0..12);
         assert_eq!(fallback_gutter_row_range(12, 0.0, Some(viewport)), 0..1);
+    }
+
+    fn style(font_id: &egui::FontId, text_color: egui::Color32) -> GutterStyle<'_> {
+        GutterStyle {
+            font_id,
+            text_color,
+            background_color: egui::Color32::BLACK,
+        }
+    }
+
+    type Change = fn(&egui::Context, &mut egui::Color32);
+
+    /// Each change between two frames, and whether the numbers painted
+    /// before it are painted again after it.
+    const CHANGES: [(&str, Change, bool); 4] = [
+        ("nothing", |_, _| {}, true),
+        (
+            "a display scale",
+            |ctx, _| ctx.set_pixels_per_point(2.0),
+            false,
+        ),
+        (
+            "new fonts",
+            |ctx, _| ctx.set_fonts(monospace_as_proportional()),
+            false,
+        ),
+        (
+            "a text colour",
+            |_, color| *color = egui::Color32::LIGHT_BLUE,
+            false,
+        ),
+    ];
+
+    #[test]
+    fn line_numbers_are_painted_again_until_their_fonts_or_style_change() {
+        let font = egui::FontId::monospace(14.0);
+        let buffer = BufferState::new("gutter".into(), "line\n".repeat(30), None);
+        for (change, apply, reused) in CHANGES {
+            let ctx = egui::Context::default();
+            let mut galleys = LineNumberGalleys::default();
+            let mut color = egui::Color32::WHITE;
+            let before = gutter_numbers(&ctx, &buffer, &mut galleys, &font, color);
+            apply(&ctx, &mut color);
+            let after = gutter_numbers(&ctx, &buffer, &mut galleys, &font, color);
+            let texts: Vec<_> = after.iter().map(|(galley, _)| galley.text()).collect();
+            let expected: Vec<_> = (1..=31).map(|number| number.to_string()).collect();
+            assert_eq!(texts, expected, "{change}: numbers");
+            let right = after[0].1.x + after[0].0.size().x;
+            for ((before, _), (after, pos)) in before.iter().zip(&after) {
+                assert_eq!(Arc::ptr_eq(before, after), reused, "{change}: kept");
+                let fresh = ctx.fonts_mut(|fonts| {
+                    let color = color.gamma_multiply(0.62);
+                    fonts.layout_no_wrap(after.text().to_owned(), font.clone(), color)
+                });
+                assert!(**after == *fresh, "{change}: painted stale");
+                assert_eq!(pos.x + after.size().x, right, "{change}: right-aligned");
+            }
+        }
+    }
+
+    /// The line numbers one gutter frame paints, with their positions.
+    fn gutter_numbers(
+        ctx: &egui::Context,
+        buffer: &BufferState,
+        galleys: &mut LineNumberGalleys,
+        font: &egui::FontId,
+        color: egui::Color32,
+    ) -> Vec<(Arc<egui::Galley>, egui::Pos2)> {
+        let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            render_line_number_gutter(ui, buffer, galleys, None, None, style(font, color));
+        });
+        let numbers = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some((Arc::clone(&text.galley), text.pos)),
+                _ => None,
+            })
+            .collect();
+        output.drop_without_applying_deltas();
+        numbers
+    }
+
+    /// The default fonts, with monospace text drawn in the proportional ones.
+    fn monospace_as_proportional() -> egui::FontDefinitions {
+        let mut fonts = egui::FontDefinitions::default();
+        let proportional = fonts.families[&egui::FontFamily::Proportional].clone();
+        fonts
+            .families
+            .insert(egui::FontFamily::Monospace, proportional);
+        fonts
     }
 
     #[test]

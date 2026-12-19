@@ -7,6 +7,7 @@ use crate::app::ui::scrolling::DisplaySnapshot;
 use crate::app::ui::widget_ids;
 use eframe::egui;
 
+use gutter::GutterStyle;
 pub(crate) use gutter::render_line_number_gutter;
 pub use native_editor::{CursorRange, EditorHighlightStyle, build_layouter};
 pub(crate) use native_editor::{
@@ -50,11 +51,14 @@ pub(crate) fn render_editor_content(
                         render_line_number_gutter(
                             ui,
                             buffer,
+                            &mut view.line_numbers,
                             style.viewport,
                             style.gutter_snapshot.or(style.previous_snapshot),
-                            style.text_edit.editor_font_id,
-                            style.text_edit.text_color,
-                            style.background_color,
+                            GutterStyle {
+                                font_id: style.text_edit.editor_font_id,
+                                text_color: style.text_edit.text_color,
+                                background_color: style.background_color,
+                            },
                         );
                         ui.separator();
                     }
