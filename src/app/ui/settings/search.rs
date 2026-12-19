@@ -75,6 +75,8 @@ const SETTINGS: &[(&str, &str, &str)] = &[
 pub(super) struct Search {
     terms: Vec<String>,
     matches: Vec<usize>,
+    /// The search field's left and right edges; a highlight spans them.
+    field: Option<egui::Rangef>,
 }
 
 impl Search {
@@ -105,7 +107,19 @@ impl Search {
         if !exact_short_matches.is_empty() {
             matches = exact_short_matches;
         }
-        Self { terms, matches }
+        Self {
+            terms,
+            matches,
+            field: None,
+        }
+    }
+
+    /// This search under a field spanning `field` horizontally.
+    pub(super) fn under(self, field: egui::Rangef) -> Self {
+        Self {
+            field: Some(field),
+            ..self
+        }
     }
 
     pub(super) fn matches_category(&self, category: &str, keywords: &str) -> bool {
@@ -122,26 +136,39 @@ impl Search {
             && self.matches.iter().any(|&index| SETTINGS[index].1 == label)
     }
 
+    /// The horizontal span of `label`'s highlight, if it is highlighted.
+    fn highlight_span(&self, label: &str) -> Option<egui::Rangef> {
+        self.field.filter(|_| self.highlights(label))
+    }
+
     pub(super) fn install(self, ui: &egui::Ui) {
-        ui.data_mut(|data| {
-            data.insert_temp(egui::Id::unique("settings.search.matches"), Arc::new(self))
-        });
+        ui.data_mut(|data| data.insert_temp(installed_id(), Arc::new(self)));
     }
 }
 
-pub(super) fn is_highlighted(ui: &egui::Ui, label: &str) -> bool {
-    ui.data(|data| data.get_temp::<Arc<Search>>(egui::Id::unique("settings.search.matches")))
-        .is_some_and(|search| search.highlights(label))
+fn installed_id() -> egui::Id {
+    egui::Id::unique("settings.search.matches")
 }
 
+fn installed(ui: &egui::Ui) -> Option<Arc<Search>> {
+    ui.data(|data| data.get_temp::<Arc<Search>>(installed_id()))
+}
+
+pub(super) fn is_highlighted(ui: &egui::Ui, label: &str) -> bool {
+    installed(ui).is_some_and(|search| search.highlights(label))
+}
+
+/// Renders a row and, when it matches, paints a highlight behind it as wide
+/// as the search field: the field spans the page column, a row only the
+/// inside of its card.
 pub(super) fn highlight_row(ui: &mut egui::Ui, label: &str, render: impl FnOnce(&mut egui::Ui)) {
-    let marker = is_highlighted(ui, label).then(|| ui.painter().add(egui::Shape::Noop));
-    let start = ui.cursor().min;
-    let width = ui.available_width();
+    let span = installed(ui).and_then(|search| search.highlight_span(label));
+    let marker = span.map(|span| (span, ui.painter().add(egui::Shape::Noop)));
+    let top = ui.cursor().top();
     render(ui);
-    if let Some(marker) = marker {
+    if let Some((span, marker)) = marker {
         let bottom = ui.min_rect().bottom().max(ui.cursor().top());
-        let rect = egui::Rect::from_min_max(start, egui::pos2(start.x + width, bottom));
+        let rect = egui::Rect::from_x_y_ranges(span, top..=bottom);
         ui.painter().set(
             marker,
             egui::epaint::RectShape::new(

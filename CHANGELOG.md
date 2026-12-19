@@ -112,6 +112,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- A setting highlighted by the Settings search is now highlighted across the full width of the search field, instead of the narrower inside of its card. Nothing in the row moves.
 - The window no longer stops responding ("Application Not Responding") while the Save As dialog is open. The dialog now runs off the UI thread, as Open already did; Save, Save with encoding, Save a copy, the close prompts and Save All continue once a path is chosen, and a prompt dismissed meanwhile is left alone.
 - After undo or redo, the editor's line count (line numbers, the scroll bar's extent, how far the view can scroll) no longer drifts. Undoing an edit that added lines counted them again instead of removing them, and Undo, Redo or Insert from the editor menu could count an edit twice, so a file could show more lines than it has; the same edits could also miscount the file's line endings. The count now always matches the text.
 

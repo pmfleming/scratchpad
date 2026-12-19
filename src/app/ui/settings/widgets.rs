@@ -37,6 +37,7 @@ pub(super) fn search_field(ui: &mut egui::Ui, query: &mut String) -> egui::Respo
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Search settings")
     });
+    record_settings_control_box("search_field", response.rect);
     response
 }
 

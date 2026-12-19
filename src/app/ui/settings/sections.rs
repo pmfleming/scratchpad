@@ -55,8 +55,8 @@ const CATEGORIES: [Category; 6] = [
 ];
 
 pub(super) fn render_settings_categories(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
-    let query = search_query(ui);
-    let search = super::search::Search::new(&query);
+    let (query, field) = search_query(ui);
+    let search = super::search::Search::new(&query).under(field);
     search.clone().install(ui);
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -86,16 +86,17 @@ pub(super) fn render_settings_categories(ui: &mut egui::Ui, app: &mut Scratchpad
     super::search::Search::default().install(ui);
 }
 
-/// The search field's normalised text, kept across frames.
-fn search_query(ui: &mut egui::Ui) -> String {
+/// The search field's normalised text, kept across frames, and the field's
+/// horizontal span.
+fn search_query(ui: &mut egui::Ui) -> (String, egui::Rangef) {
     let search_id = egui::Id::unique("settings.search");
     let mut query = ui
         .data_mut(|data| data.get_temp::<String>(search_id))
         .unwrap_or_default();
-    super::widgets::search_field(ui, &mut query);
+    let field = super::widgets::search_field(ui, &mut query).rect.x_range();
     let normalised = query.trim().to_lowercase();
     ui.data_mut(|data| data.insert_temp(search_id, query));
-    normalised
+    (normalised, field)
 }
 
 fn expand_all_request_id() -> egui::Id {
