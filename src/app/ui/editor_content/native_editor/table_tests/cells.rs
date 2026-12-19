@@ -4,7 +4,7 @@
 use super::super::{CharCursor, CursorRange};
 use super::support::{
     Ed, Frame, SCALES, caret_rect, char_index, glyph_left, glyph_right, metrics_guard,
-    pipe_columns, scales_and_directions, selection_rects, text_shapes,
+    pipe_columns, proportional_grid, scales_and_directions, selection_rects, text_shapes,
 };
 use crate::app::domain::{ImePreeditState, SearchHighlightState};
 use eframe::egui;
@@ -122,11 +122,7 @@ const CELL_TABLE: &str = "| Name | A much wider header | Notes |\n|---|---|---|\
 /// font at `scale`, right to left when `right_to_left`.
 fn cell_editor(scale: f32, right_to_left: bool) -> (Ed, String, Frame) {
     let text = format!("Intro\n\n{CELL_TABLE}\nAfter");
-    let mut ed = Ed::new(&text, true).with_proportional_font(18.0);
-    ed.right_to_left = right_to_left;
-    ed.ctx.set_pixels_per_point(scale);
-    let frame = ed.settle();
-    assert!(ed.parts().is_some());
+    let (ed, frame) = proportional_grid(&text, scale, right_to_left);
     (ed, text, frame)
 }
 

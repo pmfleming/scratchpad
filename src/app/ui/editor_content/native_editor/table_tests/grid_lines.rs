@@ -3,7 +3,8 @@
 //! is drawn, where clicks land, the caret and selection over it, and a
 //! selection that shows the delimiter row.
 use super::support::{
-    Ed, Frame, SCALES, caret_rect, cells, char_index, line_of, metrics_guard, selection_rects,
+    Ed, Frame, SCALES, caret_rect, cells, char_index, for_each_shape, glyph_left, line_of,
+    line_start, metrics_guard, selection_rects,
 };
 use eframe::egui;
 
@@ -47,19 +48,14 @@ struct GridLines {
 
 impl GridLines {
     fn of(frame: &Frame) -> Self {
-        fn visit(shape: &egui::Shape, out: &mut Vec<[egui::Pos2; 2]>) {
-            match shape {
-                egui::Shape::LineSegment { points, stroke } if stroke.color.a() < u8::MAX => {
-                    out.push(*points);
-                }
-                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| visit(shape, out)),
-                _ => {}
-            }
-        }
         let mut segments = Vec::new();
-        for clipped in &frame.output.shapes {
-            visit(&clipped.shape, &mut segments);
-        }
+        for_each_shape(&frame.output, |shape, _| {
+            if let egui::Shape::LineSegment { points, stroke } = shape
+                && stroke.color.a() < u8::MAX
+            {
+                segments.push(*points);
+            }
+        });
         let (vertical, horizontal) = segments.into_iter().partition(|[a, b]| a.x == b.x);
         Self {
             vertical,
@@ -98,9 +94,36 @@ fn grid_at(text: &str, scale: f32) -> (Ed, Frame) {
     (ed, frame)
 }
 
+/// One of [`TABLES`] settled as a grid at one of [`SCALES`].
+struct Case {
+    label: String,
+    text: &'static str,
+    rows: usize,
+    scale: f32,
+    ed: Ed,
+    frame: Frame,
+}
+
+/// Calls `check` with every table of [`TABLES`] at every scale.
+fn each_grid(mut check: impl FnMut(Case)) {
+    for (name, text, rows) in TABLES {
+        for scale in SCALES {
+            let (ed, frame) = grid_at(text, scale);
+            check(Case {
+                label: format!("{name} at {scale}"),
+                text,
+                rows,
+                scale,
+                ed,
+                frame,
+            });
+        }
+    }
+}
+
 /// The screen y range of the row of `text`'s line `line`.
 fn row_band(frame: &Frame, text: &str, line: usize) -> egui::Rangef {
-    let start = super::support::line_start(text, line);
+    let start = line_start(text, line);
     let row = frame
         .galley
         .layout_from_cursor(egui::text::CCursor::new(start))
@@ -118,34 +141,31 @@ fn header_line(text: &str) -> usize {
 #[test]
 fn grid_lines_sit_on_pixel_centres_and_vertical_lines_end_on_the_borders() {
     let _metrics = metrics_guard();
-    for (name, text, rows) in TABLES {
-        for scale in SCALES {
-            let label = format!("{name} at {scale}");
-            let (_ed, frame) = grid_at(text, scale);
-            let lines = GridLines::of(&frame);
-            assert_eq!(lines.vertical.len(), 3, "{label}: a line per pipe");
-            assert_eq!(lines.horizontal.len(), expected_rules(rows), "{label}");
-            for [a, b] in lines.vertical.iter().chain(&lines.horizontal) {
-                for value in [a.x, a.y, b.x, b.y] {
-                    assert!(on_pixel_centre(value, scale), "{label}: {a:?} {b:?}");
-                }
-            }
-            let rules = lines.rules();
-            let (top, bottom) = (rules[0], rules[rules.len() - 1]);
-            let (left, right) = lines
-                .vertical
-                .iter()
-                .fold((f32::INFINITY, f32::NEG_INFINITY), |(l, r), [a, _]| {
-                    (l.min(a.x), r.max(a.x))
-                });
-            for [a, b] in &lines.vertical {
-                assert_eq!((a.y, b.y), (top, bottom), "{label}: vertical ends");
-            }
-            for [a, b] in &lines.horizontal {
-                assert_eq!((a.x, b.x), (left, right), "{label}: rule ends");
+    each_grid(|case| {
+        let (label, scale) = (&case.label, case.scale);
+        let lines = GridLines::of(&case.frame);
+        assert_eq!(lines.vertical.len(), 3, "{label}: a line per pipe");
+        assert_eq!(lines.horizontal.len(), expected_rules(case.rows), "{label}");
+        for [a, b] in lines.vertical.iter().chain(&lines.horizontal) {
+            for value in [a.x, a.y, b.x, b.y] {
+                assert!(on_pixel_centre(value, scale), "{label}: {a:?} {b:?}");
             }
         }
-    }
+        let rules = lines.rules();
+        let (top, bottom) = (rules[0], rules[rules.len() - 1]);
+        let (left, right) = lines
+            .vertical
+            .iter()
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(l, r), [a, _]| {
+                (l.min(a.x), r.max(a.x))
+            });
+        for [a, b] in &lines.vertical {
+            assert_eq!((a.y, b.y), (top, bottom), "{label}: vertical ends");
+        }
+        for [a, b] in &lines.horizontal {
+            assert_eq!((a.x, b.x), (left, right), "{label}: rule ends");
+        }
+    });
 }
 
 /// The header's text is in the middle of the cell from the top border to
@@ -154,26 +174,23 @@ fn grid_lines_sit_on_pixel_centres_and_vertical_lines_end_on_the_borders() {
 #[test]
 fn the_header_and_first_body_row_are_centred_in_their_cells() {
     let _metrics = metrics_guard();
-    for (name, text, rows) in TABLES {
-        for scale in SCALES {
-            let label = format!("{name} at {scale}");
-            let (_ed, frame) = grid_at(text, scale);
-            let rules = GridLines::of(&frame).rules();
-            let header = header_line(text);
-            let mut cells = vec![(header, rules[0], rules[1])];
-            if rows > 2 {
-                cells.push((header + 2, rules[1], rules[2]));
-            }
-            for (line, top, bottom) in cells {
-                let text_centre = row_band(&frame, text, line).center();
-                let cell_centre = f32::midpoint(top, bottom);
-                assert!(
-                    (text_centre - cell_centre).abs() <= 0.5 / scale + 1e-3,
-                    "{label}: line {line} at {text_centre}, cell {top}..{bottom}"
-                );
-            }
+    each_grid(|case| {
+        let rules = GridLines::of(&case.frame).rules();
+        let header = header_line(case.text);
+        let mut cells = vec![(header, rules[0], rules[1])];
+        if case.rows > 2 {
+            cells.push((header + 2, rules[1], rules[2]));
         }
-    }
+        for (line, top, bottom) in cells {
+            let text_centre = row_band(&case.frame, case.text, line).center();
+            let cell_centre = f32::midpoint(top, bottom);
+            assert!(
+                (text_centre - cell_centre).abs() <= 0.5 / case.scale + 1e-3,
+                "{}: line {line} at {text_centre}, cell {top}..{bottom}",
+                case.label
+            );
+        }
+    });
 }
 
 /// A click just above the rule under the header lands in the header cell,
@@ -191,7 +208,7 @@ fn clicks_carets_and_selections_follow_the_centred_rows() {
     for scale in SCALES {
         let (mut ed, frame) = grid_at(text, scale);
         let rule = GridLines::of(&frame).rules()[1];
-        let x = frame.origin.x + super::support::glyph_left(&frame.galley, head.start + 1).1;
+        let x = frame.origin.x + glyph_left(&frame.galley, head.start + 1).1;
         for (side, dy, cell) in [("above", -1.0, &head), ("below", 1.0, &body)] {
             ed.click(egui::pos2(x, rule + dy));
             assert!(
@@ -226,33 +243,26 @@ fn clicks_carets_and_selections_follow_the_centred_rows() {
 #[test]
 fn a_selection_that_shows_the_delimiter_row_keeps_the_rows_off_it() {
     let _metrics = metrics_guard();
-    for (name, text, rows) in TABLES {
+    each_grid(|mut case| {
+        let (label, text) = (&case.label, case.text);
         let header = header_line(text);
-        let delimiter = super::support::line_start(text, header + 1);
-        for scale in SCALES {
-            let label = format!("{name} at {scale}");
-            let (mut ed, _) = grid_at(text, scale);
-            ed.select(delimiter + 1, delimiter + 4);
-            let frame = ed.settle();
-            assert!(!ed.parts().unwrap().tables[0].balanced, "{label}");
-            // Rows laid out one under the other overlap by less than the
-            // pixel their tops are rounded to.
-            let pixel = 1.0 / scale;
-            let shown = row_band(&frame, text, header + 1);
-            assert!(
-                row_band(&frame, text, header).max <= shown.min + pixel,
-                "{label}"
-            );
-            if rows > 2 {
-                let body = row_band(&frame, text, header + 2);
-                assert!(shown.max <= body.min + pixel, "{label}");
-            }
-            ed.caret_at(delimiter - 2);
-            ed.settle();
-            assert!(
-                ed.parts().unwrap().tables[0].balanced,
-                "{label}: centred again"
-            );
+        let delimiter = line_start(text, header + 1);
+        case.ed.select(delimiter + 1, delimiter + 4);
+        let frame = case.ed.settle();
+        assert!(!case.ed.parts().unwrap().tables[0].balanced, "{label}");
+        // Rows laid out one under the other overlap by less than the pixel
+        // their tops are rounded to.
+        let pixel = 1.0 / case.scale;
+        let shown = row_band(&frame, text, header + 1);
+        let above = row_band(&frame, text, header);
+        assert!(above.max <= shown.min + pixel, "{label}");
+        if case.rows > 2 {
+            let below = row_band(&frame, text, header + 2);
+            assert!(shown.max <= below.min + pixel, "{label}");
         }
-    }
+        case.ed.caret_at(delimiter - 2);
+        case.ed.settle();
+        let parts = case.ed.parts().unwrap();
+        assert!(parts.tables[0].balanced, "{label}: centred again");
+    });
 }

@@ -1,7 +1,8 @@
 //! Pointer input in grid tables: the cell under the pointer is resolved
 //! first, for clicks, right-clicks, middle-clicks, double-clicks and drags.
 use super::support::{
-    Ed, Frame, SCALES, char_index, glyph_left, glyph_right, metrics_guard, scales_and_directions,
+    Ed, Frame, SCALES, char_index, glyph_left, glyph_right, metrics_guard, proportional_grid,
+    scales_and_directions,
 };
 use eframe::egui;
 
@@ -16,11 +17,7 @@ struct Grid {
 impl Grid {
     fn new(scale: f32, right_to_left: bool) -> Self {
         let text = format!("Intro\n\n{TABLE}\nAfter");
-        let mut ed = Ed::new(&text, true).with_proportional_font(18.0);
-        ed.right_to_left = right_to_left;
-        ed.ctx.set_pixels_per_point(scale);
-        let frame = ed.settle();
-        assert!(ed.parts().is_some(), "a grid");
+        let (ed, frame) = proportional_grid(&text, scale, right_to_left);
         Self { ed, text, frame }
     }
 

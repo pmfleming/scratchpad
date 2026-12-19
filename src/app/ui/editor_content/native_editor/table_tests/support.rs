@@ -380,25 +380,33 @@ fn system_emoji_font() -> Option<Vec<u8>> {
     std::fs::read(String::from_utf8(output.stdout).ok()?.trim()).ok()
 }
 
+/// Calls `f` with every shape of a frame that is not a list of shapes, and
+/// its clip rectangle.
+pub(super) fn for_each_shape(
+    output: &egui::FullOutput,
+    mut f: impl FnMut(&egui::Shape, egui::Rect),
+) {
+    fn visit(shape: &egui::Shape, clip: egui::Rect, f: &mut dyn FnMut(&egui::Shape, egui::Rect)) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| visit(shape, clip, f)),
+            shape => f(shape, clip),
+        }
+    }
+    for clipped in &output.shapes {
+        visit(&clipped.shape, clipped.clip_rect, &mut f);
+    }
+}
+
 /// Text shapes of a frame, with their clip rectangles.
 pub(super) fn text_shapes(
     output: &egui::FullOutput,
 ) -> Vec<(egui::Rect, Arc<egui::epaint::TextShape>)> {
-    fn visit(
-        shape: &egui::Shape,
-        clip: egui::Rect,
-        out: &mut Vec<(egui::Rect, Arc<egui::epaint::TextShape>)>,
-    ) {
-        match shape {
-            egui::Shape::Text(text) => out.push((clip, Arc::new(text.clone()))),
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| visit(shape, clip, out)),
-            _ => {}
-        }
-    }
     let mut out = Vec::new();
-    for clipped in &output.shapes {
-        visit(&clipped.shape, clipped.clip_rect, &mut out);
-    }
+    for_each_shape(output, |shape, clip| {
+        if let egui::Shape::Text(text) = shape {
+            out.push((clip, Arc::new(text.clone())));
+        }
+    });
     out
 }
 
@@ -531,4 +539,16 @@ pub(super) fn scales_and_directions() -> impl Iterator<Item = (f32, bool)> {
     SCALES
         .into_iter()
         .flat_map(|scale| [false, true].map(|right_to_left| (scale, right_to_left)))
+}
+
+/// A settled grid of `text` in the proportional fixture font at 18 points
+/// (see [`Ed::with_proportional_font`]), at `scale`, right to left when
+/// `right_to_left`.
+pub(super) fn proportional_grid(text: &str, scale: f32, right_to_left: bool) -> (Ed, Frame) {
+    let mut ed = Ed::new(text, true).with_proportional_font(18.0);
+    ed.right_to_left = right_to_left;
+    ed.ctx.set_pixels_per_point(scale);
+    let frame = ed.settle();
+    assert!(ed.parts().is_some(), "a grid");
+    (ed, frame)
 }
