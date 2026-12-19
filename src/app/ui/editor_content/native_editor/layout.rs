@@ -154,12 +154,9 @@ pub(super) fn build_editor_galley(
         }
         built
     };
-    let markdown_lines = markdown_styled.then_some(slice.start_line..slice.end_line);
-    let mut context = slice
-        .into_context(galley, tables, display_map, tab_offsets)
-        .with_top_offset(effective_viewport.min.y.max(0.0), row_height);
-    context.markdown_lines = markdown_lines;
-    Ok(context)
+    Ok(slice
+        .into_context(galley, tables, display_map, tab_offsets, markdown_styled)
+        .with_top_offset(effective_viewport.min.y.max(0.0), row_height))
 }
 
 impl ViewportTextSlice<'_> {
@@ -169,6 +166,7 @@ impl ViewportTextSlice<'_> {
         tables: Option<Arc<PartedLayout>>,
         display_map: Option<DisplayTextMap>,
         tab_offsets: Vec<usize>,
+        markdown_styled: bool,
     ) -> EditorGalleyContext {
         let slice_chars = self.char_range.end.saturating_sub(self.char_range.start);
         EditorGalleyContext {
@@ -183,7 +181,7 @@ impl ViewportTextSlice<'_> {
             tab_offsets,
             tables,
             top_offset: 0.0,
-            markdown_lines: None,
+            markdown_lines: markdown_styled.then_some(self.start_line..self.end_line),
         }
     }
 }

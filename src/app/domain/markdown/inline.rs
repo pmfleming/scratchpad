@@ -310,19 +310,40 @@ fn closing_run(bytes: &[u8], from: usize, length: usize) -> Option<usize> {
 
 /// Whether the run at `start..end` can open and can close emphasis.
 fn flanking(text: &str, start: usize, end: usize) -> (bool, bool) {
-    let before = text[..start].chars().next_back();
-    let after = text[end..].chars().next();
-    let space = |c: Option<char>| c.is_none_or(char::is_whitespace);
-    let punctuation = |c: Option<char>| c.is_some_and(is_punctuation);
-    let left = !space(after) && (!punctuation(after) || space(before) || punctuation(before));
-    let right = !space(before) && (!punctuation(before) || space(after) || punctuation(after));
+    let before = Around::of(text[..start].chars().next_back());
+    let after = Around::of(text[end..].chars().next());
+    let left = after.flanks(before);
+    let right = before.flanks(after);
     if text.as_bytes()[start] == b'*' {
         return (left, right);
     }
     (
-        left && (!right || punctuation(before)),
-        right && (!left || punctuation(after)),
+        left && (!right || before.punctuation),
+        right && (!left || after.punctuation),
     )
+}
+
+/// The character on one side of a delimiter run, as the flanking test
+/// sees it (the start or end of the text counts as whitespace).
+#[derive(Clone, Copy)]
+struct Around {
+    space: bool,
+    punctuation: bool,
+}
+
+impl Around {
+    fn of(c: Option<char>) -> Self {
+        Self {
+            space: c.is_none_or(char::is_whitespace),
+            punctuation: c.is_some_and(is_punctuation),
+        }
+    }
+
+    /// Whether a run with this on its inner side and `outer` on the other
+    /// flanks toward this side (left-flanking when this is after the run).
+    fn flanks(self, outer: Self) -> bool {
+        !self.space && (!self.punctuation || outer.space || outer.punctuation)
+    }
 }
 
 fn is_punctuation(c: char) -> bool {
