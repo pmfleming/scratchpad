@@ -90,3 +90,29 @@ fn installed_fonts_render_missing_scripts_and_color_emoji() {
     output.textures_delta.clear();
     assert!(has_color, "expected a color emoji glyph in the font atlas");
 }
+
+#[test]
+fn code_is_drawn_in_the_bundled_monospace_face_whatever_the_editor_font() {
+    let ctx = egui::Context::default();
+    ctx.set_font_providers(Vec::new());
+    ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Panic);
+    let code = FontId::new(16.0, super::code_font_family());
+    for preset in EditorFontPreset::ALL {
+        apply_editor_fonts(&ctx, &EditorFontSelection::scratchpad(preset), 3.0).unwrap();
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.fonts_mut(|fonts| {
+                let width = |fonts: &mut egui::epaint::FontsView<'_>, text: &str| {
+                    let text = text.to_owned();
+                    fonts
+                        .layout_no_wrap(text, code.clone(), egui::Color32::WHITE)
+                        .size()
+                        .x
+                };
+                assert!(fonts.has_glyphs(&code, "fn 日本語 한국어 ✓"), "{preset:?}");
+                assert_eq!(width(fonts, "iiii"), width(fonts, "MMMM"), "{preset:?}");
+                assert_eq!(width(fonts, "\t"), width(fonts, "   "), "{preset:?}: tab");
+            });
+        })
+        .drop_without_applying_deltas();
+    }
+}

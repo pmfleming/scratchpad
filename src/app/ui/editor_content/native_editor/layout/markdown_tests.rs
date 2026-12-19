@@ -298,7 +298,7 @@ fn selection_and_search_win_over_the_heading_colour() {
 #[test]
 fn heading_colour_changes_no_geometry() {
     let _metrics = metrics_guard();
-    let text = "# A heading long enough to wrap across several rows of a narrow pane\nprose AV Wa To\n## Kerning AVAT\n```\n# code\n```\n### é 東京 🦀 heading\n";
+    let text = "# A heading long enough to wrap across several rows of a narrow pane\nprose AV Wa To\n## Kerning AVAT\n### é 東京 🦀 heading\n";
     let mut buffer = BufferState::new("a.md".into(), text.into(), None);
     let fences = scanned(&mut buffer);
     let font = egui::FontId::proportional(17.0);
@@ -480,4 +480,45 @@ fn slices_holding_a_grid_table_are_not_warmed() {
             "no cell measured for a warmed slice"
         );
     }
+}
+
+/// A fence opened far above the view: its lines are plain while the scan
+/// has not reached them, and code once it has, in the same view (the fence
+/// states are part of the layout's key).
+#[test]
+fn a_fence_opened_above_the_view_restyles_it_once_the_scan_reaches_it() {
+    let _metrics = metrics_guard();
+    let mut text = "prose\n".repeat(20) + "```\n";
+    for line in 0..3_000 {
+        let _ = writeln!(text, "code line {line}");
+    }
+    let mut buffer = BufferState::new("a.md".into(), text, None);
+    let mut fences = DocumentFences::start(buffer.document_mut());
+    // A scan that has reached line 10 so far, above the fence.
+    let job = fences.index_mut().begin_scan(1, buffer.document_snapshot());
+    let progress = FenceScanBatch::plain_progress(job.id(), 0, 10);
+    assert!(fences.index_mut().apply_batch(progress));
+    let fences = RefCell::new(fences);
+    let font = egui::FontId::monospace(16.0);
+    let code = MarkdownStyle::from_palette(TEXT, BACKGROUND, HEADING).code_color;
+    let top = 2_500.0 * row_height(&font);
+    let mut view = EditorViewState::new(buffer.id);
+    let mut code_sections = |fences: &RefCell<DocumentFences>| {
+        let galley = galley(
+            &buffer,
+            &mut view,
+            options(&font, false, Some(fences)),
+            viewport(top, 800.0),
+        );
+        let sections = galley.job.sections.iter();
+        sections.filter(|s| s.format.color == code).count()
+    };
+    assert_eq!(code_sections(&fences), 0, "unknown lines are plain");
+    scan(
+        &mut fences.borrow_mut(),
+        buffer.document(),
+        1 << 20,
+        usize::MAX,
+    );
+    assert!(code_sections(&fences) > 20, "known lines are code");
 }

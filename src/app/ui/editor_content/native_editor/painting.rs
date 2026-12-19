@@ -36,6 +36,8 @@ pub(super) struct EditorFrame<'a> {
     pub(super) replacement_preview: Option<&'a SearchReplacementPreview>,
     /// The table geometry of a galley joined from parts.
     pub(super) tables: Option<&'a PartedLayout>,
+    /// The document lines of a slice laid out with Markdown styles.
+    pub(super) markdown_lines: Option<Range<usize>>,
 }
 
 /// The laid-out text slice shared by every overlay painted on top of it.
@@ -121,6 +123,7 @@ pub(super) struct CursorPaintOutcome {
 pub(super) fn paint_editor(ui: &mut egui::Ui, request: EditorFrame<'_>) -> CursorPaintOutcome {
     paint_tablines(ui, request.rect, request.options);
     super::history_feedback::paint(ui, &request);
+    super::code_band::paint(ui, &request);
     let slice = SlicePaintContext {
         ui,
         galley: request.galley,

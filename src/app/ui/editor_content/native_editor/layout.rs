@@ -52,6 +52,9 @@ pub(super) struct EditorGalleyContext {
     /// `PartedLayout::hidden_offset`): the first line in view stays where
     /// its line puts it.
     pub(super) top_offset: f32,
+    /// The document lines of the slice when it was laid out with Markdown
+    /// styles (Markdown on, not a long-line window).
+    pub(super) markdown_lines: Option<std::ops::Range<usize>>,
 }
 
 struct ViewportTextSlice<'a> {
@@ -126,6 +129,7 @@ pub(super) fn build_editor_galley(
         markdown: slice.markdown_key(options, ui.ctx().pixels_per_point()),
     };
     let cache_key = layout.cache_key(ui, buffer, options);
+    let markdown_styled = layout.markdown.is_some();
     view.layout_cache
         .retain_revision(buffer.document_revision());
     note_fonts(ui, view);
@@ -150,9 +154,12 @@ pub(super) fn build_editor_galley(
         }
         built
     };
-    Ok(slice
+    let markdown_lines = markdown_styled.then_some(slice.start_line..slice.end_line);
+    let mut context = slice
         .into_context(galley, tables, display_map, tab_offsets)
-        .with_top_offset(effective_viewport.min.y.max(0.0), row_height))
+        .with_top_offset(effective_viewport.min.y.max(0.0), row_height);
+    context.markdown_lines = markdown_lines;
+    Ok(context)
 }
 
 impl ViewportTextSlice<'_> {
@@ -176,6 +183,7 @@ impl ViewportTextSlice<'_> {
             tab_offsets,
             tables,
             top_offset: 0.0,
+            markdown_lines: None,
         }
     }
 }

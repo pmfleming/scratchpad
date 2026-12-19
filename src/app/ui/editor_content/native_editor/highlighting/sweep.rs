@@ -20,7 +20,8 @@ pub(in crate::app::ui::editor_content::native_editor) enum HighlightKind {
     /// Delimiters of emphasis and code spans: dimmed.
     Marker,
     Heading,
-    InlineCode,
+    /// Code spans and fenced code.
+    Code,
     Strong,
 }
 
@@ -31,7 +32,7 @@ const HIGHLIGHT_PRIORITY: [HighlightKind; 7] = [
     HighlightKind::SearchPassive,
     HighlightKind::Marker,
     HighlightKind::Heading,
-    HighlightKind::InlineCode,
+    HighlightKind::Code,
     HighlightKind::Strong,
 ];
 
@@ -41,8 +42,9 @@ pub(in crate::app::ui::editor_content::native_editor) struct Attrs(u8);
 
 const ITALIC: usize = 0;
 const CHIP: usize = 1;
+const MONO: usize = 2;
 /// How many attributes there are (bits of [`Attrs`]).
-const ATTRIBUTES: usize = 2;
+const ATTRIBUTES: usize = 3;
 
 impl Attrs {
     /// Emphasis: drawn slanted.
@@ -53,6 +55,11 @@ impl Attrs {
     /// A code span: drawn on a chip.
     pub(in crate::app::ui::editor_content::native_editor) fn chip(self) -> bool {
         self.0 & 1 << CHIP != 0
+    }
+
+    /// Fenced code: drawn in the code font, one editor row high.
+    pub(in crate::app::ui::editor_content::native_editor) fn mono(self) -> bool {
+        self.0 & 1 << MONO != 0
     }
 }
 
@@ -96,8 +103,9 @@ impl MarkdownKind {
             Self::Marker => &[HighlightKind::Marker as usize],
             Self::Strong => &[HighlightKind::Strong as usize],
             Self::Italic => &[KINDS + ITALIC],
-            Self::InlineCode => &[HighlightKind::InlineCode as usize, KINDS + CHIP],
-            Self::Code | Self::Fence => &[],
+            Self::InlineCode => &[HighlightKind::Code as usize, KINDS + CHIP],
+            Self::Code => &[HighlightKind::Code as usize, KINDS + MONO],
+            Self::Fence => &[HighlightKind::Marker as usize, KINDS + MONO],
         }
     }
 }

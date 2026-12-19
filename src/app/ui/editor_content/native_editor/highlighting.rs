@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::Instant;
 
-mod emphasis;
+mod attributes;
 mod sweep;
 use sweep::{Attrs, TextHighlightRange, merged_highlight_ranges, visit_highlight_segments};
 pub(super) use sweep::{HighlightKind, MarkdownKind, MarkdownSpan, SegmentStyle};
@@ -20,6 +20,8 @@ pub(super) struct HighlightLayoutStyle<'a> {
     pub(super) heading_color: egui::Color32,
     /// `None` with Markdown off.
     markdown: Option<MarkdownStyle>,
+    /// What fenced code is laid out in; `None` with Markdown off.
+    code: Option<attributes::CodeFont>,
     highlight: EditorHighlightStyle,
     dark_mode: bool,
 }
@@ -37,6 +39,9 @@ impl<'a> HighlightLayoutStyle<'a> {
                 .markdown
                 .map_or(options.text_color, |markdown| markdown.style.heading_color),
             markdown: options.markdown.map(|markdown| markdown.style),
+            code: options
+                .markdown
+                .map(|_| attributes::CodeFont::beside(ui, options.editor_font_id)),
             highlight: options.highlight_style,
             dark_mode: ui.visuals().dark_mode,
         }
@@ -54,7 +59,12 @@ impl<'a> HighlightLayoutStyle<'a> {
         if segment.attrs == Attrs::default() {
             return format;
         }
-        emphasis::decorated(format, segment.attrs, self.markdown.as_ref())
+        attributes::decorated(
+            format,
+            segment.attrs,
+            self.markdown.as_ref(),
+            self.code.as_ref(),
+        )
     }
 
     /// The format every piece of editor text uses, coloured.
@@ -125,6 +135,7 @@ pub fn build_layouter(
                 text_color,
                 heading_color: text_color,
                 markdown: None,
+                code: None,
                 highlight: highlight_style,
                 dark_mode: ui.visuals().dark_mode,
             },
@@ -278,14 +289,12 @@ fn segment_colors(
             style.highlight.passive_background(),
         ),
         Some(HighlightKind::Heading) => (style.heading_color, egui::Color32::TRANSPARENT),
-        Some(
-            kind @ (HighlightKind::Marker | HighlightKind::InlineCode | HighlightKind::Strong),
-        ) => (
+        Some(kind @ (HighlightKind::Marker | HighlightKind::Code | HighlightKind::Strong)) => (
             style
                 .markdown
                 .map_or(style.text_color, |markdown| match kind {
                     HighlightKind::Marker => markdown.marker_color,
-                    HighlightKind::InlineCode => markdown.code_color,
+                    HighlightKind::Code => markdown.code_color,
                     _ => markdown.strong_color,
                 }),
             egui::Color32::TRANSPARENT,

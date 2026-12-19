@@ -1,3 +1,4 @@
+mod code_band;
 mod cursor;
 mod editing;
 mod hidden_rows;
@@ -287,6 +288,7 @@ fn paint_editor_frame(
                 ime_preedit: view.ime_preedit.as_ref(),
                 replacement_preview: view.search_replacement_preview.as_ref(),
                 tables: galley_context.tables.as_deref(),
+                markdown_lines: galley_context.markdown_lines.clone(),
             },
         )
     } else {

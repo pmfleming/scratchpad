@@ -1,9 +1,10 @@
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::io;
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 pub(crate) const EDITOR_FONT_FAMILY: &str = "scratchpad-editor";
+const CODE_FONT_FAMILY: &str = "scratchpad-code";
 pub(crate) const DEFAULT_OS_FONT_LABEL: &str = "Default OS font";
 const OS_EDITOR_FONT_NAME: &str = "editor-os-font";
 
@@ -216,6 +217,7 @@ pub(crate) fn apply_editor_fonts(
         .families
         .insert(egui::FontFamily::Monospace, editor_candidates.clone());
     fonts.families.insert(editor_family, editor_candidates);
+    insert_code_family(&mut fonts, tab_width);
     // Eframe's 0.37 system provider is registered once on the Context. Updating
     // configured families preserves that provider; do not register another here.
     // Explicit families win, including control symbols and the isolated icon font.
@@ -225,6 +227,30 @@ pub(crate) fn apply_editor_fonts(
         Some(error) => Err(error),
         None => Ok(()),
     }
+}
+
+/// The family fenced code is drawn in (Markdown view): the bundled
+/// monospace face with the editor's fallbacks, whatever the editor font. The
+/// face is the Mono preset's own entry, so with that preset it is the same
+/// face; it is parsed only when code is first laid out.
+fn insert_code_family(fonts: &mut egui::FontDefinitions, tab_width: f32) {
+    let (code_name, code_bytes) = EditorFontPreset::Mono.font_asset();
+    if !fonts.font_data.contains_key(code_name) {
+        insert_font(fonts, code_name, code_bytes, tab_width);
+    }
+    let candidates = std::iter::once(code_name)
+        .chain(FALLBACK_FONT_ASSETS.iter().map(|(name, _)| *name))
+        .map(str::to_owned)
+        .collect();
+    fonts.families.insert(code_font_family(), candidates);
+}
+
+/// The family fenced code is drawn in, as registered by
+/// [`apply_editor_fonts`].
+pub(crate) fn code_font_family() -> egui::FontFamily {
+    static FAMILY: LazyLock<egui::FontFamily> =
+        LazyLock::new(|| egui::FontFamily::Name(CODE_FONT_FAMILY.into()));
+    FAMILY.clone()
 }
 
 #[derive(Clone, Debug)]
