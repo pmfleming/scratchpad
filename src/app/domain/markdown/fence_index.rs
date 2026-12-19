@@ -150,6 +150,16 @@ impl FenceIndex {
 
     /// States of every line in `lines`, with one binary search.
     pub(crate) fn states(&self, lines: Range<usize>) -> impl Iterator<Item = FenceState> + '_ {
+        self.line_states(lines).map(|(state, _)| state)
+    }
+
+    /// States of every line in `lines`, each with whether the line is a
+    /// fence line of its block (the line that opens it or the one that
+    /// closes it), with one binary search.
+    pub(crate) fn line_states(
+        &self,
+        lines: Range<usize>,
+    ) -> impl Iterator<Item = (FenceState, bool)> + '_ {
         let mut next = self
             .entries
             .partition(|entry_line| entry_line < lines.start);
@@ -165,9 +175,12 @@ impl FenceIndex {
         })
     }
 
-    fn state_with_next(&self, line: usize, next: usize) -> FenceState {
+    /// A line's state, and whether it is a fence line: one where the state
+    /// changes (it has an entry) that is in a block. The lines between a
+    /// block's fence lines change nothing, so they have no entry.
+    fn state_with_next(&self, line: usize, next: usize) -> (FenceState, bool) {
         if line >= self.frontier {
-            return FenceState::Unknown;
+            return (FenceState::Unknown, false);
         }
         let entry = match self.entries.get(next) {
             Some(entry) if entry.line == line => Some(entry),
@@ -175,7 +188,9 @@ impl FenceIndex {
                 .checked_sub(1)
                 .and_then(|index| self.entries.get(index)),
         };
-        line_state(entry, line)
+        let state = line_state(entry, line);
+        let changes = entry.is_some_and(|entry| entry.line == line);
+        (state, changes && matches!(state, FenceState::Inside { .. }))
     }
 
     /// The first line whose state is unknown.

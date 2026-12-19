@@ -1,0 +1,330 @@
+//! Inline Markdown on one line: code spans, emphasis and strong emphasis.
+//!
+//! Pure over `&str`, like the line classifiers. The editor styles what this
+//! finds without moving a character, so the scanner is strict and stays on
+//! the text it is given (a line, or one cell of a grid table):
+//!
+//! - Code spans (a backtick run, closed by the next run of the same length)
+//!   are found first, left to right; nothing inside one is emphasis.
+//! - `*` and `_` runs open and close emphasis by the CommonMark rules: the
+//!   flanking test, `_` not inside a word, the rule of three, and the
+//!   delimiter stack (so `**a *b* c**` nests and `***a***` is both).
+//! - A backslash before an ASCII punctuation character makes it literal.
+//! - Unmatched or ambiguous runs stay literal.
+//!
+//! Departures from CommonMark, all towards leaving text literal:
+//!
+//! - Emphasis and code spans open and close on one line (in a table, in one
+//!   cell): a slice never needs text above it.
+//! - A backtick run longer than [`MAX_CODE_RUN`] is literal.
+//! - At most [`MAX_OPEN_DELIMITERS`] runs wait to be closed; the rest of the
+//!   line after that is literal. A scan finds at most the matches its
+//!   [`InlineSpans`] has room for; later text is literal.
+//! - Punctuation is ASCII punctuation and every non-ASCII character that is
+//!   neither alphanumeric nor whitespace (so combining marks count too).
+//! - Links, autolinks and raw HTML are not recognised: their characters
+//!   take part in emphasis as ordinary text.
+//!
+//! Every pass is linear in the text's bytes: a backtick run that found no
+//! closer is remembered by its length, and each closer looks at no more than
+//! the waiting runs above the bottom its kind already failed at.
+use std::ops::Range;
+
+/// Matches (emphasis or code spans) one slice may hold; past it, text is
+/// literal.
+pub(crate) const MAX_INLINE_MATCHES: usize = 512;
+/// Delimiter runs that may wait for a closer at once (nesting depth).
+pub(crate) const MAX_OPEN_DELIMITERS: usize = 32;
+/// The longest backtick run that can open a code span.
+pub(crate) const MAX_CODE_RUN: usize = 32;
+
+/// What a span of a line is drawn as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InlineKind {
+    /// The characters of a code span's or an emphasis's delimiters.
+    Marker,
+    /// A whole code span, its backticks included.
+    Code,
+    /// The text between the delimiters of strong emphasis.
+    Strong,
+    /// The text between the delimiters of emphasis.
+    Italic,
+}
+
+/// A span of the scanned text, in bytes of the line it was scanned from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct InlineSpan {
+    pub(crate) bytes: Range<usize>,
+    pub(crate) kind: InlineKind,
+}
+
+/// The spans found so far in a slice, and the room left for more.
+pub(crate) struct InlineSpans {
+    pub(crate) spans: Vec<InlineSpan>,
+    matches_left: usize,
+    openers: Vec<Delimiter>,
+}
+
+impl Default for InlineSpans {
+    fn default() -> Self {
+        Self::with_capacity(MAX_INLINE_MATCHES)
+    }
+}
+
+impl InlineSpans {
+    /// Room for `matches` matches.
+    #[must_use]
+    pub(crate) fn with_capacity(matches: usize) -> Self {
+        Self {
+            spans: Vec::new(),
+            matches_left: matches,
+            openers: Vec::new(),
+        }
+    }
+
+    /// Scans `text`, which starts at byte `base` of its line, and appends
+    /// its spans.
+    pub(crate) fn scan(&mut self, text: &str, base: usize) {
+        if self.matches_left == 0 || memchr::memchr3(b'`', b'*', b'_', text.as_bytes()).is_none() {
+            return;
+        }
+        self.openers.clear();
+        let mut scanner = Scanner {
+            text,
+            base,
+            out: self,
+            bottoms: [0; 12],
+            no_closer: [false; MAX_CODE_RUN + 1],
+        };
+        scanner.run();
+    }
+
+    fn push(&mut self, bytes: Range<usize>, kind: InlineKind) {
+        self.spans.push(InlineSpan { bytes, kind });
+    }
+}
+
+/// A run of `*` or `_`, shrinking as its characters are matched: an opener
+/// gives up its last characters, a closer its first.
+#[derive(Clone, Copy, Debug)]
+struct Delimiter {
+    byte: u8,
+    start: usize,
+    end: usize,
+    /// Length of the whole run as written.
+    written: usize,
+    can_open: bool,
+    can_close: bool,
+}
+
+impl Delimiter {
+    fn len(&self) -> usize {
+        self.end - self.start
+    }
+
+    /// The openers-bottom slot of a closer: its character, its length mod
+    /// 3 and whether it can open.
+    fn slot(&self) -> usize {
+        usize::from(self.byte == b'_') * 6 + (self.written % 3) * 2 + usize::from(self.can_open)
+    }
+
+    /// Whether this opener may close `closer` (the rule of three).
+    fn pairs_with(&self, closer: &Delimiter) -> bool {
+        self.byte == closer.byte
+            && !((self.can_close || closer.can_open)
+                && (self.written + closer.written).is_multiple_of(3)
+                && !(self.written.is_multiple_of(3) && closer.written.is_multiple_of(3)))
+    }
+}
+
+struct Scanner<'a> {
+    text: &'a str,
+    base: usize,
+    out: &'a mut InlineSpans,
+    /// Per closer slot: waiting runs below this index cannot close it.
+    bottoms: [usize; 12],
+    /// Backtick run lengths with no run of the same length further on.
+    no_closer: [bool; MAX_CODE_RUN + 1],
+}
+
+impl Scanner<'_> {
+    fn run(&mut self) {
+        let bytes = self.text.as_bytes();
+        let mut at = 0;
+        while self.out.matches_left > 0 {
+            let Some(found) = memchr::memchr3(b'`', b'*', b'_', &bytes[at..]) else {
+                return;
+            };
+            let start = at + found;
+            if escaped(&bytes[at..start]) {
+                at = start + 1;
+                continue;
+            }
+            let end = run_end(bytes, start);
+            at = match bytes[start] {
+                b'`' => self.code_span(start, end),
+                _ if self.delimiter(start, end) => end,
+                _ => return,
+            };
+        }
+    }
+
+    /// A backtick run at `start..end`: the end of its code span, or of the
+    /// run when it opens none.
+    fn code_span(&mut self, start: usize, end: usize) -> usize {
+        let length = end - start;
+        if length > MAX_CODE_RUN || self.no_closer[length] {
+            return end;
+        }
+        let Some(close) = closing_run(self.text.as_bytes(), end, length) else {
+            self.no_closer[length] = true;
+            return end;
+        };
+        let base = self.base;
+        self.out.matches_left -= 1;
+        self.out.push(base + start..base + end, InlineKind::Marker);
+        self.out
+            .push(base + close..base + close + length, InlineKind::Marker);
+        self.out
+            .push(base + start..base + close + length, InlineKind::Code);
+        close + length
+    }
+
+    /// An emphasis run at `start..end`: closes what it can, then waits as
+    /// an opener. False when no more openers may wait (the rest is literal).
+    fn delimiter(&mut self, start: usize, end: usize) -> bool {
+        let (can_open, can_close) = flanking(self.text, start, end);
+        let mut run = Delimiter {
+            byte: self.text.as_bytes()[start],
+            start,
+            end,
+            written: end - start,
+            can_open,
+            can_close,
+        };
+        if run.can_close {
+            self.close(&mut run);
+        }
+        if run.len() == 0 || !run.can_open {
+            return true;
+        }
+        if self.out.openers.len() == MAX_OPEN_DELIMITERS {
+            return false;
+        }
+        self.out.openers.push(run);
+        true
+    }
+
+    /// Matches `closer` with the nearest waiting openers it pairs with,
+    /// until it is used up or none is left.
+    fn close(&mut self, closer: &mut Delimiter) {
+        while closer.len() > 0 && self.out.matches_left > 0 {
+            let slot = closer.slot();
+            let waiting = self.out.openers.len();
+            let bottom = self.bottoms[slot].min(waiting);
+            let Some(index) = (bottom..waiting)
+                .rev()
+                .find(|&index| self.out.openers[index].pairs_with(closer))
+            else {
+                self.bottoms[slot] = waiting;
+                return;
+            };
+            self.out.openers.truncate(index + 1);
+            self.emit(index, closer);
+        }
+    }
+
+    /// Emits the match of waiting opener `index` with `closer` and uses up
+    /// their characters.
+    fn emit(&mut self, index: usize, closer: &mut Delimiter) {
+        let opener = &mut self.out.openers[index];
+        let used = if opener.len() >= 2 && closer.len() >= 2 {
+            2
+        } else {
+            1
+        };
+        let content = opener.end..closer.start;
+        opener.end -= used;
+        let opening = opener.end..content.start;
+        let finished = opener.len() == 0;
+        closer.start += used;
+        let kind = if used == 2 {
+            InlineKind::Strong
+        } else {
+            InlineKind::Italic
+        };
+        let base = self.base;
+        self.out.matches_left -= 1;
+        self.out
+            .push(base + opening.start..base + opening.end, InlineKind::Marker);
+        self.out
+            .push(base + content.end..base + closer.start, InlineKind::Marker);
+        self.out
+            .push(base + content.start..base + content.end, kind);
+        if finished {
+            self.out.openers.pop();
+        }
+        let waiting = self.out.openers.len();
+        for bottom in &mut self.bottoms {
+            *bottom = (*bottom).min(waiting);
+        }
+    }
+}
+
+/// Whether the character after `before` is escaped: `before` ends with an
+/// odd run of backslashes.
+fn escaped(before: &[u8]) -> bool {
+    before
+        .iter()
+        .rev()
+        .take_while(|byte| **byte == b'\\')
+        .count()
+        % 2
+        == 1
+}
+
+/// Where the run of the byte at `start` ends.
+fn run_end(bytes: &[u8], start: usize) -> usize {
+    let byte = bytes[start];
+    start
+        + bytes[start..]
+            .iter()
+            .take_while(|other| **other == byte)
+            .count()
+}
+
+/// The start of the first backtick run of exactly `length` at or after
+/// `from` (escapes do not apply inside a code span).
+fn closing_run(bytes: &[u8], from: usize, length: usize) -> Option<usize> {
+    let mut at = from;
+    while let Some(found) = memchr::memchr(b'`', &bytes[at..]) {
+        let start = at + found;
+        let end = run_end(bytes, start);
+        if end - start == length {
+            return Some(start);
+        }
+        at = end;
+    }
+    None
+}
+
+/// Whether the run at `start..end` can open and can close emphasis.
+fn flanking(text: &str, start: usize, end: usize) -> (bool, bool) {
+    let before = text[..start].chars().next_back();
+    let after = text[end..].chars().next();
+    let space = |c: Option<char>| c.is_none_or(char::is_whitespace);
+    let punctuation = |c: Option<char>| c.is_some_and(is_punctuation);
+    let left = !space(after) && (!punctuation(after) || space(before) || punctuation(before));
+    let right = !space(before) && (!punctuation(before) || space(after) || punctuation(after));
+    if text.as_bytes()[start] == b'*' {
+        return (left, right);
+    }
+    (
+        left && (!right || punctuation(before)),
+        right && (!left || punctuation(after)),
+    )
+}
+
+fn is_punctuation(c: char) -> bool {
+    c.is_ascii_punctuation() || (!c.is_ascii() && !c.is_alphanumeric() && !c.is_whitespace())
+}

@@ -6,6 +6,7 @@ mod entry_count;
 mod index;
 mod index_recovery;
 mod index_shift;
+mod inline;
 mod line;
 mod scan;
 mod support;

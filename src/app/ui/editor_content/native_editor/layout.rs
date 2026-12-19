@@ -236,7 +236,7 @@ impl SliceDescriptor<'_> {
         built
     }
 
-    /// The layout a cache miss builds, headings evaluated only here.
+    /// The layout a cache miss builds, Markdown classified only here.
     fn build(
         &self,
         ui: &egui::Ui,
@@ -245,9 +245,11 @@ impl SliceDescriptor<'_> {
         view: Option<&EditorViewState>,
         paragraphs: &mut ParagraphGalleys,
     ) -> SliceGalley {
-        let headings = self
-            .slice
-            .headings(options, self.markdown.as_ref(), self.display_map);
+        let tables_eligible = !self.show_control_chars && self.display_map.is_none();
+        let tables = build::slice_grid_tables(buffer, options, self.slice, tables_eligible);
+        let markdown =
+            self.slice
+                .markdown_spans(options, self.markdown.as_ref(), self.display_map, &tables);
         build_slice_layout(
             ui,
             buffer,
@@ -258,10 +260,10 @@ impl SliceDescriptor<'_> {
                 highlights: highlighting::GalleyHighlights {
                     search: self.search,
                     selection: self.selection.clone(),
-                    headings: &headings,
+                    markdown: &markdown,
                 },
                 wrap_width: self.wrap_width,
-                tables_eligible: !self.show_control_chars && self.display_map.is_none(),
+                tables: &tables,
                 view,
             },
             paragraphs,
@@ -729,6 +731,8 @@ fn editor_column_width(row_height: f32) -> f32 {
 
 #[cfg(test)]
 mod cache_tests;
+#[cfg(test)]
+mod classify_tests;
 #[cfg(test)]
 mod markdown_tests;
 #[cfg(test)]

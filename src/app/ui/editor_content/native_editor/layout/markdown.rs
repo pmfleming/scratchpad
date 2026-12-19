@@ -1,16 +1,26 @@
-//! Markdown heading colour for a laid-out slice.
+//! The Markdown spans of a laid-out slice: headings, fenced code, and the
+//! code spans and emphasis of the other lines.
 //!
 //! Runs only when the view has Markdown on (`TextEditOptions::markdown`), and
-//! classifies only on a layout cache miss. It reads nothing beyond the slice:
-//! the fence state of each line comes from the document's fence index, and a
-//! line whose state is not known to be outside a fence is never a heading.
+//! classifies only on a layout cache miss, in one pass over the slice's
+//! lines. It reads nothing beyond the slice: the fence state of each line
+//! comes from the document's fence index, and a line whose state is not
+//! known is styled as nothing (the layout is redone once the background scan
+//! reaches it, as the fence states are part of the key). Inline spans are
+//! found per line (per cell in a grid table, so none crosses a pipe) by the
+//! scanner in `domain::markdown::inline`.
+use super::super::highlighting::{MarkdownKind, MarkdownSpan};
 use super::super::types::{MarkdownLayout, TextEditOptions};
 use super::{DisplayTextMap, ViewportTextSlice};
 use crate::app::capacity_metrics;
 use crate::app::domain::MarkdownLayoutKey;
-use crate::app::domain::markdown::{FenceIndex, FenceState, MAX_TABLE_ROWS, heading_level};
+use crate::app::domain::markdown::{
+    FenceIndex, FenceState, GridRow, GridTable, InlineKind, InlineSpans, MAX_TABLE_ROWS,
+    heading_level,
+};
 use crate::app::memory_budget::{self, BudgetCategory};
 use std::ops::Range;
+use std::sync::Arc;
 
 /// The Markdown part of a layout cache key: the style, and what the fence
 /// states of the slice's lines depend on.
@@ -58,76 +68,193 @@ impl ViewportTextSlice<'_> {
         )
     }
 
-    /// Heading ranges of this slice in display chars; empty unless `key` is set.
-    pub(super) fn headings(
+    /// Markdown spans of this slice in display chars; empty unless `key` is
+    /// set. `tables` are the slice's grid tables.
+    pub(super) fn markdown_spans(
         &self,
         options: TextEditOptions<'_>,
         key: Option<&SliceKey>,
         display_map: Option<&DisplayTextMap>,
-    ) -> Vec<Range<usize>> {
-        display_heading_ranges(
-            options.markdown,
-            key,
-            &self.text,
-            self.start_line,
-            display_map,
-        )
+        tables: &[Arc<GridTable>],
+    ) -> Vec<MarkdownSpan> {
+        let Some(fences) = options
+            .markdown
+            .filter(|_| key.is_some())
+            .and_then(|markdown| markdown.fences.try_borrow().ok())
+        else {
+            return Vec::new();
+        };
+        let spans = classify(&self.text, fences.index(), self.start_line, tables);
+        match display_map {
+            None => spans,
+            Some(map) => spans
+                .into_iter()
+                .filter_map(|span| {
+                    Some(MarkdownSpan {
+                        chars: map.doc_range_to_display(span.chars)?,
+                        kind: span.kind,
+                    })
+                })
+                .collect(),
+        }
     }
 }
 
-/// Heading ranges of `text` (the raw slice, starting at line `first_line`),
-/// mapped into display chars through `display_map` (a replace preview or
-/// visible control characters). Empty unless `key` is set.
-pub(super) fn display_heading_ranges(
-    markdown: Option<MarkdownLayout<'_>>,
-    key: Option<&SliceKey>,
-    text: &str,
-    first_line: usize,
-    display_map: Option<&DisplayTextMap>,
-) -> Vec<Range<usize>> {
-    let Some(fences) = markdown
-        .filter(|_| key.is_some())
-        .and_then(|markdown| markdown.fences.try_borrow().ok())
-    else {
-        return Vec::new();
-    };
-    let ranges = heading_ranges(text, fences.index(), first_line);
-    match display_map {
-        None => ranges,
-        Some(map) => ranges
-            .into_iter()
-            .filter_map(|range| map.doc_range_to_display(range))
-            .collect(),
-    }
-}
-
-/// Char ranges of the heading lines of `text`, line breaks excluded, among
-/// the lines whose fence state is `Outside`.
-pub(super) fn heading_ranges(
+/// The Markdown spans of `text` (the raw slice, starting at line
+/// `first_line`, holding `tables`) in its chars, line breaks excluded.
+pub(super) fn classify(
     text: &str,
     fences: &FenceIndex,
     first_line: usize,
-) -> Vec<Range<usize>> {
+    tables: &[Arc<GridTable>],
+) -> Vec<MarkdownSpan> {
     if fences.frontier() <= first_line {
         return Vec::new(); // every line unknown: plain text
     }
-    let ascii = text.is_ascii();
     let line_count = text.split('\n').count();
-    let mut ranges = Vec::new();
-    let mut start = 0;
-    let states = fences.states(first_line..first_line.saturating_add(line_count));
-    for (line, state) in text.split('\n').zip(states) {
+    let mut classifier = Classifier {
+        ascii: text.is_ascii(),
+        start: 0,
+        spans: Vec::new(),
+        inline: InlineSpans::default(),
+        tables,
+    };
+    let states = fences.line_states(first_line..first_line.saturating_add(line_count));
+    for (number, (line, state)) in (first_line..).zip(text.split('\n').zip(states)) {
+        classifier.line(number, line, state);
+    }
+    capacity_metrics::record_markdown_parse_lines(line_count);
+    classifier.spans
+}
+
+struct Classifier<'a> {
+    ascii: bool,
+    /// Char offset of the current line.
+    start: usize,
+    spans: Vec<MarkdownSpan>,
+    inline: InlineSpans,
+    /// The slice's grid tables not yet passed.
+    tables: &'a [Arc<GridTable>],
+}
+
+impl<'a> Classifier<'a> {
+    /// Classifies document line `number`, `line` (with its `\r`, if any).
+    fn line(&mut self, number: usize, line: &str, (state, fence_line): (FenceState, bool)) {
         let content = line.strip_suffix('\r').unwrap_or(line);
-        let chars = if ascii {
+        let chars = if self.ascii {
             content.len()
         } else {
             content.chars().count()
         };
-        if state == FenceState::Outside && heading_level(content).is_some() {
-            ranges.push(start..start + chars);
+        let whole = self.start..self.start + chars;
+        match state {
+            FenceState::Inside { .. } if fence_line => self.push(whole, MarkdownKind::Fence),
+            FenceState::Inside { .. } => self.push(whole, MarkdownKind::Code),
+            FenceState::Outside => self.outside(number, content, whole),
+            FenceState::Unknown => {}
         }
-        start += chars + (line.len() - content.len()) + 1;
+        self.start += chars + (line.len() - content.len()) + 1;
     }
-    capacity_metrics::record_markdown_parse_lines(line_count);
-    ranges
+
+    /// A line known to be outside fenced code: a heading, and its inline
+    /// spans (per cell in a grid table).
+    fn outside(&mut self, number: usize, content: &str, whole: Range<usize>) {
+        if heading_level(content).is_some() {
+            self.push(whole.clone(), MarkdownKind::Heading);
+        }
+        self.inline.spans.clear();
+        match self.grid_row(number) {
+            Some(row) => {
+                for cell in row.cells() {
+                    self.inline
+                        .scan(&content[cell.bytes.clone()], cell.bytes.start);
+                }
+            }
+            None => self.inline.scan(content, 0),
+        }
+        if !self.inline.spans.is_empty() {
+            self.push_inline(content, whole.start);
+        }
+    }
+
+    /// The grid row at document line `number`, if a grid table holds it.
+    fn grid_row(&mut self, number: usize) -> Option<&'a GridRow> {
+        let passed = self
+            .tables
+            .iter()
+            .take_while(|table| table.lines().end <= number)
+            .count();
+        let tables: &'a [Arc<GridTable>] = &self.tables[passed..];
+        self.tables = tables;
+        tables.first()?.row_at_line(number)
+    }
+
+    /// The inline spans found in `content`, which starts at char `start`.
+    fn push_inline(&mut self, content: &str, start: usize) {
+        let chars = CharOffsets::new(content, &self.inline);
+        for span in &self.inline.spans {
+            let kind = match span.kind {
+                InlineKind::Marker => MarkdownKind::Marker,
+                InlineKind::Code => MarkdownKind::InlineCode,
+                InlineKind::Strong => MarkdownKind::Strong,
+                InlineKind::Italic => MarkdownKind::Italic,
+            };
+            let range = chars.of(span.bytes.start)..chars.of(span.bytes.end);
+            self.spans.push(MarkdownSpan {
+                chars: start + range.start..start + range.end,
+                kind,
+            });
+        }
+    }
+
+    fn push(&mut self, chars: Range<usize>, kind: MarkdownKind) {
+        if !chars.is_empty() {
+            self.spans.push(MarkdownSpan { chars, kind });
+        }
+    }
+}
+
+/// Char offsets of the byte offsets where a line's inline spans start and
+/// end: the byte offsets themselves on an ASCII line.
+enum CharOffsets {
+    Ascii,
+    /// Sorted byte offsets and the char offset of each.
+    Mapped(Vec<(usize, usize)>),
+}
+
+impl CharOffsets {
+    fn new(content: &str, inline: &InlineSpans) -> Self {
+        if content.is_ascii() {
+            return Self::Ascii;
+        }
+        let mut bytes: Vec<usize> = inline
+            .spans
+            .iter()
+            .flat_map(|span| [span.bytes.start, span.bytes.end])
+            .collect();
+        bytes.sort_unstable();
+        bytes.dedup();
+        let mut chars = content
+            .char_indices()
+            .map(|(byte, _)| byte)
+            .chain(std::iter::once(content.len()))
+            .enumerate();
+        let mapped = bytes
+            .into_iter()
+            .filter_map(|byte| {
+                let (char, _) = chars.find(|(_, at)| *at == byte)?;
+                Some((byte, char))
+            })
+            .collect();
+        Self::Mapped(mapped)
+    }
+
+    fn of(&self, byte: usize) -> usize {
+        match self {
+            Self::Ascii => byte,
+            Self::Mapped(mapped) => mapped
+                .binary_search_by_key(&byte, |(byte, _)| *byte)
+                .map_or(byte, |index| mapped[index].1),
+        }
+    }
 }

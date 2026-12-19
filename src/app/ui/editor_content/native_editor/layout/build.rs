@@ -63,8 +63,9 @@ pub(super) struct SliceLayout<'a> {
     pub(super) text: &'a str,
     pub(super) highlights: highlighting::GalleyHighlights<'a>,
     pub(super) wrap_width: f32,
-    /// No display projection is active, so the text is the slice as written.
-    pub(super) tables_eligible: bool,
+    /// The slice's grid tables (none with Markdown off or a display
+    /// projection, which shows the text other than as written).
+    pub(super) tables: &'a [Arc<GridTable>],
     /// The view laid out for (none when warming): grid tables nearest its
     /// caret go first when the frame cannot lay them all out, and the rows
     /// of its last layout are laid out already.
@@ -107,7 +108,6 @@ fn parted_slice_layout(
     request: &SliceLayout<'_>,
     paragraphs: &mut ParagraphGalleys,
 ) -> Option<(Arc<egui::Galley>, PartedLayout)> {
-    let tables = slice_grid_tables(buffer, options, request.slice, request.tables_eligible);
     let focus = table::Focus {
         visible: request.slice.visible.clone(),
         caret: request
@@ -124,7 +124,7 @@ fn parted_slice_layout(
             first_line: request.slice.start_line,
             highlights: request.highlights.clone(),
             wrap_width: request.wrap_width,
-            tables: &tables,
+            tables: request.tables,
             focus: &focus,
             tree: buffer.document().piece_tree(),
             drawn: drawn.map(|(_, parts)| parts.as_ref()),
@@ -135,7 +135,7 @@ fn parted_slice_layout(
 
 /// The grid tables of `slice` (Markdown on only; none for a slice that
 /// cannot be laid out in parts).
-fn slice_grid_tables(
+pub(super) fn slice_grid_tables(
     buffer: &BufferState,
     options: TextEditOptions<'_>,
     slice: &ViewportTextSlice<'_>,

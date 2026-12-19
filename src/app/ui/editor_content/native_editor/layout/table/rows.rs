@@ -9,7 +9,7 @@
 //! row actually emits, so a highlight that splits a cell (and loses a
 //! kerning pair) cannot move a column.
 use super::super::super::highlighting::{
-    HighlightKind, HighlightLayoutStyle, StyledSegments, empty_job,
+    HighlightKind, HighlightLayoutStyle, SegmentStyle, StyledSegments, empty_job,
 };
 use super::measure::{ColumnLayout, text_width};
 use crate::app::domain::markdown::{GridRow, GridTable};
@@ -169,7 +169,7 @@ impl RowEmitter<'_> {
         let context = self.context;
         let mut leading = leading_space;
         let mut width = 0.0;
-        for (piece, kind) in context.segments.pieces(chars) {
+        for (piece, segment) in context.segments.pieces(chars) {
             let text = &context.text[context.segments.bytes(&piece)];
             let start = self.job.text.len();
             self.job.text.push_str(text);
@@ -177,7 +177,7 @@ impl RowEmitter<'_> {
                 leading_space: leading,
                 ..LayoutSection::new(
                     ByteIndex(start)..ByteIndex(self.job.text.len()),
-                    piece_format(context.style, kind, role),
+                    piece_format(context.style, segment, role),
                 )
             });
             leading = 0.0;
@@ -196,16 +196,19 @@ impl RowEmitter<'_> {
 
 fn piece_format(
     style: &HighlightLayoutStyle<'_>,
-    kind: Option<HighlightKind>,
+    segment: SegmentStyle,
     role: Role,
 ) -> egui::TextFormat {
-    let (color, background) = match (kind, role) {
-        (_, Role::Hidden) => return hidden_format(style),
-        (None, Role::Pipe) => (egui::Color32::TRANSPARENT, egui::Color32::TRANSPARENT),
-        (None, Role::Header) => (style.heading_color, egui::Color32::TRANSPARENT),
-        (kind, _) => style.colors(kind),
+    if role == Role::Hidden {
+        return hidden_format(style);
+    }
+    let format = style.segment_format(segment);
+    let color = match (segment.kind, role) {
+        (None, Role::Pipe) => egui::Color32::TRANSPARENT,
+        (None, Role::Header) => style.heading_color,
+        _ => format.color,
     };
-    style.format(color, background)
+    egui::TextFormat { color, ..format }
 }
 
 /// The format of the hidden delimiter row: no ink, no background (egui

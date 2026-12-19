@@ -10,7 +10,9 @@
 //! HTML blocks are not parsed; where they could decide which lines are fenced
 //! code, the fence state is `Unknown` (plain text) until it can be proven
 //! again, and a lone carriage return makes the rest unknown (the rules are in
-//! `fence_machine`). Setext headings and inline syntax are not recognised.
+//! `fence_machine`). Inline: code spans and emphasis, each on one line
+//! (`inline`).
+//! Setext headings, links and other inline syntax are not recognised.
 //!
 //! [`DocumentSnapshot`]: crate::app::domain::DocumentSnapshot
 
@@ -21,6 +23,7 @@ mod fence_index;
 mod fence_line;
 mod fence_machine;
 mod fence_scan;
+mod inline;
 mod line;
 mod table;
 mod table_commands;
@@ -48,6 +51,7 @@ pub(crate) use fence_scan::{
     BATCH_MAX_ENTRIES, FENCE_SCAN_STEP_BYTES, FenceScanBatch, FenceScanJob, FenceScanStats,
     FenceScanStatus,
 };
+pub(crate) use inline::{InlineKind, InlineSpans};
 pub(crate) use line::{FenceChar, FenceMarker, heading_level};
 pub(crate) use table::{TableCell, table_delimiter, table_row};
 pub use table_commands::{CellIndex, CommandTarget, TableCommand, TableCommandSet};

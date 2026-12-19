@@ -1,0 +1,122 @@
+//! The one pass that classifies a slice's lines: headings, fenced code and
+//! fence lines, and inline spans (per cell in a grid table).
+use super::markdown::classify;
+use crate::app::domain::BufferState;
+use crate::app::domain::markdown::{DocumentFences, FenceIndexStatus, SliceLines};
+use crate::app::ui::editor_content::native_editor::highlighting::MarkdownKind;
+
+/// The spans of `text` (first line 0) as `Kind(text)`, by start, the longer
+/// first; `steps` limits the fence scan to that many 4-byte steps.
+fn classified(text: &str, steps: Option<usize>) -> Vec<String> {
+    let _metrics = crate::app::capacity_metrics::markdown_work_guard();
+    let mut buffer = BufferState::new("a.md".into(), text.into(), None);
+    let mut fences = DocumentFences::start(buffer.document_mut());
+    let mut job = fences
+        .index_mut()
+        .begin_scan(1, buffer.document().snapshot());
+    for _ in 0..steps.unwrap_or(usize::MAX) {
+        let step = job.step(if steps.is_some() { 4 } else { 1 << 20 });
+        if let Some(batch) = step.batch {
+            fences.index_mut().apply_batch(batch);
+        }
+        if step.finished {
+            break;
+        }
+    }
+    if steps.is_none() {
+        assert_eq!(fences.index().status(), FenceIndexStatus::Complete);
+    }
+    let tree = buffer.document().piece_tree();
+    let tables = fences.grid_tables(
+        tree,
+        SliceLines {
+            text,
+            first_line: 0,
+        },
+    );
+    let mut spans = classify(text, fences.index(), 0, &tables);
+    spans.sort_by_key(|span| (span.chars.start, std::cmp::Reverse(span.chars.end)));
+    let chars: Vec<char> = text.chars().collect();
+    spans
+        .iter()
+        .map(|span| {
+            let kind = match span.kind {
+                MarkdownKind::Heading => "H",
+                MarkdownKind::Code => "Code",
+                MarkdownKind::Fence => "Fence",
+                MarkdownKind::Marker => "M",
+                MarkdownKind::Strong => "S",
+                MarkdownKind::Italic => "I",
+                MarkdownKind::InlineCode => "C",
+            };
+            let text: String = chars[span.chars.clone()].iter().collect();
+            format!("{kind}({text})")
+        })
+        .collect()
+}
+
+#[test]
+fn each_line_is_classified_by_its_fence_state() {
+    for (case, text, expected) in [
+        (
+            "fence open, body, close",
+            "```rust\n*a*\n\n```\n*b*",
+            &[
+                "Fence(```rust)",
+                "Code(*a*)",
+                "Fence(```)",
+                "M(*)",
+                "I(b)",
+                "M(*)",
+            ][..],
+        ),
+        (
+            "heading with emphasis",
+            "# T *x*",
+            &["H(# T *x*)", "M(*)", "I(x)", "M(*)"],
+        ),
+        (
+            "unclosed fence: no heading, no emphasis",
+            "~~~\n# h\n**b**",
+            &["Fence(~~~)", "Code(# h)", "Code(**b**)"],
+        ),
+        (
+            "crlf and non-ASCII",
+            "é *ü*\r\n```\r\n東\r\n```",
+            &[
+                "M(*)",
+                "I(ü)",
+                "M(*)",
+                "Fence(```)",
+                "Code(東)",
+                "Fence(```)",
+            ],
+        ),
+    ] {
+        assert_eq!(classified(text, None), expected, "{case}");
+    }
+}
+
+#[test]
+fn lines_beyond_the_scanned_frontier_are_styled_as_nothing() {
+    let text = "*a*\n```\n*b*\n```\n*c*\n*d*";
+    assert_eq!(
+        classified(text, Some(0)),
+        Vec::<String>::new(),
+        "nothing scanned"
+    );
+    let all = classified(text, None);
+    assert_eq!(all.last().map(String::as_str), Some("M(*)"));
+    assert_eq!(all.len(), 12, "{all:?}");
+}
+
+#[test]
+fn emphasis_in_a_grid_table_never_crosses_a_pipe() {
+    let text = "| *a | b* |\n| --- | --- |\n| **c** | `d` |\n\n*e | f*";
+    assert_eq!(
+        classified(text, None),
+        [
+            "M(**)", "S(c)", "M(**)", "C(`d`)", "M(`)", "M(`)", "M(*)", "I(e | f)", "M(*)"
+        ]
+    );
+}
