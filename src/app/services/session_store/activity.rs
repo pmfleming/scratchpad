@@ -62,7 +62,7 @@ impl ActivityEvent {
 }
 
 pub(crate) fn record_installed(app: &mut ScratchpadApp, documents: &[String], kind: ActivityKind) {
-    let documents: std::collections::HashSet<_> = documents.iter().map(String::as_str).collect();
+    let documents = InstalledDocuments::new(documents);
     let events: Vec<_> = app
         .tab_manager
         .tabs
@@ -93,6 +93,34 @@ pub(crate) fn record_installed(app: &mut ScratchpadApp, documents: &[String], ki
     }
 }
 
+/// The documents just installed, as a buffer filter. One tab installs one
+/// or a few, where comparing each buffer's id directly is far cheaper than
+/// hashing it; a bulk open keeps the set.
+enum InstalledDocuments<'a> {
+    Few(&'a [String]),
+    Many(std::collections::HashSet<&'a str>),
+}
+
+impl<'a> InstalledDocuments<'a> {
+    /// Up to this many documents are compared directly.
+    const DIRECT_LIMIT: usize = 8;
+
+    fn new(documents: &'a [String]) -> Self {
+        if documents.len() <= Self::DIRECT_LIMIT {
+            Self::Few(documents)
+        } else {
+            Self::Many(documents.iter().map(String::as_str).collect())
+        }
+    }
+
+    fn contains(&self, id: &str) -> bool {
+        match self {
+            Self::Few(documents) => documents.iter().any(|document| document == id),
+            Self::Many(documents) => documents.contains(id),
+        }
+    }
+}
+
 impl ActivityKind {
     pub(crate) fn storage_key(self) -> Result<String, serde_json::Error> {
         match self {
@@ -119,7 +147,7 @@ impl ActivityKind {
 
 #[cfg(test)]
 mod tests {
-    use super::ActivityKind;
+    use super::{ActivityKind, InstalledDocuments};
 
     #[test]
     fn storage_keys_keep_their_persisted_names_and_read_back() {
@@ -146,6 +174,22 @@ mod tests {
                 kind,
                 "{kind:?}"
             );
+        }
+    }
+
+    #[test]
+    fn installed_documents_match_the_same_ids_compared_directly_or_hashed() {
+        let ids: Vec<String> = (0..20).map(|index| format!("buffer-1-{index}")).collect();
+        for count in [0, 1, InstalledDocuments::DIRECT_LIMIT, ids.len()] {
+            let installed = InstalledDocuments::new(&ids[..count]);
+            assert_eq!(
+                matches!(installed, InstalledDocuments::Few(_)),
+                count <= InstalledDocuments::DIRECT_LIMIT
+            );
+            for (index, id) in ids.iter().enumerate() {
+                assert_eq!(installed.contains(id), index < count, "{count} {id}");
+            }
+            assert!(!installed.contains("buffer-1-"));
         }
     }
 }
