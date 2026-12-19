@@ -53,15 +53,21 @@ fn text(harness: &Harness<'_, ScratchpadApp>) -> String {
     tab.active_buffer().document().piece_tree().extract_text()
 }
 
-/// Right-clicks the editor at text line `line`, a few points into it.
+/// Right-clicks the editor in the row of text line `line` (a grid's hidden
+/// delimiter line takes no row), a few points into it.
 fn right_click_line(harness: &mut Harness<'_, ScratchpadApp>, line: usize) {
     let editor = harness.get_by_label("Editor: table.md").rect();
-    let row_height = {
+    let middle = {
         let tab = harness.state().tab_manager.active_tab().unwrap();
         let view = tab.layout.active_view().unwrap();
-        view.latest_display_snapshot.as_ref().unwrap().row_height()
+        let snapshot = view.latest_display_snapshot.as_ref().unwrap();
+        let row = (0..snapshot.row_count())
+            .map(crate::app::ui::scrolling::DisplayRow)
+            .find(|row| snapshot.logical_line_for(*row) == Some(line as u32))
+            .unwrap();
+        snapshot.row_top(row).unwrap() + snapshot.row_height() * 0.5
     };
-    let pos = editor.min + egui::vec2(12.0, row_height * (line as f32 + 0.5));
+    let pos = editor.min + egui::vec2(12.0, middle);
     harness.hover_at(pos);
     for pressed in [true, false] {
         harness.event(egui::Event::PointerButton {
