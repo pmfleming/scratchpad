@@ -23,26 +23,24 @@ fn galleys() -> [Arc<egui::Galley>; 2] {
 fn rows_are_found_again_only_when_what_they_depend_on_changed() {
     let [first, second] = galleys();
     let mut rows = CodeBandRows::default();
-    let steps: [(&str, &Arc<egui::Galley>, usize, &[Range<usize>], bool); 6] = [
+    let steps: [(&str, &Arc<egui::Galley>, usize, &[Range<usize>], bool); 9] = [
         ("first frame", &first, 0, &[1..2], true),
         ("same galley, line and runs", &first, 0, &[1..2], false),
         ("other runs", &first, 0, &[0..2], true),
         ("other first line", &first, 4, &[0..2], true),
         ("other galley", &second, 4, &[0..2], true),
         ("same again", &second, 4, &[0..2], false),
+        ("a run more", &second, 4, &[0..2, 3..4], true),
+        ("a run fewer", &second, 4, &[0..2], true),
+        ("same once more", &second, 4, &[0..2], false),
     ];
     for (label, galley, first_line, runs, found) in steps {
         let mut called = false;
-        let bands = rows.bands(
-            galley,
-            first_line,
-            || runs.iter().cloned(),
-            |seen, bands| {
-                called = true;
-                assert_eq!(seen, runs, "{label}: the runs are handed over");
-                bands.push(Rangef::new(first_line as f32, 1.0));
-            },
-        );
+        let bands = rows.bands(galley, first_line, runs.iter().cloned(), |seen, bands| {
+            called = true;
+            assert_eq!(seen, runs, "{label}: the runs are handed over");
+            bands.push(Rangef::new(first_line as f32, 1.0));
+        });
         assert_eq!(bands, [Rangef::new(first_line as f32, 1.0)], "{label}");
         assert_eq!(called, found, "{label}");
     }

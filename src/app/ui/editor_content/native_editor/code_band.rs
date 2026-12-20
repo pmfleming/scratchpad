@@ -21,16 +21,12 @@ pub(super) fn paint(ui: &egui::Ui, frame: &mut EditorFrame<'_>) {
     let Ok(fences) = markdown.fences.try_borrow() else {
         return;
     };
-    let index = fences.index();
-    if index.code_runs(lines.clone()).next().is_none() {
-        return;
-    }
     let galley = frame.galley;
     let projected = frame.display_map.is_some();
     let bands = frame.code_band.bands(
         galley,
         lines.start,
-        || index.code_runs(lines.clone()),
+        fences.index().code_runs(lines.clone()),
         |runs, bands| {
             if rows_are_lines(galley, &lines, projected) {
                 find_bands(galley, lines.start, runs, bands);
