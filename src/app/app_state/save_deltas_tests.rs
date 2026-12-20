@@ -242,3 +242,26 @@ fn a_file_above_the_comparison_limit_keeps_the_trackers_runs() {
     f.send();
     assert_eq!(f.lane.turn().len(), 0, "and not asked again");
 }
+
+#[test]
+fn an_automatic_reload_shows_the_lines_it_changed_until_the_next_edit() {
+    let mut f = Fixture::new("a\nb\nc\nd");
+    f.frame();
+    std::fs::write(&f.path, "a\nB\nc\nd\ne").unwrap();
+    FileController::refresh_active_buffer_disk_state(&mut f.app);
+    wait_for_background_io(&mut f.app);
+    assert_eq!(f.buffer().freshness, BufferFreshness::AutoReloaded);
+    f.frame();
+    assert_eq!(
+        f.shown(),
+        Some((vec![(1, 1), (4, 1)], LineChanges::Reloaded)),
+        "the lines the disk change touched"
+    );
+    f.edit(0..0, "x");
+    f.frame();
+    assert_eq!(
+        f.shown(),
+        Some((vec![(0, 1)], LineChanges::Unsaved)),
+        "after an edit: only the edit"
+    );
+}

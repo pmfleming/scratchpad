@@ -150,8 +150,16 @@ impl FileController {
             }
             PendingReloadMode::ExplicitReload => None,
         };
+        let before = mark_auto_reloaded
+            .then(|| {
+                tab.buffer_by_id(buffer_id)
+                    .map(BufferState::document_snapshot)
+            })
+            .flatten();
         let buffer = tab.replace_buffer_from_loaded_source(buffer_id, loaded, source)?;
         buffer.is_dirty = false;
+        // The text is the disk file's now.
+        buffer.document_mut().clear_save_delta();
         if mark_auto_reloaded {
             buffer.disk_state = disk_state;
             buffer.freshness = crate::app::domain::BufferFreshness::AutoReloaded;
@@ -164,6 +172,9 @@ impl FileController {
         crate::app::app_state::search_runtime::mark_search_dirty(app);
         app.tab_manager.mark_session_dirty();
         Self::queue_deferred_buffer_refreshes(app, refresh);
+        if let Some(before) = before {
+            app.compare_reloaded_lines(buffer_id, before);
+        }
         Some(())
     }
 
