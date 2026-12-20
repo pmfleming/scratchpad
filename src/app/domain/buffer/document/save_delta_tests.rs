@@ -45,9 +45,27 @@ fn runs(document: &TextDocument) -> Vec<(usize, usize)> {
     runs.iter().map(|run| (run.start, run.len)).collect()
 }
 
+/// A case: its label, the text, the edits and the runs they leave.
+type Case = (
+    &'static str,
+    &'static str,
+    &'static [Edit],
+    &'static [(usize, usize)],
+);
+
+fn check(cases: &[Case]) {
+    for (label, text, edits, expected) in cases {
+        let mut document = tracked(text);
+        for edit in *edits {
+            apply(&mut document, edit);
+        }
+        assert_eq!(runs(&document), *expected, "{label}");
+    }
+}
+
 #[test]
 fn each_edit_marks_the_lines_it_touched() {
-    let cases: [(&str, &str, &[Edit], &[(usize, usize)]); 18] = [
+    let cases: [Case; 15] = [
         (
             "typing in a line",
             "a\nb\nc",
@@ -138,6 +156,13 @@ fn each_edit_marks_the_lines_it_touched() {
             &[Edit::Insert(1, "\r\n")],
             &[(1, 1)],
         ),
+    ];
+    check(&cases);
+}
+
+#[test]
+fn runs_join_move_and_mark_deletions() {
+    let cases: [Case; 3] = [
         (
             "edits apart, then one between joins them",
             "a\nb\nc\nd",
@@ -161,13 +186,7 @@ fn each_edit_marks_the_lines_it_touched() {
             &[(1, 0)],
         ),
     ];
-    for (label, text, edits, expected) in cases {
-        let mut document = tracked(text);
-        for edit in edits {
-            apply(&mut document, edit);
-        }
-        assert_eq!(runs(&document), expected, "{label}");
-    }
+    check(&cases);
 }
 
 #[test]
@@ -284,6 +303,9 @@ fn a_128_mib_paste_is_recorded_with_a_few_line_lookups() {
     assert_eq!(runs(&document), [(1, lines)], "the pasted lines only");
 }
 
+/// What the random texts and edits are made of.
+const PIECES: [&str; 6] = ["a", "b", "\n", "x\n", "\ny", ""];
+
 #[test]
 fn after_any_edits_undo_and_redo_the_unmarked_lines_are_the_starting_texts() {
     let mut seed = 0x9e37_79b9_u32;
@@ -293,7 +315,6 @@ fn after_any_edits_undo_and_redo_the_unmarked_lines_are_the_starting_texts() {
         seed ^= seed << 5;
         seed as usize % range
     };
-    const PIECES: [&str; 6] = ["a", "b", "\n", "x\n", "\ny", ""];
     for case in 0..400 {
         let base: String = (0..next(8)).map(|_| PIECES[next(4)]).collect();
         let mut document = tracked(&base);

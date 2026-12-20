@@ -2,7 +2,6 @@
 use crate::app::domain::DocumentSnapshot;
 use crate::app::domain::buffer::line_diff::common_ends;
 use crate::app::services::file_service::FileService;
-use std::path::PathBuf;
 
 /// Lines shown on each side of the summary hunk.
 const HUNK_LINES: usize = 3;
@@ -19,7 +18,7 @@ pub(crate) struct DiskDiff {
 }
 
 pub(crate) fn load(
-    path: &PathBuf,
+    path: &std::path::Path,
     encoding: &str,
     snapshot: &DocumentSnapshot,
 ) -> std::io::Result<DiskDiff> {

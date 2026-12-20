@@ -4,30 +4,16 @@ use crate::app::services::background_io::{
 
 /// The result applied in place of a request that could not be queued, so its
 /// pending action still completes. Session-tab hydration runs synchronously
-/// instead of failing. `PrepareText` and `ScanMarkdownFences` have no fallback
-/// result: their callers retry or cancel directly.
+/// instead of failing. `PrepareText`, `ScanMarkdownFences` and `CompareLines` have no
+/// fallback result: their callers retry or cancel directly.
 pub(super) fn unavailable_result(request: BackgroundIoRequest) -> Option<BackgroundIoResult> {
     fn unavailable<T>(service: &str) -> Result<T, String> {
         Err(format!("Background {service} unavailable."))
     }
     Some(match request {
         BackgroundIoRequest::PrepareText { .. }
-        | BackgroundIoRequest::ScanMarkdownFences { .. } => return None,
-        BackgroundIoRequest::CompareLines {
-            buffer_id,
-            revision,
-            baseline,
-            ..
-        } => BackgroundIoResult::LinesCompared {
-            buffer_id,
-            revision,
-            reloaded: matches!(
-                baseline,
-                crate::app::services::background_io::LineBaseline::Reloaded(_)
-            ),
-            disk_digest: None,
-            result: unavailable("comparison"),
-        },
+        | BackgroundIoRequest::ScanMarkdownFences { .. }
+        | BackgroundIoRequest::CompareLines { .. } => return None,
         BackgroundIoRequest::ReopenRetained { request_id, .. } => {
             BackgroundIoResult::RetainedReopened {
                 request_id,
@@ -38,20 +24,7 @@ pub(super) fn unavailable_result(request: BackgroundIoRequest) -> Option<Backgro
             request_id,
             requests,
             ..
-        } => BackgroundIoResult::PathsLoaded {
-            request_id,
-            results: requests
-                .iter()
-                .map(|request| LoadedPathResult {
-                    missing: false,
-                    retained_tab: None,
-                    path: request.path().clone(),
-                    disk_state: None,
-                    result: unavailable("file loader"),
-                })
-                .collect(),
-            is_partial: false,
-        },
+        } => paths_unavailable(request_id, &requests),
         BackgroundIoRequest::BuildColdFileShells {
             request_id, paths, ..
         } => BackgroundIoResult::ColdFileShellsBuilt {
@@ -122,6 +95,27 @@ pub(super) fn unavailable_result(request: BackgroundIoRequest) -> Option<Backgro
             result: unavailable("encoding compliance refresh"),
         },
     })
+}
+
+/// Every path of a load that could not be queued, failed.
+fn paths_unavailable(
+    request_id: u64,
+    requests: &[crate::app::services::background_io::PathLoadRequest],
+) -> BackgroundIoResult {
+    BackgroundIoResult::PathsLoaded {
+        request_id,
+        results: requests
+            .iter()
+            .map(|request| LoadedPathResult {
+                missing: false,
+                retained_tab: None,
+                path: request.path().clone(),
+                disk_state: None,
+                result: Err("Background file loader unavailable.".to_owned()),
+            })
+            .collect(),
+        is_partial: false,
+    }
 }
 
 #[cfg(test)]

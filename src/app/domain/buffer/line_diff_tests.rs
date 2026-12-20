@@ -8,9 +8,17 @@ fn runs(old: &str, new: &str) -> Vec<(usize, usize)> {
     runs.iter().map(|run| (run.start, run.len)).collect()
 }
 
+/// A case: its label, the old and new texts, and the runs.
+type Case = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [(usize, usize)],
+);
+
 #[test]
 fn each_difference_marks_the_lines_of_the_new_text() {
-    let cases: [(&str, &str, &str, &[(usize, usize)]); 10] = [
+    let cases: [Case; 10] = [
         ("equal", "a\nb\nc", "a\nb\nc", &[]),
         ("a line inserted", "a\nb\nc", "a\nx\nb\nc", &[(1, 1)]),
         ("a line deleted", "a\nb\nc", "a\nc", &[(1, 0)]),
