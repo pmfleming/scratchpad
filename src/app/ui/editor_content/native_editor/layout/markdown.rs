@@ -16,7 +16,7 @@ use crate::app::capacity_metrics;
 use crate::app::domain::MarkdownLayoutKey;
 use crate::app::domain::markdown::{
     FenceIndex, FenceState, GridRow, GridTable, InlineKind, InlineSpans, MAX_TABLE_ROWS,
-    heading_level,
+    heading_level, may_hold_spans,
 };
 use crate::app::memory_budget::{self, BudgetCategory};
 use std::ops::Range;
@@ -165,6 +165,8 @@ impl<'a> Classifier<'a> {
         }
         self.inline.spans.clear();
         match self.grid_row(number) {
+            // One look at the whole row first: most rows hold no marker.
+            Some(_) if !may_hold_spans(content) => {}
             Some(row) => {
                 for cell in row.cells() {
                     self.inline

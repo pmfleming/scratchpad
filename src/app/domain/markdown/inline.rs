@@ -85,7 +85,7 @@ impl InlineSpans {
     /// Scans `text`, which starts at byte `base` of its line, and appends
     /// its spans.
     pub(crate) fn scan(&mut self, text: &str, base: usize) {
-        if self.matches_left == 0 || memchr::memchr3(b'`', b'*', b'_', text.as_bytes()).is_none() {
+        if self.matches_left == 0 || !may_hold_spans(text) {
             return;
         }
         self.openers.clear();
@@ -102,6 +102,12 @@ impl InlineSpans {
     fn push(&mut self, bytes: Range<usize>, kind: InlineKind) {
         self.spans.push(InlineSpan { bytes, kind });
     }
+}
+
+/// Whether `text` holds a byte that can start a span (a backtick, `*` or `_`):
+/// text without one has none.
+pub(crate) fn may_hold_spans(text: &str) -> bool {
+    memchr::memchr3(b'`', b'*', b'_', text.as_bytes()).is_some()
 }
 
 /// A run of `*` or `_`, shrinking as its characters are matched: an opener

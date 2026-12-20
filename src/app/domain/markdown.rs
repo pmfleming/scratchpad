@@ -51,7 +51,7 @@ pub(crate) use fence_scan::{
     BATCH_MAX_ENTRIES, FENCE_SCAN_STEP_BYTES, FenceScanBatch, FenceScanJob, FenceScanStats,
     FenceScanStatus,
 };
-pub(crate) use inline::{InlineKind, InlineSpans};
+pub(crate) use inline::{InlineKind, InlineSpans, may_hold_spans};
 pub(crate) use line::{FenceChar, FenceMarker, heading_level};
 pub(crate) use table::{TableCell, table_delimiter, table_row};
 pub use table_commands::{CellIndex, CommandTarget, TableCommand, TableCommandSet};
