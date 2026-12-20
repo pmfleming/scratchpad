@@ -283,10 +283,24 @@ fn append_highlighted_segments(
 ) {
     job.text.reserve(text.len());
     job.sections.reserve(highlights.len() * 2 + 1);
+    let mut last = SegmentStyle::default();
     visit_highlight_segments(highlights, char_to_byte.char_len(), |segment, styled| {
         let bytes = char_to_byte.byte_offset(segment.start)..char_to_byte.byte_offset(segment.end);
         append_job_segment(job, &text[bytes], style.segment_format(styled));
+        last = styled;
     });
+    // A line ending in a span (a heading, a fenced line) is followed by the
+    // plain segment of its line break, which its paragraph ends with as an
+    // empty section. The slice's last line ends the same way, so that its
+    // paragraph is the one laid out while the line was further up (Markdown
+    // view only: with it off, no job changes).
+    if style.markdown.is_some() && last != SegmentStyle::default() {
+        let end = egui::text::ByteIndex(job.text.len());
+        job.sections.push(egui::text::LayoutSection::new(
+            end..end,
+            style.format(style.text_color, egui::Color32::TRANSPARENT),
+        ));
+    }
 }
 
 fn segment_colors(
