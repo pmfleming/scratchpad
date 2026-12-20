@@ -64,11 +64,18 @@ impl<'a> HighlightLayoutStyle<'a> {
     /// The format of a segment styled `segment`.
     pub(super) fn segment_format(&self, segment: SegmentStyle) -> egui::TextFormat {
         let (color, background) = segment_colors(segment.kind, self);
-        self.decorated(self.format(color, background), segment.attrs)
+        self.styled_format(color, background, segment.attrs)
     }
 
-    /// `format` with the Markdown attributes `attrs` applied.
-    pub(super) fn decorated(&self, format: egui::TextFormat, attrs: Attrs) -> egui::TextFormat {
+    /// The format of a piece coloured `color` on `background`, with the
+    /// Markdown attributes `attrs`.
+    pub(super) fn styled_format(
+        &self,
+        color: egui::Color32,
+        background: egui::Color32,
+        attrs: Attrs,
+    ) -> egui::TextFormat {
+        let format = self.format(color, background);
         if attrs == Attrs::default() {
             return format;
         }

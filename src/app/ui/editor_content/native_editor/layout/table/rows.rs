@@ -205,7 +205,7 @@ fn piece_format(
         (None, Role::Header) => (style.heading_color, egui::Color32::TRANSPARENT),
         (kind, _) => style.colors(kind),
     };
-    style.decorated(style.format(color, background), segment.attrs)
+    style.styled_format(color, background, segment.attrs)
 }
 
 /// The format of the hidden delimiter row: no ink, no background (egui
