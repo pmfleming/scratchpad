@@ -2,6 +2,7 @@ pub(crate) mod file_identity;
 
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
+use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -66,8 +67,11 @@ pub(crate) fn capabilities_for_resolved_profile(profile: PlatformProfile) -> Pla
     }
 }
 
+/// The environment is read once per process: the shortcut table, the tab strip and the
+/// window chrome ask for the profile many times a frame.
 fn detect_profile_from_current_env() -> PlatformProfile {
-    detect_profile_from_env(|name| std::env::var_os(name))
+    static DETECTED: OnceLock<PlatformProfile> = OnceLock::new();
+    *DETECTED.get_or_init(|| detect_profile_from_env(|name| std::env::var_os(name)))
 }
 
 fn detect_profile_from_env(mut env: impl FnMut(&str) -> Option<OsString>) -> PlatformProfile {
@@ -131,7 +135,10 @@ fn is_hyprland_env(env: &mut impl FnMut(&str) -> Option<OsString>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{PlatformProfile, capabilities_for_resolved_profile, detect_profile_from_env};
+    use super::{
+        PlatformProfile, capabilities_for_resolved_profile, detect_profile_from_current_env,
+        detect_profile_from_env,
+    };
     use std::collections::HashMap;
     use std::ffi::OsString;
 
@@ -172,6 +179,15 @@ mod tests {
         let profile = detect_profile_from_env(|name| env.get(name).cloned());
 
         assert_eq!(profile, PlatformProfile::Hyprland);
+    }
+
+    #[test]
+    fn the_profile_read_once_is_the_one_the_environment_gives() {
+        let from_env = detect_profile_from_env(|name| std::env::var_os(name));
+
+        for call in 0..3 {
+            assert_eq!(detect_profile_from_current_env(), from_env, "call {call}");
+        }
     }
 
     #[cfg(target_os = "linux")]
