@@ -219,6 +219,13 @@ impl FileController {
         })
     }
 
+    /// Save As of tab `index` to `path`, as the dialog's answer does; whether
+    /// the write was queued.
+    #[cfg(test)]
+    pub(crate) fn save_as_for_test(app: &mut ScratchpadApp, index: usize, path: PathBuf) -> bool {
+        Self::save_buffer_to_path(app, index, path, true, None)
+    }
+
     fn save_buffer_to_path(
         app: &mut ScratchpadApp,
         index: usize,

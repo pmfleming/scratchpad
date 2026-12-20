@@ -30,7 +30,11 @@ impl Fixture {
     }
 
     fn with_buffer(directory: tempfile::TempDir, path: PathBuf, buffer: BufferState) -> Self {
-        let mut app = test_app_with_tabs(directory.path(), vec![WorkspaceTab::new(buffer)]);
+        let app = test_app_with_tabs(directory.path(), vec![WorkspaceTab::new(buffer)]);
+        Self::with_app(directory, path, app)
+    }
+
+    fn with_app(directory: tempfile::TempDir, path: PathBuf, mut app: ScratchpadApp) -> Self {
         let lane =
             AnalysisLaneForTest::new(app.state.background_io.tx.hold_analysis_lane_for_test());
         Self {
@@ -280,3 +284,6 @@ fn a_line_typed_in_front_of_another_and_split_off_marks_only_itself() {
         "a deletion beside it keeps its mark"
     );
 }
+
+#[path = "save_deltas_lifecycle_tests.rs"]
+mod lifecycle;
