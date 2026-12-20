@@ -18,7 +18,7 @@ impl TextDocument {
             return Ok(());
         }
         let before = self.content.clone();
-        let lines = self.save_delta_probe(&(0..self.piece_tree().len_chars()), false);
+        let lines = self.save_delta_probe(&(0..self.piece_tree().len_chars()), (false, false));
         let deleted = self
             .piece_tree()
             .reference_spans(0..self.piece_tree().len_chars())?;
@@ -28,7 +28,7 @@ impl TextDocument {
             .inspect_err(|_| self.content = before)?;
         self.record_fence_rescan_from(0);
         if let Some(lines) = lines {
-            self.record_save_delta(lines, 0, self.piece_tree().len_chars());
+            self.record_save_delta(lines, 0, (None, self.piece_tree().len_chars()));
         }
         let mut edits = PieceHistoryEdits::new();
         push_reference_edits(&mut edits, 0, deleted, inserted);
@@ -71,7 +71,7 @@ impl TextDocument {
         let covered = replacements.last().map_or(0, |(range, _)| range.start)
             ..replacements.first().map_or(0, |(range, _)| range.end);
         let after = self.piece_tree().len_chars() - covered.end;
-        let lines = self.save_delta_probe(&covered, false);
+        let lines = self.save_delta_probe(&covered, (false, false));
         let mut previews = Vec::new();
         let mut edits = PieceHistoryEdits::new();
         let result = replacements.iter().try_for_each(|(range, text)| {
@@ -84,7 +84,7 @@ impl TextDocument {
         }
         if let Some(lines) = lines {
             let inserted = self.piece_tree().len_chars() - after - covered.start;
-            self.record_save_delta(lines, covered.start, inserted);
+            self.record_save_delta(lines, covered.start, (None, inserted));
         }
         if !edits.is_empty() {
             let summary = super::super::history::operation_summary(

@@ -133,7 +133,7 @@ impl TextDocument {
             return;
         }
         // Nothing to record unless Markdown is on or changes are shown.
-        let probe = self.before_edit(&(char_index..char_index));
+        let probe = self.before_edit(&(char_index..char_index), true);
         let inserted = Arc::make_mut(&mut self.content.piece_tree)
             .insert_pinned_with_source(char_index, text, source, pin);
         if inserted > 0 {
@@ -161,7 +161,7 @@ impl TextDocument {
             return;
         }
         // Nothing to record unless Markdown is on or changes are shown.
-        let probe = self.before_edit(&char_range);
+        let probe = self.before_edit(&char_range, true);
         Arc::make_mut(&mut self.content.piece_tree)
             .remove_pinned_char_range(char_range.clone(), pin);
         #[cfg(test)]

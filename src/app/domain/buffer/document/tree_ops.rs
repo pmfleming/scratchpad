@@ -122,7 +122,7 @@ impl TextDocument {
             .piece_tree()
             .pin_edit_boundaries(range.clone())
             .map_err(|_| TextHistoryApplyError::Conflict)?;
-        let probe = self.before_edit(&range);
+        let probe = self.before_edit(&range, false);
         let tree = std::sync::Arc::make_mut(&mut self.content.piece_tree);
         tree.remove_char_range(range.clone());
         tree.insert_history_spans(range.start, replacement)

@@ -358,3 +358,20 @@ fn after_any_edits_undo_and_redo_the_unmarked_lines_are_the_starting_texts() {
         );
     }
 }
+
+#[test]
+fn typing_on_where_the_last_edit_ended_needs_no_line_lookup() {
+    let mut document = tracked("a\nb\nc");
+    document.insert_direct(2, "x");
+    LOOKUPS.set(0);
+    document.insert_direct(3, "y");
+    document.insert_direct(4, "z");
+    document.delete_char_range_direct(4..5);
+    document.delete_char_range_direct(3..4);
+    assert_eq!(
+        LOOKUPS.get(),
+        0,
+        "typed chars and backspaces where typing ended"
+    );
+    assert_eq!(runs(&document), [(1, 1)]);
+}

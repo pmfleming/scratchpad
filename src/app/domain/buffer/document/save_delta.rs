@@ -54,6 +54,8 @@ pub(crate) struct SaveDelta {
     inexact: bool,
     /// The tree's identity right after the last record.
     tree: Weak<()>,
+    /// Where the last recorded edit ended, and the line there.
+    after: Option<(usize, usize)>,
 }
 
 impl SaveDelta {
@@ -95,17 +97,20 @@ impl SaveDelta {
     fn forget(&mut self) {
         self.unknown = true;
         self.runs.clear();
+        self.after = None;
     }
 }
 
 /// An edit's lines, taken before it changes the text.
 #[derive(Clone, Copy)]
 pub(super) struct LineProbe {
-    first: usize,
-    /// Line breaks the edit removes.
-    removed: usize,
-    /// The edit removes text.
-    removes: bool,
+    anchor: Anchor,
+    /// Line breaks in the whole text before the edit.
+    breaks: usize,
+    /// Line breaks the edit removes, counted before it; `None` when they are
+    /// counted after it, from the text's total (a pure insertion, or one
+    /// char removed).
+    removed: Option<usize>,
     /// It removes whole lines: it starts at a line's start and the removed
     /// text ends with a line break.
     head: bool,
@@ -114,6 +119,16 @@ pub(super) struct LineProbe {
     tail: bool,
     /// A bulk edit: all its lines marked.
     bulk: bool,
+}
+
+/// Where an edit's first line is known from.
+#[derive(Clone, Copy)]
+enum Anchor {
+    /// The line it starts on.
+    First(usize),
+    /// The line its one removed char ends on (the line it starts on, less
+    /// the line break it removes, if it is one).
+    End(usize),
 }
 
 /// The line holding `at`, from text in memory only.
@@ -146,71 +161,160 @@ fn ends_line(tree: &PieceTreeLite, at: usize) -> bool {
             read += 1;
         }
     }
-    matches!(&head[..read], [b'\n', ..] | [b'\r', b'\n'])
+    breaks_first(&head[..read])
+}
+
+/// Whether `text` starts with a line break (LF or CRLF).
+fn breaks_first(text: &[u8]) -> bool {
+    matches!(text, [b'\n', ..] | [b'\r', b'\n', ..])
 }
 
 impl LineProbe {
-    /// The probe of an edit of `range`; with `whole` false, a bulk edit whose
-    /// lines are all marked (no look at its ends).
-    fn new(tree: &PieceTreeLite, range: &Range<usize>, whole: bool) -> Option<Self> {
-        let first = line(tree, range.start)?;
-        let removes = range.end > range.start;
-        let removed = if removes {
-            line(tree, range.end)? - first
-        } else {
-            0
+    /// The probe of an edit of `range`: `pure` when it only removes or only
+    /// inserts; with `whole` false, a bulk edit whose lines are all marked.
+    /// `after` is where the last edit ended and its line, if the text has
+    /// not changed since: typing goes on there, and its line needs no
+    /// lookup.
+    fn new(
+        tree: &PieceTreeLite,
+        range: &Range<usize>,
+        (whole, pure): (bool, bool),
+        after: Option<(usize, usize)>,
+    ) -> Option<Self> {
+        let at = |offset| {
+            after
+                .filter(|(end, _)| *end == offset)
+                .map(|(_, line)| line)
         };
-        let edges = whole && removed > 0;
-        let last = first + removed;
-        Some(Self {
-            first,
-            removed,
-            removes,
-            head: edges
-                && starts_line(tree, range.start, first)
-                && starts_line(tree, range.end, last),
-            tail: edges && ends_line(tree, range.start) && ends_line(tree, range.end),
+        let single = pure && range.end == range.start + 1;
+        let anchor = match (at(range.start), at(range.end).filter(|_| single)) {
+            (Some(first), _) => Anchor::First(first),
+            (None, Some(end)) => Anchor::End(end),
+            (None, None) => Anchor::First(line(tree, range.start)?),
+        };
+        let mut probe = Self {
+            anchor,
+            breaks: tree.metrics().newlines,
+            removed: None,
+            head: false,
+            tail: false,
             bulk: !whole,
-        })
-    }
-
-    /// The lines the edit replaced, once `chars` chars were inserted at
-    /// `start`: lines `at..at + old` became lines `at..at + new`.
-    fn replaced(self, tree: &PieceTreeLite, start: usize, chars: usize) -> Option<[usize; 3]> {
-        let Self { first, removed, .. } = self;
-        let inserted = if chars > 0 {
-            line(tree, start + chars)? - first
-        } else {
-            0
         };
-        if removed == 0 && inserted == 0 {
-            return Some([first, 1, 1]);
+        if (pure && range.is_empty()) || single {
+            return Some(probe);
         }
-        Some(match self.edges(tree, start, chars, first + inserted) {
-            (true, _) => [first, removed, inserted],
-            (false, true) => [first + 1, removed, inserted],
-            (false, false) => [first, removed + 1, inserted + 1],
-        })
+        let first = match anchor {
+            Anchor::First(first) | Anchor::End(first) => first,
+        };
+        let removed = line(tree, range.end)? - first;
+        let edges = whole && removed > 0;
+        probe.removed = Some(removed);
+        probe.head = edges
+            && starts_line(tree, range.start, first)
+            && starts_line(tree, range.end, first + removed);
+        probe.tail = edges && ends_line(tree, range.start) && ends_line(tree, range.end);
+        Some(probe)
     }
 
-    /// Whether the edit, now that `chars` chars ending on line `last` are at
-    /// `start`, left the line before it whole (`head`: it replaced whole
-    /// lines) or the line it started on (`tail`: it replaced only what
-    /// followed that line's text).
-    fn edges(self, tree: &PieceTreeLite, start: usize, chars: usize, last: usize) -> (bool, bool) {
-        // The inserted text is empty or ends with a line break; starts with one.
-        let ends_with_break = || chars == 0 || starts_line(tree, start + chars, last);
-        let starts_with_break = || chars == 0 || ends_line(tree, start);
-        if self.removes {
+    /// The line breaks the edit removed and inserted, now that `chars` chars
+    /// are in: from the text's total of line breaks before and after.
+    fn counts(self, tree: &PieceTreeLite, chars: usize) -> (usize, usize) {
+        let after = tree.metrics().newlines;
+        match self.removed {
+            Some(removed) => (removed, after + removed - self.breaks),
+            None if chars == 0 => (self.breaks - after, 0),
+            None => (0, after - self.breaks),
+        }
+    }
+
+    /// The lines the edit replaced, once `inserted` (`chars` chars, its text
+    /// when at hand) is at `start`: lines `at..at + old` became lines
+    /// `at..at + new`, and the line the edit ends on.
+    fn replaced(
+        self,
+        tree: &PieceTreeLite,
+        start: usize,
+        inserted: (Option<&str>, usize),
+    ) -> [usize; 4] {
+        let (text, chars) = inserted;
+        let (removed, breaks) = self.counts(tree, chars);
+        let first = match self.anchor {
+            Anchor::First(first) => first,
+            Anchor::End(end) => end - removed,
+        };
+        if removed == 0 && breaks == 0 {
+            return [first, 1, 1, first];
+        }
+        let edges = Edges {
+            tree,
+            start,
+            chars,
+            text,
+            first,
+            last: first + breaks,
+        };
+        let [at, old, new] = match self.edges(&edges) {
+            (true, _) => [first, removed, breaks],
+            (false, true) => [first + 1, removed, breaks],
+            (false, false) => [first, removed + 1, breaks + 1],
+        };
+        [at, old, new, first + breaks]
+    }
+
+    /// Whether the edit left the line before it whole (`head`: it replaced
+    /// whole lines) or the line it started on (`tail`: it replaced only
+    /// what followed that line's text). A line it ends with the end of is
+    /// enough: where both hold, the lines are the same either way.
+    fn edges(self, edges: &Edges<'_, '_>) -> (bool, bool) {
+        if self.removed.is_some() {
             (
-                self.head && ends_with_break(),
-                self.tail && starts_with_break(),
+                self.head && edges.ends_with_break(),
+                self.tail && edges.starts_with_break(),
             )
+        } else if edges.chars == 0 {
+            // One line break removed: the lines around it are as they were.
+            (
+                starts_line(edges.tree, edges.start, edges.first),
+                ends_line(edges.tree, edges.start),
+            )
+        } else if ends_line(edges.tree, edges.start + edges.chars) && edges.starts_with_break() {
+            (false, true)
         } else {
             (
-                starts_line(tree, start, self.first) && ends_with_break(),
-                ends_line(tree, start + chars) && starts_with_break(),
+                starts_line(edges.tree, edges.start, edges.first) && edges.ends_with_break(),
+                false,
             )
+        }
+    }
+}
+
+/// The text an edit inserted, and where.
+struct Edges<'a, 't> {
+    tree: &'a PieceTreeLite,
+    start: usize,
+    chars: usize,
+    text: Option<&'t str>,
+    first: usize,
+    /// The line the inserted text ends on.
+    last: usize,
+}
+
+impl Edges<'_, '_> {
+    /// The inserted text is empty or starts with a line break.
+    fn starts_with_break(&self) -> bool {
+        match self.text {
+            _ if self.chars == 0 => true,
+            Some(text) => breaks_first(text.as_bytes()),
+            None => ends_line(self.tree, self.start),
+        }
+    }
+
+    /// The inserted text is empty or ends with a line break.
+    fn ends_with_break(&self) -> bool {
+        match self.text {
+            _ if self.chars == 0 => true,
+            Some(text) => text.ends_with('\n'),
+            None => starts_line(self.tree, self.start + self.chars, self.last),
         }
     }
 }
@@ -224,6 +328,7 @@ impl TextDocument {
             unknown: !known,
             inexact: false,
             tree: self.content.piece_tree.snapshot_identity(),
+            after: None,
         }));
     }
 
@@ -246,6 +351,7 @@ impl TextDocument {
                 unknown: false,
                 inexact: false,
                 tree: identity,
+                after: None,
             };
         }
     }
@@ -292,7 +398,7 @@ impl TextDocument {
     }
 
     /// Before a mutation of `range`: what both edit logs need.
-    pub(super) fn before_edit(&mut self, range: &Range<usize>) -> EditProbe {
+    pub(super) fn before_edit(&mut self, range: &Range<usize>, pure: bool) -> EditProbe {
         let fence = if range.is_empty() {
             self.fence_log_before_edit()
                 .then_some(RemovedBreaks::Counted(0))
@@ -301,7 +407,7 @@ impl TextDocument {
         };
         EditProbe {
             fence,
-            lines: self.save_delta_probe(range, true),
+            lines: self.save_delta_probe(range, (true, pure)),
         }
     }
 
@@ -318,7 +424,11 @@ impl TextDocument {
             self.record_fence_edit(start, removed, inserted);
         }
         if let Some(lines) = probe.lines {
-            self.record_save_delta(lines, start, chars);
+            let text = match inserted {
+                FenceInserted::Text(text) => Some(text),
+                FenceInserted::Chars(_) => None,
+            };
+            self.record_save_delta(lines, start, (text, chars));
         }
     }
 
@@ -328,7 +438,7 @@ impl TextDocument {
     pub(super) fn save_delta_probe(
         &mut self,
         range: &Range<usize>,
-        whole: bool,
+        kind: (bool, bool),
     ) -> Option<LineProbe> {
         let content = &mut self.content;
         let delta = content.save_delta.as_deref_mut()?;
@@ -338,7 +448,7 @@ impl TextDocument {
         let tree = &content.piece_tree;
         let probe = tree
             .has_snapshot_identity(&delta.tree)
-            .then(|| LineProbe::new(tree, range, whole))
+            .then(|| LineProbe::new(tree, range, kind, delta.after))
             .flatten();
         if probe.is_none() {
             delta.forget();
@@ -346,24 +456,26 @@ impl TextDocument {
         probe
     }
 
-    /// Records the edit `probe` was taken for, now that `chars` chars are at
-    /// `start`.
-    pub(super) fn record_save_delta(&mut self, probe: LineProbe, start: usize, chars: usize) {
+    /// Records the edit `probe` was taken for, now that `inserted` (its
+    /// text when at hand, and its length in chars) is at `start`.
+    pub(super) fn record_save_delta(
+        &mut self,
+        probe: LineProbe,
+        start: usize,
+        inserted: (Option<&str>, usize),
+    ) {
         let content = &mut self.content;
         let Some(delta) = content.save_delta.as_deref_mut() else {
             return;
         };
         let tree = &content.piece_tree;
-        match probe.replaced(tree, start, chars) {
-            // Lines split or joined (an Enter, a paste of lines) may leave
-            // a line marked that is the disk file's again, or a deletion
-            // merged into the lines beside it: a comparison is wanted.
-            Some([at, old, new]) => {
-                delta.apply(at, old, new);
-                delta.inexact |= probe.bulk || old != new;
-            }
-            None => delta.forget(),
-        }
+        let [at, old, new, last] = probe.replaced(tree, start, inserted);
+        delta.apply(at, old, new);
+        // Lines split or joined (an Enter, a paste of lines) may leave a
+        // line marked that is the disk file's again, or a deletion merged
+        // into the lines beside it: a comparison is wanted.
+        delta.inexact |= probe.bulk || old != new;
+        delta.after = Some((start + inserted.1, last));
         delta.tree = tree.snapshot_identity();
     }
 }
