@@ -11,13 +11,23 @@ use std::collections::HashMap;
 
 type DuplicateNameCounts = HashMap<String, usize>;
 
+/// The names more than one tab has, and how many have each. Counted on
+/// borrowed names, once a frame: only the duplicated names are copied.
 pub(crate) fn duplicate_name_counts(tabs: &[WorkspaceTab]) -> DuplicateNameCounts {
-    let mut counts = HashMap::with_capacity(tabs.len());
+    let mut counts = HashMap::<&str, usize>::with_capacity(tabs.len());
     for tab in tabs {
-        *counts.entry(tab.buffers.buffer.name.clone()).or_insert(0) += 1;
+        *counts.entry(&tab.buffers.buffer.name).or_insert(0) += 1;
     }
     counts
+        .into_iter()
+        .filter(|&(_, count)| count > 1)
+        .map(|(name, count)| (name.to_owned(), count))
+        .collect()
 }
+
+#[cfg(test)]
+#[path = "entries_tests.rs"]
+mod tests;
 
 pub(crate) fn show_vertical_tab_region(
     ui: &mut egui::Ui,
