@@ -14,6 +14,8 @@ use std::time::Instant;
 
 type Shown = Option<(&'static [(usize, usize)], LineChanges)>;
 type Step = (&'static str, fn(&mut Fixture), Shown);
+/// A case: its label, the fixture it starts from and its steps.
+type Case = (&'static str, fn() -> Fixture, &'static [Step]);
 
 const UNMARKED: Shown = Some((&[], LineChanges::Unsaved));
 const LINE_1: Shown = Some((&[(1, 1)], LineChanges::Unsaved));
@@ -55,7 +57,7 @@ fn settle(f: &mut Fixture) {
 
 #[test]
 fn a_file_replaced_or_moved_keeps_marks_that_match_its_disk_file() {
-    let cases: [(&str, fn() -> Fixture, &[Step]); 4] = [
+    let cases: [Case; 4] = [
         (
             "explicit reload",
             edited,
