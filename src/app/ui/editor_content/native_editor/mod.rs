@@ -1,3 +1,4 @@
+mod change_strip;
 mod code_band;
 mod cursor;
 mod editing;
@@ -134,6 +135,7 @@ fn render_editor_frame(
             format!("Editor: {}", buffer.name),
         )
     });
+    change_strip::describe_caret_line(ui, &response, buffer, view, options);
     request_editor_focus(ui, &response, options.request_focus);
 
     // The pre-input galley bakes the active cursor selection into its text
@@ -289,6 +291,7 @@ fn paint_editor_frame(
                 replacement_preview: view.search_replacement_preview.as_ref(),
                 tables: galley_context.tables.as_deref(),
                 markdown_lines: galley_context.markdown_lines.clone(),
+                first_line: galley_context.logical_line_base,
                 code_band: &mut view.code_band,
             },
         )

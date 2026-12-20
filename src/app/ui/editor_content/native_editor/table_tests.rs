@@ -6,6 +6,7 @@
 mod budget;
 mod bulk_paste;
 mod cells;
+mod change_strip;
 mod code_blocks;
 mod command_random;
 mod commands;

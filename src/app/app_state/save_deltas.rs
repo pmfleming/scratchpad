@@ -17,6 +17,8 @@
 //!
 //! An automatic reload compares the text before it with the text loaded;
 //! those runs are shown while the document is marked as reloaded.
+mod colors;
+
 use super::ScratchpadApp;
 use crate::app::domain::buffer::LineRun;
 use crate::app::domain::{BufferFreshness, BufferId, BufferState, DocumentSnapshot};
@@ -41,9 +43,23 @@ pub(crate) enum LineChanges {
     DiskChanged,
 }
 
+impl LineChanges {
+    /// What the editor's accessible description says when the caret's
+    /// line is marked.
+    pub(crate) fn caret_line_description(self) -> &'static str {
+        match self {
+            Self::Unsaved => "This line has unsaved changes.",
+            Self::Reloaded => "This line changed when the file was reloaded from disk.",
+            Self::DiskChanged => "This line differs from the file on disk, which changed.",
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct SaveDeltaJobs {
     jobs: HashMap<BufferId, Job>,
+    /// The colours for the editor background last seen.
+    colors: Option<colors::LineChangeColors>,
     /// A document waits for its text to rest.
     waiting: bool,
 }
@@ -178,8 +194,10 @@ impl ScratchpadApp {
         if !self.state.app_settings.show_unsaved_changes() {
             return false;
         }
+        let editor_background = self.state.app_settings.editor_background_color();
         let background = &mut self.state.background_io;
         background.save_deltas.waiting = false;
+        background.save_deltas.note_background(editor_background);
         let Some(tab) = self.tab_manager.active_tab_mut() else {
             return false;
         };
@@ -268,6 +286,22 @@ impl ScratchpadApp {
 }
 
 impl SaveDeltaJobs {
+    /// The colour of `changes` on the editor background.
+    pub(crate) fn color(&self, changes: LineChanges) -> egui::Color32 {
+        self.colors
+            .unwrap_or_else(|| colors::LineChangeColors::on(egui::Color32::BLACK))
+            .of(changes)
+    }
+
+    fn note_background(&mut self, background: egui::Color32) {
+        if self
+            .colors
+            .is_none_or(|colors| colors.background() != background)
+        {
+            self.colors = Some(colors::LineChangeColors::on(background));
+        }
+    }
+
     fn finished(&mut self, buffer_id: BufferId) {
         if let Some(job) = self.jobs.get_mut(&buffer_id) {
             job.outstanding = false;

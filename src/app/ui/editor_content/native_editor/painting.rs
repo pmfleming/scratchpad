@@ -38,6 +38,8 @@ pub(super) struct EditorFrame<'a> {
     pub(super) tables: Option<&'a PartedLayout>,
     /// The document lines of a slice laid out with Markdown styles.
     pub(super) markdown_lines: Option<Range<usize>>,
+    /// The document line of the galley's first row.
+    pub(super) first_line: usize,
     /// Where the band under fenced code lay on the galley last painted.
     pub(super) code_band: &'a mut crate::app::domain::CodeBandRows,
 }
@@ -126,6 +128,7 @@ pub(super) fn paint_editor(ui: &mut egui::Ui, mut request: EditorFrame<'_>) -> C
     paint_tablines(ui, request.rect, request.options);
     super::history_feedback::paint(ui, &request);
     super::code_band::paint(ui, &mut request);
+    super::change_strip::paint(ui, &request);
     let slice = SlicePaintContext {
         ui,
         galley: request.galley,

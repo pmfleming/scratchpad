@@ -40,6 +40,8 @@ pub(super) struct Ed {
     pub(super) top_line: usize,
     /// Rows scrolled past `top_line` (a fraction of a row).
     pub(super) top_rows: f32,
+    /// Where the change strip finds its runs; `None` paints no strip.
+    pub(super) line_changes: Option<crate::app::app_state::save_deltas::SaveDeltaJobs>,
     /// Frames run so far: the input clock, at 60 frames a second.
     frames: u32,
     _store: Option<(SessionStore, tempfile::TempDir)>,
@@ -99,6 +101,7 @@ impl Ed {
             right_to_left: false,
             top_line: 0,
             top_rows: 0.0,
+            line_changes: None,
             frames: 0,
             _store: store,
         };
@@ -165,6 +168,7 @@ impl Ed {
             viewport,
             top_line,
             top_rows,
+            line_changes,
             ..
         } = self;
         self.frames += 1;
@@ -174,7 +178,8 @@ impl Ed {
             let viewport = egui::Rect::from_min_size(top, *viewport);
             ui.set_min_size(viewport.size());
             ui.set_width(viewport.width());
-            let options = editor_options(font, fences.as_ref(), *word_wrap, *right_to_left);
+            let mut options = editor_options(font, fences.as_ref(), *word_wrap, *right_to_left);
+            options.line_changes = line_changes.as_ref();
             super::super::render_editor_text_edit(ui, buffer, view, options, Some(viewport));
         });
         output.textures_delta.clear();

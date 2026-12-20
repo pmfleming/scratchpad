@@ -210,6 +210,8 @@ fn render_tile_body_contents(
             fences,
         });
     }
+    content_style.text_edit.line_changes = (app.state.app_settings.show_unsaved_changes())
+        .then_some(&app.state.background_io.save_deltas);
     let tab = &mut app.tab_manager.tabs.as_mut_slice()[request.tab_index];
     let Some(_) = tab.buffer_for_view(request.view_id) else {
         return_markdown_fences(app, lent);

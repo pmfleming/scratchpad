@@ -54,6 +54,9 @@ pub(crate) struct TextEditOptions<'a> {
     pub(crate) tab_display: TabDisplayMode,
     /// `None` with Markdown off, which skips every Markdown code path.
     pub(crate) markdown: Option<MarkdownLayout<'a>>,
+    /// Where the lines that differ from the disk file are found; `None`
+    /// with the setting off, which skips the change strip.
+    pub(crate) line_changes: Option<&'a crate::app::app_state::save_deltas::SaveDeltaJobs>,
     /// Where the editor starts inside the scroll content: the width of the
     /// line-number gutter and padding before it. Scroll offsets count from
     /// the content's edge, so caret reveals add it.
@@ -91,6 +94,7 @@ impl<'a> TextEditOptions<'a> {
             indentation_width: 4,
             tab_display: TabDisplayMode::default(),
             markdown: None,
+            line_changes: None,
             content_x_offset: 0.0,
         }
     }
