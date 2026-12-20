@@ -289,6 +289,7 @@ fn paint_editor_frame(
                 replacement_preview: view.search_replacement_preview.as_ref(),
                 tables: galley_context.tables.as_deref(),
                 markdown_lines: galley_context.markdown_lines.clone(),
+                code_band: &mut view.code_band,
             },
         )
     } else {
