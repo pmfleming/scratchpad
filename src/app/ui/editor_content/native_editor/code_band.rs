@@ -6,10 +6,9 @@
 //! Painted per frame from the galley's rows and the fence states of the
 //! slice's lines, which are what its layout styled as code (they are part of
 //! the layout's cache key). Nothing runs with Markdown off, and with it on
-//! the work is one search of the fence index and, when a line of the slice
-//! is fenced, one pass over its rows and its lines' states.
+//! the work is one search of the fence index for the runs of fenced lines
+//! and, when the slice holds one, one pass over its rows up to the last run.
 use super::painting::{EditorFrame, galley_screen_offset};
-use crate::app::domain::markdown::FenceState;
 use eframe::egui;
 use std::ops::Range;
 
@@ -21,11 +20,11 @@ pub(super) fn paint(ui: &egui::Ui, frame: &EditorFrame<'_>) {
     let Ok(fences) = markdown.fences.try_borrow() else {
         return;
     };
-    let index = fences.index();
-    let inside = |state: &FenceState| matches!(state, FenceState::Inside { .. });
-    if !index.holds_code(lines.clone())
-        || !rows_are_lines(frame.galley, &lines, frame.display_map.is_some())
-    {
+    let mut runs = fences.index().code_runs(lines.clone());
+    let Some(mut run) = runs.next() else {
+        return;
+    };
+    if !rows_are_lines(frame.galley, &lines, frame.display_map.is_some()) {
         return;
     }
     let offset = galley_screen_offset(frame.galley, frame.galley_pos).y;
@@ -39,18 +38,19 @@ pub(super) fn paint(ui: &egui::Ui, frame: &EditorFrame<'_>) {
             fill,
         );
     };
-    let mut states = index.states(lines);
-    let mut state = states.next();
+    let mut line = lines.start;
     let mut band: Option<Range<f32>> = None;
     for row in &frame.galley.rows {
         let rect = row.rect();
-        match (state.as_ref().is_some_and(inside), band.as_mut()) {
+        match (run.contains(&line), band.as_mut()) {
             (true, Some(band)) => band.end = rect.max.y,
             (true, None) => band = Some(rect.min.y..rect.max.y),
             (false, _) => band.take().into_iter().for_each(&mut paint),
         }
-        if row.ends_with_newline {
-            state = states.next();
+        line += usize::from(row.ends_with_newline);
+        if line >= run.end {
+            let Some(next) = runs.next() else { break };
+            run = next;
         }
     }
     band.into_iter().for_each(paint);

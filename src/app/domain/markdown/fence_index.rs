@@ -153,26 +153,52 @@ impl FenceIndex {
         self.line_states(lines).map(|(state, _)| state)
     }
 
-    /// Whether a line of `lines` is known to be in a fenced code block, its
-    /// fence lines included: one binary search, then only the entries in
-    /// `lines` (a state changes only on an entry's line).
-    #[must_use]
-    pub(crate) fn holds_code(&self, lines: Range<usize>) -> bool {
-        let inside = |state: FenceState| matches!(state, FenceState::Inside { .. });
+    /// The runs of consecutive lines of `lines` known to be in fenced code
+    /// blocks (their fence lines included), in order: one binary search,
+    /// then only the entries in `lines` (a state changes only on an entry's
+    /// line).
+    pub(crate) fn code_runs(&self, lines: Range<usize>) -> impl Iterator<Item = Range<usize>> + '_ {
         let end = lines.end.min(self.frontier);
         let mut next = self
             .entries
             .partition(|entry_line| entry_line < lines.start);
-        if lines.start >= end || inside(self.state_with_next(lines.start, next).0) {
-            return lines.start < end;
-        }
-        while let Some(entry) = self.entries.get(next).filter(|entry| entry.line < end) {
-            if inside(entry.own.state()) || (entry.line + 1 < end && inside(entry.after.state())) {
-                return true;
+        let mut line = lines.start;
+        std::iter::from_fn(move || {
+            let mut run = None;
+            while line < end {
+                while self
+                    .entries
+                    .get(next)
+                    .is_some_and(|entry| entry.line < line)
+                {
+                    next += 1;
+                }
+                let (inside, until) = self.code_segment(line, next, end);
+                match (inside, run) {
+                    (true, None) => run = Some(line),
+                    (false, Some(start)) => return Some(start..line),
+                    _ => {}
+                }
+                line = until;
             }
-            next += 1;
-        }
-        false
+            run.map(|start| start..end)
+        })
+    }
+
+    /// Whether `line` is in a fenced code block, and the line (at most
+    /// `end`) up to which that holds; `next` is the first entry not before
+    /// `line`.
+    fn code_segment(&self, line: usize, next: usize, end: usize) -> (bool, usize) {
+        let inside = matches!(
+            self.state_with_next(line, next).0,
+            FenceState::Inside { .. }
+        );
+        let until = match self.entries.get(next) {
+            Some(entry) if entry.line == line => line + 1,
+            Some(entry) => entry.line.min(end),
+            None => end,
+        };
+        (inside, until)
     }
 
     /// States of every line in `lines`, each with whether the line is a

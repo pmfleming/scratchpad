@@ -24,16 +24,15 @@ pub(super) fn states(index: &FenceIndex, lines: usize) -> Vec<FenceState> {
     let iterated: Vec<_> = index.states(0..lines).collect();
     let probed: Vec<_> = (0..lines).map(|line| index.state_at(line)).collect();
     assert_eq!(iterated, probed, "states() and state_at() disagree");
-    let inside = |state: &FenceState| matches!(state, FenceState::Inside { .. });
-    for start in 0..=lines {
-        for end in [start, start + 1, start + 2, start + 5, lines] {
-            let end = end.clamp(start, lines);
-            assert_eq!(
-                index.holds_code(start..end),
-                iterated[start..end].iter().any(inside),
-                "holds_code({start}..{end}) disagrees with states()"
-            );
-        }
+    let windows =
+        (0..=lines).flat_map(|start| [0, 1, 2, 5, 17].map(|width| (start, start + width)));
+    for (start, end) in windows.chain([(0, lines)]) {
+        let end = end.min(lines);
+        assert_eq!(
+            index.code_runs(start..end).collect::<Vec<_>>(),
+            code_runs(&iterated, start..end),
+            "code_runs({start}..{end}) disagrees with states()"
+        );
     }
     iterated
 }
@@ -192,4 +191,17 @@ pub(super) fn random_edit(
     let count = rng.random_range(0..3);
     let inserted = random_pieces(rng, pieces, count);
     edit(document, start, end, &inserted)
+}
+
+/// The runs of consecutive lines of `lines` whose state in `states` is
+/// inside a fenced block.
+fn code_runs(states: &[FenceState], lines: std::ops::Range<usize>) -> Vec<std::ops::Range<usize>> {
+    let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
+    for line in lines.filter(|&line| matches!(states[line], FenceState::Inside { .. })) {
+        match runs.last_mut() {
+            Some(run) if run.end == line => run.end += 1,
+            _ => runs.push(line..line + 1),
+        }
+    }
+    runs
 }
