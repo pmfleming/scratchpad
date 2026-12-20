@@ -265,3 +265,21 @@ fn an_automatic_reload_shows_the_lines_it_changed_until_the_next_edit() {
         "after an edit: only the edit"
     );
 }
+
+#[test]
+fn a_line_typed_in_front_of_another_and_split_off_marks_only_itself() {
+    let mut f = Fixture::new("a\nb\nc\nd");
+    f.frame();
+    f.edit(2..2, "X");
+    f.edit(3..3, "\n");
+    assert_eq!(f.runs(), Some(vec![(1, 2)]), "the tracker: both lines");
+    f.frame();
+    assert_eq!(f.runs(), Some(vec![(1, 1)]), "compared: only the new line");
+    f.edit(6..8, "");
+    f.frame();
+    assert_eq!(
+        f.runs(),
+        Some(vec![(1, 1), (3, 0)]),
+        "a deletion beside it keeps its mark"
+    );
+}

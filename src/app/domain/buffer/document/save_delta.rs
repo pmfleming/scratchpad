@@ -48,8 +48,9 @@ pub(crate) struct SaveDelta {
     runs: Vec<LineRun>,
     /// A change was not placed: the runs say nothing until replaced.
     unknown: bool,
-    /// The runs may mark more than differs (an undo, a bulk edit, a save
-    /// that raced an edit): a comparison with the disk file is wanted.
+    /// The runs may mark more than differs (an undo, a bulk edit, lines
+    /// split or joined, a save that raced an edit): a comparison with the
+    /// disk file is wanted.
     inexact: bool,
     /// The tree's identity right after the last record.
     tree: Weak<()>,
@@ -348,10 +349,15 @@ impl TextDocument {
         };
         let tree = &content.piece_tree;
         match probe.replaced(tree, start, chars) {
-            Some([at, old, new]) => delta.apply(at, old, new),
+            // Lines split or joined (an Enter, a paste of lines) may leave
+            // a line marked that is the disk file's again, or a deletion
+            // merged into the lines beside it: a comparison is wanted.
+            Some([at, old, new]) => {
+                delta.apply(at, old, new);
+                delta.inexact |= probe.bulk || old != new;
+            }
             None => delta.forget(),
         }
-        delta.inexact |= probe.bulk;
         delta.tree = tree.snapshot_identity();
     }
 }
