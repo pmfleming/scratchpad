@@ -1,5 +1,6 @@
 {
   "search_active_file_size": {
+    "tags": ["search", "search_speed"],
     "description": "Prepared plain-text scanner completion on one buffer; excludes app dispatch and result delivery.",
     "mode": "active", "latency_kind": "completion", "scaling_axis": "file_size",
     "kind": "component", "workload_family": "search", "parameter_unit": "bytes",
@@ -7,6 +8,7 @@
     "measurement_scope": "prepared_scanner_completion", "targets": ["src/app/services/search.rs"]
   },
   "search_current_files_completion": {
+    "tags": ["search", "search_speed"],
     "description": "Prepared scanner completion over strings; not the current-workspace search pipeline.",
     "mode": "current", "latency_kind": "completion", "scaling_axis": "aggregate_size",
     "kind": "component", "workload_family": "search", "parameter_unit": "files",
@@ -14,6 +16,8 @@
     "measurement_scope": "prepared_scanner_completion", "targets": ["src/app/services/search.rs"]
   },
   "search_current_files_first_response": {
+    "tags": ["search", "search_speed"],
+    "control_parameters": [8],
     "description": "Full scan of the first prepared target only; not first-match delivery latency.",
     "mode": "current", "latency_kind": "first_target_completion", "scaling_axis": "aggregate_size",
     "kind": "component", "workload_family": "search", "parameter_unit": "files",
@@ -21,6 +25,7 @@
     "measurement_scope": "prepared_first_target_completion", "targets": ["src/app/services/search.rs"]
   },
   "search_all_tabs_completion": {
+    "tags": ["search", "search_speed"],
     "description": "Prepared scanner completion over strings; not the all-tabs search pipeline.",
     "mode": "all", "latency_kind": "completion", "scaling_axis": "aggregate_size",
     "kind": "component", "workload_family": "search", "parameter_unit": "tabs",
@@ -28,6 +33,7 @@
     "measurement_scope": "prepared_scanner_completion", "targets": ["src/app/services/search.rs"]
   },
   "search_all_tabs_first_response": {
+    "tags": ["search", "search_speed"],
     "description": "Full scan of the first prepared target only; not first-match delivery latency.",
     "mode": "all", "latency_kind": "first_target_completion", "scaling_axis": "aggregate_size",
     "kind": "component", "workload_family": "search", "parameter_unit": "tabs",
@@ -37,6 +43,7 @@
 
 ,
   "search_file_names_hit": {
+    "tags": ["search", "search_speed"],
     "description": "The step a search with file names included adds: the compiled query against each target's file name, every name a hit; held to the whole 10,000-target search promise.",
     "mode": "all", "latency_kind": "completion", "scaling_axis": "item_count",
     "kind": "component", "workload_family": "search", "parameter_unit": "names",
@@ -44,6 +51,7 @@
     "measurement_scope": "prepared_file_name_matching", "targets": ["src/app/services/search.rs"]
   },
   "search_file_names_miss": {
+    "tags": ["search", "search_speed"],
     "description": "As search_file_names_hit with no name matching.",
     "mode": "all", "latency_kind": "completion", "scaling_axis": "item_count",
     "kind": "component", "workload_family": "search", "parameter_unit": "names",

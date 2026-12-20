@@ -1,5 +1,6 @@
 {
   "tab_reorder_latency": {
+    "tags": ["tab-management", "promise_latency"],
     "description": "Reorder a tab from near the start to the end and back as tab count grows.",
     "workload_family": "tab-management",
     "parameter_unit": "tabs",
@@ -17,6 +18,7 @@
     }
   },
   "paste_insert_phase": {
+    "tags": ["edit-paste", "promise_latency"],
     "description": "Diagnostic insertion phase for a 128 MiB mixed UTF-8 paste, excluding fixture setup and metadata refresh.",
     "workload_family": "edit-paste",
     "parameter_unit": "bytes",
@@ -32,6 +34,7 @@
     }
   },
   "paste_metadata_phase": {
+    "tags": ["edit-paste", "promise_latency"],
     "description": "Diagnostic synchronous metadata-refresh phase after a 128 MiB mixed UTF-8 paste.",
     "workload_family": "edit-paste",
     "parameter_unit": "bytes",
@@ -47,6 +50,7 @@
     }
   },
   "paste_stress_latency": {
+    "tags": ["edit-paste", "promise_latency"],
     "description": "Insert and synchronously refresh metadata for a 128 MiB mixed UTF-8 paste.",
     "workload_family": "edit-paste",
     "parameter_unit": "bytes",
@@ -65,6 +69,7 @@
     }
   },
   "snapshot_shared_edit_latency": {
+    "tags": ["edit-paste", "promise_latency"],
     "description": "Edit a document with 16 MiB of inserted text while an immutable worker snapshot remains alive.",
     "workload_family": "edit-paste",
     "parameter_unit": "bytes",
@@ -82,6 +87,7 @@
     }
   },
   "snapshot_shared_fragmented_edit_latency": {
+    "tags": ["edit-paste", "promise_latency"],
     "description": "Edit a 20,000-fragment document while an immutable worker snapshot remains alive.",
     "workload_family": "edit-paste",
     "parameter_unit": "fragments",
@@ -99,6 +105,8 @@
     }
   },
   "dense_line_lookup_latency": {
+    "tags": ["viewport", "promise_latency"],
+    "control_parameters": [4194304],
     "description": "Resolve 1,024 distributed lines in 4 MiB of dense short lines.",
     "workload_family": "viewport",
     "parameter_unit": "bytes",
@@ -115,6 +123,7 @@
     }
   },
   "reverse_character_walk_latency": {
+    "tags": ["viewport", "promise_latency"],
     "description": "Walk backward through 8 Ki Unicode scalar values in one large piece.",
     "workload_family": "viewport",
     "parameter_unit": "characters",
@@ -131,6 +140,7 @@
     }
   },
   "fragmented_tree_edit_latency": {
+    "tags": ["edit-paste", "promise_latency"],
     "description": "Insert into a live tree after 20,000 fragmenting edits.",
     "workload_family": "edit-paste",
     "parameter_unit": "fragments",
@@ -148,6 +158,7 @@
     }
   },
   "large_paste_undo_latency": {
+    "tags": ["edit-paste", "promise_latency"],
     "description": "Undo a recorded 16 MiB mixed UTF-8 paste.",
     "workload_family": "edit-paste",
     "parameter_unit": "bytes",
@@ -165,6 +176,7 @@
     }
   },
   "session_restore_latency": {
+    "tags": ["session-persistence", "promise_latency"],
     "description": "Restore the startup-visible tab from a persisted 10,000-tab session.",
     "workload_family": "session-persistence",
     "parameter_unit": "tabs",
@@ -181,6 +193,7 @@
     }
   },
   "session_restore_background_completion": {
+    "tags": ["session-persistence", "promise_latency"],
     "description": "Diagnostic completion latency for hydrating a persisted 10,000-tab session after startup-visible restore.",
     "workload_family": "session-persistence",
     "parameter_unit": "tabs",
@@ -199,6 +212,7 @@
     }
   },
   "session_persist_latency": {
+    "tags": ["session-persistence", "promise_latency"],
     "description": "Steady-state background persistence latency for an unchanged 10,000-tab session; unchanged snapshots must not be rewritten.",
     "workload_family": "session-persistence",
     "parameter_unit": "tabs",
@@ -217,6 +231,7 @@
   }
 ,
   "editor_frame_scroll": {
+    "tags": ["wheel-scroll", "editor_frames", "frames"],
     "description": "Real editor path, one wheel-scroll frame from input construction to tessellation, per fixture (prose, 64 MiB store-backed file, five views of one buffer, 10,000 tabs). p50/p95/p99 per frame are in <target>/editor-frames/report.json.",
     "workload_family": "wheel-scroll",
     "parameter_unit": "fixture",
@@ -236,6 +251,7 @@
     }
   },
   "editor_frame_typing": {
+    "tags": ["typing", "editor_frames", "frames"],
     "description": "Real editor path, one typing frame (character, Enter or Backspace; every frame edits the buffer and misses the layout cache) from input construction to tessellation, per fixture.",
     "workload_family": "typing",
     "parameter_unit": "fixture",
@@ -254,6 +270,7 @@
     }
   },
   "editor_frame_selection_drag": {
+    "tags": ["selection", "editor_frames", "frames"],
     "description": "Real editor path, one selection-drag frame (the selection changes every frame) from input construction to tessellation, per fixture.",
     "workload_family": "selection",
     "parameter_unit": "fixture",
@@ -271,6 +288,7 @@
     }
   },
   "editor_frame_resize": {
+    "tags": ["resize", "editor_frames", "frames"],
     "description": "Real editor path, one pane-resize frame (the wrap width changes every frame) from input construction to tessellation, per fixture.",
     "workload_family": "resize",
     "parameter_unit": "fixture",

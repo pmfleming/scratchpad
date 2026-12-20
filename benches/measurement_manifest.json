@@ -1,4 +1,9 @@
 {
+  "criterion_marks": {
+    "ui_render_frame_120hz": {"tags": ["scroll", "frame_budget", "frames"]},
+    "viewport_extraction_latency": {"tags": ["viewport", "frame_budget", "frames"], "control_parameters": [1048576]},
+    "scroll_stress_latency": {"tags": ["scroll", "frame_budget", "frames"]}
+  },
   "version": 1,
   "workflow_workloads": {
     "active": {
@@ -202,6 +207,7 @@
   },
   "resource_budgets": {
     "large_utf8_load_peak_memory": {
+      "tags": ["file-load", "resources"],
       "metric": "/elapsed_ns",
       "max": 5000000000,
       "unit": "ns",
@@ -217,6 +223,7 @@
       }
     },
     "large_file_first_visible_paint": {
+      "tags": ["file-load", "resources"],
       "metric": "/elapsed_ns",
       "max": 180000000,
       "unit": "ns",
@@ -232,6 +239,7 @@
       }
     },
     "file_backed_chunk_cache_tracking": {
+      "tags": ["file-load", "resources"],
       "metric": "/elapsed_ns",
       "max": 5000000000,
       "unit": "ns",
@@ -247,6 +255,7 @@
       }
     },
     "file_backed_random_window": {
+      "tags": ["file-load", "resources"],
       "metric": "/phase_elapsed_ns/window_p99_ns",
       "max": 4000000,
       "unit": "ns",
@@ -262,6 +271,7 @@
       }
     },
     "file_backed_search": {
+      "tags": ["store-workflows", "resources"],
       "metric": "/elapsed_ns",
       "max": 5000000000,
       "unit": "ns",
@@ -277,6 +287,7 @@
       }
     },
     "typing_without_save": {
+      "tags": ["store-workflows", "resources"],
       "metric": "/phase_elapsed_ns/typing_p99_ns",
       "max": 8330000,
       "unit": "ns",
@@ -292,6 +303,7 @@
       }
     },
     "typing_during_save": {
+      "tags": ["store-workflows", "resources"],
       "metric": "/phase_elapsed_ns/typing_p99_ns",
       "max": 8330000,
       "unit": "ns",
@@ -307,6 +319,7 @@
       }
     },
     "many_file_resource_tracking": {
+      "tags": ["many-files", "resources"],
       "metric": "/elapsed_ns",
       "max": 180000000,
       "unit": "ns",
@@ -322,6 +335,7 @@
       }
     },
     "many_file_lazy_open_tracking": {
+      "tags": ["many-files", "resources"],
       "metric": "/elapsed_ns",
       "max": 180000000,
       "unit": "ns",
@@ -337,6 +351,7 @@
       }
     },
     "search_file_size_resource_tracking": {
+      "tags": ["search", "resources"],
       "metric": "/elapsed_ns",
       "max": 5000000000,
       "unit": "ns",
@@ -352,6 +367,7 @@
       }
     },
     "search_target_resource_tracking": {
+      "tags": ["search", "resources"],
       "metric": "/elapsed_ns",
       "max": 180000000,
       "unit": "ns",
@@ -367,6 +383,7 @@
       }
     },
     "search_app_result_tracking": {
+      "tags": ["search", "resources"],
       "metric": "/elapsed_ns",
       "max": 180000000,
       "unit": "ns",
@@ -383,6 +400,7 @@
       }
     },
     "edited_buffer_search_preview_rendering": {
+      "tags": ["search", "resources"],
       "metric": "/elapsed_ns",
       "max": 180000000,
       "unit": "ns",
@@ -399,6 +417,7 @@
       }
     },
     "paste_allocation": {
+      "tags": ["edit-paste", "resources"],
       "metric": "/elapsed_ns",
       "max": 150000000,
       "unit": "ns",
@@ -414,6 +433,7 @@
       }
     },
     "provenance_retained_memory": {
+      "tags": ["edit-history", "resources"],
       "metric": "/elapsed_ns",
       "max": 180000000,
       "unit": "ns",
@@ -429,6 +449,7 @@
       }
     },
     "fragmented_long_session_mutation": {
+      "tags": ["edit-paste", "resources"],
       "metric": "/elapsed_ns",
       "max": 180000000,
       "unit": "ns",
@@ -445,6 +466,7 @@
       }
     },
     "tab_count_resource_tracking": {
+      "tags": ["tab-management", "resources"],
       "metric": "/elapsed_ns",
       "max": 140000000,
       "unit": "ns",
@@ -461,6 +483,7 @@
       }
     },
     "tab_build_targeted": {
+      "tags": ["tab-management", "resources"],
       "metric": "/elapsed_ns",
       "max": 140000000,
       "unit": "ns",
@@ -477,6 +500,7 @@
       }
     },
     "tab_split_targeted": {
+      "tags": ["tab-management", "resources"],
       "metric": "/elapsed_ns",
       "max": 140000000,
       "unit": "ns",
@@ -493,6 +517,7 @@
       }
     },
     "tab_combine_targeted": {
+      "tags": ["tab-management", "resources"],
       "metric": "/elapsed_ns",
       "max": 140000000,
       "unit": "ns",
@@ -509,6 +534,7 @@
       }
     },
     "tab_strip_frame_rendering": {
+      "tags": ["tab-management", "resources"],
       "metric": "/result_value",
       "max": 8330000,
       "unit": "ns",
@@ -524,6 +550,7 @@
       }
     },
     "view_count_resource_tracking": {
+      "tags": ["split-layout", "resources"],
       "metric": "/elapsed_ns",
       "max": 120000000,
       "unit": "ns",
@@ -539,6 +566,8 @@
       }
     },
     "anchor_heavy_view_editing": {
+      "tags": ["split-layout", "resources"],
+      "control": true,
       "metric": "/elapsed_ns",
       "max": 120000000,
       "unit": "ns",
@@ -554,6 +583,7 @@
       }
     },
     "session_persist_cost": {
+      "tags": ["session-persistence", "resources"],
       "min_independent_launches": 3,
       "metric": "/elapsed_ns",
       "max": 180000000,
@@ -570,6 +600,7 @@
       }
     },
     "large_dirty_buffer_save": {
+      "tags": ["session-persistence", "resources"],
       "metric": "/elapsed_ns",
       "max": 180000000,
       "unit": "ns",
@@ -585,6 +616,7 @@
       }
     },
     "session_restore_cost": {
+      "tags": ["session-persistence", "resources"],
       "min_independent_launches": 3,
       "measurement_scope": "prepared_operation",
       "metric": "/elapsed_ns",
@@ -602,6 +634,7 @@
       }
     },
     "startup_visible_restore_cost": {
+      "tags": ["session-persistence", "resources"],
       "min_independent_launches": 3,
       "metric": "/elapsed_ns",
       "max": 180000000,
@@ -618,6 +651,7 @@
       }
     },
     "session_steady_persist_cost": {
+      "tags": ["session-persistence", "resources"],
       "min_independent_launches": 3,
       "metric": "/elapsed_ns",
       "max": 180000000,
@@ -634,6 +668,7 @@
       }
     },
     "store_import": {
+      "tags": ["store-workflows", "resources"],
       "metric": "/elapsed_ns",
       "max": 5000000000,
       "unit": "ns",
@@ -649,6 +684,7 @@
       }
     },
     "ui_during_store_writes": {
+      "tags": ["store-workflows", "resources"],
       "metric": "/phase_elapsed_ns/frame_p99_ns",
       "max": 12000000,
       "unit": "ns",
@@ -664,6 +700,7 @@
       }
     },
     "cold_reads_during_save": {
+      "tags": ["store-workflows", "resources"],
       "metric": "/phase_elapsed_ns/cold_read_p99_ns",
       "max": 4000000,
       "unit": "ns",
@@ -680,6 +717,7 @@
       }
     },
     "aged_store_save": {
+      "tags": ["store-workflows", "resources"],
       "metric": "/elapsed_ns",
       "max": 180000000,
       "unit": "ns",
@@ -695,6 +733,7 @@
       }
     },
     "aged_store_restore": {
+      "tags": ["store-workflows", "resources"],
       "metric": "/elapsed_ns",
       "max": 180000000,
       "unit": "ns",
@@ -710,6 +749,7 @@
       }
     },
     "aged_store_close": {
+      "tags": ["store-workflows", "resources"],
       "metric": "/elapsed_ns",
       "max": 180000000,
       "unit": "ns",
@@ -725,6 +765,7 @@
       }
     },
     "aged_store_forget": {
+      "tags": ["store-workflows", "resources"],
       "metric": "/elapsed_ns",
       "max": 180000000,
       "unit": "ns",
@@ -740,6 +781,7 @@
       }
     },
     "production_paste": {
+      "tags": ["store-workflows", "resources"],
       "metric": "/phase_elapsed_ns/publication_ns",
       "max": 150000000,
       "unit": "ns",
@@ -757,6 +799,7 @@
   },
   "capacity_budgets": {
     "large_file_first_visible_ceiling": {
+      "tags": ["file-load", "capacity"],
       "threshold_ms": 180,
       "basis": "existing capacity budget",
       "outcome": {
@@ -770,6 +813,7 @@
       }
     },
     "large_file_background_index_ceiling": {
+      "tags": ["file-load", "capacity"],
       "threshold_ms": 5000,
       "basis": "existing capacity budget",
       "outcome": {
@@ -783,6 +827,7 @@
       }
     },
     "in_memory_text_ingest_ceiling": {
+      "tags": ["capacity-stress", "capacity"],
       "threshold_ms": 180,
       "basis": "existing capacity budget",
       "outcome": {
@@ -796,6 +841,7 @@
       }
     },
     "text_layout_ceiling": {
+      "tags": ["text-layout", "capacity"],
       "threshold_ms": 180,
       "basis": "existing capacity budget",
       "outcome": {
@@ -809,6 +855,7 @@
       }
     },
     "many_file_first_visible_ceiling": {
+      "tags": ["capacity-stress", "capacity"],
       "threshold_ms": 180,
       "basis": "existing capacity budget",
       "outcome": {
@@ -822,6 +869,7 @@
       }
     },
     "many_file_background_hydration_ceiling": {
+      "tags": ["capacity-stress", "capacity"],
       "threshold_ms": 5000,
       "basis": "existing capacity budget",
       "outcome": {
@@ -835,6 +883,7 @@
       }
     },
     "search_file_size_ceiling": {
+      "tags": ["search", "capacity"],
       "threshold_ms": 180,
       "basis": "existing capacity budget",
       "outcome": {
@@ -848,6 +897,7 @@
       }
     },
     "search_target_count_ceiling": {
+      "tags": ["search", "capacity"],
       "threshold_ms": 180,
       "basis": "existing capacity budget",
       "outcome": {
@@ -861,6 +911,7 @@
       }
     },
     "tab_count_ceiling": {
+      "tags": ["capacity-stress", "capacity"],
       "threshold_ms": 140,
       "basis": "existing capacity budget",
       "outcome": {
@@ -874,6 +925,8 @@
       }
     },
     "split_count_ceiling": {
+      "tags": ["capacity-stress", "capacity"],
+      "control": true,
       "threshold_ms": 120,
       "basis": "existing capacity budget",
       "outcome": {
@@ -887,6 +940,7 @@
       }
     },
     "view_count_ceiling": {
+      "tags": ["capacity-stress", "capacity"],
       "threshold_ms": 120,
       "basis": "existing capacity budget",
       "outcome": {
@@ -900,6 +954,7 @@
       }
     },
     "paste_size_ceiling": {
+      "tags": ["edit-paste", "capacity"],
       "threshold_ms": 150,
       "basis": "existing capacity budget",
       "outcome": {
@@ -915,6 +970,7 @@
   },
   "probe_measurements": {
     "editor_scroll_frame_120hz": {
+      "tags": ["wheel-scroll", "frames"],
       "probe": "frame_metrics",
       "threshold_ms": 8.33,
       "p99_budget_ms": 12,
@@ -929,6 +985,7 @@
       }
     },
     "editor_scroll_event_to_tessellation": {
+      "tags": ["wheel-scroll", "frames"],
       "probe": "realistic_frame_metrics",
       "threshold_ms": 8.33,
       "p99_budget_ms": 12,
@@ -943,6 +1000,7 @@
       }
     },
     "search_workflow_active_dispatch": {
+      "tags": ["search", "workflows"],
       "probe": "search_workflow_metrics",
       "threshold_ms": 50,
       "outcome": {
@@ -956,6 +1014,7 @@
       }
     },
     "search_workflow_active_first_result": {
+      "tags": ["search", "workflows"],
       "probe": "search_workflow_metrics",
       "threshold_ms": 100,
       "outcome": {
@@ -969,6 +1028,7 @@
       }
     },
     "search_workflow_active_first_render": {
+      "tags": ["search", "workflows"],
       "probe": "search_workflow_metrics",
       "threshold_ms": 120,
       "outcome": {
@@ -982,6 +1042,7 @@
       }
     },
     "search_workflow_active_completion": {
+      "tags": ["search", "workflows"],
       "probe": "search_workflow_metrics",
       "threshold_ms": 500,
       "outcome": {
@@ -995,6 +1056,7 @@
       }
     },
     "search_workflow_current_dispatch": {
+      "tags": ["search", "workflows"],
       "probe": "search_workflow_metrics",
       "threshold_ms": 50,
       "outcome": {
@@ -1008,6 +1070,7 @@
       }
     },
     "search_workflow_current_first_result": {
+      "tags": ["search", "workflows"],
       "probe": "search_workflow_metrics",
       "threshold_ms": 100,
       "outcome": {
@@ -1021,6 +1084,7 @@
       }
     },
     "search_workflow_current_first_render": {
+      "tags": ["search", "workflows"],
       "probe": "search_workflow_metrics",
       "threshold_ms": 120,
       "outcome": {
@@ -1034,6 +1098,7 @@
       }
     },
     "search_workflow_current_completion": {
+      "tags": ["search", "workflows"],
       "probe": "search_workflow_metrics",
       "threshold_ms": 500,
       "outcome": {
@@ -1047,6 +1112,7 @@
       }
     },
     "search_workflow_all_dispatch": {
+      "tags": ["search", "workflows"],
       "probe": "search_workflow_metrics",
       "threshold_ms": 50,
       "outcome": {
@@ -1060,6 +1126,7 @@
       }
     },
     "search_workflow_all_first_result": {
+      "tags": ["search", "workflows"],
       "probe": "search_workflow_metrics",
       "threshold_ms": 100,
       "outcome": {
@@ -1073,6 +1140,7 @@
       }
     },
     "search_workflow_all_first_render": {
+      "tags": ["search", "workflows"],
       "probe": "search_workflow_metrics",
       "threshold_ms": 120,
       "outcome": {
@@ -1086,6 +1154,7 @@
       }
     },
     "search_workflow_all_completion": {
+      "tags": ["search", "workflows"],
       "probe": "search_workflow_metrics",
       "threshold_ms": 500,
       "outcome": {
