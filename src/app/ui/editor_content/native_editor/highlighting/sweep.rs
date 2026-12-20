@@ -80,6 +80,13 @@ pub(in crate::app::ui::editor_content::native_editor) struct SegmentStyle {
     pub(in crate::app::ui::editor_content::native_editor) attrs: Attrs,
 }
 
+impl SegmentStyle {
+    /// Whether a Markdown attribute (slant, chip, code font) applies.
+    pub(in crate::app::ui::editor_content::native_editor) fn has_attributes(self) -> bool {
+        self.attrs != Attrs::default()
+    }
+}
+
 /// What a Markdown span of a slice is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::app::ui::editor_content::native_editor) enum MarkdownKind {

@@ -39,14 +39,14 @@ impl CodeFont {
     }
 }
 
-/// `format` with the attributes `attrs` applied: a chip is drawn only
-/// where no highlight paints a background.
-pub(super) fn decorated(
-    mut format: egui::TextFormat,
+/// Applies the attributes `attrs` to `format`: a chip is drawn only where
+/// no highlight paints a background.
+pub(super) fn decorate(
+    format: &mut egui::TextFormat,
     attrs: Attrs,
     markdown: Option<&MarkdownStyle>,
     code: Option<&CodeFont>,
-) -> egui::TextFormat {
+) {
     format.italics = attrs.italic();
     if let Some(markdown) = markdown.filter(|_| attrs.chip())
         && format.background == egui::Color32::TRANSPARENT
@@ -58,5 +58,4 @@ pub(super) fn decorated(
         format.font_id = code.font_id.clone();
         format.line_height = Some(code.row_height);
     }
-    format
 }

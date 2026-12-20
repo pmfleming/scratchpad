@@ -9,7 +9,7 @@
 //! row actually emits, so a highlight that splits a cell (and loses a
 //! kerning pair) cannot move a column.
 use super::super::super::highlighting::{
-    HighlightKind, HighlightLayoutStyle, SegmentStyle, StyledSegments, empty_job,
+    HighlightKind, HighlightLayoutStyle, StyledSegments, empty_job,
 };
 use super::measure::{ColumnLayout, text_width};
 use crate::app::domain::markdown::{GridRow, GridTable};
@@ -177,9 +177,15 @@ impl RowEmitter<'_> {
                 leading_space: leading,
                 ..LayoutSection::new(
                     ByteIndex(start)..ByteIndex(self.job.text.len()),
-                    piece_format(context.style, segment, role),
+                    piece_format(context.style, segment.kind, role),
                 )
             });
+            if segment.has_attributes()
+                && role != Role::Hidden
+                && let Some(section) = self.job.sections.last_mut()
+            {
+                context.style.decorate(&mut section.format, segment.attrs);
+            }
             leading = 0.0;
             if measure {
                 width += text_width(
@@ -196,16 +202,16 @@ impl RowEmitter<'_> {
 
 fn piece_format(
     style: &HighlightLayoutStyle<'_>,
-    segment: SegmentStyle,
+    kind: Option<HighlightKind>,
     role: Role,
 ) -> egui::TextFormat {
-    let (color, background) = match (segment.kind, role) {
+    let (color, background) = match (kind, role) {
         (_, Role::Hidden) => return hidden_format(style),
         (None, Role::Pipe) => (egui::Color32::TRANSPARENT, egui::Color32::TRANSPARENT),
         (None, Role::Header) => (style.heading_color, egui::Color32::TRANSPARENT),
         (kind, _) => style.colors(kind),
     };
-    style.styled_format(color, background, segment.attrs)
+    style.format(color, background)
 }
 
 /// The format of the hidden delimiter row: no ink, no background (egui
