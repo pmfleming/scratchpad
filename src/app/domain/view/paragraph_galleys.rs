@@ -17,8 +17,7 @@
 //! A galley is found by a hash of the cheap parts of what it is laid out
 //! from (text, section ranges, spacing and colours) and then compared in
 //! full; a paragraph is read from its job's text and sections, without
-//! building its own job unless it has to be laid out, and a whole job is
-//! found by its paragraphs' hashes, so each is hashed once. (Hashing every
+//! building its own job unless it has to be laid out. (Hashing every
 //! section's format, as egui does, costs more than the comparison.)
 use crate::app::memory_budget::{self, BudgetCategory};
 use eframe::egui::{
@@ -67,24 +66,19 @@ impl ParagraphGalleys {
             // As egui rounds it before splitting.
             job.wrap.max_width = job.wrap.max_width.round();
         }
-        let (hash, galleys, hashes) = {
-            let paragraphs = Paragraph::all(&job);
-            let hashes: Vec<u64> = paragraphs.iter().map(egui::util::hash).collect();
-            // Its paragraphs' hashes cover the whole job's text and sections.
-            let hash = egui::util::hash(&hashes);
-            let whole = Paragraph {
-                job: &job,
-                range: 0..job.text.len(),
-                first_section: 0,
-            };
-            if let Some(galley) = self.reuse(hash, &whole) {
-                return galley;
-            }
-            let galleys = ctx.fonts_mut(|fonts| self.galleys(fonts, &paragraphs, &hashes));
-            (hash, galleys, hashes)
+        let whole = Paragraph {
+            job: &job,
+            range: 0..job.text.len(),
+            first_section: 0,
         };
+        let hash = egui::util::hash(&whole);
+        if let Some(galley) = self.reuse(hash, &whole) {
+            return galley;
+        }
+        let (galleys, paragraphs): (Vec<_>, Vec<_>) =
+            ctx.fonts_mut(|fonts| self.paragraphs(fonts, &job));
         let galley = Galley::concat(Arc::new(job), &galleys, ctx.pixels_per_point());
-        self.keep(hash, Arc::new(galley), hashes.into())
+        self.keep(hash, Arc::new(galley), paragraphs.into())
     }
 
     /// Forgets every galley (new fonts).
@@ -113,20 +107,32 @@ impl ParagraphGalleys {
         std::mem::swap(&mut self.earlier[0], &mut self.current);
     }
 
-    /// The galleys of `paragraphs` (hashed as `hashes`), kept or laid out
-    /// by egui.
-    fn galleys(
+    /// The galleys of `job`'s paragraphs, kept or laid out by egui, and their
+    /// hashes.
+    fn paragraphs(
         &mut self,
         fonts: &mut FontsView<'_>,
-        paragraphs: &[Paragraph<'_>],
-        hashes: &[u64],
-    ) -> Vec<Arc<Galley>> {
-        paragraphs
-            .iter()
-            .zip(hashes)
-            .map(|(paragraph, &hash)| match self.reuse(hash, paragraph) {
-                Some(galley) => galley,
-                None => self.keep(hash, fonts.layout_job(paragraph.job()), Arc::default()),
+        job: &LayoutJob,
+    ) -> (Vec<Arc<Galley>>, Vec<u64>) {
+        let mut first_section = 0;
+        paragraph_ranges(&job.text)
+            .map(|range| {
+                let start = ByteIndex(range.start);
+                first_section += job.sections[first_section..]
+                    .iter()
+                    .take_while(|section| section.byte_range.end <= start)
+                    .count();
+                let paragraph = Paragraph {
+                    job,
+                    range,
+                    first_section,
+                };
+                let hash = egui::util::hash(&paragraph);
+                let galley = match self.reuse(hash, &paragraph) {
+                    Some(galley) => galley,
+                    None => self.keep(hash, fonts.layout_job(paragraph.job()), Arc::default()),
+                };
+                (galley, hash)
             })
             .collect()
     }
@@ -213,26 +219,7 @@ struct Paragraph<'a> {
     first_section: usize,
 }
 
-impl<'a> Paragraph<'a> {
-    /// The paragraphs egui splits `job` into.
-    fn all(job: &'a LayoutJob) -> Vec<Self> {
-        let mut first_section = 0;
-        paragraph_ranges(&job.text)
-            .map(|range| {
-                let start = ByteIndex(range.start);
-                first_section += job.sections[first_section..]
-                    .iter()
-                    .take_while(|section| section.byte_range.end <= start)
-                    .count();
-                Paragraph {
-                    job,
-                    range,
-                    first_section,
-                }
-            })
-            .collect()
-    }
-
+impl Paragraph<'_> {
     /// Its sections as egui cuts them: each one's leading space, the section,
     /// and its byte range in the paragraph.
     fn sections(&self) -> impl Iterator<Item = (f32, &LayoutSection, Range<ByteIndex>)> {
