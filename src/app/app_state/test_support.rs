@@ -358,17 +358,64 @@ pub(crate) fn assert_search_icon(
     assert!(contrast >= 3.0, "{context}: contrast {contrast}");
 }
 
-/// Checks each observed rect against the one recorded for its case (min x,
-/// min y, width, height): a field keeps its size and place.
-pub(crate) fn assert_recorded_rects<K: PartialEq + std::fmt::Debug>(
-    observed: &[(K, egui::Rect)],
+/// One look at a search field: the case its rect is recorded under, what
+/// failure messages call it, its rect, the text it shows (hint or query),
+/// the background behind it, and the frame's shapes.
+pub(crate) struct FieldShot<K> {
+    pub(crate) case: K,
+    pub(crate) context: String,
+    pub(crate) field: egui::Rect,
+    pub(crate) shown: &'static str,
+    pub(crate) background: egui::Color32,
+    pub(crate) painted: Painted,
+}
+
+impl<K> FieldShot<K> {
+    /// The last frame of `harness`, checking that the magnifying glass
+    /// gives assistive technology nothing new: no node is named by it.
+    pub(crate) fn of<S>(
+        harness: &Harness<'_, S>,
+        case: K,
+        context: String,
+        field: egui::Rect,
+        shown: &'static str,
+        background: egui::Color32,
+    ) -> Self {
+        use egui_kittest::kittest::Queryable as _;
+        let named = harness.query_by_label_contains(egui_phosphor::MAGNIFYING_GLASS);
+        assert!(named.is_none(), "{context}: the icon has no name");
+        let painted = Painted::of(&harness.output().shapes);
+        Self {
+            case,
+            context,
+            field,
+            shown,
+            background,
+            painted,
+        }
+    }
+}
+
+/// Checks every shot: its field has the rect recorded for its case (min x,
+/// min y, width, height) before it had a magnifying glass, and its icon
+/// passes [`assert_search_icon`].
+pub(crate) fn assert_search_field_shots<K: PartialEq + std::fmt::Debug>(
+    shots: &[FieldShot<K>],
     recorded: &[(K, [f32; 4])],
 ) {
-    for (case, rect) in observed {
-        let expected = recorded.iter().find(|(key, _)| key == case);
+    for shot in shots {
+        let expected = recorded.iter().find(|(case, _)| *case == shot.case);
         let expected = expected.map(|(_, [x, y, width, height])| {
             egui::Rect::from_min_size(egui::pos2(*x, *y), egui::vec2(*width, *height))
         });
-        assert_eq!(Some(*rect), expected, "{case:?}: {observed:?}");
+        assert_eq!(
+            Some(shot.field),
+            expected,
+            "{}: {:?}",
+            shot.context,
+            shot.case
+        );
+        let (painted, field) = (&shot.painted, shot.field);
+        assert_search_icon(painted, field, shot.shown, shot.background, &shot.context);
     }
 }

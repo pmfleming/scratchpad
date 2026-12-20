@@ -3,8 +3,7 @@ use crate::app::{
     app_state::{
         ScratchpadApp,
         test_support::{
-            Painted, apply_test_theme, assert_recorded_rects, assert_search_icon, test_app,
-            ui_harness,
+            FieldShot, apply_test_theme, assert_search_field_shots, test_app, ui_harness,
         },
     },
     commands::{AppCommand, SearchCommand},
@@ -298,41 +297,22 @@ fn the_find_field_shows_a_magnifying_glass_before_its_hint_and_its_query() {
             harness.ctx.set_pixels_per_point(scale);
             apply_test_theme(&harness.ctx, dark);
             harness.run_steps(3);
-            let context = format!("{query:?} at x{scale}, dark {dark}");
-            let role = if query.contains('\n') {
+            let lines = query.contains('\n');
+            let role = if lines {
                 egui::Role::MultilineTextInput
             } else {
                 egui::Role::TextInput
             };
-            let field = harness
-                .query_by_role_and_label(role, "Find")
-                .unwrap_or_else(|| panic!("{context}: no Find field"));
+            let field = harness.get_by_role_and_label(role, "Find").rect();
             let background = harness.ctx.global_style().visuals.extreme_bg_color;
-            let named = harness.query_by_label_contains(egui_phosphor::MAGNIFYING_GLASS);
-            assert!(named.is_none(), "{context}: the icon has no name");
-            let painted = Painted::of(&harness.output().shapes);
-            shots.push((
-                context,
-                scale,
-                query.contains('\n'),
-                field.rect(),
-                painted,
-                shown,
-                background,
-            ));
+            let context = format!("{query:?} at x{scale}, dark {dark}");
+            let shot = FieldShot::of(&harness, (scale, lines), context, field, shown, background);
+            let icons = shot.painted.texts.iter();
+            let icons =
+                icons.filter(|(_, text)| text.galley.text() == egui_phosphor::MAGNIFYING_GLASS);
+            assert_eq!(icons.count(), 1, "{}: Replace has none", shot.context);
+            shots.push(shot);
         }
     }
-    let rects: Vec<_> = shots
-        .iter()
-        .map(|shot| ((shot.1, shot.2), shot.3))
-        .collect();
-    assert_recorded_rects(&rects, &FIND_FIELDS);
-    for (context, _, _, field, painted, shown, background) in &shots {
-        assert_search_icon(painted, *field, shown, *background, context);
-        let icons = painted
-            .texts
-            .iter()
-            .filter(|(_, text)| text.galley.text() == egui_phosphor::MAGNIFYING_GLASS);
-        assert_eq!(icons.count(), 1, "{context}: Replace has none");
-    }
+    assert_search_field_shots(&shots, &FIND_FIELDS);
 }

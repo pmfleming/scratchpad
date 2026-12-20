@@ -163,27 +163,8 @@ fn field(
                 );
                 controls(ui);
                 ui.with_layout(egui::Layout::left_to_right(align), |ui| {
-                    let edit = if multiline {
-                        egui::TextEdit::multiline(value).desired_rows(3).return_key(
-                            egui::KeyboardShortcut::new(
-                                egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
-                                egui::Key::Enter,
-                            ),
-                        )
-                    } else {
-                        egui::TextEdit::singleline(value)
-                    };
-                    let edit = edit
-                        .id(id)
-                        .desired_width(ui.available_width())
-                        .hint_text(label)
-                        .frame(egui::Frame::NONE);
-                    ui.add(if looks_for {
-                        crate::app::ui::search_icon::with_search_icon(ui, edit, multiline)
-                    } else {
-                        edit
-                    })
-                    .accessible_name(label)
+                    let edit = text_edit(ui, value, id, label, multiline, looks_for);
+                    ui.add(edit).accessible_name(label)
                 })
                 .inner
             })
@@ -192,6 +173,38 @@ fn field(
         .inner;
     ui.data_mut(|d| d.insert_temp(multi_id, multiline));
     response
+}
+
+/// The text edit of a field, on one line or several, with a magnifying glass
+/// when its text is something to look for (`looks_for`).
+fn text_edit<'t>(
+    ui: &egui::Ui,
+    value: &'t mut String,
+    id: egui::Id,
+    label: &str,
+    multiline: bool,
+    looks_for: bool,
+) -> egui::TextEdit<'t> {
+    let edit = if multiline {
+        egui::TextEdit::multiline(value)
+            .desired_rows(3)
+            .return_key(egui::KeyboardShortcut::new(
+                egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+                egui::Key::Enter,
+            ))
+    } else {
+        egui::TextEdit::singleline(value)
+    };
+    let edit = edit
+        .id(id)
+        .desired_width(ui.available_width())
+        .hint_text(label)
+        .frame(egui::Frame::NONE);
+    if looks_for {
+        crate::app::ui::search_icon::with_search_icon(ui, edit, multiline)
+    } else {
+        edit
+    }
 }
 
 fn find_field(

@@ -5,7 +5,7 @@ use super::{
     scrubber, state_key, style,
 };
 use crate::app::app_state::test_support::{
-    Painted, apply_test_theme, assert_recorded_rects, assert_search_icon, buffer as active,
+    FieldShot, apply_test_theme, assert_search_field_shots, buffer as active,
     buffer_mut as active_mut,
 };
 use crate::app::{
@@ -638,13 +638,10 @@ const FILE_SEARCH_FIELDS: [(f32, [f32; 4]); 2] = [
 #[test]
 fn the_file_search_shows_a_magnifying_glass_before_its_hint_and_its_text() {
     let long = "a search far longer than the field it is typed into, which scrolls it";
+    let hint = "Find files by name or path";
     let mut shots = Vec::new();
     for (scale, dark) in [(1.0, true), (1.0, false), (1.5, true), (1.5, false)] {
-        for (typed, shown) in [
-            ("", "Find files by name or path"),
-            ("note", "note"),
-            (long, long),
-        ] {
+        for (typed, shown) in [("", hint), ("note", "note"), (long, long)] {
             let root = tempfile::tempdir().unwrap();
             let mut h = app_ui_harness(app(root.path()));
             h.ctx.set_pixels_per_point(scale);
@@ -658,15 +655,8 @@ fn the_file_search_shows_a_magnifying_glass_before_its_hint_and_its_text() {
             assert!(fields.next().is_none(), "one text field");
             let background = h.ctx.global_style().visuals.text_edit_bg_color();
             let context = format!("{typed:?} at x{scale}, dark {dark}");
-            let named = h.query_by_label_contains(egui_phosphor::MAGNIFYING_GLASS);
-            assert!(named.is_none(), "{context}: the icon has no name");
-            let painted = Painted::of(&h.output().shapes);
-            shots.push((context, scale, field, painted, shown, background));
+            shots.push(FieldShot::of(&h, scale, context, field, shown, background));
         }
     }
-    let rects: Vec<_> = shots.iter().map(|shot| (shot.1, shot.2)).collect();
-    assert_recorded_rects(&rects, &FILE_SEARCH_FIELDS);
-    for (context, _, field, painted, shown, background) in &shots {
-        assert_search_icon(painted, *field, shown, *background, context);
-    }
+    assert_search_field_shots(&shots, &FILE_SEARCH_FIELDS);
 }
