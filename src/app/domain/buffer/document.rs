@@ -2,6 +2,7 @@ mod fence_log;
 mod history_ops;
 mod reference_edits;
 mod replace;
+mod save_delta;
 use fence_log::FenceInserted;
 pub(crate) use fence_log::{FenceEditsTaken, FenceLogWatch};
 pub(crate) use history_ops::HistorySnapshot;
@@ -87,6 +88,8 @@ pub(super) struct TextDocumentContentState {
     pub(super) preferred_line_ending: LineEndingStyle,
     /// Present only while Markdown is on; see `fence_log`.
     pub(super) fence_log: Option<Box<fence_log::FenceEditLog>>,
+    /// Present only while unsaved changes are shown; see `save_delta`.
+    pub(super) save_delta: Option<Box<save_delta::SaveDelta>>,
 }
 
 impl TextDocumentContentState {
@@ -95,6 +98,7 @@ impl TextDocumentContentState {
             piece_tree: Arc::new(PieceTreeLite::from_string(text)),
             preferred_line_ending,
             fence_log: None,
+            save_delta: None,
         }
     }
 }
@@ -153,6 +157,7 @@ impl TextDocument {
                 piece_tree: Arc::new(piece_tree),
                 preferred_line_ending: platform_default_line_ending(),
                 fence_log: None,
+                save_delta: None,
             },
             history: TextDocumentHistoryState::default(),
         };

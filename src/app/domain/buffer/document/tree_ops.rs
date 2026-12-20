@@ -122,22 +122,21 @@ impl TextDocument {
             .piece_tree()
             .pin_edit_boundaries(range.clone())
             .map_err(|_| TextHistoryApplyError::Conflict)?;
-        let removed_breaks = self.fence_removed_breaks(&range);
+        let probe = self.before_edit(&range);
         let tree = std::sync::Arc::make_mut(&mut self.content.piece_tree);
         tree.remove_char_range(range.clone());
         tree.insert_history_spans(range.start, replacement)
             .map_err(|_| TextHistoryApplyError::Conflict)?;
-        if let Some(removed_breaks) = removed_breaks {
-            let inserted = replacement
-                .iter()
-                .map(|span| usize::try_from(span.char_len).unwrap_or(usize::MAX))
-                .fold(0, usize::saturating_add);
-            self.record_fence_edit(
-                range.start,
-                removed_breaks,
-                super::FenceInserted::Chars(inserted),
-            );
-        }
+        let inserted = replacement
+            .iter()
+            .map(|span| usize::try_from(span.char_len).unwrap_or(usize::MAX))
+            .fold(0, usize::saturating_add);
+        self.after_edit(
+            probe,
+            range.start,
+            super::FenceInserted::Chars(inserted),
+            inserted,
+        );
         Ok(())
     }
 }

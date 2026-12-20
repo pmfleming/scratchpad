@@ -8,7 +8,7 @@
 //! recording a fault halfway through would otherwise stop the operation after
 //! its deletion, leaving a bare deletion that was reported as success. Such a
 //! fault stops the next operation instead.
-use super::fence_log::{FenceInserted, RemovedBreaks};
+use super::fence_log::FenceInserted;
 use super::{
     CursorRange, LineEndingStyle, PieceSource, TextDocument, TextDocumentEditOperation,
     TextDocumentOperationRecord, TextReplacementError, TextReplacements,
@@ -132,16 +132,12 @@ impl TextDocument {
             // Nothing to insert: do not copy a shared tree for it.
             return;
         }
-        // False unless Markdown is on.
-        let logging = self.fence_log_before_edit();
+        // Nothing to record unless Markdown is on or changes are shown.
+        let probe = self.before_edit(&(char_index..char_index));
         let inserted = Arc::make_mut(&mut self.content.piece_tree)
             .insert_pinned_with_source(char_index, text, source, pin);
-        if logging && inserted > 0 {
-            self.record_fence_edit(
-                char_index,
-                RemovedBreaks::Counted(0),
-                FenceInserted::Text(text),
-            );
+        if inserted > 0 {
+            self.after_edit(probe, char_index, FenceInserted::Text(text), inserted);
         }
     }
 
@@ -164,15 +160,13 @@ impl TextDocument {
         if char_range.is_empty() {
             return;
         }
-        // `None` unless Markdown is on.
-        let removed_breaks = self.fence_removed_breaks(&char_range);
+        // Nothing to record unless Markdown is on or changes are shown.
+        let probe = self.before_edit(&char_range);
         Arc::make_mut(&mut self.content.piece_tree)
             .remove_pinned_char_range(char_range.clone(), pin);
         #[cfg(test)]
         fault_injection::after_deletion(self.piece_tree());
-        if let Some(removed_breaks) = removed_breaks {
-            self.record_fence_edit(char_range.start, removed_breaks, FenceInserted::Text(""));
-        }
+        self.after_edit(probe, char_range.start, FenceInserted::Text(""), 0);
     }
 }
 
