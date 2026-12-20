@@ -142,15 +142,23 @@ fn the_band_covers_every_row_of_the_block_and_nothing_else() {
         let frame = ed.settle();
         let mut bands = Vec::new();
         for_each_shape(&frame.output, |shape, _| {
-            if let egui::Shape::Rect(rect) = shape
-                && rect.fill == fill
-            {
-                bands.push(rect.rect);
+            if let egui::Shape::Mesh(mesh) = shape {
+                let quads = mesh.vertices.chunks(4).filter(|quad| quad[0].color == fill);
+                bands.extend(quads.map(|quad| {
+                    egui::Rect::from_points(&quad.iter().map(|v| v.pos).collect::<Vec<_>>())
+                }));
             }
         });
         assert_eq!(bands.len(), 1, "scale {scale}: one merged band");
         let band = bands[0];
         assert!(band.width() >= 700.0, "scale {scale}: full width");
+        let on_pixels = [band.min, band.max]
+            .iter()
+            .all(|corner| ((*corner * scale) - (*corner * scale).round()).length() < 1e-3);
+        assert!(
+            on_pixels,
+            "scale {scale}: edges on pixel boundaries: {band:?}"
+        );
         let mut line_start = 0;
         for (line, text) in CODE.split('\n').enumerate() {
             let (_, _, middle) = glyph_left(&frame.galley, line_start);

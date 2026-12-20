@@ -8,8 +8,10 @@
 //! the layout's cache key). Nothing runs with Markdown off, and with it on
 //! the work is one search of the fence index for the runs of fenced lines
 //! and, when the slice holds one, one pass over its rows up to the last run.
+//! The band is one mesh of pixel-aligned rectangles: no edge needs
+//! feathering.
 use super::painting::{EditorFrame, galley_screen_offset};
-use eframe::egui;
+use eframe::egui::{self, emath::GuiRounding as _};
 use std::ops::Range;
 
 pub(super) fn paint(ui: &egui::Ui, frame: &EditorFrame<'_>) {
@@ -29,14 +31,12 @@ pub(super) fn paint(ui: &egui::Ui, frame: &EditorFrame<'_>) {
     }
     let offset = galley_screen_offset(frame.galley, frame.galley_pos).y;
     let painter = ui.painter();
-    let fill = markdown.style.code_background;
+    let (fill, pixels_per_point) = (markdown.style.code_background, painter.pixels_per_point());
+    let mut mesh = egui::Mesh::default();
     let mut paint = |band: Range<f32>| {
         let y = egui::Rangef::new(band.start + offset, band.end + offset);
-        painter.rect_filled(
-            egui::Rect::from_x_y_ranges(frame.rect.x_range(), y),
-            0.0,
-            fill,
-        );
+        let rect = egui::Rect::from_x_y_ranges(frame.rect.x_range(), y);
+        mesh.add_colored_rect(rect.round_to_pixels(pixels_per_point), fill);
     };
     let mut line = lines.start;
     let mut band: Option<Range<f32>> = None;
@@ -54,6 +54,7 @@ pub(super) fn paint(ui: &egui::Ui, frame: &EditorFrame<'_>) {
         }
     }
     band.into_iter().for_each(paint);
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 /// Whether the galley has one line per document line of `lines`: always,
