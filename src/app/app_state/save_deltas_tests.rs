@@ -234,14 +234,15 @@ fn a_file_above_the_comparison_limit_keeps_the_trackers_runs() {
     f.edit(0..1, "z");
     f.edit(0..0, "y\n");
     f.undo();
-    f.frame();
+    f.send();
+    assert_eq!(f.lane.turn().len(), 0, "no comparison is queued");
     assert_eq!(
         f.runs(),
         Some(vec![(0, 1)]),
         "not compared: the tracker's runs"
     );
     f.send();
-    assert_eq!(f.lane.turn().len(), 0, "and not asked again");
+    assert_eq!(f.lane.turn().len(), 0, "and none on the next frames");
 }
 
 #[test]

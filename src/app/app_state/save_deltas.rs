@@ -23,6 +23,7 @@ use super::ScratchpadApp;
 use crate::app::domain::buffer::LineRun;
 use crate::app::domain::{BufferFreshness, BufferId, BufferState, DocumentSnapshot};
 use crate::app::services::background_io::{BackgroundIoRequest, LineBaseline};
+use crate::app::services::file_service::COMPARE_LIMIT;
 use eframe::egui;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -120,6 +121,11 @@ impl SaveDeltaJobs {
             && job.failed != Some(revision)
             && buffer.document().save_delta_wants_comparison();
         if !due {
+            return None;
+        }
+        if buffer.document().piece_tree().len_bytes() as u64 > COMPARE_LIMIT {
+            // Too large to compare: the tracker's runs stay.
+            job.failed = Some(revision);
             return None;
         }
         if job.since.is_some_and(|since| now < since + SETTLE) {
