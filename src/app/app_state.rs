@@ -24,6 +24,7 @@ mod instance_broker;
 mod lifecycle_tests;
 pub(crate) mod markdown_fences;
 mod runtime_state;
+pub(crate) mod save_deltas;
 pub(crate) mod search_state;
 pub(crate) mod settings_state;
 mod startup_state;

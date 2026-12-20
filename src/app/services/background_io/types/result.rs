@@ -78,6 +78,17 @@ pub(crate) enum BackgroundIoResult {
         /// `Ok(None)`: superseded by a newer revision before it finished.
         result: Result<Option<bool>, String>,
     },
+    /// The lines of a document at `revision` that differ from a
+    /// `CompareLines` baseline.
+    LinesCompared {
+        buffer_id: u64,
+        revision: u64,
+        /// Compared with the text before a reload, not the disk file.
+        reloaded: bool,
+        /// The digest of the disk text compared with.
+        disk_digest: Option<String>,
+        result: Result<Vec<crate::app::domain::buffer::LineRun>, String>,
+    },
     /// Progress of a `ScanMarkdownFences` job; several per job.
     MarkdownFencesScanned {
         buffer_id: u64,

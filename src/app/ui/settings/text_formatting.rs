@@ -216,6 +216,14 @@ pub(super) fn render_editing(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
         app.state.app_settings.word_wrap(),
         |value| settings::set_word_wrap(app, value),
     );
+    toggle_select_row(
+        ui,
+        "Show unsaved changes",
+        Some("Marks the lines that differ from the file on disk."),
+        "settings.unsaved_changes",
+        app.state.app_settings.show_unsaved_changes(),
+        |value| settings::set_show_unsaved_changes(app, value),
+    );
     let mut padding = u64::from(app.state.app_settings.editor_gutter());
     if numeric_slider(ui, "Editor padding", &mut padding, 0..=32, "px") {
         settings::set_editor_gutter(app, padding as u8);

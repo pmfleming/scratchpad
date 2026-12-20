@@ -212,6 +212,8 @@ pub struct EditorSettings {
     pub font_size: f32,
     #[serde(default = "default_word_wrap")]
     pub word_wrap: bool,
+    #[serde(default = "super::unsaved_changes::default_show_unsaved_changes")]
+    pub(crate) show_unsaved_changes: bool,
     #[serde(default = "default_editor_gutter")]
     pub(crate) editor_gutter: u8,
     #[serde(default = "default_editor_tab_width")]
@@ -249,6 +251,7 @@ impl Default for EditorSettings {
             appearance_source: EditorAppearanceSource::default(),
             font_size: default_font_size(),
             word_wrap: default_word_wrap(),
+            show_unsaved_changes: super::unsaved_changes::default_show_unsaved_changes(),
             editor_gutter: default_editor_gutter(),
             editor_tab_width: default_editor_tab_width(),
             indentation_style: IndentationStyle::default(),

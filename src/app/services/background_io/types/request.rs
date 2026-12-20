@@ -50,6 +50,15 @@ impl PathLoadRequest {
     }
 }
 
+/// What a `CompareLines` request compares a document with.
+pub(crate) enum LineBaseline {
+    /// The file on disk, decoded as `encoding` (not above
+    /// `COMPARE_LIMIT`).
+    Disk { path: PathBuf, encoding: String },
+    /// The document's text before it was reloaded from disk.
+    Reloaded(DocumentSnapshot),
+}
+
 pub(crate) enum BackgroundIoRequest {
     PrepareText {
         request_id: u64,
@@ -115,6 +124,13 @@ pub(crate) enum BackgroundIoRequest {
         /// check then stops early and reports no answer.
         superseded: std::sync::Arc<std::sync::atomic::AtomicBool>,
     },
+    /// Which lines of a document differ from `baseline`.
+    CompareLines {
+        buffer_id: u64,
+        revision: u64,
+        snapshot: DocumentSnapshot,
+        baseline: LineBaseline,
+    },
     /// Runs in bounded steps between the lane's other requests until it
     /// ends or is cancelled through its index; see `FenceScanJob`.
     ScanMarkdownFences {
@@ -137,6 +153,7 @@ impl BackgroundIoRequest {
             Self::RefreshTextMetadata { .. } => "refresh_text_metadata",
             Self::RefreshEncodingCompliance { .. } => "refresh_encoding_compliance",
             Self::ScanMarkdownFences { .. } => "scan_markdown_fences",
+            Self::CompareLines { .. } => "compare_lines",
         }
     }
 
@@ -152,7 +169,8 @@ impl BackgroundIoRequest {
             | Self::PersistSession { .. } => BackgroundIoLane::Session,
             Self::RefreshTextMetadata { .. }
             | Self::RefreshEncodingCompliance { .. }
-            | Self::ScanMarkdownFences { .. } => BackgroundIoLane::Analysis,
+            | Self::ScanMarkdownFences { .. }
+            | Self::CompareLines { .. } => BackgroundIoLane::Analysis,
         }
     }
 }

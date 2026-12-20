@@ -4,8 +4,6 @@ use crate::app::domain::buffer::line_diff::common_ends;
 use crate::app::services::file_service::FileService;
 use std::path::PathBuf;
 
-/// Disk files above this are not compared.
-const COMPARE_LIMIT: u64 = 32 * 1024 * 1024;
 /// Lines shown on each side of the summary hunk.
 const HUNK_LINES: usize = 3;
 
@@ -25,12 +23,7 @@ pub(crate) fn load(
     encoding: &str,
     snapshot: &DocumentSnapshot,
 ) -> std::io::Result<DiskDiff> {
-    if std::fs::metadata(path)?.len() > COMPARE_LIMIT {
-        return Err(std::io::Error::other("Too large to compare"));
-    }
-    let disk = FileService::read_file_with_encoding(path, encoding)?
-        .document
-        .try_extract_text()?;
+    let disk = FileService::read_for_comparison(path, encoding)?.try_extract_text()?;
     let tab = snapshot.extract_text();
     Ok(compare(disk, tab))
 }

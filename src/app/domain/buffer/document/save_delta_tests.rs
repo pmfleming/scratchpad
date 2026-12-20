@@ -283,3 +283,57 @@ fn a_128_mib_paste_is_recorded_with_a_few_line_lookups() {
     let lines = paste.len() / line.len();
     assert_eq!(runs(&document), [(1, lines)], "the pasted lines only");
 }
+
+#[test]
+fn after_any_edits_undo_and_redo_the_unmarked_lines_are_the_starting_texts() {
+    let mut seed = 0x9e37_79b9_u32;
+    let mut next = |range: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as usize % range
+    };
+    const PIECES: [&str; 6] = ["a", "b", "\n", "x\n", "\ny", ""];
+    for case in 0..400 {
+        let base: String = (0..next(8)).map(|_| PIECES[next(4)]).collect();
+        let mut document = tracked(&base);
+        let cursor = CursorRange::one(CharCursor::new(0));
+        for _ in 0..next(10) {
+            let len = document.piece_tree().len_chars();
+            match next(4) {
+                0 => {
+                    document.undo_last_operation();
+                }
+                1 => {
+                    document.redo_last_operation();
+                }
+                _ => {
+                    let start = next(len + 1);
+                    let range = start..start + next(len - start + 1);
+                    let text = PIECES[next(PIECES.len())].to_owned();
+                    let _ =
+                        document.replace_char_ranges_with_undo(&[(range, text)], cursor, cursor);
+                    document.seal_history_group();
+                }
+            }
+        }
+        let text = document.extract_text();
+        let runs = document.save_delta_runs().expect("known");
+        let marked = |line: &usize| runs.iter().any(|run| (run.start..run.end()).contains(line));
+        let lines: Vec<&str> = text.split('\n').collect();
+        let kept: Vec<&str> = (0..lines.len())
+            .filter(|line| !marked(line))
+            .map(|line| lines[line])
+            .collect();
+        if kept.is_empty() {
+            continue;
+        }
+        // The unmarked lines, in order, are lines of the text it started
+        // from: comparing them with it finds deletions only.
+        let found = crate::app::domain::buffer::line_diff::changed_lines(&base, &kept.join("\n"));
+        assert!(
+            found.iter().all(|run| run.len == 0),
+            "case {case}: {base:?} -> {text:?}: {runs:?} leaves {kept:?} unmarked"
+        );
+    }
+}

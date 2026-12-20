@@ -13,6 +13,21 @@ pub(super) fn unavailable_result(request: BackgroundIoRequest) -> Option<Backgro
     Some(match request {
         BackgroundIoRequest::PrepareText { .. }
         | BackgroundIoRequest::ScanMarkdownFences { .. } => return None,
+        BackgroundIoRequest::CompareLines {
+            buffer_id,
+            revision,
+            baseline,
+            ..
+        } => BackgroundIoResult::LinesCompared {
+            buffer_id,
+            revision,
+            reloaded: matches!(
+                baseline,
+                crate::app::services::background_io::LineBaseline::Reloaded(_)
+            ),
+            disk_digest: None,
+            result: unavailable("comparison"),
+        },
         BackgroundIoRequest::ReopenRetained { request_id, .. } => {
             BackgroundIoResult::RetainedReopened {
                 request_id,

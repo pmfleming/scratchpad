@@ -48,6 +48,9 @@ pub(crate) struct SaveDelta {
     runs: Vec<LineRun>,
     /// A change was not placed: the runs say nothing until replaced.
     unknown: bool,
+    /// The runs may mark more than differs (an undo, a bulk edit, a save
+    /// that raced an edit): a comparison with the disk file is wanted.
+    inexact: bool,
     /// The tree's identity right after the last record.
     tree: Weak<()>,
 }
@@ -108,6 +111,8 @@ pub(super) struct LineProbe {
     /// It removes only line breaks and the lines between them: it starts
     /// at a line's end and ends at one.
     tail: bool,
+    /// A bulk edit: all its lines marked.
+    bulk: bool,
 }
 
 /// The line holding `at`, from text in memory only.
@@ -164,6 +169,7 @@ impl LineProbe {
                 && starts_line(tree, range.start, first)
                 && starts_line(tree, range.end, last),
             tail: edges && ends_line(tree, range.start) && ends_line(tree, range.end),
+            bulk: !whole,
         })
     }
 
@@ -209,6 +215,7 @@ impl TextDocument {
         self.content.save_delta = Some(Box::new(SaveDelta {
             runs: Vec::new(),
             unknown: !known,
+            inexact: false,
             tree: self.content.piece_tree.snapshot_identity(),
         }));
     }
@@ -230,6 +237,7 @@ impl TextDocument {
             *delta = SaveDelta {
                 runs,
                 unknown: false,
+                inexact: false,
                 tree: identity,
             };
         }
@@ -255,6 +263,25 @@ impl TextDocument {
     #[must_use]
     pub(crate) fn save_delta_is_unknown(&self) -> bool {
         self.has_save_delta() && self.save_delta_runs().is_none()
+    }
+
+    /// Tracked, and not known or perhaps marking more than differs: a
+    /// comparison with the disk file is wanted.
+    #[must_use]
+    pub(crate) fn save_delta_wants_comparison(&self) -> bool {
+        self.content
+            .save_delta
+            .as_deref()
+            .is_some_and(|delta| delta.inexact)
+            || self.save_delta_is_unknown()
+    }
+
+    /// The runs may mark more than differs (an undo or redo replayed an
+    /// edit): a comparison is wanted.
+    pub(crate) fn want_save_delta_comparison(&mut self) {
+        if let Some(delta) = self.content.save_delta.as_deref_mut() {
+            delta.inexact = true;
+        }
     }
 
     /// Before a mutation of `range`: what both edit logs need.
@@ -324,6 +351,7 @@ impl TextDocument {
             Some([at, old, new]) => delta.apply(at, old, new),
             None => delta.forget(),
         }
+        delta.inexact |= probe.bulk;
         delta.tree = tree.snapshot_identity();
     }
 }

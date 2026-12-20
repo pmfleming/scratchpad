@@ -9,6 +9,7 @@ mod new_tab_button;
 mod recently_closed;
 mod save_folder;
 mod shortcut_reference;
+mod unsaved_changes;
 pub(crate) use new_tab_button::NewTabButton;
 pub(crate) use recently_closed::RecentlyClosedFile;
 pub(crate) use save_folder::SaveFolderMode;

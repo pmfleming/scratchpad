@@ -137,6 +137,7 @@ impl TextDocument {
             super::FenceInserted::Chars(inserted),
             inserted,
         );
+        self.want_save_delta_comparison();
         Ok(())
     }
 }

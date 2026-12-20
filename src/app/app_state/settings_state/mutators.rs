@@ -118,6 +118,17 @@ pub(crate) fn set_word_wrap(app: &mut ScratchpadApp, enabled: bool) {
     apply_setting_effects(app, changed, SettingEffects::PERSIST_ONLY);
 }
 
+pub(crate) fn set_show_unsaved_changes(app: &mut ScratchpadApp, enabled: bool) {
+    let changed = replace_if_changed(
+        &mut app.state.app_settings.editor.show_unsaved_changes,
+        enabled,
+    );
+    if changed {
+        app.apply_show_unsaved_changes(enabled);
+    }
+    apply_setting_effects(app, changed, SettingEffects::PERSIST_ONLY);
+}
+
 pub(crate) fn set_editor_gutter(app: &mut ScratchpadApp, gutter: u8) {
     let changed = app.state.app_settings.set_editor_gutter(gutter);
     apply_setting_effects(app, changed, SettingEffects::PERSIST_ONLY);

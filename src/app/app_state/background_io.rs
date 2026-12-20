@@ -302,6 +302,13 @@ impl ScratchpadApp {
                     request_id, buffer_id, revision, result,
                 );
             }
+            BackgroundIoResult::LinesCompared {
+                buffer_id,
+                revision,
+                reloaded,
+                disk_digest,
+                result,
+            } => self.apply_lines_compared(buffer_id, revision, (reloaded, disk_digest), result),
             BackgroundIoResult::MarkdownFencesScanned {
                 buffer_id,
                 batch,

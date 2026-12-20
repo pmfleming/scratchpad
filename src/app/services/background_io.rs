@@ -6,7 +6,7 @@ pub(crate) use dispatcher::{
     BackgroundIoDispatcher, BackgroundIoSendError, spawn_background_io_worker,
 };
 pub(crate) use types::{
-    BackgroundIoRequest, BackgroundIoResult, ColdFileShellResult, LoadedPathResult,
+    BackgroundIoRequest, BackgroundIoResult, ColdFileShellResult, LineBaseline, LoadedPathResult,
     PathLoadRequest, RestoredTabResult,
 };
 #[cfg(test)]

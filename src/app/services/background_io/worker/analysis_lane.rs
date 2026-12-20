@@ -3,6 +3,7 @@ use crate::app::capacity_metrics::{self, BackgroundIoLane};
 use crate::app::domain::buffer::BufferLength;
 use crate::app::domain::markdown::{BATCH_MAX_ENTRIES, FENCE_SCAN_STEP_BYTES, FenceScanJob};
 use crate::app::domain::{DocumentSnapshot, TextArtifactSummary, TextFormatMetadata};
+use crate::app::services::background_io::LineBaseline;
 use crate::app::services::background_io::types::{
     BackgroundIoRequest, BackgroundIoResult, OutstandingFenceBatch,
 };
@@ -250,6 +251,26 @@ fn handle_analysis_request(request: BackgroundIoRequest) -> LaneOutcome {
             result: refresh_encoding_compliance(snapshot, format, &superseded)
                 .map_err(|error| error.to_string()),
         }),
+        BackgroundIoRequest::CompareLines {
+            buffer_id,
+            revision,
+            snapshot,
+            baseline,
+        } => {
+            let compared = super::compare_lines::compare_lines(&snapshot, &baseline);
+            let reloaded = matches!(baseline, LineBaseline::Reloaded(_));
+            let (disk_digest, result) = match compared {
+                Ok((digest, runs)) => (digest, Ok(runs)),
+                Err(error) => (None, Err(error.to_string())),
+            };
+            LaneOutcome::result(BackgroundIoResult::LinesCompared {
+                buffer_id,
+                revision,
+                reloaded,
+                disk_digest,
+                result,
+            })
+        }
         _ => LaneOutcome::Skip,
     }
 }

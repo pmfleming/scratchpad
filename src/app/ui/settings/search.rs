@@ -33,6 +33,11 @@ const SETTINGS: &[(&str, &str, &str)] = &[
         "search includes file names tab names match find files by name",
     ),
     ("editors", "Word wrap", "wrapping lines"),
+    (
+        "editors",
+        "Show unsaved changes",
+        "changed lines edits since save modified marks strip diff disk",
+    ),
     ("editors", "Editor padding", "gutter margins"),
     ("editors", "Indent with", "indentation spaces tabs"),
     ("editors", "Indent width", "indentation spaces columns"),
