@@ -184,6 +184,37 @@ a private, hidden recovery copy beside the file before such an in-place save and
 removes it after the new content is safely synchronized. If the save fails, the
 recovery copy remains and its path is included in the error message.
 
+### Changed lines
+
+With Settings > Editors > **Show unsaved changes** on (the default), a thin
+strip at the left edge of the editor marks every line that differs from the
+file on disk as the tab last saved, opened or reloaded it:
+
+- **Green**: unsaved changes.
+- **Orange**: the file changed on disk while the tab had no unsaved changes,
+  and Scratchpad reloaded it; the strip shows the lines the reload changed
+  until you edit, save or switch tabs, as the tab's orange mark does.
+- **Red**: the file changed on disk while the tab has unsaved changes; the
+  strip shows what saving would overwrite. The changed-on-disk dialog still
+  decides what happens.
+
+Where lines were deleted, a small wedge points into the text at that place,
+including at the end of the file. The strip stays at the edge when the text
+is scrolled sideways, shows with line numbers off, and moves no text. Both
+panes of a split show the same marks. Wrapped lines are marked on every row.
+When the caret is on a marked line, the editor's accessible description says
+so.
+
+While you type, the marks follow your edits and may mark a little more than
+changed (for example a line you changed and then changed back). After an
+undo, redo or history jump, a bulk replace, a save that finished while you
+kept typing, or a change on disk, Scratchpad compares the tab with the file on
+disk in the background and the marks become exact. Undoing back to the saved
+text clears them. Files larger than 32 MiB are not compared: their marks stay
+as the edits made them. A file that was never saved shows no marks until its
+first save. Marks are not kept with the session: after a restart a tab with
+unsaved changes is compared with its file when it is first shown.
+
 When closing dirty work, Scratchpad asks whether to Save changes, Close without saving, or Cancel. Closing without saving retains
 the text and branches; an unchanged disk file reopens with that unsaved text.
 Bulk close commands skip tabs with unsaved changes and report how many were
@@ -711,7 +742,8 @@ cards:
   desktop's light or dark scheme), Light, Dark, and Custom; editing a swatch
   switches to Custom. The swatches are Text, Background, Search highlight and
   Headings (the colour of Markdown headings, see Markdown View).
-- Editing: indentation style and width, and tab-character display.
+- Editing: Show unsaved changes (the strip described in Saving and File
+  Safety), indentation style and width, and tab-character display.
 - Opening: file-open behavior, startup/session behavior, and recent files.
 - Tab Position: tab-list placement, new-tab placement, auto-hide behavior, and
   status-bar visibility.

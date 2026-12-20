@@ -50,6 +50,7 @@ is in [`settings.toml`](settings.toml).
 appearance_source = "app"       # app, system
 font_size = 14.0
 word_wrap = true
+show_unsaved_changes = true      # strip marking lines that differ from the file on disk
 editor_gutter = 0               # line-number gutter width; 0 uses no fixed gutter
 editor_tab_width = 4            # 1..16
 indentation_style = "tab_character" # spaces, tab_character

@@ -8,6 +8,7 @@
 appearance_source = "app"       # app, system
 font_size = 14.0
 word_wrap = true
+show_unsaved_changes = true      # strip marking lines that differ from the file on disk
 editor_gutter = 0
 editor_tab_width = 4
 indentation_style = "tab_character" # spaces, tab_character
