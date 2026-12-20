@@ -90,6 +90,15 @@ pub(crate) fn text_muted(ui: &egui::Ui) -> Color32 {
     ui_theme_color(ui, TEXT_MUTED, TEXT_MUTED_LIGHT)
 }
 
+/// The muted text colour of `ui`'s style (Settings sets its own), else the
+/// theme's.
+#[must_use]
+pub(crate) fn weak_text(ui: &egui::Ui) -> Color32 {
+    ui.visuals()
+        .weak_text_color
+        .unwrap_or_else(|| text_muted(ui))
+}
+
 #[must_use]
 pub(crate) fn diff_add(ui: &egui::Ui) -> Color32 {
     ui_theme_color(ui, DIFF_ADD, DIFF_ADD_LIGHT)

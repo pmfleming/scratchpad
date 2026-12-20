@@ -113,13 +113,14 @@ pub(super) fn collect(
 }
 
 pub(super) fn search(ui: &mut egui::Ui, state: &mut HistoryUi) -> egui::Response {
-    ui.add(
-        egui::TextEdit::singleline(&mut state.search)
-            .desired_width(f32::INFINITY)
-            .hint_text("Find files by name or path")
-            .return_key(None)
-            .id_salt("history.file_search"),
-    )
+    let edit = egui::TextEdit::singleline(&mut state.search)
+        .desired_width(f32::INFINITY)
+        .hint_text("Find files by name or path")
+        .return_key(None)
+        .id_salt("history.file_search");
+    ui.add(crate::app::ui::search_icon::with_search_icon(
+        ui, edit, false,
+    ))
 }
 
 pub(super) struct FileResponse {

@@ -109,7 +109,5 @@ fn text_primary(ui: &egui::Ui) -> egui::Color32 {
 }
 
 fn text_muted(ui: &egui::Ui) -> egui::Color32 {
-    ui.visuals()
-        .weak_text_color
-        .unwrap_or_else(|| crate::app::theme::text_muted(ui))
+    crate::app::theme::weak_text(ui)
 }

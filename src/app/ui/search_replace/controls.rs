@@ -53,6 +53,7 @@ pub(super) fn show_search_controls(
                     &mut state.replacement,
                     replace_id,
                     false,
+                    false,
                     |ui| {
                         flag(
                             ui,
@@ -120,13 +121,16 @@ fn icon(glyph: &str) -> egui::RichText {
     egui::RichText::new(glyph).font(egui_phosphor::font_id(TOGGLE_ICON_SIZE))
 }
 
-/// A full-width flat input with its toggles inside the same frame.
+/// A full-width flat input with its toggles inside the same frame, and a
+/// magnifying glass at its start when its text is something to look for
+/// (`looks_for`).
 fn field(
     ui: &mut egui::Ui,
     label: &str,
     value: &mut String,
     id: egui::Id,
     invalid: bool,
+    looks_for: bool,
     controls: impl FnOnce(&mut egui::Ui),
 ) -> egui::Response {
     let multi_id = id.with("multiline");
@@ -169,12 +173,16 @@ fn field(
                     } else {
                         egui::TextEdit::singleline(value)
                     };
-                    ui.add(
-                        edit.id(id)
-                            .desired_width(ui.available_width())
-                            .hint_text(label)
-                            .frame(egui::Frame::NONE),
-                    )
+                    let edit = edit
+                        .id(id)
+                        .desired_width(ui.available_width())
+                        .hint_text(label)
+                        .frame(egui::Frame::NONE);
+                    ui.add(if looks_for {
+                        crate::app::ui::search_icon::with_search_icon(ui, edit, multiline)
+                    } else {
+                        edit
+                    })
                     .accessible_name(label)
                 })
                 .inner
@@ -194,7 +202,7 @@ fn find_field(
 ) -> egui::Response {
     let invalid = matches!(state.progress.status, SearchStatus::InvalidQuery(_));
     // Right-to-left: the last control added sits nearest the text.
-    field(ui, "Find", &mut state.query, find_id, invalid, |ui| {
+    field(ui, "Find", &mut state.query, find_id, invalid, true, |ui| {
         recent_menu(ui, &state.recent, actions);
         let mut regex = state.mode == SearchMode::Regex;
         flag(

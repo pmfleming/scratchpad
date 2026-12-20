@@ -2,7 +2,10 @@ use super::show_search_strip;
 use crate::app::{
     app_state::{
         ScratchpadApp,
-        test_support::{test_app, ui_harness},
+        test_support::{
+            Painted, apply_test_theme, assert_recorded_rects, assert_search_icon, test_app,
+            ui_harness,
+        },
     },
     commands::{AppCommand, SearchCommand},
     domain::{BufferState, WorkspaceTab},
@@ -258,4 +261,78 @@ fn replace_all_review_replaces_the_footer_until_cancelled() {
     );
     harness.get_by_label_contains("Esc Close");
     assert_eq!(harness.state().state.search_state.query(), "needle");
+}
+
+/// A query longer than the Find field.
+const LONG_QUERY: &str =
+    "a query far longer than the field it is typed into, so that the field scrolls it sideways";
+
+/// The Find field's rect (min x, min y, width, height) at each scale, on one
+/// line and on several, as it was before it had a magnifying glass.
+const FIND_FIELDS: [((f32, bool), [f32; 4]); 4] = [
+    ((1.0, false), [645.0, 123.21875, 242.84375, 20.4375]),
+    ((1.0, true), [645.0, 119.4375, 242.84375, 61.3125]),
+    ((1.5, false), [302.34375, 51.34375, 242.84375, 20.65625]),
+    ((1.5, true), [302.34375, 47.65625, 242.84375, 61.3125]),
+];
+
+/// The Find field shows a magnifying glass at its start, empty, with a
+/// query, with one longer than the field and with one on several lines (at
+/// the start of the first), in both themes and at two scales; the Replace
+/// field shows none; the Find field keeps its size and place.
+#[test]
+fn the_find_field_shows_a_magnifying_glass_before_its_hint_and_its_query() {
+    let mut shots = Vec::new();
+    for (scale, dark) in [(1.0, true), (1.0, false), (1.5, true), (1.5, false)] {
+        for (query, shown) in [
+            ("", "Find"),
+            ("needle", "needle"),
+            (LONG_QUERY, LONG_QUERY),
+            ("first line\nsecond line", "first line"),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = test_app(root.path());
+            app.open_search_and_replace();
+            app.set_search_query(query);
+            let mut harness = harness(egui::vec2(1100.0, 900.0), app);
+            harness.ctx.set_pixels_per_point(scale);
+            apply_test_theme(&harness.ctx, dark);
+            harness.run_steps(3);
+            let context = format!("{query:?} at x{scale}, dark {dark}");
+            let role = if query.contains('\n') {
+                egui::Role::MultilineTextInput
+            } else {
+                egui::Role::TextInput
+            };
+            let field = harness
+                .query_by_role_and_label(role, "Find")
+                .unwrap_or_else(|| panic!("{context}: no Find field"));
+            let background = harness.ctx.global_style().visuals.extreme_bg_color;
+            let named = harness.query_by_label_contains(egui_phosphor::MAGNIFYING_GLASS);
+            assert!(named.is_none(), "{context}: the icon has no name");
+            let painted = Painted::of(&harness.output().shapes);
+            shots.push((
+                context,
+                scale,
+                query.contains('\n'),
+                field.rect(),
+                painted,
+                shown,
+                background,
+            ));
+        }
+    }
+    let rects: Vec<_> = shots
+        .iter()
+        .map(|shot| ((shot.1, shot.2), shot.3))
+        .collect();
+    assert_recorded_rects(&rects, &FIND_FIELDS);
+    for (context, _, _, field, painted, shown, background) in &shots {
+        assert_search_icon(painted, *field, shown, *background, context);
+        let icons = painted
+            .texts
+            .iter()
+            .filter(|(_, text)| text.galley.text() == egui_phosphor::MAGNIFYING_GLASS);
+        assert_eq!(icons.count(), 1, "{context}: Replace has none");
+    }
 }

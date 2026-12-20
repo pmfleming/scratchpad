@@ -4,7 +4,10 @@ use super::{
     HistoryUi, active_buffer, focus_id, history_scrubbing, navigate, presentation, rect_key,
     scrubber, state_key, style,
 };
-use crate::app::app_state::test_support::{buffer as active, buffer_mut as active_mut};
+use crate::app::app_state::test_support::{
+    Painted, apply_test_theme, assert_recorded_rects, assert_search_icon, buffer as active,
+    buffer_mut as active_mut,
+};
 use crate::app::{
     app_state::{
         ScratchpadApp,
@@ -621,3 +624,49 @@ fn confirmation_resizes_its_footer_without_resizing_history_or_leaving_a_gap() {
 }
 
 mod performance;
+
+/// The file search's rect (min x, min y, width, height) at each scale, as
+/// it was before it had a magnifying glass.
+const FILE_SEARCH_FIELDS: [(f32, [f32; 4]); 2] = [
+    (1.0, [756.0, 158.0, 400.0, 28.0]),
+    (1.5, [380.34375, 86.34375, 400.0, 28.0]),
+];
+
+/// The file search of the history file picker shows a magnifying glass
+/// before its hint and its text (one longer than the field too), in both
+/// themes and at two scales, and keeps its size and place.
+#[test]
+fn the_file_search_shows_a_magnifying_glass_before_its_hint_and_its_text() {
+    let long = "a search far longer than the field it is typed into, which scrolls it";
+    let mut shots = Vec::new();
+    for (scale, dark) in [(1.0, true), (1.0, false), (1.5, true), (1.5, false)] {
+        for (typed, shown) in [
+            ("", "Find files by name or path"),
+            ("note", "note"),
+            (long, long),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let mut h = app_ui_harness(app(root.path()));
+            h.ctx.set_pixels_per_point(scale);
+            apply_test_theme(&h.ctx, dark);
+            h.run_steps(2);
+            click(&mut h, "Choose history file");
+            h.event(egui::Event::Text(typed.into()));
+            h.run_steps(3);
+            let mut fields = h.query_all_by_role(egui::Role::TextInput);
+            let field = fields.next().expect("the file search").rect();
+            assert!(fields.next().is_none(), "one text field");
+            let background = h.ctx.global_style().visuals.text_edit_bg_color();
+            let context = format!("{typed:?} at x{scale}, dark {dark}");
+            let named = h.query_by_label_contains(egui_phosphor::MAGNIFYING_GLASS);
+            assert!(named.is_none(), "{context}: the icon has no name");
+            let painted = Painted::of(&h.output().shapes);
+            shots.push((context, scale, field, painted, shown, background));
+        }
+    }
+    let rects: Vec<_> = shots.iter().map(|shot| (shot.1, shot.2)).collect();
+    assert_recorded_rects(&rects, &FILE_SEARCH_FIELDS);
+    for (context, _, field, painted, shown, background) in &shots {
+        assert_search_icon(painted, *field, shown, *background, context);
+    }
+}

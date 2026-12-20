@@ -313,3 +313,62 @@ pub(crate) fn tab_names(app: &ScratchpadApp) -> Vec<String> {
         .map(|tab| tab.buffers.buffer.name.clone())
         .collect()
 }
+
+/// Checks the magnifying glass a search field paints at its start, among
+/// the shapes `painted`: inside `field` and within 16 points of its start,
+/// in a colour at least 3:1 on `background`, centred on the first line of
+/// the text `shown` in the field (its hint or query), whose first glyph is
+/// at or after the icon's right edge.
+pub(crate) fn assert_search_icon(
+    painted: &Painted,
+    field: egui::Rect,
+    shown: &str,
+    background: egui::Color32,
+    context: &str,
+) {
+    let found = |wanted: &str| {
+        let mut texts = painted.texts.iter().map(|(_, text)| text);
+        texts
+            .find(|text| {
+                text.galley.text().starts_with(wanted)
+                    && field.intersects(text.visual_bounding_rect())
+            })
+            .unwrap_or_else(|| panic!("{context}: no {wanted:?} painted in the field"))
+    };
+    let (icon, text) = (found(egui_phosphor::MAGNIFYING_GLASS), found(shown));
+    let rect = icon.visual_bounding_rect();
+    let row = &text.galley.rows[0];
+    let first_glyph = row.glyphs.first().map_or(0.0, |glyph| glyph.pos.x);
+    let first_line = row.rect().translate(text.pos.to_vec2());
+    assert!(
+        field.contains_rect(rect),
+        "{context}: {rect:?} in {field:?}"
+    );
+    assert!(rect.left() - field.left() < 16.0, "{context}: at the start");
+    assert!(
+        rect.right() <= first_line.left() + first_glyph,
+        "{context}: {rect:?} before the text's first glyph"
+    );
+    assert!(
+        (rect.center().y - first_line.center().y).abs() <= 1.5,
+        "{context}: {rect:?} centred on the first line {first_line:?}"
+    );
+    let color = icon.galley.job.sections[0].format.color;
+    let contrast = crate::app::color_contrast::contrast_ratio(color, background);
+    assert!(contrast >= 3.0, "{context}: contrast {contrast}");
+}
+
+/// Checks each observed rect against the one recorded for its case (min x,
+/// min y, width, height): a field keeps its size and place.
+pub(crate) fn assert_recorded_rects<K: PartialEq + std::fmt::Debug>(
+    observed: &[(K, egui::Rect)],
+    recorded: &[(K, [f32; 4])],
+) {
+    for (case, rect) in observed {
+        let expected = recorded.iter().find(|(key, _)| key == case);
+        let expected = expected.map(|(_, [x, y, width, height])| {
+            egui::Rect::from_min_size(egui::pos2(*x, *y), egui::vec2(*width, *height))
+        });
+        assert_eq!(Some(*rect), expected, "{case:?}: {observed:?}");
+    }
+}

@@ -659,13 +659,14 @@ fn filter_keys(ctx: &egui::Context, filter: &mut OverflowFilter, matching: &[usi
 fn filter_field(ui: &mut egui::Ui, filter: &mut OverflowFilter, opening: bool, matches: usize) {
     ui.horizontal(|ui| {
         ui.add_space(10.0);
-        let response = ui.add(
-            egui::TextEdit::singleline(&mut filter.text)
-                .id(filter_field_id())
-                .hint_text("Filter")
-                .frame(egui::Frame::NONE)
-                .desired_width(ui.available_width() - 10.0),
-        );
+        let edit = egui::TextEdit::singleline(&mut filter.text)
+            .id(filter_field_id())
+            .hint_text("Filter")
+            .frame(egui::Frame::NONE)
+            .desired_width(ui.available_width() - 10.0);
+        let response = ui.add(crate::app::ui::search_icon::with_search_icon(
+            ui, edit, false,
+        ));
         response.widget_info(|| egui::WidgetInfo::text_edit(true, "", &filter.text, "Filter tabs"));
         if response.changed() {
             filter.highlight = None;

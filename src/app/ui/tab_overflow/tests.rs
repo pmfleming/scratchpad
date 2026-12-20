@@ -4,9 +4,12 @@ use super::{
 };
 use crate::app::app_state::{
     ScratchpadApp,
-    test_support::{test_app, ui_harness},
+    test_support::{
+        Painted, apply_test_theme, assert_recorded_rects, assert_search_icon, test_app, ui_harness,
+    },
 };
 use crate::app::domain::{BufferState, WorkspaceTab};
+use crate::app::services::settings_store::AppThemeMode;
 use crate::app::theme::{TAB_HEIGHT, TAB_LIST_SCROLLBAR_GUTTER};
 use eframe::egui;
 use egui_kittest::{Harness, kittest::Queryable};
@@ -177,3 +180,57 @@ fn rows_span_the_popup_when_the_key_hints_are_its_widest_line() {
 }
 
 mod markdown;
+
+/// The Filter field's rect (min x, min y, width, height) at each scale, with
+/// a short text and with one longer than the field (the list then widens
+/// to the left), as it was before it had a magnifying glass.
+const FILTER_FIELDS: [((f32, bool), [f32; 4]); 4] = [
+    ((1.0, false), [11.0, 45.0, 578.0, 20.0]),
+    ((1.0, true), [-23.0, 45.0, 578.0, 20.0]),
+    ((1.5, false), [11.0, 45.0, 378.0, 20.0]),
+    ((1.5, true), [-23.0, 45.0, 378.0, 20.0]),
+];
+
+/// The Filter field shows a magnifying glass before its hint and its text
+/// (one longer than the field too), in both themes and at two scales, and
+/// keeps its size and place.
+#[test]
+fn the_filter_field_shows_a_magnifying_glass_before_its_hint_and_its_text() {
+    let long = "a filter far longer than the field it is typed into, which scrolls it";
+    let mut shots = Vec::new();
+    for (scale, dark) in [(1.0, true), (1.0, false), (1.5, true), (1.5, false)] {
+        for (typed, shown) in [("", "Filter"), ("gam", "gam"), (long, long)] {
+            let root = tempfile::tempdir().unwrap();
+            let (mut harness, _) = overflow_harness(root.path());
+            harness.state_mut().state.app_settings.editor.theme_mode = if dark {
+                AppThemeMode::Dark
+            } else {
+                AppThemeMode::Light
+            };
+            harness.ctx.set_pixels_per_point(scale);
+            apply_test_theme(&harness.ctx, dark);
+            open_list(&mut harness);
+            harness.get_by_role(egui::Role::TextInput).type_text(typed);
+            harness.run_steps(3);
+            let field = harness.get_by_role(egui::Role::TextInput).rect();
+            let background = harness.state().state.app_settings.editor_background_color();
+            let context = format!("{typed:?} at x{scale}, dark {dark}");
+            let named = harness.query_by_label_contains(egui_phosphor::MAGNIFYING_GLASS);
+            assert!(named.is_none(), "{context}: the icon has no name");
+            let painted = Painted::of(&harness.output().shapes);
+            shots.push((
+                context,
+                (scale, typed == long),
+                field,
+                painted,
+                shown,
+                background,
+            ));
+        }
+    }
+    let rects: Vec<_> = shots.iter().map(|shot| (shot.1, shot.2)).collect();
+    assert_recorded_rects(&rects, &FILTER_FIELDS);
+    for (context, _, field, painted, shown, background) in &shots {
+        assert_search_icon(painted, *field, shown, *background, context);
+    }
+}

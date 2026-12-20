@@ -24,16 +24,10 @@ pub(super) use segmented::segmented_row;
 /// The search field, a magnifying glass at its start (drawn, not named:
 /// the field is "Search settings").
 pub(super) fn search_field(ui: &mut egui::Ui, query: &mut String) -> egui::Response {
-    let size = egui::TextStyle::Body.resolve(ui.style()).size;
-    let icon = egui::RichText::new(egui_phosphor::MAGNIFYING_GLASS)
-        .font(egui_phosphor::font_id(size))
-        .color(text_muted(ui));
+    let edit = egui::TextEdit::singleline(query).hint_text("Find a setting…");
     let response = ui.add_sized(
         egui::vec2(ui.available_width(), SettingsUi::control_height(ui)),
-        egui::TextEdit::singleline(query)
-            .prefix(" ")
-            .prefix(icon)
-            .hint_text("Find a setting…"),
+        crate::app::ui::search_icon::with_search_icon(ui, edit, false),
     );
     if response.has_focus() && ui.is_enabled() {
         ui.painter().rect_stroke(

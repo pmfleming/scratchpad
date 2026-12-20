@@ -9,6 +9,7 @@ pub(crate) mod editor_area;
 pub mod editor_content;
 pub(crate) mod recovery;
 pub(crate) mod scrolling;
+pub(crate) mod search_icon;
 pub(crate) mod search_replace;
 pub(crate) mod settings;
 pub(crate) mod status_bar;
