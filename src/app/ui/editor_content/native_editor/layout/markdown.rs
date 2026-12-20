@@ -118,13 +118,27 @@ pub(super) fn classify(
         inline: InlineSpans::default(),
         tables,
     };
-    let states = fences.line_states(first_line..usize::MAX);
+    let mut states = fences.line_states(first_line..usize::MAX);
     let mut line_count = 0;
-    for (number, (line, state)) in (first_line..).zip(text.split('\n').zip(states)) {
+    let mut last = None;
+    for (number, (line, state)) in (first_line..).zip(text.split('\n').zip(states.by_ref())) {
         classifier.line(number, line, state);
+        last = Some(state);
         line_count += 1;
     }
     capacity_metrics::record_markdown_parse_lines(line_count);
+    let code = |state: Option<(FenceState, bool)>| {
+        matches!(state, Some((FenceState::Inside { .. }, false)))
+    };
+    if code(last) && code(states.next()) {
+        // The block goes on below the slice: an empty span at its end says
+        // so (see `MarkdownKind::Code`).
+        let end = classifier.start - 1;
+        classifier.spans.push(MarkdownSpan {
+            chars: end..end,
+            kind: MarkdownKind::Code,
+        });
+    }
     classifier.spans
 }
 

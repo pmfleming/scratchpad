@@ -75,3 +75,53 @@ fn a_slice_without_fenced_code_is_laid_out_as_with_the_code_font() {
             .drop_without_applying_deltas();
     }
 }
+
+#[test]
+fn a_block_going_on_below_the_slice_ends_its_job_as_its_lines_end_further_up() {
+    let mut buffer = BufferState::new("a.md".into(), String::new(), None);
+    let fences = RefCell::new(DocumentFences::start(buffer.document_mut()));
+    let font = egui::FontId::monospace(14.0);
+    let mut options = TextEditOptions::new(
+        false,
+        true,
+        &font,
+        egui::Color32::WHITE,
+        EditorHighlightStyle::new(egui::Color32::YELLOW, egui::Color32::BLACK),
+    );
+    options.markdown = Some(MarkdownLayout {
+        style: MarkdownStyle::from_palette(
+            egui::Color32::WHITE,
+            egui::Color32::BLACK,
+            egui::Color32::LIGHT_BLUE,
+        ),
+        fences: &fences,
+    });
+    let search = SearchHighlightState::default();
+    let code = |chars| span(chars, MarkdownKind::Code);
+    for (case, spans, line_break) in [
+        ("the block ends with the slice", vec![code(2..5)], true),
+        (
+            "the block goes on below",
+            vec![code(2..5), code(5..5)],
+            false,
+        ),
+    ] {
+        egui::Context::default()
+            .run_ui(egui::RawInput::default(), |ui| {
+                let highlights = GalleyHighlights {
+                    search: &search,
+                    selection: None,
+                    markdown: &spans,
+                };
+                let style = HighlightLayoutStyle::new(ui, options, 300.0, &spans);
+                let job = layout_job_with_highlights("x\na\nb", highlights, style);
+                let last = job.sections.last().expect("sections");
+                assert_eq!(
+                    last.byte_range.is_empty(),
+                    line_break,
+                    "{case}: the empty section of a line break"
+                );
+            })
+            .drop_without_applying_deltas();
+    }
+}

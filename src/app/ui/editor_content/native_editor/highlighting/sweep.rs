@@ -92,7 +92,9 @@ impl SegmentStyle {
 pub(in crate::app::ui::editor_content::native_editor) enum MarkdownKind {
     /// A heading line, its line break excluded.
     Heading,
-    /// A line of a fenced code block between its fence lines.
+    /// Lines of a fenced code block between its fence lines (consecutive
+    /// lines are one span, their line breaks included). An empty span at the
+    /// slice's end: its last line is fenced code that goes on below it.
     Code,
     /// A fence line (opening or closing).
     Fence,

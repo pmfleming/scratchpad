@@ -130,3 +130,36 @@ fn emphasis_in_a_grid_table_never_crosses_a_pipe() {
         ]
     );
 }
+
+#[test]
+fn a_slice_ending_inside_a_block_says_whether_the_block_goes_on() {
+    let _metrics = crate::app::capacity_metrics::markdown_work_guard();
+    let text = "```\na\nb\nc\n```";
+    let mut buffer = BufferState::new("a.md".into(), text.into(), None);
+    let mut fences = DocumentFences::start(buffer.document_mut());
+    let mut job = fences
+        .index_mut()
+        .begin_scan(1, buffer.document().snapshot());
+    while let Some(batch) = job.step(1 << 20).batch {
+        fences.index_mut().apply_batch(batch);
+    }
+    for (case, slice, expected) in [
+        (
+            "goes on below",
+            "a\nb",
+            &[(0..3, MarkdownKind::Code), (3..3, MarkdownKind::Code)][..],
+        ),
+        (
+            "ends with the next line, a fence",
+            "a\nb\nc",
+            &[(0..5, MarkdownKind::Code)][..],
+        ),
+    ] {
+        let spans = classify(slice, fences.index(), 1, &[]);
+        let spans: Vec<_> = spans
+            .into_iter()
+            .map(|span| (span.chars, span.kind))
+            .collect();
+        assert_eq!(spans, expected, "{case}");
+    }
+}

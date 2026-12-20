@@ -246,6 +246,10 @@ fn layout_job_with_highlights(
 
     let char_to_byte = CharByteMap::build(text);
     let text_char_len = char_to_byte.char_len();
+    let continued = highlights
+        .markdown
+        .last()
+        .is_some_and(|span| span.chars.is_empty());
     let highlights = merged_highlight_ranges(highlights, text_char_len);
 
     if highlights.is_empty() {
@@ -254,6 +258,11 @@ fn layout_job_with_highlights(
     }
 
     append_highlighted_segments(&mut job, text, &char_to_byte, &highlights, &style);
+    if continued {
+        // Further up, a line of a block is followed by the next one, in
+        // the same section: no line break of its own.
+        job.sections.pop_if(|section| section.byte_range.is_empty());
+    }
     job
 }
 
