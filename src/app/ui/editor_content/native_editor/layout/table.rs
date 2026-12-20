@@ -158,7 +158,8 @@ fn build_once(
     request: &PartedRequest<'_>,
     paragraphs: &mut ParagraphGalleys,
 ) -> Built {
-    let style = HighlightLayoutStyle::new(ui, options, request.wrap_width);
+    let style =
+        HighlightLayoutStyle::new(ui, options, request.wrap_width, request.highlights.markdown);
     let lines = LineStarts::new(request.text);
     let plan = budget::Plan {
         tables: request.tables,

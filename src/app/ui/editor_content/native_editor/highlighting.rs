@@ -27,8 +27,16 @@ pub(super) struct HighlightLayoutStyle<'a> {
 }
 
 impl<'a> HighlightLayoutStyle<'a> {
-    /// The editor's style for a galley wrapped at `wrap_width`.
-    pub(super) fn new(ui: &egui::Ui, options: TextEditOptions<'a>, wrap_width: f32) -> Self {
+    /// The editor's style for a galley wrapped at `wrap_width`, holding the
+    /// Markdown spans `markdown` (the code font is looked up only when one
+    /// of them is fenced code).
+    pub(super) fn new(
+        ui: &egui::Ui,
+        options: TextEditOptions<'a>,
+        wrap_width: f32,
+        markdown: &[MarkdownSpan],
+    ) -> Self {
+        let fenced = markdown.iter().any(|span| span.kind.is_fenced());
         Self {
             wrap_width,
             word_wrap: options.word_wrap,
@@ -41,6 +49,7 @@ impl<'a> HighlightLayoutStyle<'a> {
             markdown: options.markdown.map(|markdown| markdown.style),
             code: options
                 .markdown
+                .filter(|_| fenced)
                 .map(|_| attributes::CodeFont::beside(ui, options.editor_font_id)),
             highlight: options.highlight_style,
             dark_mode: ui.visuals().dark_mode,
@@ -55,16 +64,15 @@ impl<'a> HighlightLayoutStyle<'a> {
     /// The format of a segment styled `segment`.
     pub(super) fn segment_format(&self, segment: SegmentStyle) -> egui::TextFormat {
         let (color, background) = segment_colors(segment.kind, self);
-        let format = self.format(color, background);
-        if segment.attrs == Attrs::default() {
+        self.decorated(self.format(color, background), segment.attrs)
+    }
+
+    /// `format` with the Markdown attributes `attrs` applied.
+    pub(super) fn decorated(&self, format: egui::TextFormat, attrs: Attrs) -> egui::TextFormat {
+        if attrs == Attrs::default() {
             return format;
         }
-        attributes::decorated(
-            format,
-            segment.attrs,
-            self.markdown.as_ref(),
-            self.code.as_ref(),
-        )
+        attributes::decorated(format, attrs, self.markdown.as_ref(), self.code.as_ref())
     }
 
     /// The format every piece of editor text uses, coloured.
@@ -100,11 +108,8 @@ pub(super) fn build_galley(
     paragraphs: &mut ParagraphGalleys,
 ) -> Arc<egui::Galley> {
     let started_at = Instant::now();
-    let job = layout_job_with_highlights(
-        text,
-        highlights,
-        HighlightLayoutStyle::new(ui, options, wrap_width),
-    );
+    let style = HighlightLayoutStyle::new(ui, options, wrap_width, highlights.markdown);
+    let job = layout_job_with_highlights(text, highlights, style);
     let galley = paragraphs.layout(ui.ctx(), job);
     capacity_metrics::record_layout_job(text.len(), started_at.elapsed());
     galley
@@ -344,3 +349,7 @@ impl CharByteMap {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "highlighting/style_tests.rs"]
+mod style_tests;

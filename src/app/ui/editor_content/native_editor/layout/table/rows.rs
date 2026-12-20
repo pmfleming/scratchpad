@@ -199,16 +199,13 @@ fn piece_format(
     segment: SegmentStyle,
     role: Role,
 ) -> egui::TextFormat {
-    if role == Role::Hidden {
-        return hidden_format(style);
-    }
-    let format = style.segment_format(segment);
-    let color = match (segment.kind, role) {
-        (None, Role::Pipe) => egui::Color32::TRANSPARENT,
-        (None, Role::Header) => style.heading_color,
-        _ => format.color,
+    let (color, background) = match (segment.kind, role) {
+        (_, Role::Hidden) => return hidden_format(style),
+        (None, Role::Pipe) => (egui::Color32::TRANSPARENT, egui::Color32::TRANSPARENT),
+        (None, Role::Header) => (style.heading_color, egui::Color32::TRANSPARENT),
+        (kind, _) => style.colors(kind),
     };
-    egui::TextFormat { color, ..format }
+    style.decorated(style.format(color, background), segment.attrs)
 }
 
 /// The format of the hidden delimiter row: no ink, no background (egui

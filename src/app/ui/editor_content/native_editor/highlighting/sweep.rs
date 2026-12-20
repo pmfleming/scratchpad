@@ -105,6 +105,11 @@ pub(in crate::app::ui::editor_content::native_editor) struct MarkdownSpan {
 }
 
 impl MarkdownKind {
+    /// A line of a fenced code block or a fence line: drawn in the code font.
+    pub(in crate::app::ui::editor_content::native_editor) fn is_fenced(self) -> bool {
+        matches!(self, Self::Code | Self::Fence)
+    }
+
     /// The sweep slots this kind of span sets: one, and a code span's chip.
     fn slots(self) -> &'static [usize] {
         match self {
