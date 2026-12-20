@@ -1,15 +1,28 @@
 use eframe::egui::Color32;
 
+/// `#rrggbb` (the `#` optional, surrounding space ignored). The settings'
+/// colours are read this way many times a frame, so it works on the bytes.
 pub(crate) fn parse_hex_color(hex: &str) -> Option<Color32> {
     let rgb = hex.trim().trim_start_matches('#');
-    if rgb.len() != 6 {
+    let &[r1, r0, g1, g0, b1, b0] = rgb.as_bytes() else {
         return None;
-    }
-    let [red, green, blue] = [0..2, 2..4, 4..6].map(|range| {
-        rgb.get(range)
-            .and_then(|component| u8::from_str_radix(component, 16).ok())
-    });
-    Some(Color32::from_rgb(red?, green?, blue?))
+    };
+    Some(Color32::from_rgb(
+        hex_byte(r1, r0)?,
+        hex_byte(g1, g0)?,
+        hex_byte(b1, b0)?,
+    ))
+}
+
+/// Two hex digits read as `u8::from_str_radix` reads them, which takes a
+/// leading `+`.
+fn hex_byte(high: u8, low: u8) -> Option<u8> {
+    let low = char::from(low).to_digit(16)?;
+    let high = match high {
+        b'+' => 0,
+        _ => char::from(high).to_digit(16)?,
+    };
+    u8::try_from(high << 4 | low).ok()
 }
 
 #[must_use]
@@ -259,8 +272,54 @@ const MIN_CHROMA_DISTANCE: f32 = 60.0;
 
 #[cfg(test)]
 mod tests {
-    use super::{WCAG_AA_CONTRAST, contrast_ratio, ensure_contrast, optimal_text_color};
+    use super::{
+        WCAG_AA_CONTRAST, contrast_ratio, ensure_contrast, optimal_text_color, parse_hex_color,
+    };
     use eframe::egui::Color32;
+
+    #[test]
+    fn hex_colors_are_read_as_each_component_parsed_in_base_16() {
+        let reference = |hex: &str| {
+            let rgb = hex.trim().trim_start_matches('#');
+            let component = |at: usize| u8::from_str_radix(rgb.get(at..at + 2)?, 16).ok();
+            (rgb.len() == 6)
+                .then(|| {
+                    Some(Color32::from_rgb(
+                        component(0)?,
+                        component(2)?,
+                        component(4)?,
+                    ))
+                })
+                .flatten()
+        };
+        for hex in [
+            "#101418",
+            "101418",
+            " #A0b1C2 ",
+            "##ffffff",
+            "#000000",
+            "#+f+f+f",
+            "#+F00ff",
+            "#bad",
+            "#1234567",
+            "",
+            "#",
+            "#12345g",
+            "€abcd",
+            "#ab€cd",
+            "#-10000",
+            "#++0000",
+            "# 10000",
+            "\t#ffeedd\n",
+        ] {
+            assert_eq!(parse_hex_color(hex), reference(hex), "{hex:?}");
+        }
+        assert_eq!(
+            parse_hex_color("#A0b1C2"),
+            Some(Color32::from_rgb(0xa0, 0xb1, 0xc2)),
+            "case-insensitive digits"
+        );
+    }
 
     #[test]
     fn optimal_text_color_keeps_highlights_readable_without_plain_black_or_white() {
