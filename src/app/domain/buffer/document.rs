@@ -9,6 +9,7 @@ pub(crate) use history_ops::HistorySnapshot;
 #[cfg(test)]
 pub(crate) use replace::fault_injection;
 use replace::validate_replacements;
+pub(crate) use save_delta::LineRun;
 mod tree_ops;
 use tree_ops::replay_span_count;
 

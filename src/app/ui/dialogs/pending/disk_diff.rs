@@ -1,5 +1,6 @@
 //! What changed between the disk file and the tab, read off the UI thread.
 use crate::app::domain::DocumentSnapshot;
+use crate::app::domain::buffer::line_diff::common_ends;
 use crate::app::services::file_service::FileService;
 use std::path::PathBuf;
 
@@ -37,13 +38,7 @@ pub(crate) fn load(
 pub(crate) fn compare(disk: String, tab: String) -> DiskDiff {
     let old: Vec<&str> = disk.lines().collect();
     let new: Vec<&str> = tab.lines().collect();
-    let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
-    let suffix = old[prefix..]
-        .iter()
-        .rev()
-        .zip(new[prefix..].iter().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
+    let (prefix, suffix) = common_ends(&old, &new);
     let removed = &old[prefix..old.len() - suffix];
     let added = &new[prefix..new.len() - suffix];
     let take = |lines: &[&str]| -> Vec<String> {

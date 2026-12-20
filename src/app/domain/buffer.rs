@@ -2,6 +2,7 @@ mod analysis;
 mod document;
 pub(crate) mod edit_tree;
 mod history;
+pub(crate) mod line_diff;
 mod persistent_vector;
 mod piece_tree;
 pub use persistent_vector::PersistentVector;
@@ -27,7 +28,7 @@ pub use document::TextDocument;
 #[cfg(test)]
 pub(crate) use document::fault_injection;
 pub(crate) use document::{
-    DocumentRevision, FenceEditsTaken, FenceLogWatch, HistorySnapshot, HistoryToken,
+    DocumentRevision, FenceEditsTaken, FenceLogWatch, HistorySnapshot, HistoryToken, LineRun,
     TextReplacementError, TextReplacements,
 };
 pub(crate) use history::{
