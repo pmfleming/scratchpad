@@ -39,6 +39,7 @@ pub(super) fn paint(ui: &egui::Ui, frame: &EditorFrame<'_>) {
         pixels_per_point,
         color: jobs.color(changes),
         mesh: egui::Mesh::default(),
+        open: None,
     };
     let mesh = strip.marks(&frame.galley.rows, frame.first_line, runs);
     painter.add(egui::Shape::mesh(mesh));
@@ -52,6 +53,8 @@ struct Strip {
     pixels_per_point: f32,
     color: egui::Color32,
     mesh: egui::Mesh,
+    /// The block of marked rows not drawn yet.
+    open: Option<egui::Rangef>,
 }
 
 impl Strip {
@@ -59,7 +62,6 @@ impl Strip {
     /// `runs` (sorted, disjoint).
     fn marks(mut self, rows: &[PlacedRow], first_line: usize, runs: &[LineRun]) -> egui::Mesh {
         let mut line = first_line;
-        let mut band: Option<egui::Rangef> = None;
         let mut leading = true;
         let mut bottom = self.y;
         for row in rows {
@@ -69,29 +71,35 @@ impl Strip {
             if leading && deleted_before(runs, line) {
                 self.wedge(y.min);
             }
-            if rect.height() <= 0.0 {
-                // A grid's hidden line: no mark, and no break in one.
-            } else if marked(runs, line) {
-                band = Some(band.map_or(y, |band| band.union(y)));
-            } else if let Some(done) = band.take() {
-                self.rect(done);
+            // A grid's hidden line (no height) neither marks nor breaks a block.
+            if rect.height() > 0.0 {
+                self.row(y, marked(runs, line));
             }
             leading = row.ends_with_newline;
-            line += usize::from(row.ends_with_newline);
+            line += usize::from(leading);
         }
-        if let Some(done) = band {
-            self.rect(done);
-        }
+        self.close();
         if deleted_before(runs, line + 1) {
             self.wedge(bottom);
         }
         self.mesh
     }
 
-    fn rect(&mut self, y: egui::Rangef) {
-        let rect = egui::Rect::from_x_y_ranges(self.x, y);
-        self.mesh
-            .add_colored_rect(rect.round_to_pixels(self.pixels_per_point), self.color);
+    /// A row at `y`: it extends the open block when `marked`, else closes it.
+    fn row(&mut self, y: egui::Rangef, marked: bool) {
+        if marked {
+            self.open = Some(self.open.map_or(y, |open| open.union(y)));
+        } else {
+            self.close();
+        }
+    }
+
+    fn close(&mut self) {
+        if let Some(open) = self.open.take() {
+            let rect = egui::Rect::from_x_y_ranges(self.x, open);
+            self.mesh
+                .add_colored_rect(rect.round_to_pixels(self.pixels_per_point), self.color);
+        }
     }
 
     /// A wedge pointing into the text at the boundary `y`.

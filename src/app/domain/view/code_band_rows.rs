@@ -34,34 +34,41 @@ impl CodeBandRows {
         runs: impl Iterator<Item = Range<usize>>,
         find: impl FnOnce(&[Range<usize>], &mut Vec<Rangef>),
     ) -> &[Rangef] {
-        let mut fresh = !std::ptr::eq(self.galley.as_ptr(), Arc::as_ptr(galley))
-            || self.first_line != first_line;
-        if fresh {
-            self.runs.clear();
-        }
-        let mut matched = 0;
-        for run in runs {
-            if !fresh && self.runs.get(matched) == Some(&run) {
-                matched += 1;
-                continue;
-            }
-            if !fresh {
-                self.runs.truncate(matched);
-                fresh = true;
-            }
-            self.runs.push(run);
-        }
-        if !fresh && matched < self.runs.len() {
-            self.runs.truncate(matched);
-            fresh = true;
-        }
-        if fresh {
+        let same_slice = std::ptr::eq(self.galley.as_ptr(), Arc::as_ptr(galley))
+            && self.first_line == first_line;
+        if !self.keep_runs(same_slice, runs) {
             self.galley = Arc::downgrade(galley);
             self.first_line = first_line;
             self.bands.clear();
             find(&self.runs, &mut self.bands);
         }
         &self.bands
+    }
+
+    /// Whether the kept runs are `runs`, read once, when `same_slice` (the
+    /// same galley and first line); they are replaced by `runs` if not.
+    fn keep_runs(&mut self, same_slice: bool, runs: impl Iterator<Item = Range<usize>>) -> bool {
+        if !same_slice {
+            self.runs.clear();
+        }
+        let mut same = same_slice;
+        let mut matched = 0;
+        for run in runs {
+            if same && self.runs.get(matched) == Some(&run) {
+                matched += 1;
+                continue;
+            }
+            if same {
+                self.runs.truncate(matched);
+                same = false;
+            }
+            self.runs.push(run);
+        }
+        if same && matched < self.runs.len() {
+            self.runs.truncate(matched);
+            same = false;
+        }
+        same
     }
 }
 

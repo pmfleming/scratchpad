@@ -76,8 +76,8 @@ fn same(old: &Lines<'_>, new: &Lines<'_>, x: usize, y: usize) -> bool {
     old.hashes[x] == new.hashes[y] && old.lines[x] == new.lines[y]
 }
 
-/// One step of an alignment: a line of `new` kept from `old` (at index
-/// `new`), inserted, or a line of `old` deleted before line `new`.
+/// One step of an alignment: a line of `new` kept from `old`, inserted (at
+/// index `new`), or a line of `old` deleted before line `new`.
 #[derive(Clone, Copy)]
 enum Step {
     Keep,
@@ -85,73 +85,106 @@ enum Step {
     Delete(usize),
 }
 
+/// The edit graph of two runs of lines, its diagonals numbered from
+/// `offset - edits` to `offset + edits` (diagonal `x - y + offset`).
+struct Graph<'a> {
+    old: &'a Lines<'a>,
+    new: &'a Lines<'a>,
+    offset: usize,
+}
+
+impl Graph<'_> {
+    /// Whether the furthest path on `diagonal` after `edits` edits comes
+    /// down from the diagonal above (an insertion), not across (a deletion).
+    fn down(&self, furthest: &[usize], diagonal: usize, edits: usize) -> bool {
+        diagonal == self.offset - edits
+            || (diagonal != self.offset + edits && furthest[diagonal - 1] < furthest[diagonal + 1])
+    }
+
+    /// The furthest x on `diagonal` with `edits` edits, its snake followed.
+    fn reach(&self, furthest: &[usize], diagonal: usize, edits: usize) -> Option<usize> {
+        let mut x = if self.down(furthest, diagonal, edits) {
+            furthest[diagonal + 1]
+        } else {
+            furthest[diagonal - 1] + 1
+        };
+        let mut y = (x + self.offset).checked_sub(diagonal)?;
+        let (n, m) = (self.old.lines.len(), self.new.lines.len());
+        while x < n && y < m && same(self.old, self.new, x, y) {
+            x += 1;
+            y += 1;
+        }
+        Some(x)
+    }
+
+    /// Where the path on `diagonal` came from with `edits` edits, and the
+    /// edit it took there.
+    fn previous(
+        &self,
+        furthest: &[usize],
+        diagonal: usize,
+        edits: usize,
+    ) -> ((usize, usize), Option<Step>) {
+        if edits == 0 {
+            return ((0, 0), None);
+        }
+        let down = self.down(furthest, diagonal, edits);
+        let previous = if down { diagonal + 1 } else { diagonal - 1 };
+        let x = furthest[previous];
+        let y = x + self.offset - previous;
+        let step = if down {
+            Step::Insert(y)
+        } else {
+            Step::Delete(y)
+        };
+        ((x, y), Some(step))
+    }
+
+    /// The steps of the path the trace found to the end, last first.
+    fn backtrack(&self, trace: &[Vec<usize>]) -> Vec<Step> {
+        let mut steps = Vec::new();
+        let (mut x, mut y) = (self.old.lines.len(), self.new.lines.len());
+        for (edits, furthest) in trace.iter().enumerate().rev() {
+            let (start, step) = self.previous(furthest, x + self.offset - y, edits);
+            let after = match step {
+                Some(Step::Insert(_)) => (start.0, start.1 + 1),
+                Some(Step::Delete(_)) => (start.0 + 1, start.1),
+                _ => start,
+            };
+            while x > after.0 && y > after.1 {
+                steps.push(Step::Keep);
+                x -= 1;
+                y -= 1;
+            }
+            steps.extend(step);
+            (x, y) = start;
+        }
+        steps
+    }
+}
+
 /// The steps from `old` to `new` with the fewest edits, last first, if at
 /// most `max_edits` are needed (Myers' greedy algorithm, with its trace).
 fn edit_steps(old: &Lines<'_>, new: &Lines<'_>, max_edits: usize) -> Option<Vec<Step>> {
-    let (n, m) = (old.lines.len(), new.lines.len());
-    let offset = max_edits + 1;
+    let graph = Graph {
+        old,
+        new,
+        offset: max_edits + 1,
+    };
+    let (n, m, offset) = (old.lines.len(), new.lines.len(), graph.offset);
     let mut furthest = vec![0_usize; 2 * offset + 1];
     let mut trace: Vec<Vec<usize>> = Vec::new();
     for edits in 0..=max_edits {
         trace.push(furthest.clone());
         for diagonal in (offset - edits..=offset + edits).step_by(2) {
-            let down = diagonal == offset - edits
-                || (diagonal != offset + edits && furthest[diagonal - 1] < furthest[diagonal + 1]);
-            let mut x = if down {
-                furthest[diagonal + 1]
-            } else {
-                furthest[diagonal - 1] + 1
-            };
-            let mut y = (x + offset).checked_sub(diagonal)?;
-            while x < n && y < m && same(old, new, x, y) {
-                x += 1;
-                y += 1;
-            }
+            let x = graph.reach(&furthest, diagonal, edits)?;
             furthest[diagonal] = x;
-            if x >= n && y >= m {
-                return Some(backtrack(&trace, offset, n, m));
+            if x >= n && x + offset >= m + diagonal {
+                return Some(graph.backtrack(&trace));
             }
         }
     }
     None
-}
-
-/// The steps of the path the trace found to `(n, m)`, last first.
-fn backtrack(trace: &[Vec<usize>], offset: usize, n: usize, m: usize) -> Vec<Step> {
-    let mut steps = Vec::new();
-    let (mut x, mut y) = (n, m);
-    for (edits, furthest) in trace.iter().enumerate().rev() {
-        let diagonal = x + offset - y;
-        let down = edits == 0
-            || diagonal == offset - edits
-            || (diagonal != offset + edits && furthest[diagonal - 1] < furthest[diagonal + 1]);
-        let previous = if down { diagonal + 1 } else { diagonal - 1 };
-        let (start_x, start_y) = if edits == 0 {
-            (0, 0)
-        } else {
-            let start_x = furthest[previous];
-            (start_x, start_x + offset - previous)
-        };
-        let (after_x, after_y) = match (edits, down) {
-            (0, _) => (0, 0),
-            (_, true) => (start_x, start_y + 1),
-            (_, false) => (start_x + 1, start_y),
-        };
-        while x > after_x && y > after_y {
-            steps.push(Step::Keep);
-            x -= 1;
-            y -= 1;
-        }
-        if edits > 0 {
-            steps.push(if down {
-                Step::Insert(start_y)
-            } else {
-                Step::Delete(start_y)
-            });
-        }
-        (x, y) = (start_x, start_y);
-    }
-    steps
 }
 
 /// The runs an alignment's steps make, in order; `offset` lines were trimmed

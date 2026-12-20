@@ -186,26 +186,32 @@ impl LineProbe {
         if removed == 0 && inserted == 0 {
             return Some([first, 1, 1]);
         }
-        let last = first + inserted;
+        Some(match self.edges(tree, start, chars, first + inserted) {
+            (true, _) => [first, removed, inserted],
+            (false, true) => [first + 1, removed, inserted],
+            (false, false) => [first, removed + 1, inserted + 1],
+        })
+    }
+
+    /// Whether the edit, now that `chars` chars ending on line `last` are at
+    /// `start`, left the line before it whole (`head`: it replaced whole
+    /// lines) or the line it started on (`tail`: it replaced only what
+    /// followed that line's text).
+    fn edges(self, tree: &PieceTreeLite, start: usize, chars: usize, last: usize) -> (bool, bool) {
         // The inserted text is empty or ends with a line break; starts with one.
         let ends_with_break = || chars == 0 || starts_line(tree, start + chars, last);
         let starts_with_break = || chars == 0 || ends_line(tree, start);
-        let (head, tail) = if self.removes {
+        if self.removes {
             (
                 self.head && ends_with_break(),
                 self.tail && starts_with_break(),
             )
         } else {
             (
-                starts_line(tree, start, first) && ends_with_break(),
+                starts_line(tree, start, self.first) && ends_with_break(),
                 ends_line(tree, start + chars) && starts_with_break(),
             )
-        };
-        Some(match (head, tail) {
-            (true, _) => [first, removed, inserted],
-            (false, true) => [first + 1, removed, inserted],
-            (false, false) => [first, removed + 1, inserted + 1],
-        })
+        }
     }
 }
 

@@ -107,20 +107,10 @@ impl SaveDeltaJobs {
         if buffer.path.is_none() || buffer.is_loading_preview {
             return None;
         }
-        let clean = !buffer.is_dirty;
-        if !buffer.document().has_save_delta() {
-            buffer.document_mut().start_save_delta(clean);
-        }
+        track(buffer);
         let job = self.jobs.entry(buffer.id).or_default();
         if job.note(buffer, now) {
             buffer.document_mut().want_save_delta_comparison();
-        }
-        let marked = buffer
-            .document()
-            .save_delta_runs()
-            .is_none_or(|runs| !runs.is_empty());
-        if clean && buffer.freshness == BufferFreshness::InSync && marked {
-            buffer.document_mut().clear_save_delta();
         }
         let revision = buffer.document_revision();
         let due = !job.outstanding
@@ -143,6 +133,23 @@ impl SaveDeltaJobs {
                 encoding: buffer.format.encoding_name.clone(),
             },
         })
+    }
+}
+
+/// Starts `buffer`'s tracker (known when the buffer is clean), and clears
+/// its marks while it is clean and in sync with the disk file (saved,
+/// undone to the saved text, reloaded).
+fn track(buffer: &mut BufferState) {
+    let clean = !buffer.is_dirty;
+    if !buffer.document().has_save_delta() {
+        buffer.document_mut().start_save_delta(clean);
+    }
+    let marked = buffer
+        .document()
+        .save_delta_runs()
+        .is_none_or(|runs| !runs.is_empty());
+    if clean && buffer.freshness == BufferFreshness::InSync && marked {
+        buffer.document_mut().clear_save_delta();
     }
 }
 
