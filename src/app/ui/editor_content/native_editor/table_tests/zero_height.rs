@@ -32,7 +32,7 @@ fn laid_out(scale: f32, paragraphs: bool) -> [Arc<egui::Galley>; 2] {
     let output = ctx.run_ui(egui::RawInput::default(), |ui| {
         let mut layout = |job| {
             if paragraphs {
-                store.layout(ui.ctx(), job)
+                store.layout(ui.ctx(), Arc::new(job))
             } else {
                 ui.fonts_mut(|fonts| fonts.layout_job(job))
             }

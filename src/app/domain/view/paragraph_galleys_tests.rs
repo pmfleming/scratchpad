@@ -54,14 +54,21 @@ fn a_layout_is_the_galley_egui_lays_the_job_out_as() {
         let ctx = egui::Context::default();
         let mut paragraphs = ParagraphGalleys::default();
         let mut galleys = None;
+        let shared = Arc::new(job.clone());
         let output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let kept = paragraphs.layout(ui.ctx(), job.clone());
+            let kept = paragraphs.layout(ui.ctx(), Arc::clone(&shared));
             let fresh = ui.fonts_mut(|fonts| fonts.layout_job(job.clone()));
             galleys = Some((kept, fresh));
         });
         output.drop_without_applying_deltas();
         let (kept, fresh) = galleys.expect("a pass ran");
         assert!(*kept == *fresh, "{label}: differs from egui's layout");
+        let joined = job.text.contains('\n') && job.wrap.max_width == job.wrap.max_width.round();
+        assert_eq!(
+            Arc::ptr_eq(&kept.job, &shared),
+            joined,
+            "{label}: a galley joined from paragraphs shares the job"
+        );
     }
 }
 
@@ -136,7 +143,7 @@ fn paragraphs_are_reused_across_idle_frames_until_the_fonts_change() {
             cache.note_fonts(FontsEpoch::current(ui.ctx()));
             let mut job = plain(step.text, f32::INFINITY);
             job.sections[0].format.italics = step.italics;
-            let galley = cache.paragraphs().layout(ui.ctx(), job.clone());
+            let galley = cache.paragraphs().layout(ui.ctx(), Arc::new(job.clone()));
             let fresh = ui.fonts_mut(|fonts| fonts.layout_job(job));
             laid_out = Some((galley, fresh));
         });

@@ -112,7 +112,7 @@ pub(super) fn build_galley(
     let started_at = Instant::now();
     let style = HighlightLayoutStyle::new(ui, options, wrap_width, highlights.markdown);
     let job = layout_job_with_highlights(text, highlights, style);
-    let galley = paragraphs.layout(ui.ctx(), job);
+    let galley = paragraphs.layout(ui.ctx(), Arc::new(job));
     capacity_metrics::record_layout_job(text.len(), started_at.elapsed());
     galley
 }

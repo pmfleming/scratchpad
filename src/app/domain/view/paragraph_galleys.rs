@@ -56,15 +56,17 @@ pub(crate) struct ParagraphGalleys {
 }
 
 impl ParagraphGalleys {
-    /// `job` laid out as egui's `FontsView::layout_job` lays it out.
-    pub(crate) fn layout(&mut self, ctx: &egui::Context, mut job: LayoutJob) -> Arc<Galley> {
+    /// `job` laid out as egui's `FontsView::layout_job` lays it out. A galley
+    /// joined from paragraphs shares the job rather than a copy of it.
+    pub(crate) fn layout(&mut self, ctx: &egui::Context, mut job: Arc<LayoutJob>) -> Arc<Galley> {
         if !(job.break_on_newline && job.wrap.max_rows == usize::MAX && job.text.contains('\n')) {
-            return ctx.fonts_mut(|fonts| fonts.layout_job(job));
+            return ctx.fonts_mut(|fonts| fonts.layout_job(Arc::unwrap_or_clone(job)));
         }
         self.begin(ctx.cumulative_pass_nr());
-        if job.wrap.max_width.is_finite() {
-            // As egui rounds it before splitting.
-            job.wrap.max_width = job.wrap.max_width.round();
+        // As egui rounds it before splitting.
+        let rounded = job.wrap.max_width.round();
+        if job.wrap.max_width.is_finite() && job.wrap.max_width != rounded {
+            Arc::make_mut(&mut job).wrap.max_width = rounded;
         }
         let whole = Paragraph {
             job: &job,
@@ -77,7 +79,7 @@ impl ParagraphGalleys {
         }
         let (galleys, paragraphs): (Vec<_>, Vec<_>) =
             ctx.fonts_mut(|fonts| self.paragraphs(fonts, &job));
-        let galley = Galley::concat(Arc::new(job), &galleys, ctx.pixels_per_point());
+        let galley = Galley::concat(job, &galleys, ctx.pixels_per_point());
         self.keep(hash, Arc::new(galley), paragraphs.into())
     }
 

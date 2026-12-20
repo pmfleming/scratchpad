@@ -194,7 +194,7 @@ fn build_once(
     let (part_jobs, table_geometry) = part_jobs(&context, &lines, request.first_line, &tables);
     let galleys: Vec<Arc<egui::Galley>> = part_jobs
         .iter()
-        .map(|job| paragraphs.layout(ui.ctx(), (**job).clone()))
+        .map(|job| paragraphs.layout(ui.ctx(), Arc::clone(job)))
         .collect();
     let mut joined = neighbours;
     joined.append(
