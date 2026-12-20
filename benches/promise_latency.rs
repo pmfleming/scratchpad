@@ -24,7 +24,6 @@ const DENSE_LINE_LOOKUPS: usize = 1024;
 
 fn bench_tab_reorder_latency(c: &mut Criterion) {
     let mut group = c.benchmark_group("tab_reorder_latency");
-    group.sample_size(10);
     group.warm_up_time(Duration::from_secs(1));
     group.measurement_time(Duration::from_secs(2));
 
@@ -47,7 +46,6 @@ fn bench_tab_reorder_latency(c: &mut Criterion) {
 
 fn bench_paste_stress_latency(c: &mut Criterion) {
     let mut group = c.benchmark_group("paste_stress_latency");
-    group.sample_size(10);
     group.warm_up_time(Duration::from_secs(1));
     group.measurement_time(Duration::from_secs(2));
 
@@ -356,7 +354,6 @@ fn short_group<'a>(
     name: &str,
 ) -> criterion::BenchmarkGroup<'a, criterion::measurement::WallTime> {
     let mut group = c.benchmark_group(name);
-    group.sample_size(10);
     group.warm_up_time(Duration::from_secs(1));
     group.measurement_time(Duration::from_secs(2));
     group
@@ -388,17 +385,20 @@ fn utf8_text_of_size(target_bytes: usize) -> String {
     text
 }
 
-criterion_group!(
-    benches,
-    bench_tab_reorder_latency,
-    bench_paste_stress_latency,
-    bench_snapshot_shared_edit_latency,
-    bench_snapshot_shared_fragmented_edit_latency,
-    bench_dense_line_lookup_latency,
-    bench_reverse_character_walk_latency,
-    bench_fragmented_tree_edit_latency,
-    bench_large_paste_undo_latency,
-    bench_session_restore_latency,
-    bench_session_persist_latency
-);
+criterion_group! {
+    name = benches;
+    // Ten samples unless the command line asks for more.
+    config = Criterion::default().sample_size(10);
+    targets =
+        bench_tab_reorder_latency,
+        bench_paste_stress_latency,
+        bench_snapshot_shared_edit_latency,
+        bench_snapshot_shared_fragmented_edit_latency,
+        bench_dense_line_lookup_latency,
+        bench_reverse_character_walk_latency,
+        bench_fragmented_tree_edit_latency,
+        bench_large_paste_undo_latency,
+        bench_session_restore_latency,
+        bench_session_persist_latency
+}
 criterion_main!(benches);
