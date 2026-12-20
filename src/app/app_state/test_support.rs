@@ -358,6 +358,19 @@ pub(crate) fn assert_search_icon(
     assert!(contrast >= 3.0, "{context}: contrast {contrast}");
 }
 
+/// Each text of `texts` (what is typed, and what the field then shows) at
+/// 100% and 150%, dark and light: the looks a search field is checked in.
+pub(crate) fn field_looks<'a>(
+    texts: &'a [(&'static str, &'static str)],
+) -> impl Iterator<Item = (f32, bool, &'static str, &'static str)> + 'a {
+    let looks = [(1.0, true), (1.0, false), (1.5, true), (1.5, false)];
+    looks.into_iter().flat_map(move |(scale, dark)| {
+        texts
+            .iter()
+            .map(move |&(typed, shown)| (scale, dark, typed, shown))
+    })
+}
+
 /// One look at a search field: the case its rect is recorded under, what
 /// failure messages call it, its rect, the text it shows (hint or query),
 /// the background behind it, and the frame's shapes.

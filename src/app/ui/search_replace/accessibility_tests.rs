@@ -3,7 +3,8 @@ use crate::app::{
     app_state::{
         ScratchpadApp,
         test_support::{
-            FieldShot, apply_test_theme, assert_search_field_shots, test_app, ui_harness,
+            FieldShot, apply_test_theme, assert_search_field_shots, field_looks, test_app,
+            ui_harness,
         },
     },
     commands::{AppCommand, SearchCommand},
@@ -282,37 +283,34 @@ const FIND_FIELDS: [((f32, bool), [f32; 4]); 4] = [
 #[test]
 fn the_find_field_shows_a_magnifying_glass_before_its_hint_and_its_query() {
     let mut shots = Vec::new();
-    for (scale, dark) in [(1.0, true), (1.0, false), (1.5, true), (1.5, false)] {
-        for (query, shown) in [
-            ("", "Find"),
-            ("needle", "needle"),
-            (LONG_QUERY, LONG_QUERY),
-            ("first line\nsecond line", "first line"),
-        ] {
-            let root = tempfile::tempdir().unwrap();
-            let mut app = test_app(root.path());
-            app.open_search_and_replace();
-            app.set_search_query(query);
-            let mut harness = harness(egui::vec2(1100.0, 900.0), app);
-            harness.ctx.set_pixels_per_point(scale);
-            apply_test_theme(&harness.ctx, dark);
-            harness.run_steps(3);
-            let lines = query.contains('\n');
-            let role = if lines {
-                egui::Role::MultilineTextInput
-            } else {
-                egui::Role::TextInput
-            };
-            let field = harness.get_by_role_and_label(role, "Find").rect();
-            let background = harness.ctx.global_style().visuals.extreme_bg_color;
-            let context = format!("{query:?} at x{scale}, dark {dark}");
-            let shot = FieldShot::of(&harness, (scale, lines), context, field, shown, background);
-            let icons = shot.painted.texts.iter();
-            let icons =
-                icons.filter(|(_, text)| text.galley.text() == egui_phosphor::MAGNIFYING_GLASS);
-            assert_eq!(icons.count(), 1, "{}: Replace has none", shot.context);
-            shots.push(shot);
-        }
+    for (scale, dark, query, shown) in field_looks(&[
+        ("", "Find"),
+        ("needle", "needle"),
+        (LONG_QUERY, LONG_QUERY),
+        ("first line\nsecond line", "first line"),
+    ]) {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = test_app(root.path());
+        app.open_search_and_replace();
+        app.set_search_query(query);
+        let mut harness = harness(egui::vec2(1100.0, 900.0), app);
+        harness.ctx.set_pixels_per_point(scale);
+        apply_test_theme(&harness.ctx, dark);
+        harness.run_steps(3);
+        let lines = query.contains('\n');
+        let role = if lines {
+            egui::Role::MultilineTextInput
+        } else {
+            egui::Role::TextInput
+        };
+        let field = harness.get_by_role_and_label(role, "Find").rect();
+        let background = harness.ctx.global_style().visuals.extreme_bg_color;
+        let context = format!("{query:?} at x{scale}, dark {dark}");
+        let shot = FieldShot::of(&harness, (scale, lines), context, field, shown, background);
+        let icons = shot.painted.texts.iter();
+        let icons = icons.filter(|(_, text)| text.galley.text() == egui_phosphor::MAGNIFYING_GLASS);
+        assert_eq!(icons.count(), 1, "{}: Replace has none", shot.context);
+        shots.push(shot);
     }
     assert_search_field_shots(&shots, &FIND_FIELDS);
 }

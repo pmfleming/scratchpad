@@ -4,7 +4,9 @@ use super::{
 };
 use crate::app::app_state::{
     ScratchpadApp,
-    test_support::{FieldShot, apply_test_theme, assert_search_field_shots, test_app, ui_harness},
+    test_support::{
+        FieldShot, apply_test_theme, assert_search_field_shots, field_looks, test_app, ui_harness,
+    },
 };
 use crate::app::domain::{BufferState, WorkspaceTab};
 use crate::app::services::settings_store::AppThemeMode;
@@ -196,29 +198,28 @@ const FILTER_FIELDS: [((f32, bool), [f32; 4]); 4] = [
 fn the_filter_field_shows_a_magnifying_glass_before_its_hint_and_its_text() {
     let long = "a filter far longer than the field it is typed into, which scrolls it";
     let mut shots = Vec::new();
-    for (scale, dark) in [(1.0, true), (1.0, false), (1.5, true), (1.5, false)] {
-        for (typed, shown) in [("", "Filter"), ("gam", "gam"), (long, long)] {
-            let root = tempfile::tempdir().unwrap();
-            let (mut harness, _) = overflow_harness(root.path());
-            let theme = if dark {
-                AppThemeMode::Dark
-            } else {
-                AppThemeMode::Light
-            };
-            harness.state_mut().state.app_settings.editor.theme_mode = theme;
-            harness.ctx.set_pixels_per_point(scale);
-            apply_test_theme(&harness.ctx, dark);
-            open_list(&mut harness);
-            harness.get_by_role(egui::Role::TextInput).type_text(typed);
-            harness.run_steps(3);
-            let field = harness.get_by_role(egui::Role::TextInput).rect();
-            let background = harness.state().state.app_settings.editor_background_color();
-            let context = format!("{typed:?} at x{scale}, dark {dark}");
-            let case = (scale, typed == long);
-            shots.push(FieldShot::of(
-                &harness, case, context, field, shown, background,
-            ));
-        }
+    for (scale, dark, typed, shown) in field_looks(&[("", "Filter"), ("gam", "gam"), (long, long)])
+    {
+        let root = tempfile::tempdir().unwrap();
+        let (mut harness, _) = overflow_harness(root.path());
+        let theme = if dark {
+            AppThemeMode::Dark
+        } else {
+            AppThemeMode::Light
+        };
+        harness.state_mut().state.app_settings.editor.theme_mode = theme;
+        harness.ctx.set_pixels_per_point(scale);
+        apply_test_theme(&harness.ctx, dark);
+        open_list(&mut harness);
+        harness.get_by_role(egui::Role::TextInput).type_text(typed);
+        harness.run_steps(3);
+        let field = harness.get_by_role(egui::Role::TextInput).rect();
+        let background = harness.state().state.app_settings.editor_background_color();
+        let context = format!("{typed:?} at x{scale}, dark {dark}");
+        let case = (scale, typed == long);
+        shots.push(FieldShot::of(
+            &harness, case, context, field, shown, background,
+        ));
     }
     assert_search_field_shots(&shots, &FILTER_FIELDS);
 }
