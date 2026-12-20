@@ -27,6 +27,7 @@
 //! A document with Markdown off has no log; each mutation then costs one
 //! `Option` check.
 use super::TextDocument;
+use super::edit_logs::EditLogs;
 use crate::app::domain::markdown::FenceEdit;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -158,26 +159,27 @@ impl TextDocument {
 
     fn restart_fence_edit_log(&mut self, signal: Option<Arc<FenceLogSignal>>) -> u64 {
         let token = next_token();
-        self.content.fence_log = Some(Box::new(FenceEditLog {
+        let tree = self.content.piece_tree.snapshot_identity();
+        EditLogs::start(&mut self.content.logs).fence = Some(FenceEditLog {
             token,
-            tree: self.content.piece_tree.snapshot_identity(),
+            tree,
             edits: Vec::new(),
             shifting: 0,
             overflow_from: None,
             signal,
-        }));
+        });
         token
     }
 
     /// Stops recording (Markdown switched off).
     pub(crate) fn stop_fence_edit_log(&mut self) {
-        self.content.fence_log = None;
+        EditLogs::stop(&mut self.content.logs, |logs| logs.fence = None);
     }
 
     #[cfg(test)]
     #[must_use]
     pub(crate) fn has_fence_edit_log(&self) -> bool {
-        self.content.fence_log.is_some()
+        EditLogs::fence(self.content.logs.as_deref()).is_some()
     }
 
     /// The edits since the index last caught up (`token`), and the token to
@@ -190,7 +192,7 @@ impl TextDocument {
         watch: Option<&FenceLogWatch>,
     ) -> (FenceEditsTaken, u64) {
         let identity = self.content.piece_tree.snapshot_identity();
-        let Some(log) = self.content.fence_log.as_deref_mut() else {
+        let Some(log) = EditLogs::fence_mut(&mut self.content.logs) else {
             let signal = watch.map(FenceLogSignal::new);
             return (FenceEditsTaken::Reset, self.restart_fence_edit_log(signal));
         };
@@ -227,7 +229,7 @@ impl TextDocument {
     /// O(1); with Markdown off, one `Option` check.
     pub(super) fn fence_log_before_edit(&mut self) -> bool {
         let content = &mut self.content;
-        let Some(log) = content.fence_log.as_deref_mut() else {
+        let Some(log) = EditLogs::fence_mut(&mut content.logs) else {
             return false;
         };
         if let Some(signal) = &log.signal {
@@ -249,7 +251,7 @@ impl TextDocument {
         if !self.fence_log_before_edit() {
             return None;
         }
-        let log = self.content.fence_log.as_deref()?;
+        let log = EditLogs::fence(self.content.logs.as_deref())?;
         if log.token == BROKEN {
             return Some(RemovedBreaks::Unknown);
         }
@@ -277,10 +279,7 @@ impl TextDocument {
         inserted: FenceInserted<'_>,
     ) {
         let content = &mut self.content;
-        let Some(log) = content
-            .fence_log
-            .as_deref_mut()
-            .filter(|log| log.token != BROKEN)
+        let Some(log) = EditLogs::fence_mut(&mut content.logs).filter(|log| log.token != BROKEN)
         else {
             return;
         };
@@ -316,10 +315,7 @@ impl TextDocument {
     /// `start_char` on is rescanned.
     pub(super) fn record_fence_rescan_from(&mut self, start_char: usize) {
         let content = &mut self.content;
-        let Some(log) = content
-            .fence_log
-            .as_deref_mut()
-            .filter(|log| log.token != BROKEN)
+        let Some(log) = EditLogs::fence_mut(&mut content.logs).filter(|log| log.token != BROKEN)
         else {
             return;
         };

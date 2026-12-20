@@ -20,6 +20,7 @@
 //! Without a delta (the setting off, a buffer never saved), each mutation
 //! costs one `Option` check.
 use super::TextDocument;
+use super::edit_logs::EditLogs;
 use super::fence_log::{FenceInserted, RemovedBreaks};
 use crate::app::domain::buffer::PieceTreeLite;
 use std::ops::Range;
@@ -346,18 +347,19 @@ impl TextDocument {
     /// Starts tracking the lines that differ from the disk file, which the
     /// text equals (`known`) or may not (then unknown until compared).
     pub(crate) fn start_save_delta(&mut self, known: bool) {
-        self.content.save_delta = Some(Box::new(SaveDelta {
+        let tree = self.content.piece_tree.snapshot_identity();
+        EditLogs::start(&mut self.content.logs).save = Some(SaveDelta {
             runs: Vec::new(),
             unknown: !known,
             inexact: false,
-            tree: self.content.piece_tree.snapshot_identity(),
+            tree,
             after: None,
-        }));
+        });
     }
 
     /// Stops tracking.
     pub(crate) fn stop_save_delta(&mut self) {
-        self.content.save_delta = None;
+        EditLogs::stop(&mut self.content.logs, |logs| logs.save = None);
     }
 
     /// The text equals the disk file now (saved, or found equal).
@@ -368,7 +370,7 @@ impl TextDocument {
     /// The lines that differ from the disk file are `runs`, exactly.
     pub(crate) fn set_save_delta_runs(&mut self, runs: Vec<LineRun>) {
         let identity = self.content.piece_tree.snapshot_identity();
-        if let Some(delta) = self.content.save_delta.as_deref_mut() {
+        if let Some(delta) = EditLogs::save_mut(&mut self.content.logs) {
             *delta = SaveDelta {
                 runs,
                 unknown: false,
@@ -382,7 +384,7 @@ impl TextDocument {
     /// Whether the lines that differ from the disk file are tracked.
     #[must_use]
     pub(crate) fn has_save_delta(&self) -> bool {
-        self.content.save_delta.is_some()
+        EditLogs::save(self.content.logs.as_deref()).is_some()
     }
 
     /// The runs of lines that differ from the disk file, unless they are not
@@ -390,7 +392,7 @@ impl TextDocument {
     /// path that did not report it). O(1).
     #[must_use]
     pub(crate) fn save_delta_runs(&self) -> Option<&[LineRun]> {
-        let delta = self.content.save_delta.as_deref()?;
+        let delta = EditLogs::save(self.content.logs.as_deref())?;
         (!delta.unknown && self.content.piece_tree.has_snapshot_identity(&delta.tree))
             .then_some(delta.runs.as_slice())
     }
@@ -405,17 +407,14 @@ impl TextDocument {
     /// comparison with the disk file is wanted.
     #[must_use]
     pub(crate) fn save_delta_wants_comparison(&self) -> bool {
-        self.content
-            .save_delta
-            .as_deref()
-            .is_some_and(|delta| delta.inexact)
+        EditLogs::save(self.content.logs.as_deref()).is_some_and(|delta| delta.inexact)
             || self.save_delta_is_unknown()
     }
 
     /// The runs may mark more than differs (an undo or redo replayed an
     /// edit): a comparison is wanted.
     pub(crate) fn want_save_delta_comparison(&mut self) {
-        if let Some(delta) = self.content.save_delta.as_deref_mut() {
+        if let Some(delta) = EditLogs::save_mut(&mut self.content.logs) {
             delta.inexact = true;
         }
     }
@@ -464,7 +463,7 @@ impl TextDocument {
         kind: (bool, bool),
     ) -> Option<LineProbe> {
         let content = &mut self.content;
-        let delta = content.save_delta.as_deref_mut()?;
+        let delta = EditLogs::save_mut(&mut content.logs)?;
         if delta.unknown {
             return None;
         }
@@ -488,7 +487,7 @@ impl TextDocument {
         inserted: (Option<&str>, usize),
     ) {
         let content = &mut self.content;
-        let Some(delta) = content.save_delta.as_deref_mut() else {
+        let Some(delta) = EditLogs::save_mut(&mut content.logs) else {
             return;
         };
         let tree = &content.piece_tree;

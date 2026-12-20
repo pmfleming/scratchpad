@@ -1,8 +1,10 @@
+mod edit_logs;
 mod fence_log;
 mod history_ops;
 mod reference_edits;
 mod replace;
 mod save_delta;
+use edit_logs::EditLogs;
 use fence_log::FenceInserted;
 pub(crate) use fence_log::{FenceEditsTaken, FenceLogWatch};
 pub(crate) use history_ops::HistorySnapshot;
@@ -87,10 +89,8 @@ impl Clone for TextDocument {
 pub(super) struct TextDocumentContentState {
     pub(super) piece_tree: Arc<PieceTreeLite>,
     pub(super) preferred_line_ending: LineEndingStyle,
-    /// Present only while Markdown is on; see `fence_log`.
-    pub(super) fence_log: Option<Box<fence_log::FenceEditLog>>,
-    /// Present only while unsaved changes are shown; see `save_delta`.
-    pub(super) save_delta: Option<Box<save_delta::SaveDelta>>,
+    /// Present only while Markdown is on or unsaved changes are shown.
+    pub(super) logs: Option<Box<EditLogs>>,
 }
 
 impl TextDocumentContentState {
@@ -98,8 +98,7 @@ impl TextDocumentContentState {
         Self {
             piece_tree: Arc::new(PieceTreeLite::from_string(text)),
             preferred_line_ending,
-            fence_log: None,
-            save_delta: None,
+            logs: None,
         }
     }
 }
@@ -157,8 +156,7 @@ impl TextDocument {
             content: TextDocumentContentState {
                 piece_tree: Arc::new(piece_tree),
                 preferred_line_ending: platform_default_line_ending(),
-                fence_log: None,
-                save_delta: None,
+                logs: None,
             },
             history: TextDocumentHistoryState::default(),
         };
