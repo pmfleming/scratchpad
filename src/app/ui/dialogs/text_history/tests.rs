@@ -638,10 +638,14 @@ const FILE_SEARCH_FIELDS: [(f32, [f32; 4]); 2] = [
 #[test]
 fn the_file_search_shows_a_magnifying_glass_before_its_hint_and_its_text() {
     let long = "a search far longer than the field it is typed into, which scrolls it";
-    let hint = "Find files by name or path";
+    let texts = [
+        ("", "Find files by name or path"),
+        ("note", "note"),
+        (long, long),
+    ];
+    let root = tempfile::tempdir().unwrap();
     let mut shots = Vec::new();
-    for (scale, dark, typed, shown) in field_looks(&[("", hint), ("note", "note"), (long, long)]) {
-        let root = tempfile::tempdir().unwrap();
+    for (scale, dark, typed, shown) in field_looks(&texts) {
         let mut h = app_ui_harness(app(root.path()));
         h.ctx.set_pixels_per_point(scale);
         apply_test_theme(&h.ctx, dark);
