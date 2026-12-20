@@ -153,6 +153,28 @@ impl FenceIndex {
         self.line_states(lines).map(|(state, _)| state)
     }
 
+    /// Whether a line of `lines` is known to be in a fenced code block, its
+    /// fence lines included: one binary search, then only the entries in
+    /// `lines` (a state changes only on an entry's line).
+    #[must_use]
+    pub(crate) fn holds_code(&self, lines: Range<usize>) -> bool {
+        let inside = |state: FenceState| matches!(state, FenceState::Inside { .. });
+        let end = lines.end.min(self.frontier);
+        let mut next = self
+            .entries
+            .partition(|entry_line| entry_line < lines.start);
+        if lines.start >= end || inside(self.state_with_next(lines.start, next).0) {
+            return lines.start < end;
+        }
+        while let Some(entry) = self.entries.get(next).filter(|entry| entry.line < end) {
+            if inside(entry.own.state()) || (entry.line + 1 < end && inside(entry.after.state())) {
+                return true;
+            }
+            next += 1;
+        }
+        false
+    }
+
     /// States of every line in `lines`, each with whether the line is a
     /// fence line of its block (the line that opens it or the one that
     /// closes it), with one binary search.

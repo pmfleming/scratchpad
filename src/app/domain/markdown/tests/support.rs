@@ -24,6 +24,17 @@ pub(super) fn states(index: &FenceIndex, lines: usize) -> Vec<FenceState> {
     let iterated: Vec<_> = index.states(0..lines).collect();
     let probed: Vec<_> = (0..lines).map(|line| index.state_at(line)).collect();
     assert_eq!(iterated, probed, "states() and state_at() disagree");
+    let inside = |state: &FenceState| matches!(state, FenceState::Inside { .. });
+    for start in 0..=lines {
+        for end in [start, start + 1, start + 2, start + 5, lines] {
+            let end = end.clamp(start, lines);
+            assert_eq!(
+                index.holds_code(start..end),
+                iterated[start..end].iter().any(inside),
+                "holds_code({start}..{end}) disagrees with states()"
+            );
+        }
+    }
     iterated
 }
 

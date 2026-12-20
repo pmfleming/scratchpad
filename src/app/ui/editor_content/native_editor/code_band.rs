@@ -6,8 +6,8 @@
 //! Painted per frame from the galley's rows and the fence states of the
 //! slice's lines, which are what its layout styled as code (they are part of
 //! the layout's cache key). Nothing runs with Markdown off, and with it on
-//! the work is one pass over the slice's lines and, when one of them is
-//! fenced, over its rows.
+//! the work is one search of the fence index and, when a line of the slice
+//! is fenced, one pass over its rows and its lines' states.
 use super::painting::{EditorFrame, galley_screen_offset};
 use crate::app::domain::markdown::FenceState;
 use eframe::egui;
@@ -23,7 +23,7 @@ pub(super) fn paint(ui: &egui::Ui, frame: &EditorFrame<'_>) {
     };
     let index = fences.index();
     let inside = |state: &FenceState| matches!(state, FenceState::Inside { .. });
-    if !index.states(lines.clone()).any(|state| inside(&state))
+    if !index.holds_code(lines.clone())
         || !rows_are_lines(frame.galley, &lines, frame.display_map.is_some())
     {
         return;
