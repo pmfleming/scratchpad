@@ -522,7 +522,6 @@ pub(crate) struct SearchResultGroup {
     pub(crate) tab_label: String,
     pub(crate) first_match_index: usize,
     pub(crate) total_match_count: usize,
-    pub(crate) active: bool,
 }
 
 #[derive(Clone)]

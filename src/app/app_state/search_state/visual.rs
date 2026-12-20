@@ -11,7 +11,6 @@ use crate::app::services::search::{SearchOptions, SearchProgram};
 use crate::app::ui::scrolling::{ScrollAlign, ScrollIntent};
 use eframe::egui;
 use std::ops::Range;
-use std::sync::Arc;
 
 pub(super) fn active_buffer_identity(app: &ScratchpadApp) -> Option<(usize, BufferId)> {
     let active_tab_index = app.tab_manager.active_tab_index;
@@ -85,7 +84,6 @@ fn sync_active_search_cursor(app: &mut ScratchpadApp) {
 }
 
 pub(crate) fn refresh_search_visual_state(app: &mut ScratchpadApp) {
-    sync_search_result_group_activity(app);
     apply_search_highlights(app);
 }
 
@@ -101,17 +99,6 @@ pub(crate) fn select_next_active_buffer_match_from(app: &mut ScratchpadApp, mini
         app,
         active_buffer_match_index_at_or_after(app, minimum_start),
     );
-}
-
-fn sync_search_result_group_activity(app: &mut ScratchpadApp) {
-    let active_match_index = app.state.search_state.results.active_match_index;
-    for group in Arc::make_mut(&mut app.state.search_state.results.result_groups) {
-        group.active = active_match_index.is_some_and(|index| {
-            let start = group.first_match_index;
-            let end = start.saturating_add(group.total_match_count);
-            (start..end).contains(&index)
-        });
-    }
 }
 
 fn apply_search_highlights(app: &mut ScratchpadApp) {

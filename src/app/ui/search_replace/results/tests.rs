@@ -14,7 +14,6 @@ fn group(first_match_index: usize, total_match_count: usize) -> SearchResultGrou
         tab_label: "Tab".to_owned(),
         first_match_index,
         total_match_count,
-        active: false,
     }
 }
 

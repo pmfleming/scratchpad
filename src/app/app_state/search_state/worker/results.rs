@@ -49,7 +49,6 @@ impl SearchResultAccumulator {
                     tab_label: target.tab_label.clone(),
                     first_match_index: start_index,
                     total_match_count: 0,
-                    active: false,
                 });
                 self.group_lookup
                     .insert((target.tab_index, target.buffer_id), index);
