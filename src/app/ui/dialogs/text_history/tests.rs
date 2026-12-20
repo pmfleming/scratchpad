@@ -632,6 +632,19 @@ const FILE_SEARCH_FIELDS: [(f32, [f32; 4]); 2] = [
     (1.5, [380.34375, 86.34375, 400.0, 28.0]),
 ];
 
+/// Runs frames until the file picker shows its search field: the picker
+/// opens once its list is ready, which on a busy machine can take more
+/// than the frames a click runs.
+fn wait_for_file_search<S>(h: &mut egui_kittest::Harness<'_, S>) {
+    for _ in 0..200 {
+        if h.query_all_by_role(egui::Role::TextInput).next().is_some() {
+            return;
+        }
+        h.run_steps(1);
+        std::thread::yield_now();
+    }
+}
+
 /// The file search of the history file picker shows a magnifying glass
 /// before its hint and its text (one longer than the field too), in both
 /// themes and at two scales, and keeps its size and place.
@@ -651,6 +664,7 @@ fn the_file_search_shows_a_magnifying_glass_before_its_hint_and_its_text() {
         apply_test_theme(&h.ctx, dark);
         h.run_steps(2);
         click(&mut h, "Choose history file");
+        wait_for_file_search(&mut h);
         h.event(egui::Event::Text(typed.into()));
         h.run_steps(3);
         let mut fields = h.query_all_by_role(egui::Role::TextInput);
