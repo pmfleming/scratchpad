@@ -111,7 +111,6 @@ pub(super) fn classify(
     if fences.frontier() <= first_line {
         return Vec::new(); // every line unknown: plain text
     }
-    let line_count = text.split('\n').count();
     let mut classifier = Classifier {
         ascii: text.is_ascii(),
         start: 0,
@@ -119,9 +118,11 @@ pub(super) fn classify(
         inline: InlineSpans::default(),
         tables,
     };
-    let states = fences.line_states(first_line..first_line.saturating_add(line_count));
+    let states = fences.line_states(first_line..usize::MAX);
+    let mut line_count = 0;
     for (number, (line, state)) in (first_line..).zip(text.split('\n').zip(states)) {
         classifier.line(number, line, state);
+        line_count += 1;
     }
     capacity_metrics::record_markdown_parse_lines(line_count);
     classifier.spans
