@@ -421,7 +421,9 @@ impl SessionStore {
 fn restore_session(stored: StoredSession) -> io::Result<Option<RestoredSession>> {
     let mut session = restored_metadata(&stored.manifest);
     let mut summary = restore::RestoreSummary::default();
-    for (tab, tab_summary) in Restorer::restore_tabs_ordered(stored.manifest.tabs)? {
+    let restored = Restorer::restore_tabs_ordered(stored.manifest.tabs)?;
+    session.tabs.reserve_exact(restored.len());
+    for (tab, tab_summary) in restored {
         summary.merge(tab_summary);
         session.tabs.push(tab);
     }
