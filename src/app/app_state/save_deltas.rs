@@ -207,6 +207,11 @@ impl ScratchpadApp {
         let background = &mut self.state.background_io;
         background.save_deltas.waiting = false;
         background.save_deltas.tracked = false;
+        // A cold session tab holds empty shells until its text is loaded.
+        let active = self.tab_manager.active_tab_index;
+        if self.tab_manager.cold_session_tabs().contains_key(&active) {
+            return false;
+        }
         let Some(tab) = self.tab_manager.active_tab_mut() else {
             return false;
         };

@@ -1,6 +1,6 @@
 //! The marks of a shown file through the rest of its life: reload, reopen
 //! with another encoding, Save As, rename, forgetting history, a missing or
-//! unreadable file, two panes and the setting. Each case
+//! unreadable file, a cold session tab, two panes and the setting. Each case
 //! is a list of steps and what the strip shows after each.
 use super::Fixture;
 use crate::app::app_state::save_deltas::LineChanges;
@@ -9,6 +9,7 @@ use crate::app::app_state::test_support::{
 };
 use crate::app::domain::SplitAxis;
 use crate::app::services::file_controller::FileController;
+use crate::app::services::file_service::FileService;
 use std::time::Instant;
 
 type Shown = Option<(&'static [(usize, usize)], LineChanges)>;
@@ -216,6 +217,41 @@ fn make_unreadable(path: &std::path::Path) {
 
 #[cfg(not(unix))]
 fn make_unreadable(_: &std::path::Path) {}
+
+#[test]
+fn a_cold_session_tab_is_compared_only_once_its_text_is_loaded() {
+    let mut f = Fixture::new("a\nb\nc");
+    let mut buffer = f.buffer().clone();
+    buffer.document_mut().replace_text("a\nB\nc".into());
+    buffer.is_dirty = true;
+    let tab = crate::app::domain::WorkspaceTab::new(buffer);
+    let store = f.app.state.persistence.session_store.clone();
+    store
+        .persist(std::slice::from_ref(&tab), 0, 14.0, false)
+        .unwrap();
+    let cold = crate::app::services::session_store::cold_tab_from_workspace_tab(&tab);
+    let disk = FileService::read_disk_state(&f.path).ok();
+    let mut shell = FileService::build_cold_file_shell(&f.path, disk);
+    shell.is_dirty = true;
+    let shell = crate::app::domain::WorkspaceTab::new(shell);
+    f.app.tab_manager.set_tabs(vec![shell], 0);
+    f.app.tab_manager.set_cold_session_tab(0, cold);
+
+    f.send();
+    assert_eq!(
+        f.lane.turn().len(),
+        0,
+        "a shell's empty text is not compared"
+    );
+    assert_eq!(f.shown(), None, "nothing shown for a shell");
+    assert!(f.app.hydrate_tab_if_needed(0));
+    f.frame();
+    assert_eq!(
+        f.shown(),
+        LINE_1.map(|(runs, kind)| (runs.to_vec(), kind)),
+        "loaded: compared"
+    );
+}
 
 #[test]
 fn two_panes_on_one_document_send_one_comparison_and_show_the_same_marks() {
