@@ -70,6 +70,8 @@ pub struct LayoutCache {
     bytes: usize,
     fonts: FontsEpoch,
     paragraphs: ParagraphGalleys,
+    /// Where the band under fenced code lies on the galley last painted.
+    pub(crate) code_band: super::CodeBandRows,
 }
 
 impl LayoutCache {

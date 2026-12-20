@@ -134,8 +134,6 @@ pub struct EditorViewState {
     /// document revision they were laid out for. Edits made from outside the
     /// editor (the context menu) consult it before table rules apply.
     pub(crate) drawn_grids: Option<(u64, std::sync::Arc<PartedLayout>)>,
-    /// Where the band under fenced code lies on the galley last painted.
-    pub(crate) code_band: CodeBandRows,
     pub(crate) cursor_range: Option<CursorRange>,
     /// Pixel-space horizontal goal retained across consecutive vertical cursor
     /// movements. This is view-local because the same buffer can be shown at
@@ -190,7 +188,6 @@ impl EditorViewState {
             layout_cache: LayoutCache::default(),
             line_numbers: LineNumberGalleys::default(),
             drawn_grids: None,
-            code_band: CodeBandRows::default(),
             cursor_range: None,
             cursor_horizontal_goal: None,
             pending_cursor_range: None,

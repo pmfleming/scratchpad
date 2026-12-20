@@ -292,7 +292,7 @@ fn paint_editor_frame(
                 tables: galley_context.tables.as_deref(),
                 markdown_lines: galley_context.markdown_lines.clone(),
                 first_line: galley_context.logical_line_base,
-                code_band: &mut view.code_band,
+                code_band: &mut view.layout_cache.code_band,
             },
         )
     } else {
