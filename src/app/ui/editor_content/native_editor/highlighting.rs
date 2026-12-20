@@ -269,6 +269,8 @@ fn append_highlighted_segments(
     highlights: &[TextHighlightRange],
     style: &HighlightLayoutStyle<'_>,
 ) {
+    job.text.reserve(text.len());
+    job.sections.reserve(highlights.len() * 2 + 1);
     visit_highlight_segments(highlights, char_to_byte.char_len(), |segment, styled| {
         let bytes = char_to_byte.byte_offset(segment.start)..char_to_byte.byte_offset(segment.end);
         append_job_segment(job, &text[bytes], style.segment_format(styled));

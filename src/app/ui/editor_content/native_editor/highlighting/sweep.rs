@@ -43,8 +43,18 @@ pub(in crate::app::ui::editor_content::native_editor) struct Attrs(u8);
 const ITALIC: usize = 0;
 const CHIP: usize = 1;
 const MONO: usize = 2;
-/// How many attributes there are (bits of [`Attrs`]).
-const ATTRIBUTES: usize = 3;
+
+const KINDS: usize = HIGHLIGHT_PRIORITY.len();
+/// What the slots after the kinds set: attributes, and for a line of fenced
+/// code or a fence line a colour too (such a line holds no other Markdown
+/// span, so only a selection or search highlight, ahead of it, competes).
+const LINE_AND_ATTRIBUTE_SLOTS: [(Option<HighlightKind>, u8); 4] = [
+    (None, 1 << ITALIC),
+    (None, 1 << CHIP),
+    (Some(HighlightKind::Code), 1 << MONO),
+    (Some(HighlightKind::Marker), 1 << MONO),
+];
+const SLOTS: usize = KINDS + LINE_AND_ATTRIBUTE_SLOTS.len();
 
 impl Attrs {
     /// Emphasis: drawn slanted.
@@ -95,30 +105,27 @@ pub(in crate::app::ui::editor_content::native_editor) struct MarkdownSpan {
 }
 
 impl MarkdownKind {
-    /// The sweep slots this kind of span sets.
+    /// The sweep slots this kind of span sets: one, and a code span's chip.
     fn slots(self) -> &'static [usize] {
-        const KINDS: usize = HIGHLIGHT_PRIORITY.len();
         match self {
             Self::Heading => &[HighlightKind::Heading as usize],
             Self::Marker => &[HighlightKind::Marker as usize],
             Self::Strong => &[HighlightKind::Strong as usize],
-            Self::Italic => &[KINDS + ITALIC],
-            Self::InlineCode => &[HighlightKind::Code as usize, KINDS + CHIP],
-            Self::Code => &[HighlightKind::Code as usize, KINDS + MONO],
-            Self::Fence => &[HighlightKind::Marker as usize, KINDS + MONO],
+            Self::Italic => &[KINDS],
+            Self::InlineCode => &[HighlightKind::Code as usize, KINDS + 1],
+            Self::Code => &[KINDS + 2],
+            Self::Fence => &[KINDS + 3],
         }
     }
 }
 
-/// A range and the sweep slot it sets: a kind (`kind as usize`) or an
-/// attribute (`HIGHLIGHT_PRIORITY.len()` plus its bit).
+/// A range and the sweep slot it sets: a kind (`kind as usize`), or one of
+/// [`LINE_AND_ATTRIBUTE_SLOTS`] after them.
 #[derive(Clone)]
 pub(super) struct TextHighlightRange {
     range: Range<usize>,
     slot: usize,
 }
-
-const SLOTS: usize = HIGHLIGHT_PRIORITY.len() + ATTRIBUTES;
 
 pub(super) fn visit_highlight_segments(
     highlights: &[TextHighlightRange],
@@ -132,7 +139,11 @@ pub(super) fn visit_highlight_segments(
             events.push((highlight.range.end, highlight.slot, -1_i32));
         }
     }
-    events.sort_unstable_by_key(|event| event.0);
+    // In order already unless a selection, a search hit or emphasis overlaps
+    // another span; then mostly in order, which a merge sort makes use of.
+    if !events.is_sorted_by_key(|event| event.0) {
+        events.sort_by_key(|event| event.0);
+    }
     let mut active = [0_i32; SLOTS];
     let mut position = 0;
     let mut index = 0;
@@ -148,24 +159,35 @@ pub(super) fn visit_highlight_segments(
     }
 }
 
-/// The style of a segment covered by the `active` counts of each slot.
-/// Overlapping kinds resolve in discriminant order: selection first.
+/// The style of a segment covered by the `active` counts of each slot: the
+/// colour of the first active slot that has one (selection first), and the
+/// attributes of every active slot.
 fn segment_style(active: &[i32; SLOTS]) -> SegmentStyle {
-    let (kinds, attrs) = active.split_at(HIGHLIGHT_PRIORITY.len());
-    SegmentStyle {
-        kind: kinds
-            .iter()
-            .position(|count| *count > 0)
-            .map(|index| HIGHLIGHT_PRIORITY[index]),
-        attrs: Attrs(
-            attrs
-                .iter()
-                .enumerate()
-                .filter(|(_, count)| **count > 0)
-                .fold(0, |bits, (bit, _)| bits | 1 << bit),
-        ),
+    let mut style = SegmentStyle::default();
+    for (count, (kind, attrs)) in active.iter().zip(SLOT_EFFECTS) {
+        if *count > 0 {
+            style.kind = style.kind.or(kind);
+            style.attrs.0 |= attrs;
+        }
     }
+    style
 }
+
+/// What each slot sets: [`HIGHLIGHT_PRIORITY`], then
+/// [`LINE_AND_ATTRIBUTE_SLOTS`].
+const SLOT_EFFECTS: [(Option<HighlightKind>, u8); SLOTS] = {
+    let mut effects = [(None, 0); SLOTS];
+    let mut slot = 0;
+    while slot < SLOTS {
+        effects[slot] = if slot < KINDS {
+            (Some(HIGHLIGHT_PRIORITY[slot]), 0)
+        } else {
+            LINE_AND_ATTRIBUTE_SLOTS[slot - KINDS]
+        };
+        slot += 1;
+    }
+    effects
+};
 
 pub(super) fn merged_highlight_ranges(
     sources: GalleyHighlights<'_>,
