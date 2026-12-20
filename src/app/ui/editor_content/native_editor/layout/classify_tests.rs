@@ -63,7 +63,7 @@ fn each_line_is_classified_by_its_fence_state() {
             "```rust\n*a*\n\n```\n*b*",
             &[
                 "Fence(```rust)",
-                "Code(*a*)",
+                "Code(*a*\n)",
                 "Fence(```)",
                 "M(*)",
                 "I(b)",
@@ -78,7 +78,17 @@ fn each_line_is_classified_by_its_fence_state() {
         (
             "unclosed fence: no heading, no emphasis",
             "~~~\n# h\n**b**",
-            &["Fence(~~~)", "Code(# h)", "Code(**b**)"],
+            &["Fence(~~~)", "Code(# h\n**b**)"],
+        ),
+        (
+            "a block's lines are one span, a blank line between them included",
+            "```\n\na\n\nb\n\n```",
+            &["Fence(```)", "Code(a\n\nb\n)", "Fence(```)"],
+        ),
+        (
+            "crlf lines of a block stay apart",
+            "```\r\na\r\nb\r\n```",
+            &["Fence(```)", "Code(a)", "Code(b)", "Fence(```)"],
         ),
         (
             "crlf and non-ASCII",

@@ -503,22 +503,29 @@ fn a_fence_opened_above_the_view_restyles_it_once_the_scan_reaches_it() {
     let code = MarkdownStyle::from_palette(TEXT, BACKGROUND, HEADING).code_color;
     let top = 2_500.0 * row_height(&font);
     let mut view = EditorViewState::new(buffer.id);
-    let mut code_sections = |fences: &RefCell<DocumentFences>| {
+    let mut code_lines = |fences: &RefCell<DocumentFences>| {
         let galley = galley(
             &buffer,
             &mut view,
             options(&font, false, Some(fences)),
             viewport(top, 800.0),
         );
-        let sections = galley.job.sections.iter();
-        sections.filter(|s| s.format.color == code).count()
+        let job = &galley.job;
+        let coloured = job.sections.iter().filter(|s| s.format.color == code);
+        coloured
+            .map(|s| {
+                job.text[s.byte_range.start.0..s.byte_range.end.0]
+                    .lines()
+                    .count()
+            })
+            .sum::<usize>()
     };
-    assert_eq!(code_sections(&fences), 0, "unknown lines are plain");
+    assert_eq!(code_lines(&fences), 0, "unknown lines are plain");
     scan(
         &mut fences.borrow_mut(),
         buffer.document(),
         1 << 20,
         usize::MAX,
     );
-    assert!(code_sections(&fences) > 20, "known lines are code");
+    assert!(code_lines(&fences) > 20, "known lines are code");
 }

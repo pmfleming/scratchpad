@@ -150,7 +150,7 @@ impl<'a> Classifier<'a> {
         let whole = self.start..self.start + chars;
         match state {
             FenceState::Inside { .. } if fence_line => self.push(whole, MarkdownKind::Fence),
-            FenceState::Inside { .. } => self.push(whole, MarkdownKind::Code),
+            FenceState::Inside { .. } => self.code(whole),
             FenceState::Outside => self.outside(number, content, whole),
             FenceState::Unknown => {}
         }
@@ -207,6 +207,19 @@ impl<'a> Classifier<'a> {
                 chars: start + range.start..start + range.end,
                 kind,
             });
+        }
+    }
+
+    /// A line of fenced code: one span with the code line before it when
+    /// only a `\n` lies between them, so a block's lines are one section of
+    /// the code font (a line break has no glyph, and an empty row of the
+    /// code font is one editor row high, as a row of its glyphs is).
+    fn code(&mut self, chars: Range<usize>) {
+        match self.spans.last_mut() {
+            Some(last) if last.kind == MarkdownKind::Code && last.chars.end + 1 == chars.start => {
+                last.chars.end = chars.end;
+            }
+            _ => self.push(chars, MarkdownKind::Code),
         }
     }
 

@@ -24,13 +24,26 @@ fn editor(text: &str, scale: f32) -> Ed {
     ed
 }
 
+/// The lines of `galley` whose every char is laid out in the code font,
+/// read from the job section that holds each char (a line break has no
+/// glyph, so how the sections cut at line breaks does not matter).
 fn in_code_font(galley: &egui::Galley) -> Vec<&str> {
     let job = &galley.job;
     let family = code_font_family();
-    job.sections
-        .iter()
-        .filter(|s| s.format.font_id.family == family)
-        .map(|s| &job.text[s.byte_range.start.0..s.byte_range.end.0])
+    let code = |byte: usize| {
+        job.sections.iter().any(|s| {
+            (s.byte_range.start.0..s.byte_range.end.0).contains(&byte)
+                && s.format.font_id.family == family
+        })
+    };
+    let mut start = 0;
+    job.text
+        .split('\n')
+        .filter(|line| {
+            let bytes = start..start + line.len();
+            start = bytes.end + 1;
+            !line.is_empty() && bytes.into_iter().all(code)
+        })
         .collect()
 }
 
@@ -55,6 +68,67 @@ fn code_rows_are_one_editor_row_high_at_every_scale() {
                 .all(|height| (height - heights[0]).abs() < 1e-3),
             "scale {scale}: {heights:?}"
         );
+        let tops: Vec<f32> = galley.rows.iter().map(|row| row.rect().min.y).collect();
+        assert!(
+            tops.iter()
+                .enumerate()
+                .all(|(row, top)| (top - row as f32 * heights[0]).abs() < 0.01 * (row + 1) as f32),
+            "scale {scale}: each row starts where the one above ends (to within the rounding to pixels): {tops:?}"
+        );
+    }
+}
+
+/// `job` with each section cut after every line break in it, as the code
+/// font's sections were cut when each fenced line was a section of its own.
+fn cut_at_line_breaks(job: &egui::text::LayoutJob) -> egui::text::LayoutJob {
+    let mut cut = job.clone();
+    cut.sections = job
+        .sections
+        .iter()
+        .flat_map(|section| {
+            let (start, end) = (section.byte_range.start.0, section.byte_range.end.0);
+            let breaks = job.text[start..end].match_indices('\n');
+            let mut ends: Vec<usize> = breaks.map(|(at, _)| start + at + 1).collect();
+            ends.retain(|&at| at < end);
+            ends.push(end);
+            let starts = std::iter::once(start).chain(ends.clone());
+            starts
+                .zip(ends)
+                .map(|(from, to)| egui::text::LayoutSection {
+                    byte_range: egui::text::ByteIndex(from)..egui::text::ByteIndex(to),
+                    ..section.clone()
+                })
+        })
+        .collect();
+    cut
+}
+
+#[test]
+fn a_block_in_one_section_lays_out_as_with_a_section_per_line() {
+    let _metrics = metrics_guard();
+    for scale in SCALES {
+        let mut ed = editor(CODE, scale);
+        let galley = ed.settle().galley;
+        let cut = cut_at_line_breaks(&galley.job);
+        assert!(
+            cut.sections.len() > galley.job.sections.len(),
+            "scale {scale}: a block spans lines in one section"
+        );
+        let per_line = ed.ctx.fonts_mut(|fonts| fonts.layout_job(cut));
+        let rows = |galley: &egui::Galley| -> Vec<(egui::Rect, Vec<(char, egui::Pos2)>)> {
+            let glyphs = |row: &egui::epaint::text::PlacedRow| {
+                row.glyphs
+                    .iter()
+                    .map(|g| (g.chr, row.pos + g.pos.to_vec2()))
+                    .collect()
+            };
+            galley
+                .rows
+                .iter()
+                .map(|row| (row.rect(), glyphs(row)))
+                .collect()
+        };
+        assert_eq!(rows(&galley), rows(&per_line), "scale {scale}");
     }
 }
 
