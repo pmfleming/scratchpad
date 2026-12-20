@@ -62,6 +62,8 @@ pub(crate) struct SaveDeltaJobs {
     colors: Option<colors::LineChangeColors>,
     /// A document waits for its text to rest.
     waiting: bool,
+    /// A shown document is tracked.
+    tracked: bool,
 }
 
 #[derive(Default)]
@@ -107,6 +109,7 @@ impl SaveDeltaJobs {
         if buffer.path.is_none() || buffer.is_loading_preview {
             return None;
         }
+        self.tracked = true;
         track(buffer);
         let job = self.jobs.entry(buffer.id).or_default();
         if job.note(buffer, now) {
@@ -201,10 +204,9 @@ impl ScratchpadApp {
         if !self.state.app_settings.show_unsaved_changes() {
             return false;
         }
-        let editor_background = self.state.app_settings.editor_background_color();
         let background = &mut self.state.background_io;
         background.save_deltas.waiting = false;
-        background.save_deltas.note_background(editor_background);
+        background.save_deltas.tracked = false;
         let Some(tab) = self.tab_manager.active_tab_mut() else {
             return false;
         };
@@ -214,6 +216,11 @@ impl ScratchpadApp {
             {
                 background.save_deltas.finished(buffer.id);
             }
+        }
+        if background.save_deltas.tracked {
+            // Parsed from the settings: only when a strip may be painted.
+            let editor_background = self.state.app_settings.editor_background_color();
+            background.save_deltas.note_background(editor_background);
         }
         let waiting = background.save_deltas.waiting;
         if background.save_deltas.jobs.len() > KEPT_JOBS {
