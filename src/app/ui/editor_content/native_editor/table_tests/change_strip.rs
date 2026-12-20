@@ -2,7 +2,7 @@
 //! at the left edge of the editor's clip, every row of a wrapped line, none
 //! for a grid's hidden line, a wedge where lines were deleted, at every
 //! scale, and no change to the layout.
-use super::support::{Ed, SCALES, for_each_shape, metrics_guard};
+use super::support::{Ed, Frame, SCALES, for_each_shape, metrics_guard};
 use crate::app::app_state::save_deltas::{LineChanges, SaveDeltaJobs};
 use crate::app::domain::buffer::LineRun;
 use eframe::egui;
@@ -68,6 +68,15 @@ fn color(ed: &Ed) -> egui::Color32 {
         .color(LineChanges::Unsaved)
 }
 
+/// A settled frame of an editor on `text` whose lines `runs` differ, and its
+/// strip.
+fn settled(text: &str, runs: &[(usize, usize)], markdown: bool, scale: f32) -> (Frame, Painted) {
+    let mut ed = editor(text, runs, markdown, scale);
+    let frame = ed.settle();
+    let painted = strip(&frame.output, color(&ed));
+    (frame, painted)
+}
+
 const LONG: &str = "a line long enough to wrap at the width of the view, twice over, so that it takes three rows of the editor and then some more";
 
 #[test]
@@ -75,11 +84,9 @@ fn each_row_of_a_marked_line_is_marked_at_the_clip_edge_at_every_scale() {
     let _metrics = metrics_guard();
     let text = format!("short\n{LONG} {LONG} {LONG}\nafter\nend");
     for scale in SCALES {
-        let mut ed = editor(&text, &[(1, 1), (4, 0)], false, scale);
-        let frame = ed.settle();
+        let (frame, painted) = settled(&text, &[(1, 1), (4, 0)], false, scale);
         let rows = &frame.galley.rows;
         assert!(rows.len() >= 6, "scale {scale}: the long line wraps");
-        let painted = strip(&frame.output, color(&ed));
         let clip = painted.clip.expect("a strip");
         assert_eq!(painted.rects.len(), 1, "scale {scale}: one block");
         let rect = painted.rects[0];
@@ -120,9 +127,7 @@ fn each_row_of_a_marked_line_is_marked_at_the_clip_edge_at_every_scale() {
 fn a_grids_hidden_line_neither_marks_nor_breaks_the_block() {
     let _metrics = metrics_guard();
     let text = "Intro\n\n| Name | Qty |\n|------|-----:|\n| apple pie | 3 |\n\nAfter";
-    let mut ed = editor(text, &[(2, 3)], true, 1.0);
-    let frame = ed.settle();
-    let painted = strip(&frame.output, color(&ed));
+    let (frame, painted) = settled(text, &[(2, 3)], true, 1.0);
     assert_eq!(painted.rects.len(), 1, "{painted:?}");
     let rows: Vec<egui::Rect> = frame.galley.rows.iter().map(|row| row.rect()).collect();
     assert_eq!(rows[3].height(), 0.0, "the delimiter line is hidden");
@@ -134,9 +139,7 @@ fn a_grids_hidden_line_neither_marks_nor_breaks_the_block() {
 #[test]
 fn a_deletion_above_the_first_line_is_a_wedge_and_no_runs_show_nothing() {
     let _metrics = metrics_guard();
-    let mut ed = editor("x", &[(0, 0)], false, 1.0);
-    let frame = ed.settle();
-    let painted = strip(&frame.output, color(&ed));
+    let (frame, painted) = settled("x", &[(0, 0)], false, 1.0);
     assert_eq!(
         (painted.rects.len(), painted.wedges.len()),
         (0, 1),
@@ -147,9 +150,8 @@ fn a_deletion_above_the_first_line_is_a_wedge_and_no_runs_show_nothing() {
         (painted.wedges[0].y - top).abs() < 0.01,
         "above the first line"
     );
-    let mut ed = editor("a\nb", &[], false, 1.0);
-    let frame = ed.settle();
-    assert!(strip(&frame.output, color(&ed)).clip.is_none(), "no strip");
+    let (_, painted) = settled("a\nb", &[], false, 1.0);
+    assert!(painted.clip.is_none(), "no strip");
 }
 
 #[test]

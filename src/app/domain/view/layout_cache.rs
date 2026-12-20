@@ -1,9 +1,12 @@
+#[path = "code_band_rows.rs"]
+mod code_band_rows;
 use super::SearchHighlightState;
 use super::fonts_epoch::FontsEpoch;
 use super::markdown_style::MarkdownStyle;
 use super::paragraph_galleys::ParagraphGalleys;
 use super::parted_layout::PartedLayout;
 use crate::app::domain::markdown::FenceLayoutKey;
+pub(crate) use code_band_rows::CodeBandRows;
 use eframe::egui;
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -71,7 +74,7 @@ pub struct LayoutCache {
     fonts: FontsEpoch,
     paragraphs: ParagraphGalleys,
     /// Where the band under fenced code lies on the galley last painted.
-    pub(crate) code_band: super::CodeBandRows,
+    pub(crate) code_band: CodeBandRows,
 }
 
 impl LayoutCache {

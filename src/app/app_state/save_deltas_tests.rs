@@ -193,13 +193,10 @@ fn untitled_buffers_and_the_setting_off_track_nothing() {
 
 #[test]
 fn a_restored_dirty_buffer_is_compared_when_first_shown() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("file.txt");
-    std::fs::write(&path, "a\nb\nc").unwrap();
-    let mut buffer = disk_buffer(&path, "a\nb\nc");
+    let mut f = Fixture::new("a\nb\nc");
+    let buffer = f.buffer();
     buffer.document_mut().replace_text("a\nB\nc".into());
     buffer.is_dirty = true;
-    let mut f = Fixture::with_buffer(directory, path, buffer);
     f.app.visit_save_deltas(Instant::now());
     assert_eq!(f.runs(), None, "unknown until compared");
     f.frame();

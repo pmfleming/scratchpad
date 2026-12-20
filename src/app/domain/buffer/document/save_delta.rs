@@ -131,6 +131,29 @@ enum Anchor {
     End(usize),
 }
 
+impl Anchor {
+    /// The anchor of an edit of `range` (`single`: one char removed):
+    /// from `after` (where the last edit ended, and its line) when the edit
+    /// starts there or, for one char, ends there; else a lookup.
+    fn find(
+        tree: &PieceTreeLite,
+        range: &Range<usize>,
+        single: bool,
+        after: Option<(usize, usize)>,
+    ) -> Option<Self> {
+        let at = |offset| {
+            after
+                .filter(|(end, _)| *end == offset)
+                .map(|(_, line)| line)
+        };
+        Some(match (at(range.start), at(range.end).filter(|_| single)) {
+            (Some(first), _) => Self::First(first),
+            (None, Some(end)) => Self::End(end),
+            (None, None) => Self::First(line(tree, range.start)?),
+        })
+    }
+}
+
 /// The line holding `at`, from text in memory only.
 fn line(tree: &PieceTreeLite, at: usize) -> Option<usize> {
     #[cfg(test)]
@@ -181,19 +204,9 @@ impl LineProbe {
         (whole, pure): (bool, bool),
         after: Option<(usize, usize)>,
     ) -> Option<Self> {
-        let at = |offset| {
-            after
-                .filter(|(end, _)| *end == offset)
-                .map(|(_, line)| line)
-        };
         let single = pure && range.end == range.start + 1;
-        let anchor = match (at(range.start), at(range.end).filter(|_| single)) {
-            (Some(first), _) => Anchor::First(first),
-            (None, Some(end)) => Anchor::End(end),
-            (None, None) => Anchor::First(line(tree, range.start)?),
-        };
         let mut probe = Self {
-            anchor,
+            anchor: Anchor::find(tree, range, single, after)?,
             breaks: tree.metrics().newlines,
             removed: None,
             head: false,
@@ -203,17 +216,27 @@ impl LineProbe {
         if (pure && range.is_empty()) || single {
             return Some(probe);
         }
-        let first = match anchor {
-            Anchor::First(first) | Anchor::End(first) => first,
-        };
+        probe.count_removed(tree, range, whole)?;
+        Some(probe)
+    }
+
+    /// Counts the line breaks the edit of `range` removes, and looks at its
+    /// ends (unless a bulk edit, not `whole`), before it changes the text.
+    fn count_removed(
+        &mut self,
+        tree: &PieceTreeLite,
+        range: &Range<usize>,
+        whole: bool,
+    ) -> Option<()> {
+        let (Anchor::First(first) | Anchor::End(first)) = self.anchor;
         let removed = line(tree, range.end)? - first;
         let edges = whole && removed > 0;
-        probe.removed = Some(removed);
-        probe.head = edges
+        self.removed = Some(removed);
+        self.head = edges
             && starts_line(tree, range.start, first)
             && starts_line(tree, range.end, first + removed);
-        probe.tail = edges && ends_line(tree, range.start) && ends_line(tree, range.end);
-        Some(probe)
+        self.tail = edges && ends_line(tree, range.start) && ends_line(tree, range.end);
+        Some(())
     }
 
     /// The line breaks the edit removed and inserted, now that `chars` chars
