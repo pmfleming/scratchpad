@@ -542,6 +542,11 @@ New tab:
 - Settings > Workspace > New tab button puts the button before the tabs, after
   them, or hides it. Its choices are named for the tab list's side: Left and
   Right for a top or bottom list, Top and Bottom for a left or right one.
+- Settings > Workspace > Place new tabs chooses where a new tab opens.
+  **Start** and **End** put it at either end of the list. **Before** and
+  **After** put it next to the active tab or selected range. The solid block
+  shows the new tab and the outline marks the active tab. When space is
+  tight or the font is large, the choices appear as text only.
 
 Rename:
 

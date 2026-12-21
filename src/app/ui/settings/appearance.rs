@@ -17,12 +17,6 @@ const POSITIONS: [TabListPosition; 4] = [
     TabListPosition::Left,
     TabListPosition::Right,
 ];
-const PLACEMENTS: [NewTabPlacement; 4] = [
-    NewTabPlacement::Start,
-    NewTabPlacement::End,
-    NewTabPlacement::BeforeSelection,
-    NewTabPlacement::AfterSelection,
-];
 
 pub(super) fn render_workspace(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
     tab_position_row(ui, app);
@@ -76,30 +70,53 @@ fn hide_delay_row(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
 }
 
 fn new_tab_placement_row(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
-    let mut placement = app.state.app_settings.new_tab_placement();
-    inner_select_row(ui, "Place new tabs", None, |ui| {
-        let width = 210.0 * SettingsUi::scale(ui).max(1.0);
-        let label = |value| placement_label(value).into();
-        if dropdown(
-            ui,
-            "Place new tabs",
-            &mut placement,
-            &PLACEMENTS,
-            label,
-            width,
-            "",
-        ) {
-            settings::set_new_tab_placement(app, placement);
-        }
-    });
+    let position = app.state.app_settings.tab_list_position();
+    let selected = app.state.app_settings.new_tab_placement();
+    let choices = [
+        (NewTabPlacement::Start, "Start"),
+        (NewTabPlacement::End, "End"),
+        (NewTabPlacement::BeforeSelection, "Before"),
+        (NewTabPlacement::AfterSelection, "After"),
+    ];
+    let paint = |painter: &egui::Painter, window, color, placement| {
+        let bar = tab_list_bar(window, position);
+        paint_placement(painter, bar, color, position.is_vertical(), placement);
+    };
+    if let Some(placement) = miniature_row(ui, "Place new tabs", selected, &choices, paint) {
+        settings::set_new_tab_placement(app, placement);
+    }
 }
 
-fn placement_label(placement: NewTabPlacement) -> &'static str {
-    match placement {
-        NewTabPlacement::Start => "At the start",
-        NewTabPlacement::End => "At the end",
-        NewTabPlacement::BeforeSelection => "Before active tab",
-        NewTabPlacement::AfterSelection => "After active tab",
+/// Insert a solid tab among three existing tabs. The middle existing tab
+/// is active (outlined), with a short dash for each of its neighbours.
+fn paint_placement(
+    painter: &egui::Painter,
+    bar: egui::Rect,
+    color: egui::Color32,
+    vertical: bool,
+    placement: NewTabPlacement,
+) {
+    let (new, active) = match placement {
+        NewTabPlacement::Start => (0, 2),
+        NewTabPlacement::End => (3, 1),
+        NewTabPlacement::BeforeSelection => (1, 2),
+        NewTabPlacement::AfterSelection => (2, 1),
+    };
+    let (size, step) = if vertical {
+        (egui::vec2(bar.width(), 3.0), egui::vec2(0.0, 4.0))
+    } else {
+        (egui::vec2(4.0, bar.height()), egui::vec2(6.0, 0.0))
+    };
+    let stroke = egui::Stroke::new(1.0, color);
+    for index in 0..4 {
+        let tab = egui::Rect::from_min_size(bar.min + step * index as f32, size);
+        if index == new {
+            painter.rect_filled(tab, 0.0, color);
+        } else if index == active {
+            painter.rect_stroke(tab, 0.0, stroke, egui::StrokeKind::Inside);
+        } else {
+            painter.hline(tab.x_range(), tab.center().y, stroke);
+        }
     }
 }
 

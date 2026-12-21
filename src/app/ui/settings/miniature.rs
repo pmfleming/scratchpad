@@ -9,8 +9,8 @@ const CHOICE_GAP: f32 = 4.0;
 
 /// A radio row whose choices each show a small window that `paint` draws
 /// into (the window's rect, the outline colour, the choice). Large UI scales
-/// use a plain segmented row with the same captions. Returns the choice
-/// clicked this frame.
+/// and narrow lanes use a segmented row with the same captions. Returns
+/// the choice clicked this frame.
 pub(super) fn miniature_row<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     label: &str,
@@ -18,7 +18,10 @@ pub(super) fn miniature_row<T: Copy + PartialEq>(
     choices: &[(T, &'static str)],
     paint: impl Fn(&egui::Painter, egui::Rect, egui::Color32, T),
 ) -> Option<T> {
-    if SettingsUi::scale(ui) > 1.3 {
+    let count = choices.len() as f32;
+    let width = count * CHOICE_SIZE.x + (count - 1.0) * CHOICE_GAP;
+    let available = ui.available_width().min(SettingsUi::column_width(ui));
+    if SettingsUi::scale(ui) > 1.3 || width > available {
         let mut value = selected;
         return segmented_row(ui, label, &mut value, choices).then_some(value);
     }
@@ -26,7 +29,7 @@ pub(super) fn miniature_row<T: Copy + PartialEq>(
     inner_select_row(ui, label, None, |ui| {
         super::widget_ids::rect_scope_with_layout(
             ui,
-            choices_rect(ui.max_rect(), choices.len()),
+            choices_rect(ui.max_rect(), width),
             ("miniature_choices", label),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
@@ -39,20 +42,20 @@ pub(super) fn miniature_row<T: Copy + PartialEq>(
                         clicked = Some(value);
                     }
                 }
+                #[cfg(test)]
+                super::widgets::record_settings_control_box(
+                    format!("miniatures.{label}"),
+                    ui.min_rect(),
+                );
             },
         );
     });
     clicked
 }
 
-/// Where `count` choices sit in the row's `lane`: at its right end.
-fn choices_rect(lane: egui::Rect, count: usize) -> egui::Rect {
-    let count = count as f32;
-    let width = count * CHOICE_SIZE.x + (count - 1.0) * CHOICE_GAP;
-    egui::Rect::from_min_max(
-        egui::pos2(lane.right() - width.min(lane.width()), lane.top()),
-        lane.max,
-    )
+/// Align the miniature choices with the right edge of the control lane.
+fn choices_rect(lane: egui::Rect, width: f32) -> egui::Rect {
+    egui::Rect::from_min_max(egui::pos2(lane.right() - width, lane.top()), lane.max)
 }
 
 fn choice(

@@ -291,7 +291,9 @@ fn assert_styled_controls(measurements: &[SettingsControlMeasurement], width: f3
         ("segments.Colors", "Colors"),
         ("dropdown.Font", "Font"),
         ("dropdown.Size", "Size"),
-        ("combo.Place new tabs", "Place new tabs"),
+        ("miniatures.Tabs", "Tabs"),
+        ("miniatures.New tab button", "New tab button"),
+        ("miniatures.Place new tabs", "Place new tabs"),
         ("button.Open file", "Settings file"),
     ] {
         let lane = find(&format!("inner_select_row.{row}"));
@@ -308,7 +310,7 @@ fn assert_styled_controls(measurements: &[SettingsControlMeasurement], width: f3
     assert_near(slider.center_y, combo.center_y, context);
     assert!(slider.rect.left() >= find("inner_select_row.Size").rect.left());
     let controls = measurements.iter().filter(|control| {
-        ["combo.", "button.", "segment.", "number."]
+        ["combo.", "button.", "segment.", "number.", "miniatures."]
             .iter()
             .any(|prefix| control.label.starts_with(prefix))
     });

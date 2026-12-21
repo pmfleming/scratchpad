@@ -29,6 +29,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Changed
 
+- Settings > Workspace > Place new tabs now shows four previews labelled Start, End, Before and After. Each shows the new tab as a solid block and the active tab as an outline on the current side of the window.
 - **Session format change.** Sessions are saved in format 14 (recovery export version 11), which adds the Markdown switch. The first start after upgrading shows the incompatible-session warning; **Start new session** moves the old session to a backup in temporary storage, so tabs with unsaved text from the old session do not come back. Saved files and settings are not affected. Save or export unsaved tabs before upgrading.
 - The fields whose text is something to look for show a magnifying glass at their start, before the hint and the typed text: the Settings search, the search window's Find field, the tab overflow list's Filter, and History's "Find files by name or path" field.
 - Buttons use flat, square styling across toolbars, window and tile controls, settings, and dialogs, with hover and keyboard-focus feedback.
