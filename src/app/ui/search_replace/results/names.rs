@@ -6,6 +6,7 @@ use super::{
     DOT_Y, ICON_X, RAIL_X, ROW_HEIGHT, TITLE_SIZE, TITLE_X, append, editor_font, hit_format,
     paint_texts, row_response,
 };
+use crate::app::app_state::SearchResultGroup;
 use crate::app::theme;
 use crate::app::ui::widget_ids;
 use eframe::egui;
@@ -56,15 +57,37 @@ pub(super) fn show_name_row(
     };
     let active = state.names.active == Some(hit_index);
     let response = row_response(ui, rect, ("search.results.name", hit_index));
+    let (label, subtitle) = name_row_texts(group);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, active, &label)
+    });
+    theme::row_fill(ui, rect, active, response.hovered());
+    paint_name_marks(ui, rect, active);
+    let title = name_title(ui, &group.buffer_label, &hit.range);
+    paint_texts(ui, rect, TITLE_X, ["Name", &subtitle], title);
+    if response.on_hover_text(&group.buffer_label).clicked() {
+        actions.selected_name_hit = Some(hit_index);
+    }
+}
+
+/// A name row's accessible label and its subtitle: how many text matches
+/// the file has, and its tab when that is named differently.
+fn name_row_texts(group: &SearchResultGroup) -> (String, String) {
     let detail = match group.total_match_count {
         0 => "no text matches".to_owned(),
         count => match_count_label(count),
     };
     let label = format!("File name · {} · {detail}", group.buffer_label);
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, active, &label)
-    });
-    theme::row_fill(ui, rect, active, response.hovered());
+    let subtitle = if group.tab_label == group.buffer_label {
+        detail
+    } else {
+        format!("Tab: {} · {detail}", group.tab_label)
+    };
+    (label, subtitle)
+}
+
+/// The rail's dot (the current row's when `active`) and the file icon.
+fn paint_name_marks(ui: &egui::Ui, rect: egui::Rect, active: bool) {
     let dot = if active {
         theme::RailDot::Current
     } else {
@@ -74,16 +97,6 @@ pub(super) fn show_name_row(
     let icon =
         egui::Rect::from_min_size(rect.min + egui::vec2(ICON_X, 0.0), egui::vec2(20.0, 25.0));
     theme::text(ui, icon, egui_phosphor::FILE, 14.0, theme::text_muted(ui));
-    let subtitle = if group.tab_label == group.buffer_label {
-        detail
-    } else {
-        format!("Tab: {} · {detail}", group.tab_label)
-    };
-    let title = name_title(ui, &group.buffer_label, &hit.range);
-    paint_texts(ui, rect, TITLE_X, ["Name", &subtitle], title);
-    if response.on_hover_text(&group.buffer_label).clicked() {
-        actions.selected_name_hit = Some(hit_index);
-    }
 }
 
 /// `name` with the characters `chars` drawn as a hit.

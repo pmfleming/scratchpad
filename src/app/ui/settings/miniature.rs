@@ -24,16 +24,9 @@ pub(super) fn miniature_row<T: Copy + PartialEq>(
     }
     let mut clicked = None;
     inner_select_row(ui, label, None, |ui| {
-        let lane = ui.max_rect();
-        let count = choices.len() as f32;
-        let width = count * CHOICE_SIZE.x + (count - 1.0) * CHOICE_GAP;
-        let rect = egui::Rect::from_min_max(
-            egui::pos2(lane.right() - width.min(lane.width()), lane.top()),
-            lane.max,
-        );
         super::widget_ids::rect_scope_with_layout(
             ui,
-            rect,
+            choices_rect(ui.max_rect(), choices.len()),
             ("miniature_choices", label),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
@@ -50,6 +43,16 @@ pub(super) fn miniature_row<T: Copy + PartialEq>(
         );
     });
     clicked
+}
+
+/// Where `count` choices sit in the row's `lane`: at its right end.
+fn choices_rect(lane: egui::Rect, count: usize) -> egui::Rect {
+    let count = count as f32;
+    let width = count * CHOICE_SIZE.x + (count - 1.0) * CHOICE_GAP;
+    egui::Rect::from_min_max(
+        egui::pos2(lane.right() - width.min(lane.width()), lane.top()),
+        lane.max,
+    )
 }
 
 fn choice(

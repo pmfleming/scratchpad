@@ -137,23 +137,19 @@ fn status_text(
     limited: bool,
     updating: bool,
 ) -> String {
+    if updating {
+        let progress = app.state.search_state.progress();
+        return format!(
+            "{} matches found · {} previews · updating…",
+            progress.total_match_count, progress.displayed_match_count
+        );
+    }
     let count = if limited {
         format!("{}+ matches", state.match_count)
     } else {
         match_count_label(state.match_count)
     };
-    let selection = crate::app::app_state::search_state::selection::resolve(app).and_then(
-        |(index, buffer, _, range)| {
-            let b = app.tab_manager.tabs.as_slice()[index].buffer_by_id(buffer)?;
-            Some(format!(
-                "lines {}–{} of {}",
-                b.preview_for_match(&(range.start..range.start)).0,
-                b.preview_for_match(&(range.end..range.end)).0,
-                b.name
-            ))
-        },
-    );
-    let mut text = match (state.query.is_empty(), selection) {
+    let mut text = match (state.query.is_empty(), selected_place(app)) {
         // Before typing, only a captured selection is worth describing.
         (true, Some(place)) => format!("In {place}"),
         (true, None) => String::new(),
@@ -170,12 +166,17 @@ fn status_text(
     if app.state.search_state.scope_origin() == SearchScopeOrigin::SelectionDefault {
         text.push_str(" · selected text");
     }
-    if updating {
-        let progress = app.state.search_state.progress();
-        text = format!(
-            "{} matches found · {} previews · updating…",
-            progress.total_match_count, progress.displayed_match_count
-        );
-    }
     text
+}
+
+/// The lines and file of the selection the search is limited to, if any.
+fn selected_place(app: &ScratchpadApp) -> Option<String> {
+    let (index, buffer, _, range) = crate::app::app_state::search_state::selection::resolve(app)?;
+    let b = app.tab_manager.tabs.as_slice()[index].buffer_by_id(buffer)?;
+    Some(format!(
+        "lines {}–{} of {}",
+        b.preview_for_match(&(range.start..range.start)).0,
+        b.preview_for_match(&(range.end..range.end)).0,
+        b.name
+    ))
 }
