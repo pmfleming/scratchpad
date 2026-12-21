@@ -4,8 +4,6 @@ use std::collections::HashSet;
 
 mod layout;
 mod promotion;
-#[cfg(all(test, target_os = "linux", target_pointer_width = "64"))]
-mod size_tests;
 pub(crate) mod summary;
 
 #[derive(Clone)]

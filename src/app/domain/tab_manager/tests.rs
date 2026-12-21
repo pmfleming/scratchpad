@@ -198,3 +198,30 @@ fn set_tabs_dedupes_duplicate_restored_paths() {
         1
     );
 }
+
+/// A tab holds its buffer and views by value. Splitting a view moves the
+/// view (built, then pushed into the tab's list, which reallocates), and
+/// reordering or restoring tabs moves whole tabs: thousands of them at a
+/// time in a large session, so a few bytes more per value show as time in
+/// the tab and split probes. A field added to these types fails this test
+/// first; one that only a drawn view or an edited document needs belongs
+/// behind the pointer that type already has (`LayoutCache`'s drawn state,
+/// `TextDocument`'s edit logs). Measured on 64-bit Linux, where the probes
+/// run; other targets lay out some standard types differently.
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+#[test]
+fn tabs_views_and_buffers_are_no_larger_than_measured() {
+    use crate::app::domain::view::LayoutCache;
+    use crate::app::domain::{EditorViewState, PaneNode, TextDocument};
+    use std::mem::size_of;
+    for (label, size, limit) in [
+        ("EditorViewState", size_of::<EditorViewState>(), 712),
+        ("LayoutCache", size_of::<LayoutCache>(), 40),
+        ("WorkspaceTab", size_of::<WorkspaceTab>(), 936),
+        ("BufferState", size_of::<BufferState>(), 848),
+        ("TextDocument", size_of::<TextDocument>(), 264),
+        ("PaneNode", size_of::<PaneNode>(), 24),
+    ] {
+        assert!(size <= limit, "{label}: {size} bytes, at most {limit}");
+    }
+}
