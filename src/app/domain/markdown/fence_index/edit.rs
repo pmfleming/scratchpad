@@ -72,6 +72,8 @@ impl FenceIndex {
             self.frontier_machine = machine;
             self.status = FenceIndexStatus::Pending;
         }
+        let removed = tail_start.min(self.entries.len()).saturating_sub(head_end);
+        let freed = removed > replacement.len();
         if !self.splice_entries(head_end, tail_start, replacement) {
             // No room for the new fence lines: forget from the edit on.
             self.cancel_scan();
@@ -79,6 +81,10 @@ impl FenceIndex {
             self.frontier = first;
             self.frontier_machine = entering;
             self.status = FenceIndexStatus::OverBudget;
+        } else if freed && self.status == FenceIndexStatus::OverBudget {
+            // The edit gave back room that the stopped scan lacked: one
+            // retry, as for an edit of the line it stopped on.
+            self.status = FenceIndexStatus::Pending;
         }
         self.bump_edit_generation();
     }

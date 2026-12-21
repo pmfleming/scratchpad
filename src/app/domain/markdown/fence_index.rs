@@ -387,6 +387,10 @@ impl FenceIndex {
         self.scan_stats.merge(&batch.stats);
         let to_line = batch.to_line.min(valid_below);
         let clamped = to_line < batch.to_line;
+        // A batch that reached the first edited line ended on text that has
+        // changed since: its failure, its end or its next step was about
+        // that text. The lines before it stand.
+        let stale = batch.to_line >= valid_below;
         if shifted(batch.from_line, offset) != Some(self.frontier) || to_line < batch.from_line {
             // Defensive: a batch that does not continue the frontier.
             self.cancel_scan();
@@ -407,7 +411,7 @@ impl FenceIndex {
             self.frontier = frontier;
             self.bump_generation();
         }
-        self.finish_batch(admitted.is_err(), clamped, &batch.status);
+        self.finish_batch(admitted.is_err(), stale, &batch.status);
         self.charge();
         true
     }
@@ -427,15 +431,17 @@ impl FenceIndex {
         Ok(())
     }
 
-    fn finish_batch(&mut self, over_budget: bool, clamped: bool, status: &FenceScanStatus) {
+    /// The status a batch leaves: `stale` when it reached an edited line,
+    /// whose scan must then start again there.
+    fn finish_batch(&mut self, over_budget: bool, stale: bool, status: &FenceScanStatus) {
         let next = if over_budget {
             Some(FenceIndexStatus::OverBudget)
         } else {
             match status {
-                FenceScanStatus::Running if !clamped => None,
-                FenceScanStatus::Complete if !clamped => Some(FenceIndexStatus::Complete),
-                FenceScanStatus::ReadFailed(_) if !clamped => Some(FenceIndexStatus::ReadFailed),
-                FenceScanStatus::OverBudget if !clamped => Some(FenceIndexStatus::OverBudget),
+                FenceScanStatus::Running if !stale => None,
+                FenceScanStatus::Complete if !stale => Some(FenceIndexStatus::Complete),
+                FenceScanStatus::ReadFailed(_) if !stale => Some(FenceIndexStatus::ReadFailed),
+                FenceScanStatus::OverBudget if !stale => Some(FenceIndexStatus::OverBudget),
                 FenceScanStatus::Running
                 | FenceScanStatus::Complete
                 | FenceScanStatus::ReadFailed(_)
