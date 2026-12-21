@@ -1,20 +1,51 @@
-//! The colours the editor marks changed lines in: the tab markers'
-//! colours (unsaved green, reloaded orange, disk-problem red), each moved
-//! toward the readable text colour until it has 3:1 contrast on the editor
-//! background (WCAG 1.4.11), found once per background.
+//! How the editor marks changed lines: in the tab markers' colours
+//! (unsaved green, reloaded orange, disk-problem red), each moved toward
+//! the readable text colour until it has 3:1 contrast on the editor
+//! background (WCAG 1.4.11), found once per background; and in words for
+//! the line under the caret.
 use super::LineChanges;
 use crate::app::color_contrast::{ensure_contrast, optimal_text_color};
 use eframe::egui::Color32;
 
-/// The tab markers' colours (`tab_strip::tab_cell::attention_marker`).
-const MARKERS: [(LineChanges, Color32); 3] = [
-    (LineChanges::Unsaved, Color32::from_rgb(70, 176, 96)),
-    (LineChanges::Reloaded, Color32::from_rgb(230, 132, 46)),
-    (LineChanges::DiskChanged, Color32::from_rgb(220, 64, 64)),
+/// Each kind of marked line: the tab marker's colour
+/// (`tab_strip::tab_cell::attention_marker`) and what the editor's
+/// accessible description says when the caret's line is marked so.
+const MARKERS: [(LineChanges, Color32, &str); 3] = [
+    (
+        LineChanges::Unsaved,
+        Color32::from_rgb(70, 176, 96),
+        "This line has unsaved changes.",
+    ),
+    (
+        LineChanges::Reloaded,
+        Color32::from_rgb(230, 132, 46),
+        "This line changed when the file was reloaded from disk.",
+    ),
+    (
+        LineChanges::DiskChanged,
+        Color32::from_rgb(220, 64, 64),
+        "This line differs from the file on disk, which changed.",
+    ),
 ];
 
 /// Least contrast with the background.
 const MIN_CONTRAST: f32 = 3.0;
+
+/// The row of `changes` in [`MARKERS`].
+fn marker(changes: LineChanges) -> usize {
+    MARKERS
+        .iter()
+        .position(|(kind, ..)| *kind == changes)
+        .unwrap_or(0)
+}
+
+impl LineChanges {
+    /// What the editor's accessible description says when the caret's
+    /// line is marked.
+    pub(crate) fn caret_line_description(self) -> &'static str {
+        MARKERS[marker(self)].2
+    }
+}
 
 /// The colours for one background.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +60,7 @@ impl LineChangeColors {
         Self {
             background,
             colors: MARKERS
-                .map(|(_, color)| ensure_contrast(color, toward, &[background], MIN_CONTRAST)),
+                .map(|(_, color, _)| ensure_contrast(color, toward, &[background], MIN_CONTRAST)),
         }
     }
 
@@ -38,11 +69,7 @@ impl LineChangeColors {
     }
 
     pub(crate) fn of(self, changes: LineChanges) -> Color32 {
-        let index = MARKERS
-            .iter()
-            .position(|(kind, _)| *kind == changes)
-            .unwrap_or(0);
-        self.colors[index]
+        self.colors[marker(changes)]
     }
 }
 
@@ -62,7 +89,7 @@ mod tests {
             ("custom pale yellow", Color32::from_rgb(250, 240, 200)),
         ] {
             let colors = LineChangeColors::on(background);
-            for (changes, marker) in MARKERS {
+            for (changes, marker, _) in MARKERS {
                 let color = colors.of(changes);
                 assert!(
                     contrast_ratio(color, background) >= MIN_CONTRAST,

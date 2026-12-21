@@ -44,18 +44,6 @@ pub(crate) enum LineChanges {
     DiskChanged,
 }
 
-impl LineChanges {
-    /// What the editor's accessible description says when the caret's
-    /// line is marked.
-    pub(crate) fn caret_line_description(self) -> &'static str {
-        match self {
-            Self::Unsaved => "This line has unsaved changes.",
-            Self::Reloaded => "This line changed when the file was reloaded from disk.",
-            Self::DiskChanged => "This line differs from the file on disk, which changed.",
-        }
-    }
-}
-
 #[derive(Default)]
 pub(crate) struct SaveDeltaJobs {
     jobs: HashMap<BufferId, Job>,
