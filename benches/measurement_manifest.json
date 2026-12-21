@@ -5,6 +5,7 @@
     "scroll_stress_latency": {"tags": ["scroll", "frame_budget", "frames"]}
   },
   "version": 1,
+  "decided_failure_factor": 10,
   "workflow_workloads": {
     "active": {
       "targets": 1,
