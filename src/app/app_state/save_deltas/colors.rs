@@ -39,12 +39,10 @@ fn marker(changes: LineChanges) -> usize {
         .unwrap_or(0)
 }
 
-impl LineChanges {
-    /// What the editor's accessible description says when the caret's
-    /// line is marked.
-    pub(crate) fn caret_line_description(self) -> &'static str {
-        MARKERS[marker(self)].2
-    }
+/// What the editor's accessible description says when the caret's line is
+/// marked as `changes`.
+pub(super) fn caret_line_description(changes: LineChanges) -> &'static str {
+    MARKERS[marker(changes)].2
 }
 
 /// The colours for one background.

@@ -44,6 +44,14 @@ pub(crate) enum LineChanges {
     DiskChanged,
 }
 
+impl LineChanges {
+    /// What the editor's accessible description says when the caret's
+    /// line is marked.
+    pub(crate) fn caret_line_description(self) -> &'static str {
+        colors::caret_line_description(self)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct SaveDeltaJobs {
     jobs: HashMap<BufferId, Job>,
