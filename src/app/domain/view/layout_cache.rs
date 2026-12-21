@@ -71,7 +71,6 @@ pub(crate) type StaleGalley<'a> = (&'a Arc<egui::Galley>, Option<&'a PartedLayou
 #[derive(Default)]
 pub struct LayoutCache {
     entries: VecDeque<LayoutCacheEntry>,
-    bytes: usize,
     fonts: FontsEpoch,
     /// Made by the view's first layout: a view not drawn yet (a new split, a
     /// tab not shown) carries none of it.
@@ -94,7 +93,6 @@ impl Clone for LayoutCache {
     fn clone(&self) -> Self {
         Self {
             entries: self.entries.clone(),
-            bytes: self.bytes,
             fonts: self.fonts.clone(),
             drawn: None,
         }
@@ -202,13 +200,11 @@ impl LayoutCache {
         if let Some(index) = self.entries.iter().position(|entry| entry.key == key)
             && let Some(existing) = self.entries.remove(index)
         {
-            self.bytes = self.bytes.saturating_sub(existing.input_bytes);
             crate::app::memory_budget::record_free(
                 crate::app::memory_budget::BudgetCategory::Layout,
                 existing.input_bytes,
             );
         }
-        self.bytes = self.bytes.saturating_add(input_bytes);
         crate::app::memory_budget::record_alloc(
             crate::app::memory_budget::BudgetCategory::Layout,
             input_bytes,
@@ -233,7 +229,6 @@ impl LayoutCache {
                 false
             }
         });
-        self.bytes = self.entries.iter().map(|entry| entry.input_bytes).sum();
         if freed > 0 {
             crate::app::memory_budget::record_free(
                 crate::app::memory_budget::BudgetCategory::Layout,
@@ -243,16 +238,21 @@ impl LayoutCache {
     }
 
     pub(crate) fn clear(&mut self) {
-        let freed = self.bytes;
+        let freed = self.bytes();
         self.entries.clear();
         self.forget_paragraphs();
-        self.bytes = 0;
         if freed > 0 {
             crate::app::memory_budget::record_free(
                 crate::app::memory_budget::BudgetCategory::Layout,
                 freed,
             );
         }
+    }
+
+    /// The text laid out into the cached galleys, as charged to the layout
+    /// budget.
+    fn bytes(&self) -> usize {
+        self.entries.iter().map(|entry| entry.input_bytes).sum()
     }
 
     #[cfg(test)]
@@ -304,13 +304,12 @@ impl LayoutCache {
             )
         };
         while self.entries.len() > Self::MAX_ENTRIES
-            || self.bytes > Self::MAX_BYTES
+            || self.bytes() > Self::MAX_BYTES
             || (global_pressure() && self.entries.len() > 1)
         {
             let Some(entry) = self.entries.pop_back() else {
                 break;
             };
-            self.bytes = self.bytes.saturating_sub(entry.input_bytes);
             freed = freed.saturating_add(entry.input_bytes);
         }
         if freed > 0 {
