@@ -243,12 +243,10 @@ pub(crate) fn ensure_active_tab_slot_selected(app: &mut ScratchpadApp) {
     }
 
     let active_slot = active_tab_slot_index(app);
-    let existing_slots = display_tab_slots(app);
+    let slots = total_tab_slots(app);
     app.state
         .workspace_selection
-        .ensure_active_slot(active_slot, |slot_index| {
-            existing_slots.get(slot_index).is_some()
-        });
+        .ensure_active_slot(active_slot, |slot_index| slot_index < slots);
 }
 
 fn tab_slot_exists(app: &ScratchpadApp, slot_index: usize) -> bool {
@@ -296,12 +294,10 @@ pub(crate) fn select_tab_slot_range(app: &mut ScratchpadApp, slot_index: usize) 
             tab_slot_exists(app, active_tab_slot_index(app)).then_some(active_tab_slot_index(app))
         })
         .unwrap_or(slot_index);
-    let existing_slots = display_tab_slots(app);
+    let slots = total_tab_slots(app);
     app.state
         .workspace_selection
-        .select_range(anchor, slot_index, |candidate| {
-            existing_slots.get(candidate).is_some()
-        });
+        .select_range(anchor, slot_index, |candidate| candidate < slots);
 }
 
 pub(crate) fn dragged_tab_slots(app: &ScratchpadApp, source_slot: usize) -> Vec<usize> {
