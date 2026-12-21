@@ -51,6 +51,8 @@ pub(crate) use fence_scan::{
     BATCH_MAX_ENTRIES, FENCE_SCAN_STEP_BYTES, FenceScanBatch, FenceScanJob, FenceScanStats,
     FenceScanStatus,
 };
+#[cfg(test)]
+pub(crate) use inline::MAX_INLINE_MATCHES;
 pub(crate) use inline::{InlineKind, InlineSpans, may_hold_spans};
 pub(crate) use line::{FenceChar, FenceMarker, heading_level};
 pub(crate) use table::{TableCell, table_delimiter, table_row};

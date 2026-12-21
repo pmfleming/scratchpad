@@ -177,7 +177,7 @@ impl<'a> Classifier<'a> {
         if heading_level(content).is_some() {
             self.push(whole.clone(), MarkdownKind::Heading);
         }
-        self.inline.spans.clear();
+        self.inline.begin_line();
         match self.grid_row(number) {
             // One look at the whole row first: most rows hold no marker.
             Some(_) if !may_hold_spans(content) => {}

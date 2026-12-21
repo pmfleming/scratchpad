@@ -173,3 +173,53 @@ fn a_slice_ending_inside_a_block_says_whether_the_block_goes_on() {
         assert_eq!(spans, expected, "{case}");
     }
 }
+
+/// Reproduced case: the inline budget was shared by the slice, so on dense
+/// text the lower lines of a tall slice lost their styling, depending on
+/// where the slice started. It is per line now.
+#[test]
+fn every_line_has_its_own_inline_budget() {
+    let _metrics = crate::app::capacity_metrics::markdown_work_guard();
+    let text = "**a** `b`\n".repeat(300);
+    let mut buffer = BufferState::new("a.md".into(), text.clone(), None);
+    let fences = scanned_fences(&mut buffer, None);
+    let spans = classify(&text, fences.index(), 0, &[]);
+    let count = |kind| spans.iter().filter(|span| span.kind == kind).count();
+    assert_eq!(count(MarkdownKind::Strong), 300);
+    assert_eq!(count(MarkdownKind::InlineCode), 300);
+    // A line is styled the same whichever line its slice starts at.
+    let line_start = |line: usize| text.lines().take(line).map(|l| l.len() + 1).sum::<usize>();
+    let tail = &text[line_start(250)..];
+    let from_250 = classify(tail, fences.index(), 250, &[]);
+    let offset = line_start(250);
+    let shifted: Vec<_> = spans
+        .iter()
+        .filter(|span| span.chars.start >= offset)
+        .map(|span| {
+            (
+                span.chars.start - offset..span.chars.end - offset,
+                span.kind,
+            )
+        })
+        .collect();
+    let own: Vec<_> = from_250
+        .iter()
+        .map(|span| (span.chars.clone(), span.kind))
+        .collect();
+    assert_eq!(own, shifted);
+}
+
+/// A line past the cap keeps the rest of it plain and leaves the next line
+/// its whole budget.
+#[test]
+fn a_line_over_the_inline_cap_does_not_starve_the_next() {
+    let text = format!("{}\n**ok**", "*a* ".repeat(200));
+    let spans = classified(&text, None);
+    let italics = spans.iter().filter(|span| span.starts_with("I(")).count();
+    assert_eq!(
+        italics,
+        crate::app::domain::markdown::MAX_INLINE_MATCHES,
+        "capped"
+    );
+    assert!(spans.contains(&"S(ok)".to_owned()), "{spans:?}");
+}

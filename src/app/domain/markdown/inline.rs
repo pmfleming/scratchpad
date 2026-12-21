@@ -18,8 +18,10 @@
 //!   cell): a slice never needs text above it.
 //! - A backtick run longer than [`MAX_CODE_RUN`] is literal.
 //! - At most [`MAX_OPEN_DELIMITERS`] runs wait to be closed; the rest of the
-//!   line after that is literal. A scan finds at most the matches its
-//!   [`InlineSpans`] has room for; later text is literal.
+//!   line after that is literal. A line holds at most the matches its
+//!   [`InlineSpans`] has room for ([`MAX_INLINE_MATCHES`] by default, and
+//!   [`MAX_SLICE_INLINE_MATCHES`] for the lines of a slice together); later
+//!   text is literal.
 //! - Punctuation is ASCII punctuation and every non-ASCII character that is
 //!   neither alphanumeric nor whitespace (so combining marks count too).
 //! - Links, autolinks and raw HTML are not recognised: their characters
@@ -30,9 +32,14 @@
 //! the waiting runs above the bottom its kind already failed at.
 use std::ops::Range;
 
-/// Matches (emphasis or code spans) one slice may hold; past it, text is
-/// literal.
-pub(crate) const MAX_INLINE_MATCHES: usize = 512;
+/// Matches (emphasis or code spans) one line may hold, the cells of a table
+/// row together; past it, the rest of the line is literal. Per line, so a
+/// line is styled the same whichever lines are laid out with it.
+pub(crate) const MAX_INLINE_MATCHES: usize = 128;
+/// Matches the lines laid out at once may hold together: a bound on the
+/// layout's sections that only text built to be dense reaches (prose with a
+/// span every few words stays far below it in the tallest view).
+pub(crate) const MAX_SLICE_INLINE_MATCHES: usize = 4096;
 /// Delimiter runs that may wait for a closer at once (nesting depth).
 pub(crate) const MAX_OPEN_DELIMITERS: usize = 32;
 /// The longest backtick run that can open a code span.
@@ -58,28 +65,54 @@ pub(crate) struct InlineSpan {
     pub(crate) kind: InlineKind,
 }
 
-/// The spans found so far in a slice, and the room left for more.
+/// The spans found so far on a line, and the room left for more.
 pub(crate) struct InlineSpans {
     pub(crate) spans: Vec<InlineSpan>,
+    /// Matches a line may hold.
+    line_limit: usize,
+    /// Matches the lines scanned with this value may still hold together.
+    slice_left: usize,
+    /// The room the current line started with.
+    line_room: usize,
     matches_left: usize,
     openers: Vec<Delimiter>,
 }
 
 impl Default for InlineSpans {
     fn default() -> Self {
-        Self::with_capacity(MAX_INLINE_MATCHES)
+        Self::with_limits(MAX_INLINE_MATCHES, MAX_SLICE_INLINE_MATCHES)
     }
 }
 
 impl InlineSpans {
-    /// Room for `matches` matches.
+    /// Room for `matches` matches on one line.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn with_capacity(matches: usize) -> Self {
+        Self::with_limits(matches, usize::MAX)
+    }
+
+    /// Room for `line` matches per line and `slice` in all.
+    fn with_limits(line: usize, slice: usize) -> Self {
+        let room = line.min(slice);
         Self {
             spans: Vec::new(),
-            matches_left: matches,
+            line_limit: line,
+            slice_left: slice,
+            line_room: room,
+            matches_left: room,
             openers: Vec::new(),
         }
+    }
+
+    /// Starts the next line: no spans, and the room for its matches. The
+    /// vectors keep their memory.
+    pub(crate) fn begin_line(&mut self) {
+        self.spans.clear();
+        let used = self.line_room - self.matches_left;
+        self.slice_left = self.slice_left.saturating_sub(used);
+        self.line_room = self.line_limit.min(self.slice_left);
+        self.matches_left = self.line_room;
     }
 
     /// Scans `text`, which starts at byte `base` of its line, and appends

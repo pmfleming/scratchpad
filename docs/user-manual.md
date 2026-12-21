@@ -309,8 +309,9 @@ own:
 - Links, images and HTML are not recognised; their characters can take part in
   emphasis like any other text.
 - At most 32 runs may wait to be closed on a line (the rest of that line stays
-  plain), and at most 512 emphasis and code spans are styled in the lines
-  shown at once.
+  plain), and at most 128 emphasis and code spans are styled on one line.
+  Text made of little else can reach a second limit, 4,096 in the lines laid
+  out at once.
 
 Nothing on a fenced line is emphasis or a heading.
 
