@@ -416,10 +416,34 @@ pub(crate) struct PendingSessionReset {
     acknowledgement: crate::app::services::session_store::SessionCaptureAck,
 }
 
+/// Starts a new session now, or as soon as current file operations finish.
 pub(crate) fn start_new_session(app: &mut ScratchpadApp, ctx: &egui::Context) {
-    if !app.state.persistence.session_store.storage_unavailable()
-        || app.state.persistence.session_reset.is_some()
-        || app.state.persistence.close_in_flight
+    app.state.persistence.session_start_requested = true;
+    start_requested_session(app, ctx);
+}
+
+/// Begins a requested new session once nothing else is writing; each frame
+/// tries again until then.
+pub(crate) fn start_requested_session(app: &mut ScratchpadApp, ctx: &egui::Context) {
+    let persistence = &mut app.state.persistence;
+    if !persistence.session_start_requested {
+        return;
+    }
+    if !persistence.session_store.storage_unavailable() || persistence.session_reset.is_some() {
+        persistence.session_start_requested = false;
+        return;
+    }
+    if reset_must_wait(app) {
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        return;
+    }
+    app.state.persistence.session_start_requested = false;
+    spawn_session_reset(app, ctx);
+}
+
+/// File operations and pending input a reset must not overtake.
+fn reset_must_wait(app: &ScratchpadApp) -> bool {
+    app.state.persistence.close_in_flight
         || !app.state.persistence.close_queue.is_empty()
         || app.state.background_io.has_pending_background_actions()
         || app.tab_manager.tabs.as_slice().iter().any(|tab| {
@@ -430,9 +454,9 @@ pub(crate) fn start_new_session(app: &mut ScratchpadApp, ctx: &egui::Context) {
                     .iter()
                     .any(|view| !view.deferred_editor_events.is_empty())
         })
-    {
-        return;
-    }
+}
+
+fn spawn_session_reset(app: &mut ScratchpadApp, ctx: &egui::Context) {
     app.state.persistence.session_store.set_bulk_stopped(true);
     let request = capture_session(app);
     let acknowledgement = request.acknowledgement();

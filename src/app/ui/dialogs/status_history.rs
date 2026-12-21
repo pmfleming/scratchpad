@@ -170,7 +170,6 @@ fn session_notice(ui: &mut egui::Ui, app: &ScratchpadApp, actions: &mut Actions)
     if !app.state.persistence.session_store.storage_unavailable() {
         return;
     }
-    let muted = theme::text_muted(ui);
     ui.label(egui::RichText::new("Start a new session").strong());
     if let Some(detail) = app
         .state
@@ -191,43 +190,11 @@ fn session_notice(ui: &mut egui::Ui, app: &ScratchpadApp, actions: &mut Actions)
             .wrap(),
         );
     }
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(
-                "The previous session could not be opened. Starting a new session will move the old session file to a temporary backup and create a new file at the usual location. The backup may be deleted during temporary-file cleanup.",
-            )
-            .size(NOTE_SIZE)
-            .color(muted),
-        )
-        .wrap(),
-    );
-    let path = app
-        .state
-        .persistence
-        .session_store
-        .root()
-        .join("session.db")
-        .display()
-        .to_string();
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(format!("Session file: {path}"))
-                .size(NOTE_SIZE)
-                .color(muted),
-        )
-        .truncate(),
-    );
-    let resetting = app.state.persistence.session_reset.is_some();
-    let busy = app.state.background_io.has_pending_background_actions();
-    let enabled = !resetting && !busy;
+    // A start chosen during file operations waits for them; it reads as started.
+    let persistence = &app.state.persistence;
+    let resetting = persistence.session_reset.is_some() || persistence.session_start_requested;
+    let enabled = !resetting;
     ui.horizontal(|ui| {
-        if busy && !resetting {
-            ui.label(
-                egui::RichText::new("Waiting for current file operations to finish…")
-                    .size(NOTE_SIZE)
-                    .color(muted),
-            );
-        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let text = if resetting {
                 "Creating new session…"

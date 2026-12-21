@@ -154,6 +154,26 @@ fn failed_reset_keeps_saving_paused_and_can_be_retried() {
 }
 
 #[test]
+fn a_start_chosen_during_file_operations_runs_when_they_finish() {
+    let root = tempfile::tempdir().unwrap();
+    let (session_root, _) = session_changed_by(root.path(), &tabs(), "PRAGMA user_version=9");
+    let mut app = app_on(SessionStore::new(session_root), root.path());
+    let ctx = egui::Context::default();
+    app.state.persistence.close_in_flight = true;
+    session_manager::start_new_session(&mut app, &ctx);
+    assert!(app.state.persistence.session_reset.is_none());
+    assert!(app.state.persistence.session_start_requested);
+    session_manager::start_requested_session(&mut app, &ctx);
+    assert!(app.state.persistence.session_reset.is_none());
+    app.state.persistence.close_in_flight = false;
+    session_manager::start_requested_session(&mut app, &ctx);
+    assert!(!app.state.persistence.session_start_requested);
+    wait_for_reset(&mut app);
+    assert!(!app.state.persistence.session_restore_failed);
+    std::fs::remove_dir_all(reset_backup(&app).0).unwrap();
+}
+
+#[test]
 fn final_split_view_close_retains_latest_text_and_rolls_back_before_removing_the_view() {
     let root = tempfile::tempdir().unwrap();
     let mut app = test_app(root.path());

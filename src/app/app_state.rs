@@ -115,6 +115,8 @@ pub(crate) struct AppPersistenceState {
     pub(crate) close_queue: VecDeque<crate::app::services::session_manager::CloseAfterPersist>,
     pub(crate) close_in_flight: bool,
     pub(crate) session_reset: Option<crate::app::services::session_manager::PendingSessionReset>,
+    // "Start new session" was chosen and waits for current file operations.
+    pub(crate) session_start_requested: bool,
     pub(crate) pending_closed_tabs: Vec<crate::app::services::session_store::CapturedClosedTab>,
     pub(crate) pending_activity: Vec<crate::app::services::session_store::activity::ActivityEvent>,
     pub(crate) pending_history_forgets: std::collections::HashMap<String, u64>,

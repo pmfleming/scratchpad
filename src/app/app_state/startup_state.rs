@@ -108,6 +108,7 @@ impl ScratchpadApp {
                     close_queue: std::collections::VecDeque::new(),
                     close_in_flight: false,
                     session_reset: None,
+                    session_start_requested: false,
                     pending_closed_tabs: Vec::new(),
                     pending_activity: Vec::new(),
                     pending_history_forgets: std::collections::HashMap::new(),
