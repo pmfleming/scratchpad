@@ -17,9 +17,11 @@
 //! breaks the line there, the editor does not) and a fence run longer than
 //! 65,535 lose the state for the rest of the document.
 //!
-//! Lines are labelled from the state: top-level prose is `Outside`, the
-//! lines of a top-level fenced block (its fence lines included) `Inside`,
-//! and everything else `Unknown`, which Markdown shows as plain text.
+//! Lines are labelled from the state: prose is `Outside` at the top level
+//! and `Contained` in a list item or block quote (with whether it is a
+//! heading, which costs an entry), the lines of a fenced block anywhere
+//! (its fence lines included) `Inside`, and HTML blocks, indented code and
+//! everything not proven `Unknown`, which Markdown shows as plain text.
 //!
 //! The machine is 8 bytes. The index stores it canonical: without whether a
 //! paragraph is open and whether the line before was blank, which most lines
@@ -325,16 +327,20 @@ impl FenceMachine {
     /// [`Self::line_state`]).
     #[must_use]
     pub(crate) fn state(self) -> FenceState {
-        match self.unpack() {
-            State::Open(open) if open.stack.is_empty() => match open.leaf {
-                Leaf::None | Leaf::Indented => FenceState::Outside,
-                Leaf::Fence(marker, length) => FenceState::Inside {
-                    marker,
-                    length: usize::from(length),
-                },
-                Leaf::Html(_) => FenceState::Unknown,
+        let State::Open(open) = self.unpack() else {
+            return FenceState::Unknown;
+        };
+        match open.leaf {
+            Leaf::Fence(marker, length) => FenceState::Inside {
+                marker,
+                length: usize::from(length),
             },
-            State::Open(_) | State::Unsure { .. } | State::Lost => FenceState::Unknown,
+            Leaf::None if open.stack.is_empty() => FenceState::Outside,
+            Leaf::None => FenceState::Contained {
+                heading: self.own() == Own::Heading,
+            },
+            // Indented code and HTML are not Markdown.
+            Leaf::Html(_) | Leaf::Indented => FenceState::Unknown,
         }
     }
 

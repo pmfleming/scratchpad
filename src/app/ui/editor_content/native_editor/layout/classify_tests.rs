@@ -223,3 +223,43 @@ fn a_line_over_the_inline_cap_does_not_starve_the_next() {
     );
     assert!(spans.contains(&"S(ok)".to_owned()), "{spans:?}");
 }
+
+/// Lines in list items and block quotes are styled like the top level: their
+/// inline spans, and a heading from its first `#`. Fenced code in an item is
+/// code, its fence lines dimmed; indented code in an item is plain.
+#[test]
+fn lines_in_lists_and_quotes_are_styled() {
+    for (case, text, expected) in [
+        (
+            "inline spans in an item and a quote",
+            "- **a** `b`\n> *c*",
+            &[
+                "M(**)", "S(a)", "M(**)", "C(`b`)", "M(`)", "M(`)", "M(*)", "I(c)", "M(*)",
+            ][..],
+        ),
+        (
+            "a heading in an item, from its `#`",
+            "- # Title *x*",
+            &["H(# Title *x*)", "M(*)", "I(x)", "M(*)"],
+        ),
+        (
+            "fenced code in an item",
+            "- a\n  ```\n  *b*\n  ```\n\n*c*",
+            &[
+                "Fence(  ```)",
+                "Code(  *b*)",
+                "Fence(  ```)",
+                "M(*)",
+                "I(c)",
+                "M(*)",
+            ],
+        ),
+        (
+            "indented code in an item is plain",
+            "- a\n\n      *b*\n\n  *c*",
+            &["M(*)", "I(c)", "M(*)"],
+        ),
+    ] {
+        assert_eq!(classified(text, None), expected, "{case}");
+    }
+}

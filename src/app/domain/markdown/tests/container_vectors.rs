@@ -148,11 +148,15 @@ mod generated {
     }
 }
 
-/// The state the index gives a line the model labels `label`.
-fn expected(label: char) -> char {
-    match label {
-        'O' | 'K' => 'O',
-        'T' => 'I',
+/// The state the index gives a line the model labels `label`, `heading`
+/// its heading mark: fenced code is code wherever it is, and indented code
+/// is not Markdown.
+fn expected(label: char, heading: char) -> char {
+    match (label, heading) {
+        ('O', _) => 'O',
+        ('T' | 'C', _) => 'I',
+        ('P', 'h') => 'H',
+        ('P', _) => 'P',
         _ => 'U',
     }
 }
@@ -167,13 +171,19 @@ fn letters(text: &str) -> String {
         .map(|state| match state {
             FenceState::Outside => 'O',
             FenceState::Inside { .. } => 'I',
+            FenceState::Contained { heading: false } => 'P',
+            FenceState::Contained { heading: true } => 'H',
             FenceState::Unknown => 'U',
         })
         .collect()
 }
 
-fn check(text: &str, labels: &str) {
-    let expected: String = labels.chars().map(expected).collect();
+fn check(text: &str, labels: &str, headings: &str) {
+    let expected: String = labels
+        .chars()
+        .zip(headings.chars().chain(std::iter::repeat('.')))
+        .map(|(label, heading)| expected(label, heading))
+        .collect();
     assert_eq!(letters(text), expected, "{text:?} (model: {labels})");
 }
 
@@ -183,8 +193,8 @@ fn generated_documents_match_the_reference_model() {
     let vectors = include_str!("container_vectors.txt");
     let mut seeds = 0;
     for (seed, line) in (1..).zip(vectors.lines()) {
-        let (labels, _headings) = line.split_once(' ').unwrap_or((line, ""));
-        check(&generated::document(seed, 12), labels);
+        let (labels, headings) = line.split_once(' ').unwrap_or((line, ""));
+        check(&generated::document(seed, 12), labels, headings);
         seeds += 1;
     }
     assert_eq!(seeds, 2000);
@@ -267,6 +277,18 @@ fn named_cases_match_the_reference_model() {
         ),
         ("a\n===\n2. x\n   ```\n   c\n   ```\n\n# h", "OOUUUUUU"),
     ] {
-        check(text, labels);
+        check(text, labels, "");
     }
+}
+
+/// Headings in list items and quotes, and indented code in an item, which
+/// is not one.
+#[test]
+fn headings_in_containers_match_the_reference_model() {
+    let _metrics = metrics_guard();
+    check(
+        "- # a\n> ## b\n1. text\n2. # c\n   # d\n       # deep\ntext",
+        "PPPPPUO",
+        "hh.hh..",
+    );
 }

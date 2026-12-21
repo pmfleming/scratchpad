@@ -165,17 +165,27 @@ impl<'a> Classifier<'a> {
         match state {
             FenceState::Inside { .. } if fence_line => self.push(whole, MarkdownKind::Fence),
             FenceState::Inside { .. } => self.code(whole),
-            FenceState::Outside => self.outside(number, content, whole),
+            FenceState::Outside => {
+                let heading = heading_level(content).is_some();
+                self.prose(number, content, whole, heading.then_some(0));
+            }
+            FenceState::Contained { heading } => {
+                // The text before a contained heading's first `#` is only
+                // blanks, `>` and list markers: ASCII, so its bytes are chars.
+                let from = heading.then(|| content.find('#')).flatten();
+                self.prose(number, content, whole, from);
+            }
             FenceState::Unknown => {}
         }
         self.start += chars + (line.len() - content.len()) + 1;
     }
 
-    /// A line known to be outside fenced code: a heading, and its inline
-    /// spans (per cell in a grid table).
-    fn outside(&mut self, number: usize, content: &str, whole: Range<usize>) {
-        if heading_level(content).is_some() {
-            self.push(whole.clone(), MarkdownKind::Heading);
+    /// A line of Markdown prose, at the top level or in a list or quote: a
+    /// heading from char `heading` of it on, and its inline spans (per cell
+    /// in a grid table).
+    fn prose(&mut self, number: usize, content: &str, whole: Range<usize>, heading: Option<usize>) {
+        if let Some(from) = heading {
+            self.push(whole.start + from..whole.end, MarkdownKind::Heading);
         }
         self.inline.begin_line();
         match self.grid_row(number) {

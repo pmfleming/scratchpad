@@ -277,10 +277,12 @@ automatic edits and disk or storage problems stay before the name as before.
 
 With Markdown on, ATX headings (one to six `#` at the start of a line, after
 at most three spaces, then a space or the end of the line) are drawn in the
-Headings colour (Settings > Editor Appearance > Colors). Lines inside fenced
-code blocks (` ``` ` or `~~~`) are never coloured. Outside fenced code blocks
-the text, wrapping and caret positions are exactly the same as with Markdown
-off; selection and search highlights draw over the Markdown colours.
+Headings colour (Settings > Editor Appearance > Colors), and so are headings in
+a list item or block quote (`- # Title`, `> ## Title`), from their first `#`.
+Lines inside fenced code blocks (` ``` ` or `~~~`) are never coloured. Outside
+fenced code blocks the text, wrapping and caret positions are exactly the same
+as with Markdown off; selection and search highlights draw over the Markdown
+colours.
 
 ### Emphasis and code spans
 
@@ -313,20 +315,22 @@ own:
   Text made of little else can reach a second limit, 4,096 in the lines laid
   out at once.
 
-Nothing on a fenced line is emphasis or a heading.
+Nothing on a fenced line is emphasis or a heading. Lines in list items and block
+quotes are styled like the others; lines of indented code (four spaces past the
+text they follow) and of HTML blocks are not.
 
 ### Fenced code blocks
 
 With Markdown on, the lines of a fenced code block, from the opening ` ``` ` or
-`~~~` line to the closing one, are drawn in the bundled monospace font (the Mono
-font) at the editor's size, whatever the editor font, in the code colour, on a
-faint band across the whole width of the editor, empty lines included. The fence
-lines themselves are dimmed. Tabs in code follow the editor's tab width. Every
-line keeps the editor's line height, so line numbers and scrolling are as with
-Markdown off; inside a code block, text wraps and the caret moves by the
-monospace font's character widths. A block that is never closed runs to the end
-of the file. Until the background pass has reached a block, its lines are shown
-as plain text.
+`~~~` line to the closing one, in a list item or a block quote too, are drawn in
+the bundled monospace font (the Mono font) at the editor's size, whatever the
+editor font, in the code colour, on a faint band across the whole width of the
+editor, empty lines included. The fence lines themselves are dimmed. Tabs in
+code follow the editor's tab width. Every line keeps the editor's line height,
+so line numbers and scrolling are as with Markdown off; inside a code block,
+text wraps and the caret moves by the monospace font's character widths. A
+block that is never closed runs to the end of the file. Until the background
+pass has reached a block, its lines are shown as plain text.
 
 Scratchpad finds the fenced blocks with one background pass over the file when
 Markdown is switched on, in small steps, so even a very large file stays
@@ -336,13 +340,13 @@ Switching Markdown off, or closing the tab, stops the pass.
 Scratchpad does not guess where a fenced block ends. It follows lists, block
 quotes and HTML blocks as CommonMark reads them, so a fence inside a list item,
 a quote or an HTML block is placed where it belongs and the text after them is
-shown as Markdown again. Lines in a list, a block quote or an HTML block are
-shown as plain text. Where a line could be read two ways (a line of `=` that may
-or may not underline the paragraph above it, lists nested more than four deep),
-the lines after it are plain until one ends every list and quote (a line at the
-left edge after a blank line, a heading, a fence); a fence that could belong to
-either reading, or a line holding a lone carriage return (CR without LF), leaves
-the rest of the file plain.
+shown as Markdown again. Lines in an HTML block are shown as plain text. Where a
+line could be read two ways (a line of `=` that may or may not underline the
+paragraph above it, lists nested more than four deep), the lines after it are
+plain until one ends every list and quote (a line at the left edge after a blank
+line, a heading, a fence); a fence that could belong to either reading, or a
+line holding a lone carriage return (CR without LF), leaves the rest of the file
+plain.
 
 ### Tables
 

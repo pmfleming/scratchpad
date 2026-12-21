@@ -30,10 +30,14 @@ pub(crate) enum FenceState {
     /// establish its state (see `fence_machine`). Markdown treats the line
     /// as plain text.
     Unknown,
-    /// The line is ordinary Markdown text.
+    /// The line is ordinary Markdown text at the top level.
     Outside,
-    /// The line belongs to a fenced code block, including its opening and
-    /// closing fence lines.
+    /// The line is Markdown text in a list item or a block quote, outside
+    /// any code; `heading`: an ATX heading there. Never part of a grid
+    /// table.
+    Contained { heading: bool },
+    /// The line belongs to a fenced code block, at the top level or in a
+    /// container, including its opening and closing fence lines.
     Inside { marker: FenceChar, length: usize },
 }
 

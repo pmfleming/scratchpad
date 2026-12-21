@@ -4,7 +4,8 @@
 use super::support::{metrics_guard, reference_states, scanned, states};
 use crate::app::domain::markdown::FenceState;
 
-/// One letter per line: `O`utside, `I`nside a top-level fence, `U`nknown.
+/// One letter per line: `O`utside, `P`rose in a container (`H` a heading
+/// there), `I`nside a fence, `U`nknown.
 fn letters(text: &str) -> String {
     let (index, _) = scanned(text);
     let lines = text.split('\n').count();
@@ -15,6 +16,8 @@ fn letters(text: &str) -> String {
         .map(|state| match state {
             FenceState::Outside => 'O',
             FenceState::Inside { .. } => 'I',
+            FenceState::Contained { heading: false } => 'P',
+            FenceState::Contained { heading: true } => 'H',
             FenceState::Unknown => 'U',
         })
         .collect()
@@ -37,10 +40,10 @@ fn a_fence_opened_on_a_list_marker_line_keeps_the_table_after_it_in_code() {
     check(&[
         ("Intro", 'O'),
         ("", 'O'),
-        ("- ```", 'U'),
-        ("  # not a heading: code in the item", 'U'),
-        ("  ```", 'U'),
-        ("", 'U'),
+        ("- ```", 'I'),
+        ("  # not a heading: code in the item", 'I'),
+        ("  ```", 'I'),
+        ("", 'P'),
         ("```", 'I'),
         ("| a | b |", 'I'),
         ("|---|---|", 'I'),
@@ -84,14 +87,14 @@ fn a_lone_carriage_return_makes_the_rest_unknown() {
 fn code_in_a_list_item_is_contained_and_the_list_ends_provably() {
     let _metrics = metrics_guard();
     check(&[
-        ("1. Install:", 'U'),
-        ("", 'U'),
-        ("   ```sh", 'U'),
-        ("   # a comment, not a heading", 'U'),
-        ("   ```", 'U'),
-        ("", 'U'),
-        ("2. Run it.", 'U'),
-        ("", 'U'),
+        ("1. Install:", 'P'),
+        ("", 'P'),
+        ("   ```sh", 'I'),
+        ("   # a comment, not a heading", 'I'),
+        ("   ```", 'I'),
+        ("", 'P'),
+        ("2. Run it.", 'P'),
+        ("", 'P'),
         ("## Next", 'O'),
         ("", 'O'),
         ("| a | b |", 'O'),
@@ -105,18 +108,18 @@ fn code_in_a_list_item_is_contained_and_the_list_ends_provably() {
 fn a_container_ends_at_an_unindented_line_that_cannot_continue_it() {
     let _metrics = metrics_guard();
     check(&[
-        ("- item", 'U'),
-        ("lazy continuation", 'U'),
+        ("- item", 'P'),
+        ("lazy continuation", 'P'),
         ("```", 'I'),
         ("- code", 'I'),
         ("```", 'I'),
-        ("> quote", 'U'),
-        ("", 'U'),
+        ("> quote", 'P'),
+        ("", 'P'),
         ("text", 'O'),
     ]);
     // Reproduced case: a heading right after a list item was left plain.
     check(&[
-        ("- item", 'U'),
+        ("- item", 'P'),
         ("# Heading", 'O'),
         ("", 'O'),
         ("# Heading", 'O'),
@@ -130,14 +133,14 @@ fn a_container_ends_at_an_unindented_line_that_cannot_continue_it() {
 fn a_fence_after_a_container_is_placed_by_the_container() {
     let _metrics = metrics_guard();
     check(&[
-        ("> quote", 'U'),
+        ("> quote", 'P'),
         ("  ```", 'I'),
         ("", 'I'),
         ("text", 'I'),
         ("# h", 'I'),
     ]);
-    check(&[("2. x", 'U'), ("   ```", 'U'), ("", 'U'), ("# h", 'O')]);
-    check(&[("> quote", 'U'), ("    ```", 'U'), ("", 'U'), ("# h", 'O')]);
+    check(&[("2. x", 'P'), ("   ```", 'I'), ("", 'I'), ("# h", 'O')]);
+    check(&[("> quote", 'P'), ("    ```", 'P'), ("", 'P'), ("# h", 'O')]);
 }
 
 /// Where a paragraph may or may not be open (a line of `=` may underline
@@ -164,9 +167,9 @@ fn a_fence_that_cannot_be_placed_loses_the_state() {
 fn a_contained_fence_ends_with_its_item() {
     let _metrics = metrics_guard();
     check(&[
-        ("- item", 'U'),
-        ("  ```", 'U'),
-        ("  code", 'U'),
+        ("- item", 'P'),
+        ("  ```", 'I'),
+        ("  code", 'I'),
         ("end of the item", 'O'),
         ("```", 'I'),
         ("| a | b |", 'I'),
