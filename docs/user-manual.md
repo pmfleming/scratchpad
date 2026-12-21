@@ -364,7 +364,8 @@ undo, find) goes to the same place in the header row.
 
 Only a strict table becomes a grid:
 
-- a blank line (or the start or end of the file) above and below it;
+- a blank line (or the start or end of the file) above and below it, of at most
+  62 spaces and tabs;
 - a header row, then a delimiter row (`---`, `:--`, `:-:` or `--:` in each cell);
 - every row starts and ends with a pipe, with nothing before or after, and has
   the same number of cells;

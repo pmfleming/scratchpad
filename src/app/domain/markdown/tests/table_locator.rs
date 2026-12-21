@@ -552,3 +552,64 @@ fn an_oversized_row_is_rejected_without_reading_it() {
         assert_eq!(bytes, 0, "the caret's line was read");
     }
 }
+
+/// First lines of the grids a fresh locator finds in `lines` of `text`.
+fn grids_in(text: &str, lines: Range<usize>) -> Vec<usize> {
+    let mut document = TextDocument::new(text.to_owned());
+    let mut fences = started(&mut document);
+    lookup(&mut fences, &document, lines)
+        .iter()
+        .map(|table| table.first_line())
+        .collect()
+}
+
+/// Reproduced case: a lookup whose slice ended at a table could not see the
+/// end of the very long blank line below it, cached "no grid", and a later
+/// lookup of the whole document found none either, though a fresh one did.
+/// A grid's blank lines are bounded now, so every lookup gives one answer.
+#[test]
+fn a_tables_status_does_not_depend_on_the_slice_that_first_saw_it() {
+    let _metrics = metrics_guard();
+    let text = format!("|a|\n|-|\n{}\n# after", " ".repeat(8300));
+    let mut document = TextDocument::new(text.clone());
+    let mut fences = started(&mut document);
+    let narrow = lookup(&mut fences, &document, 0..2).len();
+    let whole = lookup(&mut fences, &document, 0..line_count(&document)).len();
+    assert_eq!((narrow, whole), (0, 0));
+    assert_eq!(
+        grids_in(&text, 0..4),
+        Vec::<usize>::new(),
+        "a fresh whole lookup"
+    );
+    let short = format!("|a|\n|-|\n{}\n# after", " ".repeat(8));
+    let mut document = TextDocument::new(short);
+    let mut fences = started(&mut document);
+    let narrow = lookup(&mut fences, &document, 0..2).len();
+    let whole = lookup(&mut fences, &document, 0..line_count(&document)).len();
+    assert_eq!((narrow, whole), (1, 1));
+}
+
+/// The blank line around a grid may hold 62 chars (a `\r` besides), above
+/// or below, whether the lookup's slice holds it or reads it.
+#[test]
+fn a_grid_s_blank_lines_hold_at_most_62_chars() {
+    let _metrics = metrics_guard();
+    for (spaces, nl, grid) in [(62, "\n", true), (63, "\n", false), (62, "\r\n", true)] {
+        let blank = " ".repeat(spaces);
+        let below = format!("|a|{nl}|-|{nl}{blank}{nl}after");
+        let above = format!("before{nl}{blank}{nl}|a|{nl}|-|");
+        let expected = |line: usize| if grid { vec![line] } else { Vec::new() };
+        assert_eq!(
+            grids_in(&below, 0..4),
+            expected(0),
+            "{spaces} below, in the slice"
+        );
+        assert_eq!(grids_in(&below, 0..2), expected(0), "{spaces} below, read");
+        assert_eq!(
+            grids_in(&above, 0..4),
+            expected(2),
+            "{spaces} above, in the slice"
+        );
+        assert_eq!(grids_in(&above, 2..4), expected(2), "{spaces} above, read");
+    }
+}

@@ -43,7 +43,7 @@ use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::memory_budget::{self, BudgetCategory};
 use cache::CachedTables;
 use coverage::LineCoverage;
-use grid::is_blank;
+use grid::{is_blank, is_short_boundary};
 use read::Budget;
 use std::borrow::Cow;
 use std::ops::Range;
@@ -356,6 +356,17 @@ fn locate_block(lookup: &Lookup<'_>, block: Range<usize>) -> Option<GridTable> {
         )?,
     };
     if inside.iter().any(|line| GridRow::parse(line).is_none()) {
+        return None;
+    }
+    // The blank lines around the block that the slice holds; the reads
+    // beyond it check theirs.
+    let bounds = [block.start.checked_sub(1), Some(block.end)];
+    if bounds
+        .into_iter()
+        .flatten()
+        .filter_map(|line| slice.line(line))
+        .any(|line| !is_short_boundary(line))
+    {
         return None;
     }
     let above = if block.start == slice.first_line && block.start > 0 {

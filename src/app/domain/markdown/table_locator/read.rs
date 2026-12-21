@@ -8,7 +8,7 @@
 //! pinned, read with fallible range reads (never line by line), and counted
 //! in the Markdown counters. A failed read, or a block that does not end
 //! within the bounds, answers `None`, which leaves the block plain source.
-use super::grid::{GridRow, is_blank};
+use super::grid::{GridRow, is_blank, is_short_boundary};
 use crate::app::capacity_metrics;
 use crate::app::domain::buffer::PieceTreeLite;
 use std::ops::Range;
@@ -39,7 +39,8 @@ impl Budget {
 /// The lines of the block that continues above line `top`, in document
 /// order, up to (not including) the blank line or document start that ends
 /// it. `None` if the block has more than `budget` allows, holds a line that
-/// is not a strict row, or a read fails.
+/// is not a strict row, ends at a blank line too long to bound a grid
+/// ([`super::grid::MAX_BOUNDARY_CHARS`]), or a read fails.
 pub(super) fn block_above(tree: &PieceTreeLite, top: usize, budget: Budget) -> Option<Vec<String>> {
     let from = top.saturating_sub(budget.rows + 1);
     let _pin = tree.pin_lines(from..top).ok()?;
@@ -61,7 +62,7 @@ pub(super) fn block_above(tree: &PieceTreeLite, top: usize, budget: Budget) -> O
         }
         if is_blank(line) {
             rows.reverse();
-            return Some(rows);
+            return is_short_boundary(line).then_some(rows);
         }
         push_row(&mut rows, line, budget)?;
     }
@@ -100,7 +101,7 @@ pub(super) fn block_below(
             return None;
         }
         if is_blank(line) {
-            return Some(rows);
+            return is_short_boundary(line).then_some(rows);
         }
         push_row(&mut rows, line, budget)?;
     }

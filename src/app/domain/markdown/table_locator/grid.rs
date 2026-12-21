@@ -225,3 +225,16 @@ pub(super) fn is_blank(line: &str) -> bool {
     line.bytes()
         .all(|byte| matches!(byte, b' ' | b'\t' | b'\r'))
 }
+
+/// Most chars (besides a `\r` before its `\n`) the blank line around a grid
+/// may hold. A read beyond the slice takes in 64 chars more than a table may
+/// hold, so it always sees the whole of such a line with its line break;
+/// longer blank lines keep the table plain source. Whether a block is a grid
+/// then follows from the document alone, not from how much of it a lookup's
+/// slice held, and so does a cached "not a grid".
+pub(super) const MAX_BOUNDARY_CHARS: usize = 62;
+
+/// Whether `line`, blank, may end a grid's block (see [`MAX_BOUNDARY_CHARS`]).
+pub(super) fn is_short_boundary(line: &str) -> bool {
+    line.strip_suffix('\r').unwrap_or(line).len() <= MAX_BOUNDARY_CHARS
+}
