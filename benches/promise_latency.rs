@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
+use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group};
 use scratchpad::app::domain::buffer::PieceTreeLite;
 use scratchpad::app::domain::{BufferState, PieceSource, TabManager, TextDocument, WorkspaceTab};
 use scratchpad::app::services::session_store::SessionStore;
@@ -401,4 +401,42 @@ criterion_group! {
         bench_session_restore_latency,
         bench_session_persist_latency
 }
-criterion_main!(benches);
+
+fn main() {
+    keep_freed_heap();
+    benches();
+    Criterion::default().configure_from_args().final_summary();
+}
+
+/// Runs the benches again in a process whose glibc heap keeps what it frees.
+///
+/// glibc gives a freed heap top back to the kernel once it passes a limit
+/// that moves with what the process freed earlier. Whether a 128 MiB paste
+/// case then writes into pages the process still holds or into fresh pages
+/// the kernel must fault in and zero (about 40 ms more) was decided by where
+/// earlier, unrelated allocations had left holes, so it changed with the size
+/// of types the case never touches and with which cases ran before it.
+/// Fixed limits make every case time the edit, not the kernel. Skipped when
+/// the limits are already set and under valgrind, whose instruction counts
+/// do not depend on them and which would not follow the new process.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn keep_freed_heap() {
+    use std::os::unix::process::CommandExt;
+    const LIMITS: &str =
+        "glibc.malloc.mmap_threshold=33554432:glibc.malloc.trim_threshold=4294967295";
+    let under_valgrind = std::env::var("LD_PRELOAD").is_ok_and(|value| value.contains("vgpreload"));
+    let limits_set = std::env::var_os("GLIBC_TUNABLES").is_some_and(|value| !value.is_empty());
+    if limits_set || under_valgrind {
+        return;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let error = std::process::Command::new(exe)
+            .args(std::env::args_os().skip(1))
+            .env("GLIBC_TUNABLES", LIMITS)
+            .exec();
+        eprintln!("running with the heap limits unchanged: {error}");
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn keep_freed_heap() {}
