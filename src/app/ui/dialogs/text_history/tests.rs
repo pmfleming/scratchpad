@@ -1,13 +1,9 @@
+mod file_picker;
 mod redraw;
+mod scrubbing;
 
-use super::{
-    HistoryUi, active_buffer, focus_id, history_scrubbing, navigate, presentation, rect_key,
-    scrubber, state_key, style,
-};
-use crate::app::app_state::test_support::{
-    FieldShot, apply_test_theme, assert_search_field_shots, buffer as active,
-    buffer_mut as active_mut, field_looks,
-};
+use super::{HistoryUi, active_buffer, navigate, presentation, rect_key, state_key, style};
+use crate::app::app_state::test_support::{buffer as active, buffer_mut as active_mut};
 use crate::app::{
     app_state::{
         ScratchpadApp,
@@ -117,24 +113,6 @@ fn history_typing_delivers_first_event_to_editor() {
 }
 
 #[test]
-fn scrubber_shows_only_the_selected_route_and_opens_without_moving_now() {
-    let root = tempfile::tempdir().unwrap();
-    let mut app = app(root.path());
-    app.state.dialogs.text_history.close();
-    let buffer = active_mut(&mut app);
-    buffer.navigate_history(1).unwrap();
-    edit(buffer, 0..4, "branch");
-    buffer.undo_last_text_operation().unwrap();
-    let mut h = app_ui_harness(app);
-    assert_eq!(text(h.state()), "base");
-    assert!(h.query_by_label("Now · 1 of 2 changes").is_some());
-    assert!(h.state().state.dialogs.history_scrubber.is_open());
-    let before = active(h.state()).document().history_now();
-    h.run_steps(3);
-    assert_eq!(before, active(h.state()).document().history_now());
-}
-
-#[test]
 fn forget_requires_confirmation_and_keeps_current_text_as_a_new_initial_edit() {
     let root = tempfile::tempdir().unwrap();
     let mut h = app_ui_harness(app(root.path()));
@@ -205,122 +183,6 @@ fn timeline_shows_edits_from_unapplied_branches_without_baseline_rows() {
     assert!(h.query_by_label("Empty document").is_some());
 }
 
-fn scrubber_app(root: &std::path::Path) -> ScratchpadApp {
-    let mut app = app(root);
-    app.state.dialogs.text_history.close();
-    active_mut(&mut app).undo_last_text_operation().unwrap();
-    app
-}
-
-#[test]
-fn scrubber_transport_moves_real_now_and_open_history_keeps_it() {
-    let root = tempfile::tempdir().unwrap();
-    let mut h = app_ui_harness(scrubber_app(root.path()));
-    assert_eq!(text(h.state()), "one");
-    assert!(!h.ctx.memory(|m| m.has_focus(scrubber::focus_id())));
-    for (button, expected) in [
-        ("Go to start (Home)", ""),
-        ("Next change (→)", "base"),
-        ("Go to end (End)", "two"),
-        ("Previous change (←)", "one"),
-    ] {
-        h.get_by_label(button).click();
-        h.run_steps(3);
-        assert_eq!(text(h.state()), expected);
-        assert!(h.ctx.memory(|m| m.has_focus(scrubber::focus_id())));
-    }
-    assert!(h.query_by_label("Close scrubber").is_none());
-    click(&mut h, "Open in History");
-    assert!(h.state().state.dialogs.text_history.is_open());
-    assert!(!h.state().state.dialogs.history_scrubber.is_open());
-    assert_eq!(text(h.state()), "one");
-    press(&mut h, egui::Key::Escape);
-    assert_eq!(text(h.state()), "one");
-}
-
-#[test]
-fn scrubber_hover_is_inert_and_drag_updates_editor_before_release() {
-    let root = tempfile::tempdir().unwrap();
-    let mut h = app_ui_harness(scrubber_app(root.path()));
-    let track = h.get_by_label("History position").rect();
-    assert!(track.width() > 300.0);
-    let start = egui::pos2(track.left() + 7.0, track.center().y);
-    let end = egui::pos2(track.right() - 7.0, track.center().y);
-    h.hover_at(start);
-    h.run_steps(3);
-    assert_eq!(text(h.state()), "one");
-    h.drag_at(start);
-    h.run_steps(3);
-    assert_eq!(text(h.state()), "");
-    assert!(history_scrubbing(&h.ctx, h.state()));
-    h.hover_at(end);
-    h.run_steps(3);
-    assert_eq!(text(h.state()), "two");
-    let tab = h.state().tab_manager.active_tab().unwrap();
-    let buffer = tab.active_buffer();
-    assert_eq!(buffer.document().history_now(), 3);
-    assert_eq!(buffer.document().history_entries().len(), 3);
-    assert_eq!(
-        tab.layout
-            .active_view()
-            .unwrap()
-            .latest_display_snapshot_revision,
-        Some(buffer.document_revision())
-    );
-    assert!(h.ctx.input(|i| i.pointer.any_down()));
-    h.drop_at(end);
-    h.run_steps(3);
-    assert!(!history_scrubbing(&h.ctx, h.state()));
-    assert_eq!(text(h.state()), "two");
-    press(&mut h, egui::Key::Escape);
-    assert!(!h.state().state.dialogs.history_scrubber.is_open());
-    assert_eq!(text(h.state()), "two");
-}
-
-#[test]
-fn scrubber_drag_cancels_on_file_switch_even_without_an_initial_seek() {
-    let root = tempfile::tempdir().unwrap();
-    let mut app = scrubber_app(root.path());
-    add_tab(
-        &mut app,
-        BufferState::new("other.txt".into(), "untouched".into(), None),
-    );
-    app.state.dialogs.history_scrubber.open();
-    let mut h = app_ui_harness(app);
-    let track = h.get_by_label("History position").rect();
-    let thumb = egui::pos2(
-        track.left() + 7.0 + (track.width() - 14.0) * 2.0 / 3.0,
-        track.center().y,
-    );
-    h.hover_at(thumb);
-    h.drag_at(thumb);
-    h.run_steps(3);
-    assert_eq!(text(h.state()), "one");
-    h.state_mut().tab_manager.set_active_tab_index_clamped(1);
-    h.hover_at(egui::pos2(track.left() + 7.0, track.center().y));
-    h.run_steps(3);
-    assert_eq!(text(h.state()), "untouched");
-    assert!(!history_scrubbing(&h.ctx, h.state()));
-    h.drop_at(thumb);
-    h.run_steps(3);
-    click(&mut h, "Go to start (Home)");
-    assert_eq!(text(h.state()), "");
-}
-
-#[test]
-fn editing_from_scrubber_preserves_first_event_and_old_continuation() {
-    let root = tempfile::tempdir().unwrap();
-    let mut h = app_ui_harness(scrubber_app(root.path()));
-    click(&mut h, "Go to start (Home)");
-    h.event(egui::Event::Text("X".into()));
-    h.run_steps(3);
-    assert_eq!(text(h.state()), "X");
-    assert!(!h.state().state.dialogs.history_scrubber.is_open());
-    let buffer = active_mut(h.state_mut());
-    buffer.navigate_history(3).unwrap();
-    assert_eq!(buffer.text(), "two");
-}
-
 #[test]
 fn scroll_to_now_changes_only_the_viewport() {
     let root = tempfile::tempdir().unwrap();
@@ -369,46 +231,6 @@ fn whitespace_labels_are_display_only() {
 }
 
 #[test]
-fn scrubber_accessibility_actions_use_the_same_navigation() {
-    let root = tempfile::tempdir().unwrap();
-    let mut h = app_ui_harness(scrubber_app(root.path()));
-    h.get_by_label("History position").set_value_accesskit(0.0);
-    h.run_steps(3);
-    assert_eq!(text(h.state()), "");
-    h.get_by_label("History position").increment_accesskit();
-    h.run_steps(3);
-    assert_eq!(text(h.state()), "base");
-    h.get_by_label("History position").decrement_accesskit();
-    h.run_steps(3);
-    assert_eq!(text(h.state()), "");
-}
-
-#[test]
-fn file_picker_search_and_enter_restore_history_navigation_focus() {
-    let root = tempfile::tempdir().unwrap();
-    let mut app = app(root.path());
-    let other = BufferState::new("other.txt".into(), "other text".into(), None);
-    let id = other.id;
-    add_tab(&mut app, other);
-    let mut h = app_ui_harness(app);
-    click(&mut h, "Choose history file");
-    h.event(egui::Event::Text("other".into()));
-    h.run_steps(3);
-    assert!(egui::Popup::is_any_open(&h.ctx));
-    assert!(
-        h.query_by_role_and_label(egui::accesskit::Role::Button, "other.txt")
-            .is_some()
-    );
-    press(&mut h, egui::Key::Enter);
-    assert!(!egui::Popup::is_any_open(&h.ctx));
-    assert_eq!(active_buffer(h.state()), Some(id));
-    assert_eq!(text(h.state()), "other text");
-    assert!(h.ctx.memory(|m| m.has_focus(focus_id())));
-    press(&mut h, egui::Key::Home);
-    assert_eq!(text(h.state()), "");
-}
-
-#[test]
 fn collapsed_branch_is_display_only_and_reveals_now_when_navigated_into() {
     let root = tempfile::tempdir().unwrap();
     let mut app = app(root.path());
@@ -443,61 +265,6 @@ fn collapsed_branch_is_display_only_and_reveals_now_when_navigated_into() {
 }
 
 #[test]
-fn picker_escape_and_outside_dismissal_keep_history_and_restore_navigation() {
-    let root = tempfile::tempdir().unwrap();
-    let mut h = app_ui_harness(app(root.path()));
-    for escape in [true, false] {
-        click(&mut h, "Choose history file");
-        h.event(egui::Event::Text("missing file".into()));
-        h.run_steps(3);
-        if escape {
-            h.key_press(egui::Key::Escape);
-        } else {
-            let panel = window(&h.ctx);
-            let at = panel.left_top() + egui::vec2(8.0, 8.0);
-            h.hover_at(at);
-            h.drag_at(at);
-            h.run_steps(1);
-            h.drop_at(at);
-        }
-        h.run_steps(3);
-        assert!(h.state().state.dialogs.text_history.is_open());
-        assert!(!egui::Popup::is_any_open(&h.ctx));
-        assert!(ui_state(&h.ctx).search.is_empty());
-        assert!(h.ctx.memory(|m| m.has_focus(focus_id())));
-        press(&mut h, egui::Key::Home);
-        assert_eq!(text(h.state()), "");
-    }
-}
-
-#[test]
-fn selecting_current_file_keeps_caret_and_visible_row_click_does_not_recenter() {
-    use crate::app::domain::CharCursor;
-    let root = tempfile::tempdir().unwrap();
-    let mut h = app_ui_harness(app(root.path()));
-    let tab = h.state_mut().tab_manager.active_tab_mut().unwrap();
-    let view_id = tab.layout.active_view_id();
-    let (buffer, view) = tab.buffer_and_view_mut(view_id).unwrap();
-    let selection = CursorRange::one(CharCursor::new(3));
-    view.set_cursor_range_anchored(buffer, selection);
-    view.set_pending_cursor_range_anchored(buffer, selection);
-    h.run_steps(3);
-    click(&mut h, "Choose history file");
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "note.txt")
-        .click();
-    h.run_steps(3);
-    let layout = &h.state().tab_manager.active_tab().unwrap().layout;
-    assert_eq!(layout.active_view().unwrap().cursor_range, Some(selection));
-    click(&mut h, "This file");
-    let row = h.get_by_label("Empty document").rect();
-    click(&mut h, "Empty document");
-    assert_eq!(
-        h.get_by_label("Now · Empty document").rect().top(),
-        row.top()
-    );
-}
-
-#[test]
 fn forget_is_named_per_visible_file_and_is_reset_by_filter_or_close() {
     let root = tempfile::tempdir().unwrap();
     let mut app = app(root.path());
@@ -529,54 +296,6 @@ fn forget_is_named_per_visible_file_and_is_reset_by_filter_or_close() {
     h.run_steps(3);
     assert!(h.query_by_label("Forget this file's history").is_none());
     assert!((window(&h.ctx).height() - before).abs() < 2.0);
-}
-
-#[test]
-fn file_picker_reopens_the_requested_document_from_a_split_archive() {
-    use crate::app::{
-        domain::SplitAxis,
-        services::session_store::{CapturedClosedTab, SessionPersistRequest},
-    };
-    let root = tempfile::tempdir().unwrap();
-    let app = app(root.path());
-    let mut archived = WorkspaceTab::new(BufferState::new(
-        "first-closed.txt".into(),
-        "first closed".into(),
-        None,
-    ));
-    let requested = archived.active_buffer().temp_id.clone();
-    archived
-        .open_buffer_as_split(
-            BufferState::new("second-closed.txt".into(), "second closed".into(), None),
-            SplitAxis::Vertical,
-            true,
-            0.5,
-        )
-        .unwrap();
-    let mut save = SessionPersistRequest::capture(app.tab_manager.tabs.as_slice(), 0, 16.0, false);
-    save.closed_tabs
-        .push(CapturedClosedTab::capture(&archived, None));
-    let store = &app.state.persistence.session_store;
-    store.persist_request(save).unwrap();
-    let mut h = app_ui_harness(app);
-    h.get_by_label("Choose history file").click();
-    for _ in 0..100 {
-        h.run_steps(1);
-        if h.query_by_role_and_label(egui::accesskit::Role::Button, "first-closed.txt")
-            .is_some()
-        {
-            break;
-        }
-        std::thread::yield_now();
-    }
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "first-closed.txt")
-        .click();
-    h.run_steps(2);
-    crate::app::app_state::test_support::wait_for_background_io(h.state_mut());
-    h.run_steps(5);
-    assert_eq!(active(h.state()).temp_id, requested);
-    assert_eq!(text(h.state()), "first closed");
-    assert!(!ui_state(&h.ctx).all_files);
 }
 
 #[test]
@@ -624,44 +343,3 @@ fn confirmation_resizes_its_footer_without_resizing_history_or_leaving_a_gap() {
 }
 
 mod performance;
-
-/// The file search's rect (min x, min y, width, height) at each scale, as
-/// it was before it had a magnifying glass.
-const FILE_SEARCH_FIELDS: [(f32, [f32; 4]); 2] = [
-    (1.0, [756.0, 158.0, 400.0, 28.0]),
-    (1.5, [380.34375, 86.34375, 400.0, 28.0]),
-];
-
-/// The file search of the history file picker shows a magnifying glass
-/// before its hint and its text (one longer than the field too), in both
-/// themes and at two scales, and keeps its size and place.
-#[test]
-fn the_file_search_shows_a_magnifying_glass_before_its_hint_and_its_text() {
-    let long = "a search far longer than the field it is typed into, which scrolls it";
-    let texts = [
-        ("", "Find files by name or path"),
-        ("note", "note"),
-        (long, long),
-    ];
-    let mut shots = Vec::new();
-    for (scale, dark, typed, shown) in field_looks(&texts) {
-        // A session folder per app: the app before may still hold the
-        // session store, and a restore it makes fail opens Status over
-        // the picker.
-        let root = tempfile::tempdir().unwrap();
-        let mut h = app_ui_harness(app(root.path()));
-        h.ctx.set_pixels_per_point(scale);
-        apply_test_theme(&h.ctx, dark);
-        h.run_steps(2);
-        click(&mut h, "Choose history file");
-        h.event(egui::Event::Text(typed.into()));
-        h.run_steps(3);
-        let mut fields = h.query_all_by_role(egui::Role::TextInput);
-        let field = fields.next().expect("the file search").rect();
-        assert!(fields.next().is_none(), "one text field");
-        let background = h.ctx.global_style().visuals.text_edit_bg_color();
-        let context = format!("{typed:?} at x{scale}, dark {dark}");
-        shots.push(FieldShot::of(&h, scale, context, field, shown, background));
-    }
-    assert_search_field_shots(&shots, &FILE_SEARCH_FIELDS);
-}
