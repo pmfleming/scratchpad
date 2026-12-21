@@ -162,8 +162,7 @@ fn full_status_details_and_reset_action_are_visible_without_expanding() {
         failure,
     ));
     let message = "Could not restore your previous session. Start a new session to resume session saving. This complete message should wrap rather than being cut off.";
-    let detail =
-        "Session format version 999 is incompatible with this build (expected version 10).";
+    let detail = "This session uses format version 999; this build needs version 10.";
     app.state.status.set_status_with_detail(
         StatusSeverity::Error,
         StatusDomain::Session,

@@ -449,7 +449,7 @@ fn batched_history_restore_attributes_missing_positions_and_bad_spans() {
             let bad = tabs[65].active_buffer().temp_id.clone();
             db.conn.execute(corruption, [bad.as_str()]).await.unwrap();
             let error = db.load(ReadScope::All).await.err().unwrap();
-            assert!(error.to_string().contains("quarantined"));
+            assert!(error.to_string().contains("is protected"));
             assert!(db.quarantined.contains_key(&bad));
             assert_eq!(db.quarantined.len(), 1);
             assert!(db.blocked.is_none());

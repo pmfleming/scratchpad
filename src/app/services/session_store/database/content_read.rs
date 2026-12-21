@@ -52,7 +52,7 @@ fn read_block_row(
     let id = r.get::<String>(0).map_err(error)?;
     let owner = *owners
         .get(id.as_str())
-        .ok_or_else(|| invalid("unrequested content owner"))?;
+        .ok_or_else(|| invalid("unexpected document ID"))?;
     let block = decode_storage_block(r, 1, store, owner).map_err(|e| damaged(&id, e))?;
     Ok((id, block))
 }

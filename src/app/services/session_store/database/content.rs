@@ -59,9 +59,9 @@ fn block_rows(blocks: Vec<StorageBlock>, store: &ChunkStoreHandle) -> io::Result
         let reference = block
             .chunk
             .reference()
-            .ok_or_else(|| invalid("capture body did not commit"))?;
+            .ok_or_else(|| invalid("document text did not save"))?;
         if reference.epoch.id != store.epoch().id {
-            return Err(invalid("chunk reference belongs to another database epoch"));
+            return Err(invalid("text data belongs to another session"));
         }
         rows.push((
             buffer as i64,
@@ -292,9 +292,7 @@ impl Database {
     ) -> io::Result<()> {
         // Save As path release may retain an empty document inside the manifest.
         if snapshot.len_bytes() != 0 {
-            return Err(invalid(
-                "content must be prepared before the manifest transaction",
-            ));
+            return Err(invalid("text was not prepared before saving session"));
         }
         let pieces = PieceTreeLite::from_string(String::new()).encode_pieces();
         self.execute_cached(
@@ -385,7 +383,7 @@ pub(super) fn decode_storage_block(
     let add = c.read(|row| match row.get::<i64>(offset)? {
         0 => Ok(false),
         1 => Ok(true),
-        _ => Err(invalid("invalid storage buffer")),
+        _ => Err(invalid("invalid text section")),
     });
     let position = c.get::<i64>(offset + 1);
     let start = c.index(offset + 2);
@@ -393,7 +391,7 @@ pub(super) fn decode_storage_block(
         digest: c.read(|row| {
             row.get::<Vec<u8>>(offset + 4)?
                 .try_into()
-                .map_err(|_| invalid("invalid chunk digest"))
+                .map_err(|_| invalid("bad text checksum"))
         }),
         byte_len: c.index(offset + 5),
         char_len: c.unsigned(offset + 6),

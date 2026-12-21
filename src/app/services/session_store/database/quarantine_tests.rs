@@ -29,10 +29,10 @@ fn cold_damage_keeps_healthy_saves_and_retains_original_data_across_restart() {
         let original_bytes = serde_json::to_vec(&original).unwrap();
         damage(&db, &id).await;
         let failure = db.hydrate(original).await.err().unwrap();
-        assert!(failure.to_string().contains("quarantined"));
+        assert!(failure.to_string().contains("is protected"));
         let reason = failure.to_string();
         assert!(
-            reason.contains("healthy buffers can still be saved"),
+            reason.contains("Unaffected documents can still be saved"),
             "{reason}"
         );
         assert!(db.blocked.is_none());

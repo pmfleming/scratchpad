@@ -186,7 +186,7 @@ const PANE_MUTATIONS: &[Mutation] = &[
             *second = first.clone();
         }
     }),
-    ("invalid pane ratio", |r| {
+    ("invalid split size", |r| {
         if let SessionPaneNode::Split { ratio, .. } = &mut r.tabs[0].session_tab.root_pane {
             *ratio = f32::NAN;
         }
@@ -311,4 +311,16 @@ fn existing_page_formats_preserve_exact_reopen() {
             assert_eq!(reopened.read_history(id).await.unwrap(), history);
         }
     });
+}
+
+#[test]
+fn common_database_disk_errors_read_plainly() {
+    use std::io::ErrorKind;
+    let full = super::error(turso::Error::IoError(ErrorKind::StorageFull, "tempdir"));
+    assert_eq!(full.to_string(), "not enough space for temporary files");
+    assert_eq!(full.kind(), ErrorKind::StorageFull);
+    let denied = super::error(turso::Error::IoError(ErrorKind::PermissionDenied, "open"));
+    assert_eq!(denied.to_string(), "access denied");
+    let other = super::error(turso::Error::IoError(ErrorKind::Interrupted, "read"));
+    assert!(other.to_string().starts_with("I/O error (read)"), "{other}");
 }

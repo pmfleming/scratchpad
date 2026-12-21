@@ -10,7 +10,7 @@ impl fmt::Display for UnsupportedSchema {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "Session format version {} is incompatible with this build (expected version {}; application ID {:#x}).",
+            "This session uses format version {}; this build needs version {} (application ID {:#x}).",
             self.version,
             super::SCHEMA_VERSION,
             self.application

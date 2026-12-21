@@ -225,7 +225,7 @@ impl Database {
             return match chunks.epoch().reopen(&root.join("session.db")) {
                 Ok(()) => Err(cause),
                 Err(reopen) => Err(error(format!(
-                    "Could not checkpoint the previous session: {cause}. Could not reopen its readers: {reopen}"
+                    "Could not finish saving old session: {cause}. Could not reopen it for reading: {reopen}"
                 ))),
             };
         }
@@ -365,7 +365,7 @@ impl DatabaseWorker {
         self.0
             .sender
             .as_ref()
-            .ok_or_else(|| error("database worker closed"))?
+            .ok_or_else(|| error("session saver stopped"))?
             .send(job)
             .map_err(error)?;
         receiver.recv().map_err(|cause| {
@@ -378,7 +378,7 @@ impl DatabaseWorker {
         self.0
             .sender
             .as_ref()
-            .ok_or_else(|| error("database worker closed"))?
+            .ok_or_else(|| error("session saver stopped"))?
             .send(Job::Close(sender))
             .map_err(error)?;
         receiver.recv().map_err(error)?

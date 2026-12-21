@@ -188,7 +188,7 @@ impl Database {
         drop(private_file(&path)?);
         let path = path
             .to_str()
-            .ok_or_else(|| invalid("session database path is not UTF-8"))?;
+            .ok_or_else(|| invalid("session file path is not UTF-8"))?;
         let database = turso::Builder::new_local(path)
             .with_io(turso::IoBackend::Syscall)
             .build()
@@ -275,7 +275,7 @@ impl Database {
             .await?
             .into_iter()
             .next()
-            .ok_or_else(|| invalid("missing scalar database result"))
+            .ok_or_else(|| invalid("session file returned no data"))
     }
     async fn statement(&self, sql: &str) -> io::Result<turso::Statement> {
         if let Some(statement) = self.statements.lock().unwrap().get(sql).cloned() {
@@ -335,7 +335,7 @@ impl Database {
     fn ensure_healthy(&self) -> io::Result<()> {
         match &self.blocked {
             Some(cause) => Err(invalid(format!(
-                "session is protected after recovery failure: {cause}"
+                "saving paused to protect your session: {cause}"
             ))),
             None => Ok(()),
         }
@@ -397,15 +397,38 @@ impl Database {
     }
     fn record_rollback_result(&mut self, result: io::Result<()>) {
         if let Err(cause) = result {
-            self.blocked = Some(format!("rollback failed: {cause}"));
+            self.blocked = Some(format!("revert failed: {cause}"));
         }
     }
 }
 fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> io::Result<T> {
     serde_json::from_slice(bytes).map_err(invalid)
 }
-fn error(cause: impl std::fmt::Display) -> io::Error {
+fn error(cause: impl std::fmt::Display + 'static) -> io::Error {
+    let any: &dyn std::any::Any = &cause;
+    if let Some(&turso::Error::IoError(kind, operation)) = any.downcast_ref::<turso::Error>()
+        && let Some(plain) = plain_io_cause(kind, operation)
+    {
+        return io::Error::new(kind, plain);
+    }
     io::Error::other(cause.to_string())
+}
+
+/// Plain words for the database's common disk failures, which it reports as
+/// "I/O error (operation): kind"; other kinds keep the database's wording.
+fn plain_io_cause(kind: io::ErrorKind, operation: &str) -> Option<&'static str> {
+    Some(match kind {
+        io::ErrorKind::StorageFull if operation == "tempdir" => {
+            "not enough space for temporary files"
+        }
+        io::ErrorKind::StorageFull => "not enough disk space",
+        io::ErrorKind::QuotaExceeded => "storage quota reached",
+        io::ErrorKind::ReadOnlyFilesystem => "storage is read-only",
+        io::ErrorKind::PermissionDenied => "access denied",
+        io::ErrorKind::NotFound => "file or folder not found",
+        io::ErrorKind::OutOfMemory => "not enough memory",
+        _ => return None,
+    })
 }
 fn invalid(cause: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, cause.to_string())

@@ -12,7 +12,7 @@ pub(super) fn validate_tab(tab: &SessionTab) -> io::Result<()> {
     let views: HashSet<_> = tab.views.iter().map(|view| view.id).collect();
     let snapshots: HashSet<_> = tab.buffers.iter().map(|buffer| &buffer.temp_id).collect();
     if snapshots.len() != tab.buffers.len() || snapshots.iter().any(|id| !valid_temp_id(id)) {
-        return Err(invalid("invalid session snapshot identifiers"));
+        return Err(invalid("invalid or duplicate document IDs"));
     }
     if buffers.is_empty()
         || buffers.len() != tab.buffers.len()
@@ -23,12 +23,12 @@ pub(super) fn validate_tab(tab: &SessionTab) -> io::Result<()> {
             .iter()
             .any(|view| !buffers.contains(&view.buffer_id))
     {
-        return Err(invalid("invalid session buffer/view references"));
+        return Err(invalid("invalid document or view links"));
     }
     let mut leaves = HashSet::new();
     validate_pane(&tab.root_pane, &views, &mut leaves)?;
     if leaves != views {
-        return Err(invalid("pane layout does not cover session views"));
+        return Err(invalid("some views are missing from the layout"));
     }
     Ok(())
 }
@@ -40,7 +40,7 @@ fn validate_pane(
     match node {
         SessionPaneNode::Leaf { view_id } => {
             if !views.contains(view_id) || !leaves.insert(*view_id) {
-                return Err(invalid("invalid pane view reference"));
+                return Err(invalid("missing or repeated view"));
             }
         }
         SessionPaneNode::Split {
@@ -50,7 +50,7 @@ fn validate_pane(
             ..
         } => {
             if !ratio.is_finite() || !(0.0..=1.0).contains(ratio) {
-                return Err(invalid("invalid pane ratio"));
+                return Err(invalid("invalid split size"));
             }
             validate_pane(first, views, leaves)?;
             validate_pane(second, views, leaves)?;

@@ -193,7 +193,7 @@ impl Database {
             for buffer in &mut tab.session_tab.buffers {
                 let document = buffer.history_document.take().ok_or_else(|| {
                     io::Error::other(format!(
-                        "Cannot copy unreadable document {} during reset",
+                        "Could not copy unreadable document {}",
                         buffer.temp_id
                     ))
                 })?;

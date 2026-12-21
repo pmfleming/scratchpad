@@ -57,7 +57,7 @@ impl Database {
             .map(|(token, closed_at, id)| {
                 let tab = tabs
                     .remove(&id)
-                    .ok_or_else(|| invalid("closed archive has a missing or shared layout"))?;
+                    .ok_or_else(|| invalid("closed tab layout is missing or shared"))?;
                 Ok(ClosedRow {
                     token,
                     closed_at,
@@ -196,7 +196,7 @@ impl Database {
         }
         for buffer in &tab.buffers {
             if buffer.path.is_none() && buffer.history_document.is_none() {
-                return Err(invalid("closed tab content is missing"));
+                return Err(invalid("closed tab text is missing"));
             }
         }
         Ok(tab)

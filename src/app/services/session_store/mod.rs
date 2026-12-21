@@ -383,7 +383,7 @@ impl SessionStore {
             if closing && profile.total_ns == 0 {
                 Err(std::io::Error::new(
                     std::io::ErrorKind::Interrupted,
-                    "A newer save superseded the close; the tab was kept open",
+                    "A newer save came first; the tab was kept open",
                 ))
             } else {
                 Ok(())

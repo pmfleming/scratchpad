@@ -32,12 +32,12 @@ fn validate_tab_set(manifest: &SessionManifest, active_only: bool) -> io::Result
         manifest.tab_count
     };
     if manifest.tabs.len() != expected {
-        return Err(invalid("missing session tabs"));
+        return Err(invalid("missing saved tabs"));
     }
     let mut ids = HashSet::new();
     let mut buffers = manifest.tabs.iter().flat_map(|t| &t.buffers);
     if buffers.any(|b| !ids.insert(&b.temp_id)) {
-        return Err(invalid("duplicate recovery content identity across tabs"));
+        return Err(invalid("same document appears in more than one tab"));
     }
     Ok(())
 }
@@ -99,7 +99,7 @@ impl Database {
         {
             return Err(damaged(id, "original recovery data is protected"));
         }
-        if self.integer("SELECT (SELECT count(*) FROM document_text t LEFT JOIN documents d ON t.temp_id=d.id WHERE d.id IS NULL)+(SELECT count(*) FROM document_tail t LEFT JOIN documents d ON t.temp_id=d.id WHERE d.id IS NULL)+(SELECT count(*) FROM document_pieces t LEFT JOIN documents d ON t.id=d.id WHERE d.id IS NULL)").await?!=0 {return Err(invalid("orphan text manifest"));}
+        if self.integer("SELECT (SELECT count(*) FROM document_text t LEFT JOIN documents d ON t.temp_id=d.id WHERE d.id IS NULL)+(SELECT count(*) FROM document_tail t LEFT JOIN documents d ON t.temp_id=d.id WHERE d.id IS NULL)+(SELECT count(*) FROM document_pieces t LEFT JOIN documents d ON t.id=d.id WHERE d.id IS NULL)").await?!=0 {return Err(invalid("unmatched saved text"));}
         Ok(())
     }
     /// Reads that load text refuse a tab holding a protected document.
@@ -219,7 +219,7 @@ impl Database {
             )
             .await?;
         let Some(state) = states.into_iter().next() else {
-            if self.integer("SELECT (SELECT count(*) FROM tabs)+(SELECT count(*) FROM document_pieces)+(SELECT count(*) FROM document_text)+(SELECT count(*) FROM document_tail)+(SELECT count(*) FROM history)+(SELECT count(*) FROM documents)+(SELECT count(*) FROM quarantine)+(SELECT count(*) FROM closed_tabs)+(SELECT count(*) FROM layouts)+(SELECT count(*) FROM layout_documents)+(SELECT count(*) FROM layout_views)+(SELECT count(*) FROM document_history)+(SELECT count(*) FROM activity)").await? != 0 { return Err(invalid("missing session commit marker")); }
+            if self.integer("SELECT (SELECT count(*) FROM tabs)+(SELECT count(*) FROM document_pieces)+(SELECT count(*) FROM document_text)+(SELECT count(*) FROM document_tail)+(SELECT count(*) FROM history)+(SELECT count(*) FROM documents)+(SELECT count(*) FROM quarantine)+(SELECT count(*) FROM closed_tabs)+(SELECT count(*) FROM layouts)+(SELECT count(*) FROM layout_documents)+(SELECT count(*) FROM layout_views)+(SELECT count(*) FROM document_history)+(SELECT count(*) FROM activity)").await? != 0 { return Err(invalid("session save record missing")); }
             return Ok(None);
         };
         if state.active_tab_index >= state.tab_count.max(1) {
@@ -239,7 +239,7 @@ impl Database {
             .await?
             != 0
         {
-            return Err(invalid("layout has multiple owners"));
+            return Err(invalid("two tabs share a layout"));
         }
         let active_only = matches!(scope, ReadScope::Active);
         let rows = self
@@ -254,12 +254,12 @@ impl Database {
         };
         for (offset, (position, id)) in rows.into_iter().enumerate() {
             if position != first + offset {
-                return Err(invalid("noncontiguous session tab order"));
+                return Err(invalid("saved tab order has gaps"));
             }
             manifest.tabs.push(
                 layouts
                     .remove(&id)
-                    .ok_or_else(|| invalid("missing workspace layout"))?,
+                    .ok_or_else(|| invalid("saved tab layout missing"))?,
             );
         }
         validate_tab_set(manifest, active_only)
@@ -299,7 +299,7 @@ impl Database {
             if matches!(&protected, Ok(false)) {
                 return Err(io::Error::new(
                     io::ErrorKind::NotFound,
-                    "cold buffer was closed before hydration",
+                    "tab closed before its text loaded",
                 ));
             }
             break protected.and(Err(cause));

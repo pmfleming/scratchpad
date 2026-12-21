@@ -19,7 +19,7 @@ impl HistoryRows {
         #[cfg(not(test))]
         {
             let _ = exported;
-            Err(super::invalid("live capture is missing reference history"))
+            Err(super::invalid("open document is missing undo history"))
         }
     }
     #[cfg(test)]

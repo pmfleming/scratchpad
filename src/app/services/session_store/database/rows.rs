@@ -264,13 +264,13 @@ mod tests {
             (&[(6, "2")], Some("invalid metadata boolean")),
             (&[(23, "-1")], Some(RANGE)),
             (&[(16, "'bogus'")], Some("unknown variant")),
-            (&[(28, "32")], Some("invalid artifact flags")),
+            (&[(28, "32")], Some("invalid document flags")),
             (&[(30, "-1")], Some(RANGE)),
             (&[(6, "2"), (1, "-1")], Some(RANGE)),
             // The analysis group reads its flags before the line ending.
             (
                 &[(16, "'bogus'"), (28, "32")],
-                Some("invalid artifact flags"),
+                Some("invalid document flags"),
             ),
             (&[(34, "2"), (30, "-1")], Some(RANGE)),
         ];
@@ -300,11 +300,11 @@ mod tests {
     fn storage_block_rows_report_the_first_wrong_column_in_each_position_class() {
         let cases: [Case; 7] = [
             (&[(3, "'x'")], None),
-            (&[(0, "2")], Some("invalid storage buffer")),
+            (&[(0, "2")], Some("invalid text section")),
             (&[(2, "-1")], Some(RANGE)),
-            (&[(4, "zeroblob(31)")], Some("invalid chunk digest")),
+            (&[(4, "zeroblob(31)")], Some("bad text checksum")),
             (&[(8, "2")], Some("invalid metadata boolean")),
-            (&[(9, "2"), (0, "2")], Some("invalid storage buffer")),
+            (&[(9, "2"), (0, "2")], Some("invalid text section")),
             // The chunk id is read after the metrics.
             (&[(3, "'x'"), (8, "2")], Some("invalid metadata boolean")),
         ];

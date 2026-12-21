@@ -104,7 +104,7 @@ impl Prepared {
         }
         let live: HashSet<_> = self.buffers.keys().cloned().collect();
         if live.iter().any(|id| self.removed_documents.contains(id)) {
-            return Err(invalid("cannot remove a live document"));
+            return Err(invalid("cannot remove open document"));
         }
         Ok(live)
     }
@@ -195,14 +195,14 @@ impl Prepared {
                 .insert(buffer.temp_id.clone(), policy)
                 .is_some()
             {
-                return Err(invalid("duplicate recovery content identity across tabs"));
+                return Err(invalid("same document appears in more than one tab"));
             }
         }
         let payload = super::layouts::LayoutRow::capture(&tab.session_tab)?;
         // Supplied snapshots are authoritative, independently of capture policy.
         for snapshot in tab.buffer_snapshots {
             if !self.buffers.contains_key(&snapshot.temp_id) {
-                return Err(invalid("snapshot has no buffer metadata"));
+                return Err(invalid("saved text has no document info"));
             }
             self.snapshots.push(snapshot);
         }
@@ -290,7 +290,7 @@ impl Database {
             .iter()
             .any(|id| self.quarantined.contains_key(id))
         {
-            return Err(invalid("cannot remove a quarantined document"));
+            return Err(invalid("cannot remove a protected document"));
         }
         Ok(old_closed)
     }
@@ -305,7 +305,7 @@ impl Database {
         let inventory = self
             .inventory
             .take()
-            .ok_or_else(|| invalid("missing prepared inventory"))?;
+            .ok_or_else(|| invalid("session save state missing"))?;
         self.conn
             .execute("BEGIN IMMEDIATE", ())
             .await
@@ -867,7 +867,7 @@ impl Database {
                 && !written.contains(id)
                 && !self.quarantined.contains_key(*id)
         }) {
-            return Err(damaged(id, "refusing to commit missing recovery content"));
+            return Err(damaged(id, "will not save: recovery text is missing"));
         }
         let _ = &mut removed_digests;
         for id in &prepared.removed_documents {

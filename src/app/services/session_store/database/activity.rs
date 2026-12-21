@@ -46,7 +46,7 @@ fn event_values(event: &ActivityEvent) -> io::Result<[Result<turso::Value, turso
     let sequence = i64::try_from(event.sequence).map_err(invalid)?;
     let timestamp = i64::try_from(event.timestamp).map_err(invalid)?;
     if sequence <= 0 {
-        return Err(invalid("activity sequences must be positive"));
+        return Err(invalid("invalid activity log sequence"));
     }
     Ok(params![
         sequence,

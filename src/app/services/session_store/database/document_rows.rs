@@ -239,14 +239,14 @@ impl Database {
         )
         .await?
         .pop()
-        .ok_or_else(|| invalid("workspace references a missing document"))
+        .ok_or_else(|| invalid("a saved document is missing"))
     }
 }
 pub(super) use super::rows::{signed, unsigned};
 pub(super) fn enum_name(value: impl serde::Serialize) -> io::Result<String> {
     match serde_json::to_value(value).map_err(invalid)? {
         serde_json::Value::String(name) => Ok(name),
-        _ => Err(invalid("metadata enum must have a string name")),
+        _ => Err(invalid("invalid saved document property")),
     }
 }
 pub(super) fn parse_enum<T: serde::de::DeserializeOwned>(name: String) -> io::Result<T> {
@@ -267,7 +267,7 @@ fn read_analysis(c: &mut CheckedRow) -> BufferTextMetadata {
     let flags = c.read(|row| {
         let flags = row.get::<i64>(28)?;
         if !(0..32).contains(&flags) {
-            return Err(invalid("invalid artifact flags"));
+            return Err(invalid("invalid document flags"));
         }
         Ok(flags)
     });

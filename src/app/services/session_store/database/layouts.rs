@@ -42,7 +42,7 @@ impl LayoutRow {
     pub(crate) fn capture(tab: &SessionTab) -> io::Result<Self> {
         validation::validate_tab(tab)?;
         if tab.layout_id == 0 {
-            return Err(invalid("missing layout identity"));
+            return Err(invalid("missing tab layout ID"));
         }
         Ok(Self {
             id: tab.layout_id,
@@ -156,7 +156,7 @@ impl Database {
         self.read_layouts(&[id])
             .await?
             .remove(&id)
-            .ok_or_else(|| invalid("missing workspace layout"))
+            .ok_or_else(|| invalid("saved tab layout missing"))
     }
 
     pub(super) async fn write_layout(&self, row: &LayoutRow) -> io::Result<()> {
@@ -298,11 +298,11 @@ pub(super) fn read_view(row: &turso::Row) -> io::Result<(u64, usize, SessionView
                 },
             })
         }
-        _ => return Err(invalid("incomplete view selection")),
+        _ => return Err(invalid("incomplete saved cursor")),
     };
     let zoom = row.get::<f64>(5).map_err(error)? as f32;
     if !zoom.is_finite() || zoom <= 0.0 {
-        return Err(invalid("invalid view zoom"));
+        return Err(invalid("invalid zoom"));
     }
     Ok((
         checked.unsigned(0)?,

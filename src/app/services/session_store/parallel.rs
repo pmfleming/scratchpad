@@ -26,9 +26,9 @@ pub(super) fn ordered<T: Send, R: Send>(
             .into_iter()
             .map(|handle| {
                 handle.and_then(|handle| {
-                    handle.join().unwrap_or_else(|_| {
-                        Err(io::Error::other(format!("{name} worker panicked")))
-                    })
+                    handle
+                        .join()
+                        .unwrap_or_else(|_| Err(io::Error::other(format!("{name} task crashed"))))
                 })
             })
             .collect::<Vec<_>>();

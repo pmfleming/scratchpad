@@ -141,7 +141,7 @@ impl Database {
             return Ok(false);
         }
         if !self.conn.is_autocommit().map_err(error)? {
-            return Err(invalid("cannot repair inside an unfinished transaction"));
+            return Err(invalid("cannot repair during an unfinished save"));
         }
         self.conn
             .execute("BEGIN IMMEDIATE", ())

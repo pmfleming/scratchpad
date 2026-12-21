@@ -287,7 +287,7 @@ fn verified_block(
     }
     let side = usize::try_from(side).map_err(invalid)?;
     if side > 1 {
-        return Err(invalid("invalid storage buffer"));
+        return Err(invalid("invalid text section"));
     }
     Ok(Some((side, usize::try_from(start).map_err(invalid)?, text)))
 }

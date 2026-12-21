@@ -186,7 +186,7 @@ impl Database {
     ) -> io::Result<ChunkStoreHandle> {
         self.chunks
             .clone()
-            .ok_or_else(|| invalid("chunk readers have not opened"))
+            .ok_or_else(|| invalid("session storage is not open"))
     }
     pub(in crate::app::services::session_store) async fn drain_chunk_batch(
         &mut self,
@@ -297,7 +297,7 @@ impl Database {
         }
         let body = chunk
             .pending_body()
-            .ok_or_else(|| invalid("chunk state changed during a single-writer batch"))?;
+            .ok_or_else(|| invalid("stored text changed while saving"))?;
         store.record_hashed(body.len());
         let metadata = Metadata::measure(&body);
         let metrics = StoredMetrics::of(&metadata)?;
@@ -311,9 +311,9 @@ impl Database {
             )
             .await?
             .pop()
-            .ok_or_else(|| invalid("missing newly stored chunk"))?;
+            .ok_or_else(|| invalid("newly saved text missing"))?;
         if stored != metrics {
-            return Err(invalid("chunk digest collision or damaged metadata"));
+            return Err(invalid("stored text info does not match checksum"));
         }
         if inserted == 0 {
             self.verify_deduplicated_body(id, body.as_bytes()).await?;
@@ -339,10 +339,10 @@ impl Database {
             )
             .await?
             .pop()
-            .ok_or_else(|| invalid("deduplicated chunk body is missing"))?;
+            .ok_or_else(|| invalid("shared saved text is missing"))?;
         if body != expected {
             return Err(invalid(
-                "deduplicated chunk body is corrupt; accepted text retained in RAM",
+                "stored copy of text is damaged; your text is still in memory",
             ));
         }
         Ok(())

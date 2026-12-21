@@ -299,7 +299,7 @@ fn push_edit_spans(
     for (role, parts) in [(0, edit.deleted_spans()), (1, inserted.as_slice())] {
         for (part, span) in parts.iter().copied().enumerate() {
             if tree.span_char_len(span)? != span.char_len {
-                return Err(invalid("history character length mismatch"));
+                return Err(invalid("undo edit length does not match"));
             }
             spans.push(Span([
                 edit_index,
@@ -390,7 +390,7 @@ impl Database {
         let old = self
             .history_cache
             .get(id)
-            .ok_or_else(|| invalid("history cache not primed"))?;
+            .ok_or_else(|| invalid("undo history not loaded"))?;
         if Arc::ptr_eq(old, keys) {
             return Ok(Vec::new());
         }
@@ -644,16 +644,16 @@ impl EditParts {
     fn add(&mut self, span: &Span) -> io::Result<()> {
         let [_, role, part, start_char, ..] = span.0;
         if self.start_char != start_char {
-            return Err(invalid("inconsistent edit start"));
+            return Err(invalid("damaged undo edit start"));
         }
         if role == 0 {
             if part != self.deleted.len() as u64 {
-                return Err(invalid("noncontiguous deleted spans"));
+                return Err(invalid("undo deletions out of order"));
             }
             self.deleted.push(span.byte_span());
         } else {
             if part != 0 || self.inserted.is_some() {
-                return Err(invalid("duplicate inserted span"));
+                return Err(invalid("duplicate undo insert"));
             }
             self.inserted = Some(span.byte_span());
         }
@@ -676,7 +676,7 @@ impl EditParts {
                 deleted,
                 inserted,
             }),
-            (true, None) => Err(invalid("empty history edit")),
+            (true, None) => Err(invalid("empty undo edit")),
         }
     }
 }
@@ -687,7 +687,7 @@ fn decode_spans(spans: Vec<Span>) -> io::Result<PieceHistoryEdits> {
     for span in spans {
         let key = span.order_key();
         if previous.is_some_and(|previous| previous >= key) || !span.is_well_formed() {
-            return Err(invalid("invalid history span ordering or metrics"));
+            return Err(invalid("damaged undo edit order or size"));
         }
         previous = Some(key);
         edits
@@ -702,7 +702,7 @@ fn decode_spans(spans: Vec<Span>) -> io::Result<PieceHistoryEdits> {
     let mut result = PieceHistoryEdits::new();
     for (index, parts) in edits {
         if index != result.len() as u64 {
-            return Err(invalid("noncontiguous history edits"));
+            return Err(invalid("undo edits are out of order"));
         }
         result.push(parts.into_edit()?);
     }
@@ -721,7 +721,7 @@ impl PreparedHistoryEntry {
             .flat_map(PieceHistoryEdit::spans)
             .try_fold(0u64, |sum, s| {
                 sum.checked_add(s.byte_len)
-                    .ok_or_else(|| invalid("history byte count overflow"))
+                    .ok_or_else(|| invalid("undo history size too large"))
             })?;
 
         Ok(params![
@@ -759,7 +759,7 @@ impl Database {
             .iter()
             .any(|h| h.rows.map_or_default(HistoryRows::len) != h.entries.len())
         {
-            return Err(invalid("new document history is incomplete"));
+            return Err(invalid("new document undo data incomplete"));
         }
         self.insert_rows(
             "INSERT INTO history_nodes",
@@ -887,7 +887,7 @@ mod span_decoding_tests {
                     span([0, 0, 0, 0, 0, 0, 1, 1]),
                     span([0, 0, 1, 7, 0, 1, 1, 1]),
                 ],
-                "inconsistent edit start",
+                "damaged undo edit start",
             ),
             (
                 vec![span([0, 0, 1, 0, 0, 0, 1, 1])],

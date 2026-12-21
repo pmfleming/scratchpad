@@ -21,7 +21,7 @@ impl RestoredBufferContent {
         let mut document = buffer.history_document.take().ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("missing restored document {}", buffer.temp_id),
+                format!("saved document {} is missing", buffer.temp_id),
             )
         })?;
         let (format, text_metadata) = session_buffer_format_and_metadata(buffer);

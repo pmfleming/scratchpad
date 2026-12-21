@@ -62,7 +62,7 @@ pub(in crate::app::services::session_store) fn start_new_session(
         .map(|worker| (worker, backup.clone()))
         .map_err(|cause| {
             error(format!(
-                "Could not create the new session: {cause}. Previous session backup: {}. Temporary-file cleanup may delete this backup.",
+                "Could not create a new session: {cause}. Previous session backed up to {}. Temporary-file cleanup may delete it.",
                 backup.display()
             ))
         })
@@ -196,7 +196,7 @@ fn copy_session_file(root: &Path, backup: &Path, name: &str) -> io::Result<bool>
     let source = root.join(name);
     match fs::symlink_metadata(&source) {
         Ok(metadata) if metadata.file_type().is_file() => {}
-        Ok(_) => return Err(error(format!("{} is not a regular file", source.display()))),
+        Ok(_) => return Err(error(format!("{} is not a normal file", source.display()))),
         Err(cause) if cause.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(cause) => return Err(cause),
     }

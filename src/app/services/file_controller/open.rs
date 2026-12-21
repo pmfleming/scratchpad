@@ -160,10 +160,7 @@ impl FileController {
                 StatusSeverity::Error,
                 StatusDomain::Session,
                 "Could not add startup files to that tab.",
-                format!(
-                    "Startup /addto:index:{} target does not exist.",
-                    target_index + 1
-                ),
+                format!("Startup /addto:index:{}: no such tab.", target_index + 1),
             );
             return;
         }

@@ -97,7 +97,7 @@ pub(crate) fn persist_tab_close(app: &mut ScratchpadApp, index: usize) -> io::Re
     }
     if tab.buffers().any(BufferState::is_preparing_text) {
         return Err(io::Error::other(
-            "Text is still being prepared; the tab was kept open.",
+            "Text is still loading; the tab was kept open.",
         ));
     }
     if tab.buffers().all(|buffer| buffer.is_loading_preview) {
@@ -114,7 +114,7 @@ fn close_without_tab(app: &mut ScratchpadApp, index: usize) -> io::Result<()> {
     }
     if app.startup_restore_pending() {
         return Err(io::Error::other(
-            "session recovery is not ready; tab was not closed",
+            "session is still restoring; tab was kept open",
         ));
     }
     enqueue(app, index, None)
@@ -131,7 +131,7 @@ fn focus_queued_input(
     app.tab_manager.tabs.as_mut_slice()[index].activate_view(view);
     crate::app::app_state::workspace::request_focus_for_view(app, view);
     io::Error::other(format!(
-        "Queued input is being applied; the {closing} was kept open."
+        "Still applying your input; the {closing} was kept open."
     ))
 }
 
@@ -216,7 +216,7 @@ pub(crate) fn persist_view_close(app: &mut ScratchpadApp, view: ViewId) -> io::R
     let mut buffers = tabs.iter().filter_map(|t| t.buffer_for_view(view));
     if buffers.clone().any(BufferState::is_preparing_text) {
         return Err(io::Error::other(
-            "Text is still being prepared; the view was kept open.",
+            "Text is still loading; the view was kept open.",
         ));
     }
     if buffers.any(|buffer| buffer.is_loading_preview) {
@@ -228,7 +228,7 @@ pub(crate) fn persist_view_close(app: &mut ScratchpadApp, view: ViewId) -> io::R
     }
     if app.startup_restore_pending() {
         return Err(io::Error::other(
-            "session recovery is not ready; view was not closed",
+            "session is still restoring; view was kept open",
         ));
     }
     enqueue(app, app.tab_manager.active_tab_index, Some(view))
@@ -488,7 +488,7 @@ pub(crate) fn poll_session_reset(app: &mut ScratchpadApp) {
     };
     let result = match pending.receiver.try_recv() {
         Err(TryRecvError::Empty) => return,
-        Err(TryRecvError::Disconnected) => Err("Session reset worker stopped unexpectedly.".into()),
+        Err(TryRecvError::Disconnected) => Err("New session setup stopped unexpectedly.".into()),
         Ok((store, result)) => {
             app.state.persistence.session_store = store;
             result

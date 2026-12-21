@@ -57,7 +57,7 @@ impl Database {
                 .buffers
                 .into_iter()
                 .find(|buffer| buffer.temp_id == id)
-                .ok_or_else(|| invalid("quarantine archive has no matching buffer"))?;
+                .ok_or_else(|| invalid("no matching document in protected copy"))?;
             protected.insert(id, buffer);
         }
         self.quarantined = protected;
@@ -98,11 +98,11 @@ impl Database {
                     .find(|buffer| buffer.temp_id == id)
                     .map(|buffer| (tab, buffer))
             })
-            .ok_or_else(|| invalid("damaged content has no manifest reference"))?;
+            .ok_or_else(|| invalid("damaged text has no matching document"))?;
         let payload = serde_json::to_vec(tab).map_err(invalid)?;
         if !self.conn.is_autocommit().map_err(error)? {
             return Err(invalid(
-                "cannot durably quarantine inside an unfinished transaction",
+                "cannot protect damaged text during an unfinished save",
             ));
         }
         // FULL synchronous autocommit: if archiving fails, the caller blocks the
@@ -144,7 +144,7 @@ impl Database {
             return damaged(
                 &damage.id,
                 format!(
-                    "{}; {} is quarantined, healthy buffers can still be saved. Open Status → Review recovery to preview text or save a recovered copy",
+                    "{}. {} is protected. Unaffected documents can still be saved. Open Status → Review recovery to preview text or save a copy",
                     damage.cause, self.quarantined[&damage.id].name
                 ),
             );
