@@ -2,6 +2,7 @@
 mod code_band_rows;
 use super::SearchHighlightState;
 use super::fonts_epoch::FontsEpoch;
+use super::line_number_galleys::LineNumberGalleys;
 use super::markdown_style::MarkdownStyle;
 use super::paragraph_galleys::ParagraphGalleys;
 use super::parted_layout::PartedLayout;
@@ -67,14 +68,37 @@ pub(crate) type StaleGalley<'a> = (&'a Arc<egui::Galley>, Option<&'a PartedLayou
 /// frame that asks for its key, until egui's fonts change (`FontsEpoch`);
 /// it is then re-validated once, on its next hit. A miss lays the slice out
 /// reusing the paragraphs of the view's last layout (`ParagraphGalleys`).
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct LayoutCache {
     entries: VecDeque<LayoutCacheEntry>,
     bytes: usize,
     fonts: FontsEpoch,
+    /// Made by the view's first layout: a view not drawn yet (a new split, a
+    /// tab not shown) carries none of it.
+    drawn: Option<Box<Drawn>>,
+}
+
+/// What a view keeps of its last layouts and paints for its next ones.
+#[derive(Default)]
+struct Drawn {
     paragraphs: ParagraphGalleys,
     /// Where the band under fenced code lies on the galley last painted.
-    pub(crate) code_band: CodeBandRows,
+    code_band: CodeBandRows,
+    /// The gutter's line numbers as last laid out.
+    line_numbers: LineNumberGalleys,
+}
+
+/// A copy (the view split) shares the galleys; what the view kept of its own
+/// layouts and paints starts over in the copy when it first draws.
+impl Clone for LayoutCache {
+    fn clone(&self) -> Self {
+        Self {
+            entries: self.entries.clone(),
+            bytes: self.bytes,
+            fonts: self.fonts.clone(),
+            drawn: None,
+        }
+    }
 }
 
 impl LayoutCache {
@@ -95,13 +119,33 @@ impl LayoutCache {
             for entry in &mut self.entries {
                 entry.current = false;
             }
-            self.paragraphs.clear();
+            self.forget_paragraphs();
+        }
+    }
+
+    fn drawn(&mut self) -> &mut Drawn {
+        self.drawn.get_or_insert_with(Box::default)
+    }
+
+    fn forget_paragraphs(&mut self) {
+        if let Some(drawn) = &mut self.drawn {
+            drawn.paragraphs.clear();
         }
     }
 
     /// What a miss lays its slice out with (laid out with the current fonts).
     pub(crate) fn paragraphs(&mut self) -> &mut ParagraphGalleys {
-        &mut self.paragraphs
+        &mut self.drawn().paragraphs
+    }
+
+    /// Where the band under fenced code lies on the galley last painted.
+    pub(crate) fn code_band(&mut self) -> &mut CodeBandRows {
+        &mut self.drawn().code_band
+    }
+
+    /// The gutter's line numbers as last laid out.
+    pub(crate) fn line_numbers(&mut self) -> &mut LineNumberGalleys {
+        &mut self.drawn().line_numbers
     }
 
     /// Whether `key` is cached; marks its entry used most recently.
@@ -201,7 +245,7 @@ impl LayoutCache {
     pub(crate) fn clear(&mut self) {
         let freed = self.bytes;
         self.entries.clear();
-        self.paragraphs.clear();
+        self.forget_paragraphs();
         self.bytes = 0;
         if freed > 0 {
             crate::app::memory_budget::record_free(

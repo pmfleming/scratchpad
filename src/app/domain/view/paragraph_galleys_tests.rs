@@ -165,3 +165,43 @@ fn paragraphs_are_reused_across_idle_frames_until_the_fonts_change() {
         earlier.push(galley);
     }
 }
+
+/// A copy of a view's cache (the view split) does not take over the
+/// paragraphs the view kept: the copy lays its first slice out afresh, the
+/// view still reuses its own.
+#[test]
+fn a_copy_of_the_cache_starts_its_paragraphs_over() {
+    let ctx = egui::Context::default();
+    let layout = |cache: &mut LayoutCache| {
+        let mut galley = None;
+        let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            cache.note_fonts(FontsEpoch::current(ui.ctx()));
+            let job = Arc::new(plain("one\ntwo", f32::INFINITY));
+            galley = Some(cache.paragraphs().layout(ui.ctx(), job));
+        });
+        output.drop_without_applying_deltas();
+        galley.expect("a pass ran")
+    };
+    let reuses = |galley: &egui::Galley, earlier: &egui::Galley| {
+        galley
+            .rows
+            .iter()
+            .zip(&earlier.rows)
+            .any(|(row, earlier)| Arc::ptr_eq(&row.row, &earlier.row))
+    };
+    let mut cache = LayoutCache::default();
+    let first = layout(&mut cache);
+    let idle = ctx.run_ui(egui::RawInput::default(), |ui| {
+        cache.note_fonts(FontsEpoch::current(ui.ctx()));
+    });
+    idle.drop_without_applying_deltas();
+    let mut copy = cache.clone();
+    let copied = layout(&mut copy);
+    assert!(
+        *copied == *first,
+        "the copy: differs from the view's layout"
+    );
+    assert!(!reuses(&copied, &first), "the copy: reuses the view's rows");
+    let again = layout(&mut cache);
+    assert!(reuses(&again, &first), "the view: lays its rows out again");
+}

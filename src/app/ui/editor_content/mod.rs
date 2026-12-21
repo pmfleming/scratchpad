@@ -51,7 +51,7 @@ pub(crate) fn render_editor_content(
                         render_line_number_gutter(
                             ui,
                             buffer,
-                            &mut view.line_numbers,
+                            view.layout_cache.line_numbers(),
                             style.viewport,
                             style.gutter_snapshot.or(style.previous_snapshot),
                             GutterStyle {

@@ -263,7 +263,10 @@ impl WorkspaceTab {
             .latest_display_snapshot
             .clone_from(&source_view.latest_display_snapshot);
         new_view.latest_display_snapshot_revision = source_view.latest_display_snapshot_revision;
-        new_view.layout_cache = source_view.layout_cache.clone();
+        // A view not drawn yet has no galleys to share.
+        if !source_view.layout_cache.is_empty() {
+            new_view.layout_cache = source_view.layout_cache.clone();
+        }
         new_view.search_highlights = source_view.search_highlights.clone();
         new_view
             .search_replacement_preview
