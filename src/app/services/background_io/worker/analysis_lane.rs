@@ -1,13 +1,15 @@
 use super::{LaneEndpoints, LaneOutcome};
 use crate::app::capacity_metrics::{self, BackgroundIoLane};
-use crate::app::domain::buffer::BufferLength;
+use crate::app::domain::buffer::{BufferLength, LineRun, line_diff};
 use crate::app::domain::markdown::{BATCH_MAX_ENTRIES, FENCE_SCAN_STEP_BYTES, FenceScanJob};
 use crate::app::domain::{DocumentSnapshot, TextArtifactSummary, TextFormatMetadata};
 use crate::app::services::background_io::LineBaseline;
 use crate::app::services::background_io::types::{
     BackgroundIoRequest, BackgroundIoResult, OutstandingFenceBatch,
 };
+use crate::app::services::file_service::{COMPARE_LIMIT, FileService};
 use std::collections::VecDeque;
+use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvError, RecvTimeoutError, TryRecvError};
@@ -257,7 +259,7 @@ fn handle_analysis_request(request: BackgroundIoRequest) -> LaneOutcome {
             snapshot,
             baseline,
         } => {
-            let compared = super::compare_lines::compare_lines(&snapshot, &baseline);
+            let compared = compare_lines(&snapshot, &baseline);
             let reloaded = matches!(baseline, LineBaseline::Reloaded(_));
             let (disk_digest, result) = match compared {
                 Ok((digest, runs)) => (digest, Ok(runs)),
@@ -314,6 +316,30 @@ fn refresh_encoding_compliance(
             return Ok(Some(true));
         }
     }
+}
+
+/// The runs of lines of `snapshot` that differ from `baseline`, and the
+/// digest of the disk text when the baseline is the disk file. Texts above
+/// [`COMPARE_LIMIT`] are not compared.
+fn compare_lines(
+    snapshot: &DocumentSnapshot,
+    baseline: &LineBaseline,
+) -> io::Result<(Option<String>, Vec<LineRun>)> {
+    if snapshot.len_bytes() as u64 > COMPARE_LIMIT {
+        return Err(io::Error::other("Too large to compare"));
+    }
+    let (digest, old) = match baseline {
+        LineBaseline::Disk { path, encoding } => {
+            let disk = FileService::read_for_comparison(path, encoding)?;
+            (Some(disk.try_content_digest()?), disk.try_extract_text()?)
+        }
+        LineBaseline::Reloaded(before) if before.len_bytes() as u64 <= COMPARE_LIMIT => {
+            (None, before.try_search_text(None)?.0.to_string())
+        }
+        LineBaseline::Reloaded(_) => return Err(io::Error::other("Too large to compare")),
+    };
+    let (new, _) = snapshot.try_search_text(None)?;
+    Ok((digest, line_diff::changed_lines(&old, &new)))
 }
 
 #[cfg(test)]

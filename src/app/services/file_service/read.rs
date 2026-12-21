@@ -1,4 +1,4 @@
-use super::{FileContent, FileVisibleWindow};
+use super::{FileContent, FileService, FileVisibleWindow};
 use crate::app::domain::buffer::{StreamedTextInspection, StreamingTextInspector};
 use crate::app::domain::{EncodingSource, TextDocument};
 use crate::app::services::chunk_store::ImportContext;
@@ -9,6 +9,10 @@ use std::io::{self, Read};
 use std::path::Path;
 
 const CHUNKED_UTF8_MIN_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Disk files above this are not compared (the disk change dialog's first
+/// hunk, the lines the editor marks as changed).
+pub(crate) const COMPARE_LIMIT: u64 = 32 * 1024 * 1024;
 
 pub(super) struct PrefixInspection {
     pub(super) encoding: &'static Encoding,
@@ -308,4 +312,15 @@ fn is_probably_binary(prefix: &[u8], has_bom: bool) -> bool {
     }
 
     prefix.contains(&0)
+}
+
+impl FileService {
+    /// The text of the file at `path`, decoded as `encoding`, for a
+    /// comparison with a tab, unless it is larger than [`COMPARE_LIMIT`].
+    pub(crate) fn read_for_comparison(path: &Path, encoding: &str) -> io::Result<TextDocument> {
+        if std::fs::metadata(path)?.len() > COMPARE_LIMIT {
+            return Err(io::Error::other("Too large to compare"));
+        }
+        Ok(Self::read_file_with_encoding(path, encoding)?.document)
+    }
 }

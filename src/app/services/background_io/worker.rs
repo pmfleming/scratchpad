@@ -1,5 +1,4 @@
 mod analysis_lane;
-mod compare_lines;
 mod path_lane;
 mod session_lane;
 
