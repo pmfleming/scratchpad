@@ -56,7 +56,7 @@ pub(crate) struct LayoutCacheEntry {
     pub(crate) input_bytes: usize,
     /// The parts of a galley joined from parts (a slice with grid tables).
     pub(crate) parts: Option<Arc<PartedLayout>>,
-    /// Laid out or re-validated with the cache's `fonts`.
+    /// Laid out or re-validated with the fonts the cache noted last.
     current: bool,
 }
 
@@ -68,10 +68,13 @@ pub(crate) type StaleGalley<'a> = (&'a Arc<egui::Galley>, Option<&'a PartedLayou
 /// frame that asks for its key, until egui's fonts change (`FontsEpoch`);
 /// it is then re-validated once, on its next hit. A miss lays the slice out
 /// reusing the paragraphs of the view's last layout (`ParagraphGalleys`).
+///
+/// Every view holds one inline, and views are moved by value when a view is
+/// split and when tabs are reordered: what only a drawn view needs sits
+/// behind `drawn`.
 #[derive(Default)]
 pub struct LayoutCache {
     entries: VecDeque<LayoutCacheEntry>,
-    fonts: FontsEpoch,
     /// Made by the view's first layout: a view not drawn yet (a new split, a
     /// tab not shown) carries none of it.
     drawn: Option<Box<Drawn>>,
@@ -80,6 +83,8 @@ pub struct LayoutCache {
 /// What a view keeps of its last layouts and paints for its next ones.
 #[derive(Default)]
 struct Drawn {
+    /// The fonts the cached galleys were laid out or re-validated with.
+    fonts: FontsEpoch,
     paragraphs: ParagraphGalleys,
     /// Where the band under fenced code lies on the galley last painted.
     code_band: CodeBandRows,
@@ -87,14 +92,19 @@ struct Drawn {
     line_numbers: LineNumberGalleys,
 }
 
-/// A copy (the view split) shares the galleys; what the view kept of its own
-/// layouts and paints starts over in the copy when it first draws.
+/// A copy (the view split) shares the galleys and the fonts they were laid
+/// out with; what the view kept of its own layouts and paints starts over in
+/// the copy when it first draws.
 impl Clone for LayoutCache {
     fn clone(&self) -> Self {
         Self {
             entries: self.entries.clone(),
-            fonts: self.fonts.clone(),
-            drawn: None,
+            drawn: self.drawn.as_ref().map(|drawn| {
+                Box::new(Drawn {
+                    fonts: drawn.fonts.clone(),
+                    ..Drawn::default()
+                })
+            }),
         }
     }
 }
@@ -113,11 +123,12 @@ impl LayoutCache {
     /// before any lookup: if they changed, each galley is re-validated on its
     /// next hit.
     pub(crate) fn note_fonts(&mut self, fonts: Arc<egui::Galley>) {
-        if self.fonts.advance(fonts) {
+        let drawn = self.drawn.get_or_insert_with(Box::default);
+        if drawn.fonts.advance(fonts) {
+            drawn.paragraphs.clear();
             for entry in &mut self.entries {
                 entry.current = false;
             }
-            self.forget_paragraphs();
         }
     }
 

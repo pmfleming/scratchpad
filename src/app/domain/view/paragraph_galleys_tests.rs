@@ -3,7 +3,9 @@
 //! across frames that laid nothing out, until egui's fonts change.
 use super::super::{FontsEpoch, LayoutCache};
 use super::ParagraphGalleys;
-use crate::app::app_state::test_support::monospace_as_proportional_fonts;
+use crate::app::app_state::test_support::{
+    monospace_as_proportional_fonts, sample_layout_cache_key,
+};
 use eframe::egui::{self, text::LayoutJob};
 use std::sync::Arc;
 
@@ -204,4 +206,42 @@ fn a_copy_of_the_cache_starts_its_paragraphs_over() {
     assert!(!reuses(&copied, &first), "the copy: reuses the view's rows");
     let again = layout(&mut cache);
     assert!(reuses(&again, &first), "the view: lays its rows out again");
+}
+
+/// A copy of a view's cache (the view split) takes over the fonts its
+/// galleys were laid out with: the copy's first frame under the same fonts
+/// uses them without re-validating. Galleys kept without noting the fonts
+/// are re-validated on their first hit, in the copy as in the view.
+#[test]
+fn a_copy_of_the_cache_keeps_its_galleys_current_under_the_same_fonts() {
+    for (label, fonts_noted, revalidated) in [
+        ("the fonts noted before the copy", true, false),
+        ("no fonts noted before the copy", false, true),
+    ] {
+        let ctx = egui::Context::default();
+        let mut cache = LayoutCache::default();
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            if fonts_noted {
+                cache.note_fonts(FontsEpoch::current(ui.ctx()));
+            }
+            let galley = ui.painter().layout_no_wrap(
+                "sample".to_owned(),
+                egui::FontId::default(),
+                egui::Color32::WHITE,
+            );
+            cache.insert(sample_layout_cache_key(), galley, 6);
+        })
+        .drop_without_applying_deltas();
+        let mut copy = cache.clone();
+        let mut asked = false;
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            copy.note_fonts(FontsEpoch::current(ui.ctx()));
+            let _ = copy.get_with_parts(&sample_layout_cache_key(), |_| {
+                asked = true;
+                None
+            });
+        })
+        .drop_without_applying_deltas();
+        assert_eq!(asked, revalidated, "{label}: re-validation asked");
+    }
 }

@@ -7,9 +7,10 @@ use super::{
     undo_active_buffer_text_operation,
 };
 use crate::app::app_state::ScratchpadApp;
-use crate::app::app_state::test_support::{named_tabs, test_app, test_app_with_tabs};
-use crate::app::domain::view::LayoutCacheKey;
-use crate::app::domain::{BufferState, SearchHighlightState, SplitAxis, TabManager, WorkspaceTab};
+use crate::app::app_state::test_support::{
+    named_tabs, sample_layout_cache_key, test_app, test_app_with_tabs,
+};
+use crate::app::domain::{BufferState, SplitAxis, TabManager, WorkspaceTab};
 use eframe::egui;
 
 #[test]
@@ -113,26 +114,8 @@ fn seed_layout_caches(tab: &mut WorkspaceTab) {
             egui::Color32::WHITE,
         );
         for view in &mut tab.layout.views {
-            view.layout_cache.insert(
-                LayoutCacheKey {
-                    revision: 0,
-                    char_range: 0..6,
-                    font_family: egui::FontFamily::Proportional,
-                    font_size_bits: 14.0_f32.to_bits(),
-                    wrap_width_bits: f32::INFINITY.to_bits(),
-                    word_wrap: false,
-                    show_control_chars: false,
-                    right_to_left_reading_order: false,
-                    text_color: egui::Color32::WHITE,
-                    dark_mode: true,
-                    selection_highlight: None,
-                    search_highlights: SearchHighlightState::default(),
-                    replacement_preview_signature: 0,
-                    markdown: None,
-                },
-                galley.clone(),
-                6,
-            );
+            view.layout_cache
+                .insert(sample_layout_cache_key(), galley.clone(), 6);
         }
     })
     .drop_without_applying_deltas();
