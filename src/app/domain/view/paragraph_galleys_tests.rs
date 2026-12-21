@@ -1,11 +1,9 @@
 //! A layout through the paragraph galleys is the galley egui's `layout_job`
 //! returns; the paragraphs of a view's last layout are reused by its next one
 //! across frames that laid nothing out, until egui's fonts change.
-use super::super::{FontsEpoch, LayoutCache};
+use super::super::{FontsEpoch, LayoutCache, LayoutCacheKey};
 use super::ParagraphGalleys;
-use crate::app::app_state::test_support::{
-    monospace_as_proportional_fonts, sample_layout_cache_key,
-};
+use crate::app::app_state::test_support::monospace_as_proportional_fonts;
 use eframe::egui::{self, text::LayoutJob};
 use std::sync::Arc;
 
@@ -229,14 +227,14 @@ fn a_copy_of_the_cache_keeps_its_galleys_current_under_the_same_fonts() {
                 egui::FontId::default(),
                 egui::Color32::WHITE,
             );
-            cache.insert(sample_layout_cache_key(), galley, 6);
+            cache.insert(LayoutCacheKey::sample(), galley, 6);
         })
         .drop_without_applying_deltas();
         let mut copy = cache.clone();
         let mut asked = false;
         ctx.run_ui(egui::RawInput::default(), |ui| {
             copy.note_fonts(FontsEpoch::current(ui.ctx()));
-            let _ = copy.get_with_parts(&sample_layout_cache_key(), |_| {
+            let _ = copy.get_with_parts(&LayoutCacheKey::sample(), |_| {
                 asked = true;
                 None
             });

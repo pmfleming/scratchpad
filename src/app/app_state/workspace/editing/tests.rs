@@ -7,9 +7,8 @@ use super::{
     undo_active_buffer_text_operation,
 };
 use crate::app::app_state::ScratchpadApp;
-use crate::app::app_state::test_support::{
-    named_tabs, sample_layout_cache_key, test_app, test_app_with_tabs,
-};
+use crate::app::app_state::test_support::{named_tabs, test_app, test_app_with_tabs};
+use crate::app::domain::view::LayoutCacheKey;
 use crate::app::domain::{BufferState, SplitAxis, TabManager, WorkspaceTab};
 use eframe::egui;
 
@@ -115,7 +114,7 @@ fn seed_layout_caches(tab: &mut WorkspaceTab) {
         );
         for view in &mut tab.layout.views {
             view.layout_cache
-                .insert(sample_layout_cache_key(), galley.clone(), 6);
+                .insert(LayoutCacheKey::sample(), galley.clone(), 6);
         }
     })
     .drop_without_applying_deltas();

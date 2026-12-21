@@ -432,24 +432,3 @@ pub(crate) fn assert_search_field_shots<K: PartialEq + std::fmt::Debug>(
         assert_search_icon(painted, field, shot.shown, shot.background, &shot.context);
     }
 }
-
-/// The cache key of a six-character unwrapped proportional slice of
-/// revision 0, Markdown off: a view's layout cache seeded by hand.
-pub(crate) fn sample_layout_cache_key() -> crate::app::domain::LayoutCacheKey {
-    crate::app::domain::LayoutCacheKey {
-        revision: 0,
-        char_range: 0..6,
-        font_family: egui::FontFamily::Proportional,
-        font_size_bits: 14.0_f32.to_bits(),
-        wrap_width_bits: f32::INFINITY.to_bits(),
-        word_wrap: false,
-        show_control_chars: false,
-        right_to_left_reading_order: false,
-        text_color: egui::Color32::WHITE,
-        dark_mode: true,
-        selection_highlight: None,
-        search_highlights: crate::app::domain::SearchHighlightState::default(),
-        replacement_preview_signature: 0,
-        markdown: None,
-    }
-}

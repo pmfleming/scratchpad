@@ -49,6 +49,30 @@ pub struct MarkdownLayoutKey {
     pub(crate) table_relief: u64,
 }
 
+/// A six-character unwrapped proportional slice of revision 0, Markdown
+/// off: the key of a cache seeded by hand in tests.
+#[cfg(test)]
+impl LayoutCacheKey {
+    pub(crate) fn sample() -> Self {
+        Self {
+            revision: 0,
+            char_range: 0..6,
+            font_family: egui::FontFamily::Proportional,
+            font_size_bits: 14.0_f32.to_bits(),
+            wrap_width_bits: f32::INFINITY.to_bits(),
+            word_wrap: false,
+            show_control_chars: false,
+            right_to_left_reading_order: false,
+            text_color: egui::Color32::WHITE,
+            dark_mode: true,
+            selection_highlight: None,
+            search_highlights: SearchHighlightState::default(),
+            replacement_preview_signature: 0,
+            markdown: None,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct LayoutCacheEntry {
     pub(crate) key: LayoutCacheKey,
