@@ -7,7 +7,7 @@ use super::support::{
     edit, metrics_guard, random_edit, random_pieces, reference_states, scan, scanned, states,
 };
 use crate::app::domain::TextDocument;
-use crate::app::domain::markdown::{FenceEntry, FenceIndex, FenceIndexStatus};
+use crate::app::domain::markdown::{FenceEdit, FenceEntry, FenceIndex, FenceIndexStatus};
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 use std::fmt::Write as _;
 
@@ -83,7 +83,8 @@ fn mixed_text_costs_a_fixed_number_of_entries_per_section() {
 /// meaning depends on the lines around them.
 const CONTAINER_PIECES: &[&str] = &[
     "- ", "1. ", "10. ", "> ", "  ", "    ", "\n", "\n", "\n\n", "text", "# h", "```", "  ```",
-    "   ```", "~~~", "<div>", "\t", "* ", "\r",
+    "   ```", "~~~", "<div>", "\t", "* ", "\r", "**a** ", "2. ", "- - ", "* * *", "---", "===",
+    "<pre>", "</pre>", "<!--", "-->", "<span>", "|-|", "| a |", "-\t", ">",
 ];
 
 /// The entries of an index built by one scan of the document's text.
@@ -198,4 +199,57 @@ fn a_scan_resumed_after_a_blank_line_in_a_list_knows_the_list_ended() {
         states(&index, 4),
         reference_states(&document.extract_text())
     );
+}
+
+/// A rescan from any line resumes from the stored state without the flags
+/// the entries leave out: the scan reads the line before to recover them,
+/// and the entries are those of one full scan.
+#[test]
+fn a_rescan_from_any_line_gives_the_entries_of_a_full_scan() {
+    let _metrics = metrics_guard();
+    for seed in 0..24 {
+        let mut rng = StdRng::seed_from_u64(seed);
+        let document = TextDocument::new(random_pieces(&mut rng, CONTAINER_PIECES, 40));
+        let expected = fresh_entries(&document);
+        let lines = document.piece_tree().metrics().newlines + 1;
+        for line in 0..lines {
+            let mut index = FenceIndex::new();
+            scan(&mut index, &document, 1 << 20);
+            index.apply_edit(&FenceEdit::rescan_from(line));
+            scan(&mut index, &document, 7);
+            let context = format!("seed {seed} line {line}");
+            assert_eq!(index.status(), FenceIndexStatus::Complete, "{context}");
+            assert_eq!(index.entries().collect::<Vec<_>>(), expected, "{context}");
+        }
+    }
+}
+
+/// An edit whose line before could not be read: lines whose step needs it
+/// are left to the scan, and the result is that of one full scan.
+#[test]
+fn an_edit_without_the_line_before_gives_the_entries_of_a_full_scan() {
+    let _metrics = metrics_guard();
+    for seed in 0..24 {
+        let mut rng = StdRng::seed_from_u64(seed);
+        let mut document = TextDocument::new(random_pieces(&mut rng, CONTAINER_PIECES, 60));
+        let mut index = FenceIndex::new();
+        scan(&mut index, &document, 1 << 20);
+        for step in 0..40 {
+            let mut fence_edit = random_edit(&mut rng, &mut document, CONTAINER_PIECES, 6);
+            if let FenceEdit::Lines { previous, .. } = &mut fence_edit {
+                *previous = None;
+            }
+            index.apply_edit(&fence_edit);
+            if index.needs_scan() {
+                scan(&mut index, &document, 1 << 20);
+            }
+            let context = format!("seed {seed} step {step} edit {fence_edit:?}");
+            assert_eq!(index.status(), FenceIndexStatus::Complete, "{context}");
+            assert_eq!(
+                index.entries().collect::<Vec<_>>(),
+                fresh_entries(&document),
+                "{context}"
+            );
+        }
+    }
 }

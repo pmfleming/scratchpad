@@ -1,362 +1,1031 @@
-//! The fence state machine: classified lines in, the fenced code blocks of
-//! the document's top level out, and `Unknown` wherever that cannot be
-//! established.
+//! The fence state machine: classified lines in, each line's place in the
+//! document's block structure out, as far as it can be proven.
 //!
-//! The scanner sees each line on its own, while whether a line is a fence
-//! line can depend on the container block (list item, block quote) or HTML
-//! block it is in. This machine does not parse those blocks. It tracks only
-//! what it can prove, and is conservative everywhere else:
+//! The machine follows CommonMark's block algorithm for what decides where
+//! fenced code is: block quotes, list items, fenced code, HTML blocks and
+//! indented code. It keeps the open containers (up to [`MAX_DEPTH`], each a
+//! quote or an item's width past its parent's content), the open leaf block
+//! (fenced code, an HTML block or indented code) and whether a paragraph is
+//! open, which decides lazy continuation lines and what may interrupt them.
+//! Where it cannot tell (a paragraph that may or may not be open, more
+//! containers than it tracks) it is **unsure**: containers are unknown, but
+//! no top-level fenced code or HTML block can be open. It becomes sure again
+//! at a line that ends every container: a column-0 line after a blank line,
+//! a column-0 fence, heading, thematic break or HTML block start, or a
+//! column-0 list item that may interrupt a paragraph. A fence or raw HTML
+//! start that it cannot place while unsure, a lone carriage return (Markdown
+//! breaks the line there, the editor does not) and a fence run longer than
+//! 65,535 lose the state for the rest of the document.
 //!
-//! - **Top level.** Before any container or HTML block, and once one has
-//!   provably ended, fence lines open and close top-level blocks as usual.
-//! - **Containers.** A block quote or list item marker line starts a region
-//!   in which a container may be open (`Container`): its lines are
-//!   `Unknown`. Inside it, a fence line at column 0 is always at the top
-//!   level (a container's content is indented, and a fence line is never a
-//!   lazy continuation), so it opens a top-level block. A fence line
-//!   indented at least to the content column of a list item known to be
-//!   open, and at most three columns past it, opens a block inside that item
-//!   (`ContainedFence`), closed by a matching fence line indented as far, or
-//!   by any less indented line (which ends the item). Any other fence line
-//!   indented one to three columns could be a top-level fence or a contained
-//!   one: from it on, the state is lost.
-//! - **Leaving a container.** A non-blank line at column 0 right after a
-//!   blank line ends every container (it is neither indented content nor a
-//!   lazy continuation), and so does any line at column 0 after a contained
-//!   fenced block (nothing continues fenced code lazily). Such a line is read
-//!   at the top level again.
-//! - **HTML blocks.** A line starting with `<` may start an HTML block, whose
-//!   lines are not Markdown: until the next blank line the state is
-//!   `Unknown`, and a fence line or container marker in it loses the state.
-//!   A raw HTML block (`<pre>`, `<script>`, a comment that does not end on its
-//!   first line, ...) ends at a marker this scanner does not look for: from
-//!   it on, the state is lost.
-//! - **Lone carriage returns.** Markdown breaks a line at a lone CR; the
-//!   editor does not, so lines would not line up: from a line holding one,
-//!   the state is lost.
+//! Lines are labelled from the state: top-level prose is `Outside`, the
+//! lines of a top-level fenced block (its fence lines included) `Inside`,
+//! and everything else `Unknown`, which Markdown shows as plain text.
 //!
-//! Lost means `Unknown` for the rest of the document: Markdown shows it as
-//! plain text. Nothing here guesses.
-use super::fence_line::{LineClass, LineStart};
-use super::{FenceChar, FenceMarker, FenceState};
+//! The machine is 8 bytes. The index stores it canonical: without whether a
+//! paragraph is open and whether the line before was blank, which most lines
+//! change and which the line before decides (see [`FenceMachine::resolved`]),
+//! but with how its line is labelled when that is not the state's own label
+//! (a closing fence line belongs to its block).
+use super::fence_line::{LineClass, Tail};
+use super::{FenceChar, FenceState};
 
-/// Fence state between two lines. Eight bytes: fence runs longer than
-/// `u32::MAX` lose the state, content columns past 255 are not tracked.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum FenceMachine {
-    #[default]
-    Outside,
-    /// In a fenced code block at the top level.
-    Inside { marker: FenceChar, length: u32 },
-    /// A container may be open. `item`: the content column of the list item
-    /// known to be open; `after_blank`: the previous line was blank.
-    Container { item: Option<u8>, after_blank: bool },
-    /// In a fenced code block inside the list item whose content starts at
-    /// column `item`.
-    ContainedFence {
-        item: u8,
-        marker: FenceChar,
-        length: u32,
-    },
-    /// In what may be an HTML block that ends at a blank line.
-    Html,
-    /// The state can no longer be established.
+/// Containers the machine tracks; deeper nesting makes it unsure.
+pub(crate) const MAX_DEPTH: usize = 4;
+
+/// The stack level of a block quote; an item's level is its width.
+const QUOTE: u8 = 1;
+
+/// How a line is labelled, besides by the state after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Own {
+    /// By the state after it.
+    After,
+    /// By the state before it: a closing fence line, the line that ends a
+    /// raw HTML block.
+    Before,
+    /// A heading in a container.
+    Heading,
+    /// A fence line that opens a block (an entry, even where the state
+    /// after it is the state before it).
+    Opener,
+}
+
+/// Whether a paragraph is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Para {
+    No,
+    Yes,
+    /// It may be (a line of `=` or `-` may have been an underline, a table
+    /// may have started).
+    Maybe,
+    /// Not known: the line before was not read.
+    Unknown,
+}
+
+/// The line before was needed to step this line and is not known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct NeedsContext;
+
+/// The leaf block open in the innermost container.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Leaf {
+    None,
+    Fence(FenceChar, u16),
+    Html(u8),
+    Indented,
+}
+
+/// The machine, unpacked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Open(Open),
+    Unsure { para: Para, html7: bool },
     Lost,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Open {
+    stack: Stack,
+    leaf: Leaf,
+    /// An empty item was just opened: a blank line ends it.
+    fresh: bool,
+    /// A table may be open (its rows are not a paragraph).
+    table: bool,
+    para: Para,
+    /// `None` when not known.
+    after_blank: Option<bool>,
+}
+
+impl Open {
+    const START: Self = Self {
+        stack: Stack::EMPTY,
+        leaf: Leaf::None,
+        fresh: false,
+        table: false,
+        para: Para::No,
+        after_blank: Some(true),
+    };
+}
+
+/// The open containers, innermost last: one byte each in one word, so that
+/// they are copied, cut and compared in registers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stack {
+    bits: u32,
+    depth: u8,
+}
+
+impl Stack {
+    const EMPTY: Self = Self { bits: 0, depth: 0 };
+
+    /// Levels are never zero, and the bytes past the depth are.
+    const fn from_bits(bits: u32) -> Self {
+        Self {
+            bits,
+            depth: (32 - bits.leading_zeros()).div_ceil(8) as u8,
+        }
+    }
+
+    fn depth(self) -> usize {
+        usize::from(self.depth)
+    }
+
+    fn is_empty(self) -> bool {
+        self.depth == 0
+    }
+
+    fn level(self, index: usize) -> u8 {
+        (self.bits >> (index * 8)) as u8
+    }
+
+    /// The outermost `depth` containers.
+    fn truncated(self, depth: usize) -> Self {
+        if depth >= self.depth() {
+            return self;
+        }
+        Self {
+            bits: self.bits & ((1 << (depth * 8)) - 1),
+            depth: depth as u8,
+        }
+    }
+
+    /// One more container inside; `None` past [`MAX_DEPTH`].
+    fn pushed(self, level: u8) -> Option<Self> {
+        (self.depth() < MAX_DEPTH).then(|| Self {
+            bits: self.bits | u32::from(level) << (self.depth() * 8),
+            depth: self.depth + 1,
+        })
+    }
+
+    fn position(self, level: u8) -> Option<usize> {
+        (0..self.depth()).find(|&index| self.level(index) == level)
+    }
+}
+
+/// Fence state between two lines, 8 bytes; see the module documentation.
+/// One word, so that it is built, compared and stored in registers: the
+/// container levels in the low four bytes (the first in the lowest), then
+/// the leaf, the fence length and the flags.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct FenceMachine {
+    bits: u64,
+}
+
+const LEAF_SHIFT: u32 = 32;
+const LENGTH_SHIFT: u32 = 40;
+const FLAGS_SHIFT: u32 = 56;
+
+// `leaf` values.
+const LEAF_NONE: u8 = 0;
+const LEAF_BACKTICKS: u8 = 1;
+const LEAF_TILDES: u8 = 2;
+/// HTML block kinds 1 to 7 are `LEAF_HTML + kind`.
+const LEAF_HTML: u8 = 2;
+const LEAF_INDENTED: u8 = 10;
+const LEAF_UNSURE: u8 = 11;
+const LEAF_UNSURE_HTML: u8 = 12;
+const LEAF_LOST: u8 = 13;
+
+// `flags` bits. Stored: fresh, table, own. Not stored: para, after_blank.
+const FRESH: u8 = 1;
+const TABLE: u8 = 2;
+const OWN_SHIFT: u8 = 2;
+const OWN_MASK: u8 = 0b11 << OWN_SHIFT;
+const PARA_SHIFT: u8 = 4;
+const PARA_MASK: u8 = 0b11 << PARA_SHIFT;
+const AFTER_BLANK: u8 = 64;
+const BLANK_UNKNOWN: u8 = 128;
+const STORED: u8 = FRESH | TABLE | OWN_MASK;
+
+impl Default for FenceMachine {
+    fn default() -> Self {
+        Self::START
+    }
+}
+
+impl std::fmt::Debug for FenceMachine {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{:?} {:?}", self.unpack(), self.own())
+    }
+}
+
 impl FenceMachine {
-    /// The fence state of a line while the machine is in this state.
+    /// The machine at the start of a document.
+    pub(crate) const START: Self = Self::pack(State::Open(Open::START), Own::After);
+
+    const fn from_parts(stack: u32, leaf: u8, fence_len: u16, flags: u8) -> Self {
+        Self {
+            bits: stack as u64
+                | (leaf as u64) << LEAF_SHIFT
+                | (fence_len as u64) << LENGTH_SHIFT
+                | (flags as u64) << FLAGS_SHIFT,
+        }
+    }
+
+    const fn stack_bits(self) -> u32 {
+        self.bits as u32
+    }
+
+    const fn leaf(self) -> u8 {
+        (self.bits >> LEAF_SHIFT) as u8
+    }
+
+    const fn fence_len(self) -> u16 {
+        (self.bits >> LENGTH_SHIFT) as u16
+    }
+
+    const fn flags(self) -> u8 {
+        (self.bits >> FLAGS_SHIFT) as u8
+    }
+
+    const fn with_flags(self, flags: u8) -> Self {
+        Self {
+            bits: (self.bits & !(0xff << FLAGS_SHIFT)) | (flags as u64) << FLAGS_SHIFT,
+        }
+    }
+
+    const fn pack(state: State, own: Own) -> Self {
+        let own = (own as u8) << OWN_SHIFT;
+        match state {
+            State::Open(open) => {
+                let (leaf, fence_len) = match open.leaf {
+                    Leaf::None => (LEAF_NONE, 0),
+                    Leaf::Fence(FenceChar::Backtick, length) => (LEAF_BACKTICKS, length),
+                    Leaf::Fence(FenceChar::Tilde, length) => (LEAF_TILDES, length),
+                    Leaf::Html(kind) => (LEAF_HTML + kind, 0),
+                    Leaf::Indented => (LEAF_INDENTED, 0),
+                };
+                let mut flags = own | ((open.para as u8) << PARA_SHIFT);
+                if open.fresh {
+                    flags |= FRESH;
+                }
+                if open.table {
+                    flags |= TABLE;
+                }
+                flags |= match open.after_blank {
+                    Some(true) => AFTER_BLANK,
+                    Some(false) => 0,
+                    None => BLANK_UNKNOWN,
+                };
+                Self::from_parts(open.stack.bits, leaf, fence_len, flags)
+            }
+            State::Unsure { para, html7 } => Self::from_parts(
+                0,
+                if html7 { LEAF_UNSURE_HTML } else { LEAF_UNSURE },
+                0,
+                own | ((para as u8) << PARA_SHIFT),
+            ),
+            State::Lost => Self::from_parts(0, LEAF_LOST, 0, own),
+        }
+    }
+
+    fn unpack(self) -> State {
+        let flags = self.flags();
+        let para = match (flags & PARA_MASK) >> PARA_SHIFT {
+            0 => Para::No,
+            1 => Para::Yes,
+            2 => Para::Maybe,
+            _ => Para::Unknown,
+        };
+        let leaf = match self.leaf() {
+            LEAF_NONE => Leaf::None,
+            LEAF_BACKTICKS => Leaf::Fence(FenceChar::Backtick, self.fence_len()),
+            LEAF_TILDES => Leaf::Fence(FenceChar::Tilde, self.fence_len()),
+            LEAF_INDENTED => Leaf::Indented,
+            LEAF_UNSURE => return State::Unsure { para, html7: false },
+            LEAF_UNSURE_HTML => return State::Unsure { para, html7: true },
+            LEAF_LOST => return State::Lost,
+            kind => Leaf::Html(kind - LEAF_HTML),
+        };
+        let after_blank = if flags & BLANK_UNKNOWN != 0 {
+            None
+        } else {
+            Some(flags & AFTER_BLANK != 0)
+        };
+        State::Open(Open {
+            stack: Stack::from_bits(self.stack_bits()),
+            leaf,
+            fresh: flags & FRESH != 0,
+            table: flags & TABLE != 0,
+            para,
+            after_blank,
+        })
+    }
+
+    fn own(self) -> Own {
+        match (self.flags() & OWN_MASK) >> OWN_SHIFT {
+            0 => Own::After,
+            1 => Own::Before,
+            2 => Own::Heading,
+            _ => Own::Opener,
+        }
+    }
+
+    /// The fence state of a line labelled by this machine (see
+    /// [`Self::line_state`]).
     #[must_use]
     pub(crate) fn state(self) -> FenceState {
-        match self {
-            Self::Outside => FenceState::Outside,
-            Self::Inside { marker, length } => FenceState::Inside {
-                marker,
-                length: length as usize,
+        match self.unpack() {
+            State::Open(open) if open.stack.is_empty() => match open.leaf {
+                Leaf::None | Leaf::Indented => FenceState::Outside,
+                Leaf::Fence(marker, length) => FenceState::Inside {
+                    marker,
+                    length: usize::from(length),
+                },
+                Leaf::Html(_) => FenceState::Unknown,
             },
-            Self::Container { .. } | Self::ContainedFence { .. } | Self::Html | Self::Lost => {
-                FenceState::Unknown
-            }
+            State::Open(_) | State::Unsure { .. } | State::Lost => FenceState::Unknown,
         }
     }
 
-    /// Applies one line and returns the state of the line itself: the state
-    /// after it, except for a line that closes a top-level block, which
-    /// belongs to the block.
-    pub(crate) fn advance(&mut self, line: &LineClass) -> Self {
-        let before = *self;
-        *self = if line.lone_cr {
-            Self::Lost
-        } else {
-            before.next(line)
-        };
-        Self::line_state(before, *self)
-    }
-
-    /// The state of a line that took the machine from `before` to `after`:
-    /// `after`, except for a line that closes a top-level block, which
-    /// belongs to the block.
+    /// The machine that labels a line that took the machine from `before`
+    /// to `after` (both as stored or exact).
+    #[must_use]
     pub(crate) fn line_state(before: Self, after: Self) -> Self {
-        if matches!(before, Self::Inside { .. }) && after == Self::Outside {
-            before
-        } else {
-            after
+        match after.own() {
+            Own::Before => before.following(),
+            _ => after,
         }
     }
 
-    /// The state as the index stores it. In a container, whether the line
-    /// before was blank is left out: it is true exactly when that line is
-    /// blank (every non-blank line that enters or stays in a container
-    /// clears it, every blank line in one sets it), so blank lines inside a
-    /// list or quote change nothing stored. [`Self::resumed`] puts it back.
+    /// The machine as the index stores it (see the module documentation).
+    #[must_use]
+    pub(crate) fn stored(self) -> Self {
+        self.with_flags(self.flags() & STORED)
+    }
+
+    /// The state entering the next line, for comparing with a stored one:
+    /// neither how this line was labelled nor the unstored flags.
     #[must_use]
     pub(crate) fn canonical(self) -> Self {
-        match self {
-            Self::Container { item, .. } => Self::Container {
-                item,
-                after_blank: false,
+        self.with_flags(self.flags() & (FRESH | TABLE))
+    }
+
+    /// The machine entering the next line: this one without its line's
+    /// label.
+    #[must_use]
+    pub(crate) fn following(self) -> Self {
+        self.with_flags(self.flags() & !OWN_MASK)
+    }
+
+    /// This stored state, with the unstored flags not known: stepping a line
+    /// that needs them fails with [`NeedsContext`].
+    #[must_use]
+    pub(crate) fn without_context(self) -> Self {
+        let state = match self.following().unpack() {
+            State::Open(open) => State::Open(Open {
+                para: Para::Unknown,
+                after_blank: None,
+                ..open
+            }),
+            State::Unsure { html7, .. } => State::Unsure {
+                para: Para::Unknown,
+                html7,
             },
-            other => other,
+            State::Lost => State::Lost,
+        };
+        Self::pack(state, Own::After)
+    }
+
+    /// Whether the unstored flags are known.
+    #[must_use]
+    pub(crate) fn has_context(self) -> bool {
+        match self.unpack() {
+            State::Open(open) => open.para != Para::Unknown && open.after_blank.is_some(),
+            State::Unsure { para, .. } => para != Para::Unknown,
+            State::Lost => true,
         }
     }
 
-    /// The machine entering a line whose stored (canonical) state is this,
-    /// given whether the line before it is blank.
+    /// The exact machine entering the line after `previous`, given the
+    /// stored states before (`before`) and after (`after`) it: the unstored
+    /// flags follow from the line itself in all but a few cases, which the
+    /// stored state after it settles. Where they still differ, a paragraph
+    /// is taken as maybe open, which only ever makes the machine unsure.
     #[must_use]
-    pub(crate) fn resumed(self, previous_blank: bool) -> Self {
-        match self {
-            Self::Container { item, .. } => Self::Container {
-                item,
-                after_blank: previous_blank,
-            },
-            other => other,
-        }
-    }
-
-    /// Whether the stored state needs the line before to resume from (see
-    /// [`Self::canonical`]).
-    #[must_use]
-    pub(crate) fn needs_previous_line(self) -> bool {
-        matches!(self, Self::Container { .. })
-    }
-
-    fn next(self, line: &LineClass) -> Self {
-        match self {
-            Self::Outside => top_level(line),
-            Self::Inside { marker, length } => {
-                let closes = line
-                    .top_level_fence()
-                    .is_some_and(|fence| fence.closes(marker, length as usize));
-                if closes { Self::Outside } else { self }
+    pub(crate) fn resolved(before: Self, previous: &LineClass, after: Self) -> Self {
+        let target = after.canonical();
+        let mut found: Option<Self> = None;
+        let mut agree = true;
+        for para in [Para::No, Para::Yes, Para::Maybe] {
+            for after_blank in [false, true] {
+                let entering = before.with_context(para, after_blank);
+                let mut machine = entering;
+                if machine.try_advance(previous).is_err() || machine.canonical() != target {
+                    continue;
+                }
+                let exact = machine.following();
+                match found {
+                    None => found = Some(exact),
+                    Some(other) => agree &= other == exact,
+                }
             }
-            Self::Container { item, after_blank } => in_container(line, item, after_blank),
-            Self::ContainedFence {
-                item,
-                marker,
-                length,
-            } => in_contained_fence(line, item, marker, length),
-            Self::Html => in_html(line),
-            Self::Lost => Self::Lost,
         }
+        match found {
+            Some(exact) if agree => exact,
+            _ => after.with_context(Para::Maybe, previous.blank()),
+        }
+    }
+
+    fn with_context(self, para: Para, after_blank: bool) -> Self {
+        let state = match self.following().unpack() {
+            State::Open(open) => State::Open(Open {
+                para,
+                after_blank: Some(after_blank),
+                ..open
+            }),
+            State::Unsure { html7, .. } => State::Unsure { para, html7 },
+            State::Lost => State::Lost,
+        };
+        Self::pack(state, Own::After)
+    }
+
+    /// The stored state of the entry a line that took a machine whose stored
+    /// state was `before` to this one produces, if it produces one.
+    #[must_use]
+    pub(crate) fn new_entry(self, before: Self) -> Option<Self> {
+        (self.canonical() != before.canonical() || self.own() != Own::After).then(|| self.stored())
+    }
+
+    /// Whether a line whose start is `start` (all that was read of it, which
+    /// decided its class) leaves this machine as it would whatever the flags
+    /// the entries leave out: text at the top level, a line that cannot
+    /// close a top-level fenced block, anything once lost.
+    #[must_use]
+    pub(crate) fn decided_by_start(self, start: &LineClass) -> bool {
+        match self.unpack() {
+            State::Lost => true,
+            State::Open(open) if open.stack.is_empty() && !open.fresh && !open.table => {
+                match open.leaf {
+                    Leaf::None => start.is_plain() && !start.blank(),
+                    Leaf::Fence(..) => start.top_level_fence().is_none(),
+                    Leaf::Html(_) | Leaf::Indented => false,
+                }
+            }
+            State::Open(_) | State::Unsure { .. } => false,
+        }
+    }
+
+    /// The HTML end markers the next line must be read for: those of the
+    /// raw HTML block open, if one is (a mask for the line scanner).
+    #[must_use]
+    pub(crate) fn html_ends_wanted(self) -> u8 {
+        match self.leaf() {
+            kind @ 3..=7 => 1 << (kind - LEAF_HTML),
+            _ => 0,
+        }
+    }
+
+    /// Applies one line and returns the machine that labels it (see
+    /// [`Self::line_state`]). A step that needs flags this machine does not
+    /// know loses the state; scans always know them.
+    pub(crate) fn advance(&mut self, line: &LineClass) -> Self {
+        self.try_advance(line).unwrap_or_else(|NeedsContext| {
+            *self = Self::pack(State::Lost, Own::After);
+            *self
+        })
+    }
+
+    /// [`Self::advance`], failing (with the machine unchanged) where the
+    /// step needs flags this machine does not know.
+    pub(crate) fn try_advance(&mut self, line: &LineClass) -> Result<Self, NeedsContext> {
+        let before = *self;
+        let (state, own) = if line.lone_cr() {
+            (State::Lost, Own::After)
+        } else {
+            step(before.following().unpack(), line)?
+        };
+        let after = Self::pack(state, own);
+        *self = after;
+        Ok(Self::line_state(before, after))
     }
 
     /// Applies `line` (the classification of document line `line_index`) and
-    /// returns the index entry it produces, if the stored (canonical) state
-    /// changes there.
+    /// returns the index entry it produces, if the stored state changes there
+    /// or the line is labelled otherwise than by it.
+    #[inline(always)]
     pub(crate) fn entry_for_line(
         &mut self,
         line_index: usize,
         line: &LineClass,
     ) -> Option<super::FenceEntry> {
-        if line.is_inert() && matches!(self, Self::Outside | Self::Inside { .. } | Self::Lost) {
-            // Most lines: no fence, no block start, no lone CR.
+        if self.skips(line) {
             return None;
         }
         self.entry_after(line_index, line)
+    }
+
+    /// [`Self::entry_for_line`], failing (with the machine unchanged) where
+    /// the step needs flags this machine does not know.
+    pub(crate) fn try_entry_for_line(
+        &mut self,
+        line_index: usize,
+        line: &LineClass,
+    ) -> Result<Option<super::FenceEntry>, NeedsContext> {
+        if self.skips(line) {
+            return Ok(None);
+        }
+        let before = *self;
+        let mut probe = before;
+        probe.try_advance(line)?;
+        Ok(self.entry_after(line_index, line))
+    }
+
+    /// The lines that change nothing stored, decided without a full step:
+    /// plain text or a blank line at the top level, any line but a possible
+    /// closer in a top-level fenced block, anything once lost.
+    #[inline(always)]
+    fn skips(&mut self, line: &LineClass) -> bool {
+        const OUTSIDE: u8 = LEAF_NONE;
+        if line.lone_cr() {
+            return false;
+        }
+        if self.stack_bits() != 0 {
+            return match self.skips_in_containers(line) {
+                Some(flags) => {
+                    *self = self.with_flags(flags);
+                    true
+                }
+                None => false,
+            };
+        }
+        match self.leaf() {
+            OUTSIDE if self.flags() & (FRESH | TABLE) == 0 && line.is_plain() => {
+                let (para, after_blank) = if line.blank() {
+                    (Para::No, AFTER_BLANK)
+                } else {
+                    (Para::Yes, 0)
+                };
+                *self = self.with_flags(((para as u8) << PARA_SHIFT) | after_blank);
+                true
+            }
+            LEAF_BACKTICKS | LEAF_TILDES if line.top_level_fence().is_none() => {
+                // Only a top-level fence line can close the block.
+                *self = self.with_flags((Para::No as u8) << PARA_SHIFT);
+                true
+            }
+            LEAF_LOST => true,
+            _ => false,
+        }
+    }
+
+    /// The commonest lines in containers, which change nothing stored: a
+    /// blank line, and a paragraph line indented into every open container
+    /// (less than four columns past the innermost content). Any line with a
+    /// marker, any container that is a block quote after a blank line, and
+    /// an open leaf block, empty item or table take the full step.
+    #[inline(never)]
+    fn skips_in_containers(self, line: &LineClass) -> Option<u8> {
+        if self.leaf() != LEAF_NONE
+            || self.flags() & (FRESH | TABLE) != 0
+            || line.overflow()
+            || !line.marks().is_empty()
+        {
+            return None;
+        }
+        let stack = Stack::from_bits(self.stack_bits());
+        let has_quote = stack.position(QUOTE).is_some();
+        if has_quote && self.flags() & (AFTER_BLANK | BLANK_UNKNOWN) != 0 {
+            // The quotes may end here.
+            return None;
+        }
+        if line.blank() {
+            return Some(((Para::No as u8) << PARA_SHIFT) | AFTER_BLANK);
+        }
+        if has_quote || line.tail() != Tail::Text || line.underline() || line.delimiter_row() {
+            return None;
+        }
+        let content: u32 = (0..stack.depth())
+            .map(|index| u32::from(stack.level(index)))
+            .sum();
+        let col = u32::from(line.tail_col());
+        if col < content || col - content >= 4 {
+            return None;
+        }
+        Some((Para::Yes as u8) << PARA_SHIFT)
     }
 
     /// [`Self::entry_for_line`] for a line that may change the state, kept
     /// out of line so the scan's loop over ordinary lines stays small.
     #[inline(never)]
     fn entry_after(&mut self, line_index: usize, line: &LineClass) -> Option<super::FenceEntry> {
-        let before = self.canonical();
-        let own = self.advance(line).canonical();
-        let after = self.canonical();
-        (after != before).then_some(super::FenceEntry {
+        let before = *self;
+        let own = self.advance(line);
+        let after = self.new_entry(before)?;
+        Some(super::FenceEntry {
             line: line_index,
-            own,
+            own: own.stored(),
             after,
         })
     }
 }
 
-/// A line read at the top level.
-fn top_level(line: &LineClass) -> FenceMachine {
-    if let Some(fence) = line.top_level_fence() {
-        return opened(fence);
-    }
-    match line.start {
-        LineStart::Plain => FenceMachine::Outside,
-        _ => entered(line),
+/// One line read in `state`: the state after it and how the line is
+/// labelled.
+fn step(state: State, line: &LineClass) -> Result<(State, Own), NeedsContext> {
+    match state {
+        State::Open(open) => step_open(open, line),
+        State::Unsure { para, html7 } => unsure(para, html7, line),
+        State::Lost => Ok((State::Lost, Own::After)),
     }
 }
 
-/// A top-level fenced code block opened by `fence`.
-fn opened(fence: FenceMarker) -> FenceMachine {
-    u32::try_from(fence.length).map_or(FenceMachine::Lost, |length| FenceMachine::Inside {
-        marker: fence.marker,
-        length,
+/// An open state of the containers `stack`.
+fn state_of(stack: Stack, leaf: Leaf, para: Para) -> State {
+    State::Open(Open {
+        stack,
+        leaf,
+        fresh: false,
+        table: false,
+        para,
+        after_blank: Some(false),
     })
 }
 
-/// The state after a line that starts a container or an HTML block.
-fn entered(line: &LineClass) -> FenceMachine {
-    match line.start {
-        LineStart::Plain | LineStart::Quote => FenceMachine::Container {
-            item: None,
-            after_blank: false,
-        },
-        LineStart::Item {
-            content,
-            fence: false,
-        } => FenceMachine::Container {
-            item: content,
-            after_blank: false,
-        },
-        LineStart::Item {
-            content: Some(item),
-            fence: true,
-        } => line
-            .item_fence()
-            .map_or(FenceMachine::Lost, |fence| contained(item, fence)),
-        LineStart::Item { content: None, .. } | LineStart::Html { bounded: false } => {
-            FenceMachine::Lost
+const UNSURE: State = State::Unsure {
+    para: Para::Maybe,
+    html7: false,
+};
+
+/// Where the line's markers stand against the open containers.
+struct Cursor<'a> {
+    line: &'a LineClass,
+    /// The content column reached.
+    cur: i32,
+    /// Markers used.
+    used: usize,
+}
+
+impl Cursor<'_> {
+    fn marks(&self) -> &[super::fence_line::Mark] {
+        self.line.marks()
+    }
+
+    /// Column of the next marker, or of the tail.
+    fn next_col(&self) -> i32 {
+        self.marks()
+            .get(self.used)
+            .map_or(i32::from(self.line.tail_col()), |mark| {
+                i32::from(mark.col())
+            })
+    }
+
+    /// Nothing but blanks is left.
+    fn rest_blank(&self) -> bool {
+        self.used >= self.marks().len() && self.line.tail() == Tail::Blank
+    }
+}
+
+/// Matches the line's markers against `open`'s containers: how many it
+/// continues, and where the line stands after them.
+fn continued<'a>(open: &Open, line: &'a LineClass) -> (usize, Cursor<'a>) {
+    let mut cursor = Cursor {
+        line,
+        cur: 0,
+        used: 0,
+    };
+    let depth = open.stack.depth();
+    let mut matched = 0;
+    for index in 0..depth {
+        let level = open.stack.level(index);
+        if level == QUOTE {
+            match cursor.marks().get(cursor.used) {
+                Some(mark) if !mark.is_item() && i32::from(mark.col()) - cursor.cur <= 3 => {
+                    cursor.cur = i32::from(mark.content());
+                    cursor.used += 1;
+                }
+                _ => break,
+            }
+        } else if cursor.rest_blank() {
+            if open.fresh && index + 1 == depth {
+                break;
+            }
+        } else if cursor.next_col() - cursor.cur >= i32::from(level) {
+            cursor.cur += i32::from(level);
+        } else {
+            break;
         }
-        LineStart::Html { bounded: true } => FenceMachine::Html,
+        matched += 1;
+    }
+    (matched, cursor)
+}
+
+fn known(para: Para) -> Result<Para, NeedsContext> {
+    if para == Para::Unknown {
+        Err(NeedsContext)
+    } else {
+        Ok(para)
     }
 }
 
-/// A fenced code block opened by `fence` in the item with content column
-/// `item`.
-fn contained(item: u8, fence: FenceMarker) -> FenceMachine {
-    u32::try_from(fence.length).map_or(FenceMachine::Lost, |length| FenceMachine::ContainedFence {
-        item,
-        marker: fence.marker,
-        length,
-    })
-}
-
-fn in_container(line: &LineClass, item: Option<u8>, after_blank: bool) -> FenceMachine {
-    if line.blank {
-        return FenceMachine::Container {
-            item,
-            after_blank: true,
+fn step_open(mut open: Open, line: &LineClass) -> Result<(State, Own), NeedsContext> {
+    // A blank line ends every block quote: here, on the line after it, so
+    // that quotes separated by blank lines keep one stored state.
+    if let Some(quote) = open.stack.position(QUOTE)
+        && open.after_blank.ok_or(NeedsContext)?
+    {
+        open.stack = open.stack.truncated(quote);
+        open.fresh = false;
+    }
+    let (matched, mut cursor) = continued(&open, line);
+    let levels = open.stack;
+    let all = matched == levels.depth();
+    let mut para = if open.table { Para::Maybe } else { open.para };
+    if open.leaf != Leaf::None {
+        if all && let Some(result) = continue_leaf(&open, &cursor) {
+            return Ok(result);
+        }
+        // The leaf ends here (indented code at a less indented line).
+        para = Para::No;
+    }
+    if cursor.rest_blank() {
+        let kept = if line.blank() && !open.fresh {
+            levels
+        } else {
+            levels.truncated(matched)
         };
+        let state = match state_of(kept, Leaf::None, Para::No) {
+            State::Open(mut open) => {
+                open.after_blank = Some(line.blank());
+                State::Open(open)
+            }
+            other => other,
+        };
+        return Ok((state, Own::After));
     }
-    if line.indent == 0 {
-        return at_column_zero(line, after_blank);
+    if line.overflow() {
+        return Ok((UNSURE, Own::After));
     }
-    if line.start != LineStart::Plain && !matches!(line.start, LineStart::Html { .. }) {
-        return entered(line);
+    if cursor.next_col() - cursor.cur >= 4 {
+        return Ok((
+            match known(para)? {
+                Para::Yes => state_of(levels, Leaf::None, Para::Yes),
+                Para::No => state_of(levels.truncated(matched), Leaf::Indented, Para::No),
+                _ => UNSURE,
+            },
+            Own::After,
+        ));
     }
-    if let Some(fence) = line.run() {
-        return indented_fence(fence, line.indent, item);
-    }
-    // Text: an item stays known only while its content is indented enough.
-    FenceMachine::Container {
-        item: item.filter(|column| line.indent >= *column),
-        after_blank: false,
+    new_blocks(&open, matched, &mut cursor, para)
+}
+
+/// The open leaf block, continued by a line that matched every container:
+/// `None` when the line ends it and is read as a new block.
+fn continue_leaf(open: &Open, cursor: &Cursor<'_>) -> Option<(State, Own)> {
+    let levels = open.stack;
+    let line = cursor.line;
+    let same = (state_of(levels, open.leaf, Para::No), Own::After);
+    let ended = |own| (state_of(levels, Leaf::None, Para::No), own);
+    match open.leaf {
+        Leaf::Fence(marker, length) => {
+            let closes = cursor.used >= cursor.marks().len()
+                && i32::from(line.tail_col()) - cursor.cur <= 3
+                && line
+                    .fence()
+                    .is_some_and(|fence| fence.closes(marker, usize::from(length)));
+            Some(if closes { ended(Own::Before) } else { same })
+        }
+        Leaf::Html(kind) if kind >= 6 => Some(if cursor.rest_blank() {
+            ended(Own::After)
+        } else {
+            same
+        }),
+        Leaf::Html(kind) => Some(if line.ends_html(kind) {
+            ended(Own::Before)
+        } else {
+            same
+        }),
+        Leaf::Indented => {
+            (cursor.rest_blank() || cursor.next_col() - cursor.cur >= 4).then_some(same)
+        }
+        Leaf::None => None,
     }
 }
 
-/// A non-blank line at column 0 while a container may be open.
-fn at_column_zero(line: &LineClass, after_blank: bool) -> FenceMachine {
-    if let Some(fence) = line.top_level_fence() {
-        // Never inside a container, never a lazy continuation.
-        return opened(fence);
-    }
-    if after_blank {
-        return top_level(line);
-    }
-    match line.start {
-        // A quote or list marker interrupts a paragraph: a new container.
-        LineStart::Quote | LineStart::Item { .. } => entered(line),
-        // Possibly a lazy continuation of a paragraph in the container.
-        LineStart::Plain | LineStart::Html { .. } => FenceMachine::Container {
-            item: None,
-            after_blank: false,
-        },
-    }
-}
-
-/// A fence run indented `indent` columns (at least one) while a container
-/// may be open.
-fn indented_fence(fence: FenceMarker, indent: u8, item: Option<u8>) -> FenceMachine {
-    match item {
-        Some(column) if indent >= column => {
-            if indent - column <= 3 {
-                contained(column, fence)
-            } else {
-                // Indented code in the item.
-                FenceMachine::Container {
-                    item,
-                    after_blank: false,
+/// The line's new containers and the block after them.
+fn new_blocks(
+    open: &Open,
+    matched: usize,
+    cursor: &mut Cursor<'_>,
+    mut para: Para,
+) -> Result<(State, Own), NeedsContext> {
+    let levels = open.stack;
+    let all = matched == levels.depth();
+    let line = cursor.line;
+    let mut stack = levels;
+    let mut first = true;
+    let mut fresh = false;
+    let close = |stack: Stack, first: bool| {
+        if first {
+            stack.truncated(matched)
+        } else {
+            stack
+        }
+    };
+    while let Some(&mark) = cursor.marks().get(cursor.used) {
+        if i32::from(mark.col()) - cursor.cur >= 4 {
+            stack = close(stack, first);
+            return Ok((state_of(stack, Leaf::Indented, Para::No), Own::After));
+        }
+        let level = if mark.is_item() {
+            if first && all && !mark.interrupts() {
+                match known(para)? {
+                    Para::Yes => {
+                        let para = if mark.may_be_underline() {
+                            Para::Maybe
+                        } else {
+                            Para::Yes
+                        };
+                        return Ok((state_of(levels, Leaf::None, para), Own::After));
+                    }
+                    Para::Maybe => return Ok((UNSURE, Own::After)),
+                    _ => {}
                 }
             }
-        }
-        // Four or more columns: indented code at the top level, or a fence
-        // in some item; never a top-level fence line.
-        _ if indent >= 4 => FenceMachine::Container {
-            item: None,
-            after_blank: false,
-        },
-        // A top-level fence line or a contained one: cannot tell.
-        _ => FenceMachine::Lost,
-    }
-}
-
-fn in_contained_fence(line: &LineClass, item: u8, marker: FenceChar, length: u32) -> FenceMachine {
-    if line.blank || line.indent > item.saturating_add(3) {
-        return FenceMachine::ContainedFence {
-            item,
-            marker,
-            length,
-        };
-    }
-    if line.indent >= item {
-        let closes = line
-            .run()
-            .is_some_and(|fence| fence.closes(marker, length as usize));
-        return if closes {
-            FenceMachine::Container {
-                item: Some(item),
-                after_blank: false,
-            }
+            let width = i32::from(mark.content()) - cursor.cur;
+            u8::try_from(width).unwrap_or(u8::MAX).max(2)
         } else {
-            FenceMachine::ContainedFence {
-                item,
-                marker,
-                length,
-            }
+            QUOTE
         };
+        let Some(pushed) = close(stack, first).pushed(level) else {
+            // Deeper than tracked.
+            return Ok((UNSURE, Own::After));
+        };
+        stack = pushed;
+        cursor.cur = i32::from(mark.content());
+        cursor.used += 1;
+        first = false;
+        para = Para::No;
+        fresh = mark.is_item() && mark.is_empty();
     }
-    // Less indented: the item and its fenced block end here.
-    if line.indent == 0 {
-        top_level(line)
-    } else {
-        in_container(line, None, false)
+    let rel = i32::from(line.tail_col()) - cursor.cur;
+    if line.tail() == Tail::Blank {
+        let state = match state_of(stack, Leaf::None, Para::No) {
+            State::Open(mut open) => {
+                open.fresh = fresh;
+                State::Open(open)
+            }
+            other => other,
+        };
+        return Ok((state, Own::After));
+    }
+    if rel >= 4 {
+        return Ok((state_of(stack, Leaf::Indented, Para::No), Own::After));
+    }
+    let stack_closed = close(stack, first);
+    match line.tail() {
+        Tail::Fence => {
+            let Some(fence) = line.fence() else {
+                return Ok((UNSURE, Own::After));
+            };
+            let Ok(length) = u16::try_from(fence.length) else {
+                return Ok((State::Lost, Own::After));
+            };
+            Ok((
+                state_of(stack_closed, Leaf::Fence(fence.marker, length), Para::No),
+                Own::Opener,
+            ))
+        }
+        Tail::Heading => {
+            let own = if stack_closed.is_empty() {
+                Own::After
+            } else {
+                Own::Heading
+            };
+            Ok((state_of(stack_closed, Leaf::None, Para::No), own))
+        }
+        Tail::Break => Ok((state_of(stack_closed, Leaf::None, Para::No), Own::After)),
+        Tail::Html => html_start(levels, stack_closed, first, para, line),
+        Tail::Text | Tail::Blank => text(open, matched, stack, first, para, line),
     }
 }
 
-fn in_html(line: &LineClass) -> FenceMachine {
-    if line.blank {
-        return FenceMachine::Outside;
+/// An HTML block start after the line's markers. Kind 7 cannot interrupt a
+/// paragraph: where one is open it is text.
+fn html_start(
+    levels: Stack,
+    stack: Stack,
+    first: bool,
+    para: Para,
+    line: &LineClass,
+) -> Result<(State, Own), NeedsContext> {
+    let (kind, closed) = line
+        .html()
+        .map_or((7, false), |html| (html.kind, html.closed));
+    if kind == 7 && first {
+        match known(para)? {
+            Para::Yes => return Ok((state_of(levels, Leaf::None, Para::Yes), Own::After)),
+            Para::Maybe => {
+                return Ok((
+                    State::Unsure {
+                        para: Para::Maybe,
+                        html7: true,
+                    },
+                    Own::After,
+                ));
+            }
+            _ => {}
+        }
     }
-    let container = matches!(line.start, LineStart::Quote | LineStart::Item { .. });
-    if line.top_level_fence().is_some() || container {
-        // A fence or container marker in HTML is text; after ordinary text
-        // it is not: cannot tell.
-        return FenceMachine::Lost;
+    if kind <= 5 && closed {
+        return Ok((state_of(stack, Leaf::None, Para::No), Own::After));
     }
-    FenceMachine::Html
+    if kind <= 5 && stack.position(QUOTE).is_some() {
+        return Ok((UNSURE, Own::After));
+    }
+    Ok((state_of(stack, Leaf::Html(kind), Para::No), Own::After))
+}
+
+/// A text tail. A line of `=` or `--` may be a setext underline: what it
+/// leaves open is not tracked.
+fn text(
+    open: &Open,
+    matched: usize,
+    stack: Stack,
+    first: bool,
+    para: Para,
+    line: &LineClass,
+) -> Result<(State, Own), NeedsContext> {
+    let levels = open.stack;
+    let next = if line.underline() {
+        Para::Maybe
+    } else {
+        Para::Yes
+    };
+    if !first {
+        return Ok((state_of(stack, Leaf::None, next), Own::After));
+    }
+    if matched == levels.depth() {
+        // GFM: after a delimiter row under a paragraph line, the lines are
+        // table rows, not a paragraph.
+        let table = open.table || (line.delimiter_row() && known(para)? != Para::No);
+        if table {
+            let state = match state_of(levels, Leaf::None, Para::Maybe) {
+                State::Open(mut open) => {
+                    open.table = true;
+                    State::Open(open)
+                }
+                other => other,
+            };
+            return Ok((state, Own::After));
+        }
+        return Ok((state_of(levels, Leaf::None, next), Own::After));
+    }
+    Ok((
+        match known(para)? {
+            Para::Yes => state_of(levels, Leaf::None, next),
+            Para::No => state_of(levels.truncated(matched), Leaf::None, next),
+            _ => UNSURE,
+        },
+        Own::After,
+    ))
+}
+
+/// A line read while unsure: it stays unsure until a line that ends every
+/// container proves where it stands.
+fn unsure(para: Para, html7: bool, line: &LineClass) -> Result<(State, Own), NeedsContext> {
+    let stay = |para, html7| Ok((State::Unsure { para, html7 }, Own::After));
+    let lost = Ok((State::Lost, Own::After));
+    if line.blank() {
+        return stay(Para::No, false);
+    }
+    if line.overflow() {
+        return stay(Para::Maybe, html7);
+    }
+    if html7 {
+        return if line.tail() == Tail::Fence {
+            lost
+        } else {
+            stay(Para::Maybe, true)
+        };
+    }
+    let marks = line.marks();
+    let first_col = marks.first().map_or(line.tail_col(), |mark| mark.col());
+    let restart = || step_open(Open::START, line);
+    if first_col == 0 {
+        if known(para)? == Para::No {
+            return restart();
+        }
+        return match marks.first() {
+            None => match line.tail() {
+                Tail::Html if line.html().is_some_and(|html| html.kind == 7) => {
+                    stay(Para::Maybe, true)
+                }
+                Tail::Fence | Tail::Heading | Tail::Break | Tail::Html => restart(),
+                _ => stay(Para::Maybe, false),
+            },
+            Some(mark) if mark.is_item() && mark.interrupts() => restart(),
+            Some(_) => stay(Para::Maybe, false),
+        };
+    }
+    if marks.is_empty() && first_col <= 3 {
+        match line.tail() {
+            Tail::Html if line.html().is_some_and(|html| html.kind >= 6) => {
+                return stay(Para::Maybe, true);
+            }
+            Tail::Fence | Tail::Html => return lost,
+            _ => {}
+        }
+    }
+    stay(Para::Maybe, false)
 }

@@ -1,13 +1,13 @@
 //! Keeping the index current across edits, without reading text: a
 //! [`FenceEdit`](super::super::FenceEdit) carries the classification of the
 //! edited lines and what the index needs of their neighbours.
+use super::super::fence_edit::NextLine;
 use super::super::fence_line::LineClass;
 use super::{FenceEntry, FenceIndex, FenceIndexStatus, LinesEdit, shifted};
 use crate::app::domain::markdown::fence_machine::FenceMachine;
 
 impl FenceIndex {
-    /// Forgets everything from `line` on; the scan resumes there, or a few
-    /// lines earlier where the entries give its exact state.
+    /// Forgets everything from `line` on; the scan resumes there.
     pub(super) fn rescan_from(&mut self, line: usize) {
         if line >= self.frontier {
             self.edit_past_frontier(line);
@@ -22,14 +22,17 @@ impl FenceIndex {
         self.bump_edit_generation();
     }
 
-    /// The exact machine entering line `first`: its stored state, with the
-    /// line before it for a container. `None` if that line is not known.
-    fn machine_entering(&self, first: usize, previous_blank: Option<bool>) -> Option<FenceMachine> {
-        let canonical = self.canonical_entering(first);
-        if canonical.needs_previous_line() {
-            previous_blank.map(|blank| canonical.resumed(blank))
-        } else {
-            Some(canonical)
+    /// The machine entering line `first`: its stored state, with the flags
+    /// the entries leave out recovered from the line before it (`previous`,
+    /// as the edit read it), or not known without it.
+    fn machine_entering(&self, first: usize, previous: Option<&LineClass>) -> FenceMachine {
+        let Some(before) = first.checked_sub(1) else {
+            return FenceMachine::START;
+        };
+        let at = self.canonical_entering(first);
+        match previous {
+            Some(class) => FenceMachine::resolved(self.canonical_entering(before), class, at),
+            None => at.without_context(),
         }
     }
 
@@ -39,21 +42,23 @@ impl FenceIndex {
             self.edit_past_frontier(first);
             return;
         }
-        let (Some(new_last), Some(entering)) = (
-            (first + edit.new_lines.len()).checked_sub(1),
-            self.machine_entering(first, edit.previous_blank),
-        ) else {
+        let Some(new_last) = (first + edit.new_lines.len()).checked_sub(1) else {
             self.rescan_from(first);
             return;
         };
+        let entering = self.machine_entering(first, edit.previous);
         let old_last = first.saturating_add(edit.removed_breaks);
         let mut machine = entering;
-        let replacement: Vec<FenceEntry> = edit
-            .new_lines
-            .iter()
-            .enumerate()
-            .filter_map(|(offset, class)| machine.entry_for_line(first + offset, class))
-            .collect();
+        let mut replacement: Vec<FenceEntry> = Vec::new();
+        for (offset, class) in edit.new_lines.iter().enumerate() {
+            let Ok(entry) = machine.try_entry_for_line(first + offset, class) else {
+                // A line whose step needs the line before, which the edit
+                // could not read: the scan settles it.
+                self.rescan_from(first);
+                return;
+            };
+            replacement.extend(entry);
+        }
         let unchanged_after =
             old_last < self.frontier && self.tail_unchanged(old_last, machine, edit.next_line);
         let tail_start = self.entries.partition(|entry_line| entry_line <= old_last);
@@ -90,38 +95,43 @@ impl FenceIndex {
     }
 
     /// Whether the old lines after the edited ones keep their entries: the
-    /// machine leaving the edited lines (`machine`, exact) leads into line
-    /// `old_last + 1` (old numbering) as the old machine did. In a
-    /// container the old blank-line flag is not stored; it matters only to
-    /// what the next line makes of the container, so that line (`next`, as
-    /// the edit read it) is run through and compared with its entry.
+    /// machine leaving the edited lines (`machine`) leads into line
+    /// `old_last + 1` (old numbering) as the old machine did. The flags the
+    /// entries leave out may differ from the old ones; they matter only to
+    /// what the next line makes of the state, so that line (`next`, as the
+    /// edit read it) is run through and compared with its entry. A next line
+    /// too long to read whole is taken as unchanged only where its start
+    /// decides it whatever the flags.
     fn tail_unchanged(
         &self,
         old_last: usize,
         machine: FenceMachine,
-        next: Option<&LineClass>,
+        next: Option<&NextLine>,
     ) -> bool {
         let next_line = old_last + 1;
         if next_line == self.frontier {
-            return machine == self.frontier_machine;
+            return machine == self.frontier_machine
+                || (!self.frontier_machine.has_context()
+                    && machine.canonical() == self.frontier_machine.canonical());
         }
         let old = self.canonical_entering(next_line);
         if machine.canonical() != old {
             return false;
         }
-        if !machine.needs_previous_line() {
-            return true;
-        }
-        let Some(class) = next else {
-            return false;
+        let class = match next {
+            Some(NextLine::Whole(class)) => class,
+            Some(NextLine::Start(class)) => return machine.decided_by_start(class),
+            None => return false,
         };
         let mut new = machine;
-        let new_own = new.advance(class).canonical();
+        if new.try_advance(class).is_err() {
+            return false;
+        }
         let stored = self
             .entry_before(next_line + 1)
             .filter(|entry| entry.line == next_line)
-            .map_or((old, old), |entry| (entry.own, entry.after));
-        (new_own, new.canonical()) == stored
+            .map(|entry| entry.after);
+        new.new_entry(old) == stored
     }
 
     /// Replaces entries `from..to` with `replacement`; false (and nothing

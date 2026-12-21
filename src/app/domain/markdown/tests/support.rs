@@ -14,7 +14,7 @@ use rand::{RngExt, rngs::StdRng};
 /// last empty line), computed line by line with the fence state machine,
 /// independently of the index, its scans and its edits.
 pub(super) fn reference_states(text: &str) -> Vec<FenceState> {
-    let mut machine = FenceMachine::Outside;
+    let mut machine = FenceMachine::START;
     text.split('\n')
         .map(|line| machine.advance(&line_class(line)).state())
         .collect()

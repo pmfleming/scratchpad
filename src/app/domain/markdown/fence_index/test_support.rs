@@ -42,7 +42,7 @@ impl FenceIndex {
         self.entries.clear();
         self.charge();
         self.frontier = 0;
-        self.frontier_machine = FenceMachine::Outside;
+        self.frontier_machine = FenceMachine::START;
         self.status = FenceIndexStatus::Pending;
         self.bump_edit_generation();
     }

@@ -4,8 +4,8 @@ use super::support::{
 };
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::{
-    BATCH_MAX_ENTRIES, FENCE_SCAN_STEP_BYTES, FenceIndex, FenceIndexStatus, FenceLineScanner,
-    FenceScanStatus, line_class,
+    ALL_HTML_ENDS, BATCH_MAX_ENTRIES, FENCE_SCAN_STEP_BYTES, FenceIndex, FenceIndexStatus,
+    FenceLineScanner, FenceScanStatus, line_class,
 };
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 use std::ops::ControlFlow;
@@ -14,19 +14,23 @@ use std::ops::ControlFlow;
 fn split_feeding_matches_line_by_line_classification() {
     let _metrics = metrics_guard();
     let text = sample_markdown(200, "\r\n")
-        + "```\n~~~~\n  ~~~ x`y\n- ```js\n  ```\n> ~~~\n1. x\n10) y\n* \n<!-- c -->\n<div>\n<pre>\n<!--\na\rb\n\r\n";
+        + "```\n~~~~\n  ~~~ x`y\n- ```js\n  ```\n> ~~~\n1. x\n10) y\n* \n<!-- c -->\n<div>\n<pre>\n<!--\na\rb\n\r\n"
+        + "- **a** x\n* * *\n- - -\n- * * *\n- - x\n2. y\n01. z\n1234567890. no\n-\tx\n1.\t  y\n>\tq\n> > - ```\n"
+        + "<pre>x</pre>\n<span a=\"1\" b=c d>\n</span >\n<https://a.b>\n< 5\n<!-->\n<?>\n<![CDATA[x]]>\n"
+        + "</div>\n<div/>\n<details open>\n<!DOCTYPE html>\n#\n####### x\n|-|:-:|\n===\n--\n-\n- \n> - > 1. - x\n"
+        + "x </script> y\n-->\n?>\n]]>\n</pre> x </textarea>\n        - deep\n";
     let expected: Vec<_> = text.split('\n').map(line_class).collect();
     for seed in 0..20 {
         let mut rng = StdRng::seed_from_u64(seed);
         let bytes = text.as_bytes();
-        let mut scanner = FenceLineScanner::default();
+        let mut scanner = FenceLineScanner::wanting(ALL_HTML_ENDS);
         let mut found = Vec::new();
         let mut start = 0;
         while start < bytes.len() {
             let end = (start + rng.random_range(1..9)).min(bytes.len());
             let _ = scanner.feed(&bytes[start..end], |marker| {
-                found.push(marker);
-                ControlFlow::Continue(())
+                found.push(*marker);
+                ControlFlow::Continue(ALL_HTML_ENDS)
             });
             start = end;
         }

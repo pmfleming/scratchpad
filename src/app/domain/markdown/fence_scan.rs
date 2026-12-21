@@ -146,7 +146,7 @@ impl FenceScanBatch {
             from_line,
             to_line,
             entries: Vec::new(),
-            end_machine: FenceMachine::Outside,
+            end_machine: FenceMachine::START,
             status: FenceScanStatus::Running,
             stats: FenceScanStats::default(),
         }
@@ -171,6 +171,10 @@ pub(crate) struct FenceScanJob {
     position: Option<usize>,
     scanner: FenceLineScanner,
     machine: FenceMachine,
+    /// The stored state entering the line before the first, which the job
+    /// reads first, publishing nothing, to recover the flags `machine` lacks
+    /// (see [`FenceMachine::resolved`]).
+    warm_up: Option<FenceMachine>,
     pending: Vec<FenceEntry>,
     pending_from: usize,
     allowance: usize,
@@ -196,16 +200,20 @@ impl FenceScanJob {
         snapshot: DocumentSnapshot,
         first_line: usize,
         machine: FenceMachine,
+        warm_up: Option<FenceMachine>,
         allowance: usize,
     ) -> Self {
+        let warm_up = warm_up.filter(|_| first_line > 0 && !machine.has_context());
+        let wanted = warm_up.unwrap_or(machine).html_ends_wanted();
         Self {
             id,
             control,
             snapshot,
-            next_line: first_line,
+            next_line: first_line - usize::from(warm_up.is_some()),
             position: None,
-            scanner: FenceLineScanner::default(),
+            scanner: FenceLineScanner::wanting(wanted),
             machine,
+            warm_up,
             pending: Vec::new(),
             pending_from: first_line,
             allowance,
@@ -306,7 +314,7 @@ impl FenceScanJob {
         self.position = Some(end_char);
         let last = self.scanner.finish_line();
         match self.complete_line(&last, stop_line) {
-            ControlFlow::Continue(()) => StepEnd::EndOfText,
+            ControlFlow::Continue(_) => StepEnd::EndOfText,
             ControlFlow::Break(end) => self.halt(end),
         }
     }
@@ -317,7 +325,7 @@ impl FenceScanJob {
     fn halt(&mut self, end: StepEnd) -> StepEnd {
         if matches!(end, StepEnd::Full) {
             self.position = None;
-            self.scanner = FenceLineScanner::default();
+            self.scanner = FenceLineScanner::wanting(self.machine.html_ends_wanted());
         }
         end
     }
@@ -342,8 +350,8 @@ impl FenceScanJob {
     fn scan_text(&mut self, text: &[u8], stop_line: usize) -> Option<StepEnd> {
         let mut scanner = self.scanner;
         let mut stopped = None;
-        let flow = scanner.feed(text, |class| match self.complete_line(&class, stop_line) {
-            ControlFlow::Continue(()) => ControlFlow::Continue(()),
+        let flow = scanner.feed(text, |class| match self.complete_line(class, stop_line) {
+            ControlFlow::Continue(wanted) => ControlFlow::Continue(wanted),
             ControlFlow::Break(end) => {
                 stopped = Some(end);
                 ControlFlow::Break(())
@@ -353,10 +361,18 @@ impl FenceScanJob {
         if flow.is_break() { stopped } else { None }
     }
 
-    fn complete_line(&mut self, class: &LineClass, stop_line: usize) -> ControlFlow<StepEnd> {
+    /// Applies the line just classified; continues with the HTML end markers
+    /// the next line must be read for.
+    fn complete_line(&mut self, class: &LineClass, stop_line: usize) -> ControlFlow<StepEnd, u8> {
         let line = self.next_line;
         if line >= stop_line {
             return ControlFlow::Break(StepEnd::Stop(FenceScanStatus::Stopped));
+        }
+        if let Some(before) = self.warm_up {
+            self.warm_up = None;
+            self.machine = FenceMachine::resolved(before, class, self.machine);
+            self.next_line = line + 1;
+            return ControlFlow::Continue(self.machine.html_ends_wanted());
         }
         let mut machine = self.machine;
         if let Some(entry) = machine.entry_for_line(line, class) {
@@ -373,7 +389,7 @@ impl FenceScanJob {
         if self.pending.len() >= BATCH_MAX_ENTRIES {
             return ControlFlow::Break(StepEnd::Full);
         }
-        ControlFlow::Continue(())
+        ControlFlow::Continue(self.machine.html_ends_wanted())
     }
 
     fn maybe_publish(&mut self) -> FenceScanStep {

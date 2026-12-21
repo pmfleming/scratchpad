@@ -12,6 +12,7 @@ mod test_support;
 #[cfg(test)]
 pub(crate) use entries::{STORED_ENTRY_BYTES, take_rewritten_entries};
 
+use super::fence_edit::NextLine;
 use super::fence_machine::FenceMachine;
 use super::fence_scan::{FenceScanControl, FenceScanJob};
 use super::{FenceChar, FenceEdit, FenceScanBatch, FenceScanStats, FenceScanStatus, LineClass};
@@ -137,7 +138,7 @@ impl FenceIndex {
         Self {
             entries: FenceEntries::default(),
             frontier: 0,
-            frontier_machine: FenceMachine::Outside,
+            frontier_machine: FenceMachine::START,
             status: FenceIndexStatus::Pending,
             generation,
             edit_generation: generation,
@@ -302,6 +303,7 @@ impl FenceIndex {
             snapshot,
             self.frontier,
             self.frontier_machine,
+            self.warm_up_state(),
             self.admissible_entries(),
         );
         self.scan = Some(ActiveScan {
@@ -333,6 +335,13 @@ impl FenceIndex {
         }
     }
 
+    /// The stored state entering the line before the frontier, when the scan
+    /// must read that line to recover the flags the frontier machine lacks.
+    fn warm_up_state(&self) -> Option<FenceMachine> {
+        let previous = self.frontier.checked_sub(1)?;
+        (!self.frontier_machine.has_context()).then(|| self.canonical_entering(previous))
+    }
+
     fn cancel_scan(&mut self) {
         if let Some(scan) = self.scan.take() {
             scan.control.cancel();
@@ -352,7 +361,8 @@ impl FenceIndex {
     /// read.
     fn canonical_entering(&self, line: usize) -> FenceMachine {
         self.entry_before(line)
-            .map_or(FenceMachine::Outside, |entry| entry.machine_after())
+            .map_or(FenceMachine::START, |entry| entry.machine_after())
+            .canonical()
     }
 
     /// The last entry on a line before `line`.
@@ -363,18 +373,16 @@ impl FenceIndex {
             .and_then(|index| self.entries.get(index))
     }
 
-    /// The latest line at or before `line` (below which the entries are
-    /// complete) where a scan can resume with the exact machine state the
-    /// entries give, and that state: `line` itself, unless a container may
-    /// be open there, whose blank-line flag the entries leave out; then just
-    /// after the entry that entered it, a non-blank line, after which the
-    /// flag is clear.
+    /// Where a scan resumes at `line` (below which the entries are complete),
+    /// and the machine it resumes with: the stored state, without the flags
+    /// the entries leave out (whether a paragraph is open, whether the line
+    /// before is blank), which the scan recovers from the line before
+    /// ([`FenceMachine::resolved`]). Exact at the document start.
     fn exact_resume(&self, line: usize) -> (usize, FenceMachine) {
-        match self.entry_before(line) {
-            Some(entry) if entry.after.needs_previous_line() => (entry.line + 1, entry.after),
-            Some(entry) => (line, entry.after),
-            None => (line, FenceMachine::Outside),
+        if line == 0 {
+            return (0, FenceMachine::START);
         }
+        (line, self.canonical_entering(line).without_context())
     }
 
     /// Applies one batch from the running scan. Returns false when the batch
@@ -516,7 +524,7 @@ impl Drop for FenceIndex {
 fn line_state(entry: Option<FenceEntry>, line: usize) -> FenceState {
     match entry {
         Some(entry) if entry.line == line => entry.own.state(),
-        Some(entry) => entry.after.state(),
+        Some(entry) => entry.after.following().state(),
         None => FenceState::Outside,
     }
 }
@@ -530,8 +538,8 @@ struct LinesEdit<'a> {
     first: usize,
     removed_breaks: usize,
     new_lines: &'a [LineClass],
-    previous_blank: Option<bool>,
-    next_line: Option<&'a LineClass>,
+    previous: Option<&'a LineClass>,
+    next_line: Option<&'a NextLine>,
 }
 
 impl FenceIndex {
@@ -550,13 +558,13 @@ impl FenceIndex {
                 first_line,
                 removed_breaks,
                 new_lines,
-                previous_blank,
+                previous,
                 next_line,
             } => self.replace_lines(&LinesEdit {
                 first: *first_line,
                 removed_breaks: *removed_breaks,
                 new_lines,
-                previous_blank: *previous_blank,
+                previous: previous.as_ref(),
                 next_line: next_line.as_ref(),
             }),
         }

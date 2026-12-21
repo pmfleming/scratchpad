@@ -333,12 +333,16 @@ Markdown is switched on, in small steps, so even a very large file stays
 responsive. Until that pass has reached a line, the line is shown as plain text.
 Switching Markdown off, or closing the tab, stops the pass.
 
-Scratchpad does not guess where a fenced block ends. Lines in a list, block quote
-or HTML block are shown as plain text until a blank line followed by an
-unindented line ends it (code indented to its list item's text is recognised),
-and a fence it cannot place there, such as one indented less than the item's
-text, or a line holding a lone carriage return (CR without LF), leaves the rest
-of the file plain.
+Scratchpad does not guess where a fenced block ends. It follows lists, block
+quotes and HTML blocks as CommonMark reads them, so a fence inside a list item,
+a quote or an HTML block is placed where it belongs and the text after them is
+shown as Markdown again. Lines in a list, a block quote or an HTML block are
+shown as plain text. Where a line could be read two ways (a line of `=` that may
+or may not underline the paragraph above it, lists nested more than four deep),
+the lines after it are plain until one ends every list and quote (a line at the
+left edge after a blank line, a heading, a fence); a fence that could belong to
+either reading, or a line holding a lone carriage return (CR without LF), leaves
+the rest of the file plain.
 
 ### Tables
 

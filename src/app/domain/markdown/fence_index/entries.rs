@@ -70,7 +70,7 @@ impl FenceEntries {
         let before = index
             .checked_sub(1)
             .and_then(|previous| self.entries.get(previous))
-            .map_or(FenceMachine::Outside, |previous| previous.after);
+            .map_or(FenceMachine::START, |previous| previous.after);
         Some(FenceEntry {
             line,
             own: FenceMachine::line_state(before, stored.after),

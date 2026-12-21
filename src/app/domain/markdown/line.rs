@@ -88,9 +88,10 @@ pub(crate) fn fence_marker(line: &str) -> Option<FenceMarker> {
 #[cfg(test)]
 #[must_use]
 pub(crate) fn line_class(line: &str) -> super::fence_line::LineClass {
-    let mut scanner = super::FenceLineScanner::default();
+    let ends = super::fence_line::ALL_HTML_ENDS;
+    let mut scanner = super::FenceLineScanner::wanting(ends);
     let _ = scanner.feed(super::line_content(line).as_bytes(), |_| {
-        std::ops::ControlFlow::Continue(())
+        std::ops::ControlFlow::Continue(ends)
     });
     scanner.finish_line()
 }

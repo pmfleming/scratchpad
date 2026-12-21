@@ -14,7 +14,7 @@
 //!
 //! [`FenceIndex::apply_edit`]: super::FenceIndex::apply_edit
 use super::FenceLineScanner;
-use super::fence_line::LineClass;
+use super::fence_line::{ALL_HTML_ENDS, LineClass};
 use crate::app::capacity_metrics;
 use crate::app::domain::buffer::PieceTreeLite;
 use std::ops::ControlFlow;
@@ -48,14 +48,24 @@ pub(crate) enum FenceEdit {
         first_line: usize,
         removed_breaks: usize,
         new_lines: Vec<LineClass>,
-        /// Whether the line before them is blank (`false` for the first
-        /// line); `None` if it could not be told from the probe.
-        previous_blank: Option<bool>,
-        /// The line after them, if it ends within the probe.
-        next_line: Option<LineClass>,
+        /// The line before them, if it lies whole within the probe (`None`
+        /// for the first line).
+        previous: Option<LineClass>,
+        /// The line after them, or its start, as far as the probe read it.
+        next_line: Option<NextLine>,
     },
     /// Everything from `first_line` on must be rescanned.
     Rescan { first_line: usize },
+}
+
+/// The line after the edited ones, as the probe read it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NextLine {
+    /// The whole line.
+    Whole(LineClass),
+    /// The start of a line that runs past the probe, which decided its class
+    /// (see [`FenceLineScanner::decided`]); it may still hold a lone CR.
+    Start(LineClass),
 }
 
 impl FenceEdit {
@@ -172,12 +182,14 @@ impl FenceEdit {
         let prefix = line_prefix(tree, start_char)?;
         let suffix = line_suffix(tree, end)?;
         capacity_metrics::record_markdown_read_beyond_slice(prefix.read + suffix.read);
-        let mut scanner = FenceLineScanner::default();
+        // An edit has no machine to say which HTML ends matter: every line is
+        // read for all of them.
+        let mut scanner = FenceLineScanner::wanting(ALL_HTML_ENDS);
         let mut new_lines = Vec::new();
         for text in [prefix.text.as_str(), inserted, suffix.text.as_str()] {
             let _ = scanner.feed(text.as_bytes(), |class| {
-                new_lines.push(class);
-                ControlFlow::Continue(())
+                new_lines.push(*class);
+                ControlFlow::Continue(ALL_HTML_ENDS)
             });
         }
         new_lines.push(scanner.finish_line());
@@ -186,7 +198,7 @@ impl FenceEdit {
             first_line,
             removed_breaks,
             new_lines,
-            previous_blank: prefix.previous_blank,
+            previous: prefix.previous,
             next_line: suffix.next_line,
         })
     }
@@ -196,8 +208,9 @@ impl FenceEdit {
 struct Prefix {
     /// From the start of the line up to the edit.
     text: String,
-    /// Whether the line before is blank (`Some(false)` for the first line).
-    previous_blank: Option<bool>,
+    /// The line before, if it lies whole within the probe (`None` for the
+    /// first line).
+    previous: Option<LineClass>,
     /// Bytes read.
     read: usize,
 }
@@ -206,8 +219,8 @@ struct Prefix {
 struct Suffix {
     /// From the end of the edit up to the end of the line, without the `\n`.
     text: String,
-    /// The next line, when it ends within the probe.
-    next_line: Option<LineClass>,
+    /// The next line, or the start of it that decides its class.
+    next_line: Option<NextLine>,
     /// Bytes read.
     read: usize,
 }
@@ -231,39 +244,37 @@ fn line_prefix(tree: &PieceTreeLite, offset: usize) -> Option<Prefix> {
     let read = text.len();
     match text.rfind('\n') {
         Some(newline) => {
-            let previous_blank = previous_line_blank(&text[..newline], from_document_start);
+            let previous = previous_line(&text[..newline], from_document_start);
             Some(Prefix {
                 text: text.split_off(newline + 1),
-                previous_blank,
+                previous,
                 read,
             })
         }
         None if from_document_start => Some(Prefix {
             text,
-            previous_blank: Some(false),
+            previous: None,
             read,
         }),
         None => None,
     }
 }
 
-/// Whether the line ending `before` (text up to, not including, its `\n`)
-/// is blank: spaces and tabs only. `None` if `before` holds only blanks but
-/// the line may start before it.
-fn previous_line_blank(before: &str, from_document_start: bool) -> Option<bool> {
-    let (line, whole) = match before.rfind('\n') {
-        Some(newline) => (&before[newline + 1..], true),
-        None => (before, from_document_start),
+/// The class of the line ending `before` (text up to, not including, its
+/// `\n`); `None` if the line may start before it.
+fn previous_line(before: &str, from_document_start: bool) -> Option<LineClass> {
+    let line = match before.rfind('\n') {
+        Some(newline) => &before[newline + 1..],
+        None if from_document_start => before,
+        None => return None,
     };
-    let blank = line
-        .bytes()
-        .all(|byte| matches!(byte, b' ' | b'\t' | b'\r'));
-    if blank && !whole { None } else { Some(blank) }
+    Some(classify(line))
 }
 
 /// Text from `offset` up to the end of its line, without the `\n`; read
 /// only up to that line break, which must come within the probe. The line
-/// after it is classified too when it ends within the probe.
+/// after it is classified too: whole when it ends within the probe, else
+/// from its start when that decides its class.
 fn line_suffix(tree: &PieceTreeLite, offset: usize) -> Option<Suffix> {
     if offset > tree.len_chars() {
         return None;
@@ -300,9 +311,9 @@ fn line_suffix(tree: &PieceTreeLite, offset: usize) -> Option<Suffix> {
     };
     let next = &text[newline + 1..];
     let next_line = match next.find('\n') {
-        Some(end) => Some(classify(&next[..end])),
-        None if at_document_end => Some(classify(next)),
-        None => None,
+        Some(end) => Some(NextLine::Whole(classify(&next[..end]))),
+        None if at_document_end => Some(NextLine::Whole(classify(next))),
+        None => decided_start(next).map(NextLine::Start),
     };
     text.truncate(newline);
     Some(Suffix {
@@ -312,11 +323,18 @@ fn line_suffix(tree: &PieceTreeLite, offset: usize) -> Option<Suffix> {
     })
 }
 
-/// The class of one line (without its `\n`).
+/// The class of one line (without its `\n`), read for every HTML end.
 fn classify(line: &str) -> LineClass {
-    let mut scanner = FenceLineScanner::default();
-    let _ = scanner.feed(line.as_bytes(), |_| ControlFlow::Continue(()));
+    let mut scanner = FenceLineScanner::wanting(ALL_HTML_ENDS);
+    let _ = scanner.feed(line.as_bytes(), |_| ControlFlow::Continue(ALL_HTML_ENDS));
     scanner.finish_line()
+}
+
+/// The class of a line that starts with `start`, if that much decides it.
+fn decided_start(start: &str) -> Option<LineClass> {
+    let mut scanner = FenceLineScanner::default();
+    let _ = scanner.feed(start.as_bytes(), |_| ControlFlow::Continue(0));
+    scanner.decided()
 }
 
 /// The text of `range` if it is all in memory; reads and faults nothing

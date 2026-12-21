@@ -6,12 +6,12 @@
 //! counters in `capacity_metrics`, the functions themselves do not.
 //!
 //! Scope: ATX headings, fenced code blocks and GitHub-style pipe tables at the
-//! top level of the document. Container blocks (block quotes, list items) and
-//! HTML blocks are not parsed; where they could decide which lines are fenced
-//! code, the fence state is `Unknown` (plain text) until it can be proven
-//! again, and a lone carriage return makes the rest unknown (the rules are in
-//! `fence_machine`). Inline: code spans and emphasis, each on one line
-//! (`inline`).
+//! top level of the document. The block structure that decides where fenced
+//! code is (block quotes, list items, HTML blocks, indented code) is tracked
+//! line by line as CommonMark reads it; lines in containers, HTML blocks and
+//! anything that cannot be proven are `Unknown` (plain text), and a lone
+//! carriage return makes the rest unknown (the rules are in `fence_machine`).
+//! Inline: code spans and emphasis, each on one line (`inline`).
 //! Setext headings, links and other inline syntax are not recognised.
 //!
 //! [`DocumentSnapshot`]: crate::app::domain::DocumentSnapshot
@@ -46,6 +46,8 @@ pub(crate) use fence_edit::{EditedSpan, FenceEdit};
 pub(crate) use fence_index::{
     FenceEntry, FenceIndex, FenceIndexStatus, FenceLayoutKey, FenceState,
 };
+#[cfg(test)]
+pub(crate) use fence_line::ALL_HTML_ENDS;
 pub(crate) use fence_line::{FenceLineScanner, LineClass};
 pub(crate) use fence_scan::{
     BATCH_MAX_ENTRIES, FENCE_SCAN_STEP_BYTES, FenceScanBatch, FenceScanJob, FenceScanStats,

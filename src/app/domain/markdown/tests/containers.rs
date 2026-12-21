@@ -114,32 +114,48 @@ fn a_container_ends_at_an_unindented_line_that_cannot_continue_it() {
         ("", 'U'),
         ("text", 'O'),
     ]);
-    // A heading at column 0 right after a list item is not proven.
+    // Reproduced case: a heading right after a list item was left plain.
     check(&[
         ("- item", 'U'),
-        ("# Heading", 'U'),
-        ("", 'U'),
+        ("# Heading", 'O'),
+        ("", 'O'),
         ("# Heading", 'O'),
     ]);
 }
 
-/// A fence line indented one to three columns where no list item is known
-/// to be open could be top-level or contained: the state is lost.
+/// A block quote ends where no `>` continues it, so a fence after it is at
+/// the top level; an item's fence is placed by the item's column, even for
+/// a list that starts at 2. Four columns are never a fence line.
 #[test]
-fn an_ambiguous_indented_fence_loses_the_state() {
+fn a_fence_after_a_container_is_placed_by_the_container() {
     let _metrics = metrics_guard();
     check(&[
         ("> quote", 'U'),
-        ("  ```", 'U'),
+        ("  ```", 'I'),
+        ("", 'I'),
+        ("text", 'I'),
+        ("# h", 'I'),
+    ]);
+    check(&[("2. x", 'U'), ("   ```", 'U'), ("", 'U'), ("# h", 'O')]);
+    check(&[("> quote", 'U'), ("    ```", 'U'), ("", 'U'), ("# h", 'O')]);
+}
+
+/// Where a paragraph may or may not be open (a line of `=` may underline
+/// it, or not), a fence that would be top-level in one reading and in an
+/// item in the other cannot be placed: the state is lost.
+#[test]
+fn a_fence_that_cannot_be_placed_loses_the_state() {
+    let _metrics = metrics_guard();
+    check(&[
+        ("a", 'O'),
+        ("===", 'O'),
+        ("2. x", 'U'),
+        ("   ```", 'U'),
+        ("   c", 'U'),
+        ("   ```", 'U'),
         ("", 'U'),
-        ("text", 'U'),
         ("# h", 'U'),
     ]);
-    // An ordered list starting at 2 may be paragraph text: its column is
-    // not relied on.
-    check(&[("2. x", 'U'), ("   ```", 'U'), ("", 'U'), ("# h", 'U')]);
-    // Four columns are never a top-level fence line.
-    check(&[("> quote", 'U'), ("    ```", 'U'), ("", 'U'), ("# h", 'O')]);
 }
 
 /// A contained fenced block ends where its item does: at a less indented
@@ -159,9 +175,9 @@ fn a_contained_fence_ends_with_its_item() {
     ]);
 }
 
-/// HTML blocks: their lines are not Markdown until a blank line; a raw block
-/// (`<pre>`, a comment over several lines) ends at a marker the scanner does
-/// not look for. A comment that ends on its line changes nothing.
+/// HTML blocks: their lines are not Markdown until the block ends, at a
+/// blank line or at its end marker; a block that starts and ends on one line
+/// changes nothing.
 #[test]
 fn html_blocks_are_unknown_until_they_provably_end() {
     let _metrics = metrics_guard();
@@ -174,9 +190,19 @@ fn html_blocks_are_unknown_until_they_provably_end() {
         ("<!-- a note -->", 'O'),
         ("# Still known", 'O'),
     ]);
-    check(&[("<div>", 'U'), ("```", 'U'), ("</div>", 'U'), ("", 'U')]);
+    // A block tag ends at a blank line, a fence in it included; a raw block
+    // (`<pre>`, a comment) at its end marker, the line holding it included.
+    check(&[("<div>", 'U'), ("```", 'U'), ("</div>", 'U'), ("", 'O')]);
     check(&[("<pre>", 'U'), ("", 'U'), ("# h", 'U')]);
-    check(&[("<!--", 'U'), ("", 'U'), ("-->", 'U'), ("# h", 'U')]);
+    check(&[("<!--", 'U'), ("", 'U'), ("-->", 'U'), ("# h", 'O')]);
+    check(&[
+        ("<pre>x</pre>", 'O'),
+        ("# h", 'O'),
+        ("<?xml ?>", 'O'),
+        ("<!DOCTYPE x>", 'O'),
+    ]);
+    // Text that starts with `<` but is no HTML block.
+    check(&[("<https://a.b>", 'O'), ("< 5 ms", 'O'), ("```", 'I')]);
 }
 
 /// Inside a top-level fenced block, container and HTML lines are code.
@@ -200,5 +226,14 @@ fn an_index_entry_is_stored_in_16_bytes() {
     assert_eq!(
         crate::app::domain::markdown::fence_index::STORED_ENTRY_BYTES,
         16
+    );
+}
+
+/// The machine the scan carries and the index stores is 8 bytes.
+#[test]
+fn the_fence_machine_is_8_bytes() {
+    assert_eq!(
+        std::mem::size_of::<crate::app::domain::markdown::fence_machine::FenceMachine>(),
+        8
     );
 }
