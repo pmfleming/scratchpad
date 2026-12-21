@@ -274,22 +274,39 @@ fn a_selection_or_search_match_over_the_hidden_row_moves_no_row() {
             "{label}: {rects:?}"
         );
         case.ed.caret_at(0);
-        for (active, kind) in [(None, "passive"), (Some(0), "active")] {
-            case.ed.view.search_highlights = crate::app::domain::SearchHighlightState {
-                ranges: std::iter::once(delimiter + 1..delimiter + 4).collect(),
-                active_range_index: active,
-            };
-            let frame = case.ed.settle();
-            let context = format!("{label}: a {kind} match");
-            assert_eq!(tops(&frame), plain, "{context}");
-            let mark = case.ed.parts().unwrap().tables[0].rule_mark;
-            let mark = mark.unwrap_or_else(|| panic!("{context}: no mark"));
-            let marked = segments_in(&frame, mark);
-            let rule = GridLines::of(&frame).rules()[1];
-            assert_eq!(marked.len(), 1, "{context} marks one rule");
-            assert!((marked[0] - rule).abs() <= 1.0 / case.scale, "{context}");
+        for active in [None, Some(0)] {
+            check_match_on_the_hidden_row(&mut case, delimiter + 1..delimiter + 4, active, &plain);
         }
     });
+}
+
+/// A search match over `matched` (on the hidden delimiter row), the active
+/// one when `active`, moves no row and marks the rule under the header,
+/// once, in its colour.
+fn check_match_on_the_hidden_row(
+    case: &mut Case,
+    matched: std::ops::Range<usize>,
+    active: Option<usize>,
+    plain: &[f32],
+) {
+    case.ed.view.search_highlights = crate::app::domain::SearchHighlightState {
+        ranges: std::iter::once(matched).collect(),
+        active_range_index: active,
+    };
+    let frame = case.ed.settle();
+    let kind = if active.is_some() {
+        "active"
+    } else {
+        "passive"
+    };
+    let context = format!("{}: a {kind} match", case.label);
+    assert_eq!(tops(&frame), plain, "{context}");
+    let mark = case.ed.parts().unwrap().tables[0].rule_mark;
+    let mark = mark.unwrap_or_else(|| panic!("{context}: no mark"));
+    let marked = segments_in(&frame, mark);
+    let rule = GridLines::of(&frame).rules()[1];
+    assert_eq!(marked.len(), 1, "{context} marks one rule");
+    assert!((marked[0] - rule).abs() <= 1.0 / case.scale, "{context}");
 }
 
 /// The y of each line segment `frame` painted in `color`.

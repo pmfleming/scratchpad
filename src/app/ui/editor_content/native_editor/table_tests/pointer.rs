@@ -72,13 +72,44 @@ fn cell_clicks(grid: &Grid) -> Vec<Click> {
     let cell_end = one + 2;
     let (content_right, pipe) = (grid.right(one + 1), grid.left(cell_end));
     assert!(pipe - content_right > 40.0, "a wide gap");
-    let gap = |fraction: f32| content_right + (pipe - content_right) * fraction;
-    let mut clicks: Vec<Click> = [0.1, 0.5, 0.9]
-        .map(|fraction| (format!("gap {fraction}"), one, gap(fraction), cell_end))
-        .into();
+    let mut clicks = clicks_between("gap", one, (content_right, pipe), [0.1, 0.5, 0.9], cell_end);
+    clicks.extend(edge_clicks(grid, one, cell_end));
+    let empty = grid.index("|| z") + 1;
+    let empty_cell = (grid.right(empty - 1), grid.left(empty));
+    clicks.extend(clicks_between(
+        "an empty cell",
+        empty,
+        empty_cell,
+        [0.2, 0.5, 0.8],
+        empty,
+    ));
+    clicks
+}
+
+/// Clicks on the row of char `row` at `fractions` of the way across
+/// `span` (galley x), each landing on char `lands`.
+fn clicks_between(
+    label: &str,
+    row: usize,
+    (left, right): (f32, f32),
+    fractions: [f32; 3],
+    lands: usize,
+) -> Vec<Click> {
+    fractions
+        .map(|fraction| {
+            let x = left + (right - left) * fraction;
+            (format!("{label} at {fraction}"), row, x, lands)
+        })
+        .into()
+}
+
+/// Clicks on the halves of the pipe that closes cell `one..cell_end`, in a
+/// word, and either side of the table.
+fn edge_clicks(grid: &Grid, one: usize, cell_end: usize) -> [Click; 5] {
     let alpha = grid.index("alpha");
     let last_pipe = grid.index("| wide content here |") + "| wide content here ".len();
-    clicks.extend([
+    let pipe = grid.left(cell_end);
+    [
         (
             "right half of a pipe".to_owned(),
             one,
@@ -106,14 +137,7 @@ fn cell_clicks(grid: &Grid) -> Vec<Click> {
             grid.right(last_pipe) + 30.0,
             last_pipe,
         ),
-    ]);
-    let empty = grid.index("|| z") + 1;
-    let (open, close) = (grid.right(empty - 1), grid.left(empty));
-    clicks.extend([0.2, 0.5, 0.8].map(|fraction| {
-        let x = open + (close - open) * fraction;
-        (format!("an empty cell at {fraction}"), empty, x, empty)
-    }));
-    clicks
+    ]
 }
 
 #[test]
