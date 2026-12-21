@@ -196,3 +196,31 @@ fn full_status_details_and_reset_action_are_visible_without_expanding() {
         .unwrap();
     std::fs::remove_dir_all(backup).unwrap();
 }
+
+#[test]
+fn a_startup_tab_target_error_leaves_the_reason_saving_stopped_in_view() {
+    use crate::app::services::chunk_store::Health;
+    use crate::app::services::file_controller::FileController;
+    let root = tempfile::tempdir().unwrap();
+    let mut app = test_app(root.path());
+    let chunks = app
+        .state
+        .persistence
+        .session_store
+        .chunk_store_handle()
+        .unwrap();
+    chunks.set_health(Health::Unavailable("injected failure".into()));
+    let reason = "saving paused to protect your session: not enough disk space";
+    app.state.status.report_session_save_failed(reason);
+    let file = root.path().join("startup.txt");
+    std::fs::write(&file, "text").unwrap();
+    FileController::open_external_paths_into_tab(&mut app, 99, vec![file]);
+    app.state.dialogs.status_history.open();
+    let harness = harness(app);
+    assert!(harness.query_by_label(reason).is_some());
+    assert!(
+        harness
+            .query_by_label("Startup /addto:index:100: no such tab.")
+            .is_some()
+    );
+}

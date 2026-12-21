@@ -158,7 +158,7 @@ impl FileController {
         if target_index >= app.tab_manager.tabs.as_slice().len() {
             app.state.status.set_status_with_detail(
                 StatusSeverity::Error,
-                StatusDomain::Session,
+                StatusDomain::File,
                 "Could not add startup files to that tab.",
                 format!("Startup /addto:index:{}: no such tab.", target_index + 1),
             );
