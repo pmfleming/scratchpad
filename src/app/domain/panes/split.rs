@@ -100,6 +100,7 @@ impl PaneNode {
     }
 }
 
+#[inline]
 fn split_leaf_node(
     axis: SplitAxis,
     ratio: f32,
