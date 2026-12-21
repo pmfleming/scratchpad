@@ -637,3 +637,18 @@ impl Default for SearchSettings {
         }
     }
 }
+
+impl SearchSettings {
+    /// Whether Tab and All tabs searches also match file names: always when
+    /// one of them is the default scope, otherwise as the setting says.
+    pub(crate) fn searches_file_names(&self) -> bool {
+        self.include_file_names || self.default_scope.forces_file_names()
+    }
+}
+
+impl DefaultSearchScope {
+    /// Tab and All tabs as the default scope keep file name search on.
+    pub(crate) fn forces_file_names(self) -> bool {
+        matches!(self, Self::Tab | Self::AllTabs)
+    }
+}

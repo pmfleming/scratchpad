@@ -122,12 +122,16 @@ pub(super) fn render(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
         value.preserve_case,
         |v| value.preserve_case = v,
     );
-    super::widgets::toggle_select_row(
+    super::widgets::locked_toggle_select_row(
         ui,
         "Search file names",
-        Some("Tab and All tabs also find files by name. Names are never replaced."),
+        None,
         "search.include_file_names",
         value.include_file_names,
+        value
+            .default_scope
+            .forces_file_names()
+            .then_some("Always on when the default scope is Tab or All tabs"),
         |v| value.include_file_names = v,
     );
     if value.include_file_names != original.include_file_names {
@@ -157,11 +161,20 @@ pub(super) fn render(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
         value.recent_searches = recent as usize;
     }
     if value != original {
+        let names_changed = value.searches_file_names() != original.searches_file_names();
         app.state.app_settings.search = value;
         crate::app::app_state::search_state::recent::commit(app);
+        if names_changed {
+            crate::app::app_state::search_state::runtime::mark_search_dirty(app);
+            crate::app::app_state::search_state::runtime::refresh_search_state(app);
+        }
         settings::persist_settings_or_error(app);
     }
     search_limit(ui, app);
+    review_thresholds(ui, app);
+}
+
+fn review_thresholds(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
     group_heading(ui, "Review before replacing");
     let original = app.state.app_settings.search.clone();
     let mut value = original.clone();

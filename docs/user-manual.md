@@ -505,7 +505,8 @@ the first and last, and Up on the first row returns to the find field. While a
 replacement is being reviewed, Space (Shift + Space for the whole file) or a
 click on a row's dot leaves that match out of Replace all.
 
-With Settings > Search > Search file names on, the current-workspace and
+With Settings > Search > Search file names on (always on, and locked, while
+the Default scope is Tab or All tabs), the current-workspace and
 all-open-tabs scopes also match the query against each open file's name (an
 untitled buffer's shown name counts; folders do not). Files whose name matches
 are listed first, with the matched part of the name highlighted, even when

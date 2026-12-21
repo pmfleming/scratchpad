@@ -145,15 +145,17 @@ recent_searches = 20         # 0 disables and clears recent queries
 result_limit = 100000        # minimum 50000; or "unlimited"
 review_files_above = 1       # review when exceeded; or "unlimited"
 review_matches_above = 100   # either threshold can trigger review
-include_file_names = false   # Tab and All tabs also match file names
+include_file_names = false   # Tab and All tabs also match file names; always on
+                             # when default_scope is tab or all_tabs
 ```
 
-With `include_file_names` on, a search in the Tab or All tabs scope also
-matches the query (with its regex, case and whole-word options) against each
-open file's name, or an untitled buffer's shown name; the folder is not
-searched. A file whose name matches is listed by name before the text matches,
-even when its text has none. Name matches are not counted as matches, are
-skipped by next and previous match, and are never replaced.
+With `include_file_names` on, or `default_scope` set to `tab` or `all_tabs`, a
+search in the Tab or All tabs scope also matches the query (with its regex,
+case and whole-word options) against each open file's name, or an untitled
+buffer's shown name; the folder is not searched. A file whose name matches is
+listed by name before the text matches, even when its text has none. Name
+matches are not counted as matches, are skipped by next and previous match,
+and are never replaced.
 
 ### UI state
 

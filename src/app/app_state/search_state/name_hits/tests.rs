@@ -221,3 +221,24 @@ fn the_setting_is_off_unless_the_settings_file_turns_it_on() {
         assert_eq!(settings.search.include_file_names, expected, "{case}");
     }
 }
+
+#[test]
+fn tab_and_all_tabs_as_default_scope_keep_name_search_on() {
+    use crate::app::services::settings_store::{AppSettings, DefaultSearchScope};
+    for (scope, forced) in [
+        (DefaultSearchScope::LastUsed, false),
+        (DefaultSearchScope::File, false),
+        (DefaultSearchScope::Tab, true),
+        (DefaultSearchScope::AllTabs, true),
+    ] {
+        for include_file_names in [false, true] {
+            let mut settings = AppSettings::default().search;
+            (settings.default_scope, settings.include_file_names) = (scope, include_file_names);
+            assert_eq!(
+                settings.searches_file_names(),
+                forced || include_file_names,
+                "{scope:?}, setting {include_file_names}"
+            );
+        }
+    }
+}

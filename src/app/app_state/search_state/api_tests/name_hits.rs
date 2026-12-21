@@ -80,3 +80,22 @@ fn switching_the_setting_searches_again_with_or_without_names() {
         assert_eq!(saved.search.include_file_names, include);
     }
 }
+
+#[test]
+fn a_tab_or_all_tabs_default_scope_searches_names_with_the_setting_off() {
+    use crate::app::services::settings_store::DefaultSearchScope;
+    let mut app = replacing("txt");
+    app.state.app_settings.search.include_file_names = false;
+    for (scope, names) in [
+        (DefaultSearchScope::File, 0),
+        (DefaultSearchScope::AllTabs, 2),
+        (DefaultSearchScope::LastUsed, 0),
+        (DefaultSearchScope::Tab, 2),
+    ] {
+        app.state.app_settings.search.default_scope = scope;
+        crate::app::app_state::search_state::runtime::mark_search_dirty(&mut app);
+        wait_for_search_results(&mut app);
+        let found = app.state.search_state.results.names.len();
+        assert_eq!(found, names, "{scope:?}");
+    }
+}

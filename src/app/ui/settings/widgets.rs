@@ -290,16 +290,36 @@ pub(super) fn toggle_select_row(
     current: bool,
     on_change: impl FnOnce(bool),
 ) {
-    let mut value = current;
+    locked_toggle_select_row(ui, label, description, key, current, None, on_change);
+}
+
+/// A toggle row whose switch, while `locked` gives a reason, shows on and
+/// cannot be changed; the reason is its hover text.
+pub(super) fn locked_toggle_select_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    description: Option<&str>,
+    key: impl Hash,
+    current: bool,
+    locked: Option<&str>,
+    on_change: impl FnOnce(bool),
+) {
+    let shown = current || locked.is_some();
+    let mut value = shown;
     inner_select_row(ui, label, description, |ui| {
         available_width_control(ui, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let response = primitives::toggle_switch(ui, key, &mut value);
-                record_settings_control_box("toggle_control.switch", response.rect);
+                ui.add_enabled_ui(locked.is_none(), |ui| {
+                    let mut response = primitives::toggle_switch(ui, key, &mut value);
+                    if let Some(reason) = locked {
+                        response = response.on_disabled_hover_text(reason);
+                    }
+                    record_settings_control_box("toggle_control.switch", response.rect);
+                });
             });
         });
     });
-    if value != current {
+    if value != shown {
         on_change(value);
     }
 }

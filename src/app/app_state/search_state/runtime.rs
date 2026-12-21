@@ -80,7 +80,7 @@ fn submit_search_request(app: &mut ScratchpadApp) {
         query: search.query.query.clone(),
         options: search.search_options(),
         include_file_names: super::name_hits::included(
-            app.state.app_settings.search.include_file_names,
+            app.state.app_settings.search.searches_file_names(),
             search.query.scope,
         ),
         targets: collect_search_targets(app, search.query.scope),
