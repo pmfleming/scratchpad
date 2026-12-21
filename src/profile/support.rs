@@ -4,7 +4,9 @@ use crate::app::commands::{AppCommand, WorkspaceCommand};
 use crate::app::domain::{
     BufferState, PaneBranch, PaneNode, SplitAxis, SplitPath, ViewId, WorkspaceTab,
 };
-use crate::app::services::search::{SearchMode, SearchOptions, SearchProgram, find_matches};
+use crate::app::services::search::{
+    SearchMode, SearchOptions, SearchProgram, find_matches, first_match,
+};
 use crate::app::services::session_store::SessionStore;
 use std::hint::black_box;
 use std::path::PathBuf;
@@ -330,6 +332,15 @@ pub fn search_capacity_program() -> SearchProgram {
         },
     )
     .expect("literal search program compiles")
+}
+
+/// Matches `program` against each name as a search with file names
+/// included does once per target; returns how many names matched.
+pub fn count_file_name_hits(names: &[String], program: &SearchProgram) -> usize {
+    names
+        .iter()
+        .filter(|name| first_match(name, program).is_some())
+        .count()
 }
 
 /// A fresh directory path under the temporary directory, named

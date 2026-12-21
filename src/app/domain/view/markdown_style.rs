@@ -14,7 +14,7 @@ const CODE_SOFTENING: f32 = 0.15;
 
 /// How Markdown is drawn in a view. Part of the layout cache key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct MarkdownStyle {
+pub(crate) struct MarkdownStyle {
     pub(crate) heading_color: Color32,
     /// Strong emphasis: the heading colour's opposite hue, so it reads as
     /// emphasis and not as a heading.

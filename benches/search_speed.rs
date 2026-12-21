@@ -2,7 +2,7 @@
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use scratchpad::app::services::search::{SearchMode, SearchOptions, SearchProgram, search_program};
-use scratchpad::profile::file_names::count_file_name_hits;
+use scratchpad::profile::support::count_file_name_hits;
 use std::hint::black_box;
 
 const QUERY: &str = "needle";

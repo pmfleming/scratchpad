@@ -17,7 +17,7 @@ pub(crate) use fonts_epoch::FontsEpoch;
 pub(crate) use layout_cache::CodeBandRows;
 pub use layout_cache::{LayoutCache, LayoutCacheKey, MarkdownLayoutKey};
 pub(crate) use line_number_galleys::LineNumberGalleys;
-pub use markdown_style::MarkdownStyle;
+pub(crate) use markdown_style::MarkdownStyle;
 pub(crate) use paragraph_galleys::ParagraphGalleys;
 pub use parted_layout::{PartedLayout, TableGeometry};
 

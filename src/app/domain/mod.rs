@@ -21,10 +21,11 @@ pub use tab::WorkspaceTab;
 pub use tab_manager::TabManager;
 pub(crate) use tab_manager::{DisplayTabSlot, PendingAction};
 pub(crate) use view::{
-    CaretAnimationState, CodeBandRows, FontsEpoch, LineNumberGalleys, ParagraphGalleys,
+    CaretAnimationState, CodeBandRows, FontsEpoch, LineNumberGalleys, MarkdownStyle,
+    ParagraphGalleys,
 };
 pub use view::{
     CursorRevealMode, EditorViewState, ImePreeditState, LayoutCacheKey, MarkdownLayoutKey,
-    MarkdownStyle, PartedLayout, SearchHighlightState, SearchReplacementPreview,
+    PartedLayout, SearchHighlightState, SearchReplacementPreview,
     SearchReplacementPreviewEntry, TableGeometry, ViewId,
 };
