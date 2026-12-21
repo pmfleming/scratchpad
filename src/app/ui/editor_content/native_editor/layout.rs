@@ -470,16 +470,11 @@ fn warm_nearby_layout_slices(
         return;
     }
     let shift = visible_lines * row_height;
-    let viewport_above = egui::Rect::from_min_size(
-        egui::pos2(viewport.min.x, (viewport.min.y - shift).max(0.0)),
-        viewport.size(),
-    );
-    let viewport_below = egui::Rect::from_min_size(
-        egui::pos2(viewport.min.x, viewport.min.y + shift),
-        viewport.size(),
-    );
-
-    for adjacent in [viewport_above, viewport_below] {
+    let at = |top: f32| egui::Rect::from_min_size(egui::pos2(viewport.min.x, top), viewport.size());
+    for adjacent in [
+        at((viewport.min.y - shift).max(0.0)),
+        at(viewport.min.y + shift),
+    ] {
         if crate::app::memory_budget::over_budget(crate::app::memory_budget::BudgetCategory::Layout)
         {
             break;
@@ -488,30 +483,42 @@ fn warm_nearby_layout_slices(
         else {
             break;
         };
-        let search_highlights = local_search_highlights(
-            &view.search_highlights,
-            slice.char_range.start,
-            slice.char_range.end,
-        );
-        let layout = SliceDescriptor {
-            slice: &slice,
-            text: &slice.text,
-            display_map: None,
-            search: &search_highlights,
-            selection: None,
-            preview_signature: 0,
-            show_control_chars: false,
-            wrap_width,
-            markdown: slice.markdown_key(options, ui.ctx().pixels_per_point()),
-        };
-        let cache_key = layout.cache_key(ui, buffer, options);
-        if view.layout_cache.touch(&cache_key) || !build::may_warm(buffer, options, &slice) {
-            continue;
-        }
-        // The same layout the main path builds for this slice, parts and all.
-        let built = layout.build(ui, buffer, options, None, view.layout_cache.paragraphs());
-        insert_layout(view, cache_key, &built, slice.text.len());
+        warm_slice(ui, buffer, view, options, &slice, wrap_width);
     }
+}
+
+/// Lays `slice` out as the main path would, parts and all, and caches it,
+/// unless it is cached already or not worth laying out ahead.
+fn warm_slice(
+    ui: &egui::Ui,
+    buffer: &BufferState,
+    view: &mut EditorViewState,
+    options: TextEditOptions<'_>,
+    slice: &ViewportTextSlice<'_>,
+    wrap_width: f32,
+) {
+    let search_highlights = local_search_highlights(
+        &view.search_highlights,
+        slice.char_range.start,
+        slice.char_range.end,
+    );
+    let layout = SliceDescriptor {
+        slice,
+        text: &slice.text,
+        display_map: None,
+        search: &search_highlights,
+        selection: None,
+        preview_signature: 0,
+        show_control_chars: false,
+        wrap_width,
+        markdown: slice.markdown_key(options, ui.ctx().pixels_per_point()),
+    };
+    let cache_key = layout.cache_key(ui, buffer, options);
+    if view.layout_cache.touch(&cache_key) || !build::may_warm(buffer, options, slice) {
+        return;
+    }
+    let built = layout.build(ui, buffer, options, None, view.layout_cache.paragraphs());
+    insert_layout(view, cache_key, &built, slice.text.len());
 }
 
 fn bounded_editor_viewport(ui: &egui::Ui) -> egui::Rect {
