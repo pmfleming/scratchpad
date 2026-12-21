@@ -26,6 +26,6 @@ pub(crate) use view::{
 };
 pub use view::{
     CursorRevealMode, EditorViewState, ImePreeditState, LayoutCacheKey, MarkdownLayoutKey,
-    PartedLayout, SearchHighlightState, SearchReplacementPreview,
-    SearchReplacementPreviewEntry, TableGeometry, ViewId,
+    PartedLayout, SearchHighlightState, SearchReplacementPreview, SearchReplacementPreviewEntry,
+    TableGeometry, ViewId,
 };
