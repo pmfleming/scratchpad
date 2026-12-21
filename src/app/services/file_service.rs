@@ -8,10 +8,11 @@ use std::io;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
+mod compare;
+pub(crate) use compare::COMPARE_LIMIT;
 mod document_write;
 mod observation;
 mod read;
-pub(crate) use read::COMPARE_LIMIT;
 #[cfg(test)]
 mod tests;
 mod write;
