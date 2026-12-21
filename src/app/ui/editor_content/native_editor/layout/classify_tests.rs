@@ -10,6 +10,29 @@ use crate::app::ui::editor_content::native_editor::highlighting::MarkdownKind;
 fn classified(text: &str, steps: Option<usize>) -> Vec<String> {
     let _metrics = crate::app::capacity_metrics::markdown_work_guard();
     let mut buffer = BufferState::new("a.md".into(), text.into(), None);
+    let mut fences = scanned_fences(&mut buffer, steps);
+    let tables = fences.grid_tables(
+        buffer.document().piece_tree(),
+        SliceLines {
+            text,
+            first_line: 0,
+        },
+    );
+    let mut spans = classify(text, fences.index(), 0, &tables);
+    spans.sort_by_key(|span| (span.chars.start, std::cmp::Reverse(span.chars.end)));
+    let chars: Vec<char> = text.chars().collect();
+    spans
+        .iter()
+        .map(|span| {
+            let text: String = chars[span.chars.clone()].iter().collect();
+            format!("{}({text})", kind_name(span.kind))
+        })
+        .collect()
+}
+
+/// `buffer`'s fences with its index scanned `steps` steps of 4 bytes, or
+/// to the end (and checked complete) when `steps` is `None`.
+fn scanned_fences(buffer: &mut BufferState, steps: Option<usize>) -> DocumentFences {
     let mut fences = DocumentFences::start(buffer.document_mut());
     let mut job = fences
         .index_mut()
@@ -26,33 +49,20 @@ fn classified(text: &str, steps: Option<usize>) -> Vec<String> {
     if steps.is_none() {
         assert_eq!(fences.index().status(), FenceIndexStatus::Complete);
     }
-    let tree = buffer.document().piece_tree();
-    let tables = fences.grid_tables(
-        tree,
-        SliceLines {
-            text,
-            first_line: 0,
-        },
-    );
-    let mut spans = classify(text, fences.index(), 0, &tables);
-    spans.sort_by_key(|span| (span.chars.start, std::cmp::Reverse(span.chars.end)));
-    let chars: Vec<char> = text.chars().collect();
-    spans
-        .iter()
-        .map(|span| {
-            let kind = match span.kind {
-                MarkdownKind::Heading => "H",
-                MarkdownKind::Code => "Code",
-                MarkdownKind::Fence => "Fence",
-                MarkdownKind::Marker => "M",
-                MarkdownKind::Strong => "S",
-                MarkdownKind::Italic => "I",
-                MarkdownKind::InlineCode => "C",
-            };
-            let text: String = chars[span.chars.clone()].iter().collect();
-            format!("{kind}({text})")
-        })
-        .collect()
+    fences
+}
+
+/// How a span's kind is written in the expected lists.
+fn kind_name(kind: MarkdownKind) -> &'static str {
+    match kind {
+        MarkdownKind::Heading => "H",
+        MarkdownKind::Code => "Code",
+        MarkdownKind::Fence => "Fence",
+        MarkdownKind::Marker => "M",
+        MarkdownKind::Strong => "S",
+        MarkdownKind::Italic => "I",
+        MarkdownKind::InlineCode => "C",
+    }
 }
 
 #[test]

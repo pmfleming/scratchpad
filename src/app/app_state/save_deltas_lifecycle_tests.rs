@@ -276,6 +276,30 @@ fn two_panes_on_one_document_send_one_comparison_and_show_the_same_marks() {
 
 #[test]
 fn the_setting_turned_off_and_on_stops_and_restarts_every_shown_document() {
+    let set = crate::app::app_state::settings_controller::set_show_unsaved_changes;
+    let mut f = two_files_side_by_side();
+    f.frame();
+    set(&mut f.app, false);
+    edit_every_document(&mut f);
+    f.send();
+    assert_eq!(tab_marks(&f), [None, None], "off: no tracker");
+    assert_eq!(f.lane.turn().len(), 0, "off: nothing compared");
+    set(&mut f.app, true);
+    f.send();
+    for _ in 0..2 {
+        for result in f.lane.turn() {
+            f.app.apply_background_io_result(result);
+        }
+    }
+    assert_eq!(
+        tab_marks(&f),
+        [Some(vec![(1, 1)]), Some(vec![(1, 1)])],
+        "on: both shown documents compared"
+    );
+}
+
+/// Two files of three lines on disk, open side by side in one tab.
+fn two_files_side_by_side() -> Fixture {
     let directory = tempfile::tempdir().unwrap();
     let paths = ["one.txt", "two.txt"].map(|name| directory.path().join(name));
     for path in &paths {
@@ -286,41 +310,26 @@ fn the_setting_turned_off_and_on_stops_and_restarts_every_shown_document() {
         disk_buffer(&paths[1], "a\nb\nc"),
     );
     let app = test_app_with_tabs(directory.path(), vec![tab]);
-    let mut f = Fixture::with_app(directory, paths[0].clone(), app);
-    let edit = |f: &mut Fixture| {
-        let tab = f.app.tab_manager.active_tab_mut().unwrap();
-        for buffer in tab.buffers_mut() {
-            buffer.document_mut().replace_text("a\nB\nc".into());
-            buffer.is_dirty = true;
-        }
-    };
-    let set = crate::app::app_state::settings_controller::set_show_unsaved_changes;
-    let marks = |f: &Fixture| -> Vec<Option<Vec<(usize, usize)>>> {
-        let tab = f.app.tab_manager.active_tab().unwrap();
-        tab.buffers()
-            .map(|buffer| {
-                let runs = buffer.document().save_delta_runs()?;
-                Some(runs.iter().map(|run| (run.start, run.len)).collect())
-            })
-            .collect()
-    };
+    Fixture::with_app(directory, paths[0].clone(), app)
+}
 
-    f.frame();
-    set(&mut f.app, false);
-    edit(&mut f);
-    f.send();
-    assert_eq!(marks(&f), [None, None], "off: no tracker");
-    assert_eq!(f.lane.turn().len(), 0, "off: nothing compared");
-    set(&mut f.app, true);
-    f.send();
-    for _ in 0..2 {
-        for result in f.lane.turn() {
-            f.app.apply_background_io_result(result);
-        }
+/// Every document of the active tab with its second line changed.
+fn edit_every_document(f: &mut Fixture) {
+    let tab = f.app.tab_manager.active_tab_mut().unwrap();
+    for buffer in tab.buffers_mut() {
+        buffer.document_mut().replace_text("a\nB\nc".into());
+        buffer.is_dirty = true;
     }
-    assert_eq!(
-        marks(&f),
-        [Some(vec![(1, 1)]), Some(vec![(1, 1)])],
-        "on: both shown documents compared"
-    );
+}
+
+/// The tracker's runs (start, length) of each document of the active tab;
+/// `None` for a document without a tracker.
+fn tab_marks(f: &Fixture) -> Vec<Option<Vec<(usize, usize)>>> {
+    let tab = f.app.tab_manager.active_tab().unwrap();
+    tab.buffers()
+        .map(|buffer| {
+            let runs = buffer.document().save_delta_runs()?;
+            Some(runs.iter().map(|run| (run.start, run.len)).collect())
+        })
+        .collect()
 }

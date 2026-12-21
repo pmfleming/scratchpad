@@ -74,11 +74,7 @@ fn keys_walk_over_name_rows_and_matches_alike_but_next_match_skips_names() {
     let mut harness = harness(egui::vec2(1100.0, 1000.0), names_app(root.path()));
     harness.ctx.memory_mut(|m| m.request_focus(list_focus_id()));
     harness.run_steps(2);
-    let caret = |app: &ScratchpadApp| {
-        let tab = &app.tab_manager.tabs.as_slice()[1];
-        tab.layout.active_view().map(|view| view.cursor_range)
-    };
-    let before = caret(harness.state());
+    let before = text_tab_caret(harness.state());
     // (key, (name hit, text match, active tab))
     for (step, (key, expected)) in [
         // Settling made the first match active: row 2.
@@ -97,31 +93,42 @@ fn keys_walk_over_name_rows_and_matches_alike_but_next_match_skips_names() {
         assert_eq!(active(harness.state()), expected, "step {step}: {key:?}");
     }
     assert_eq!(
-        caret(harness.state()),
+        text_tab_caret(harness.state()),
         before,
         "a name row leaves the caret alone"
     );
-    let next = AppCommand::Search(SearchCommand::NextSearchMatch);
-    assert!(crate::app::commands::handle_command(
-        harness.state_mut(),
-        next
-    ));
-    assert_eq!(
-        active(harness.state()),
-        (None, Some(0), 0),
-        "next goes to a match"
-    );
-    let name = AppCommand::Search(SearchCommand::ActivateSearchNameHit { hit_index: 1 });
-    assert!(crate::app::commands::handle_command(
-        harness.state_mut(),
-        name
-    ));
-    assert_eq!(active(harness.state()), (Some(1), None, 1));
-    let missing = AppCommand::Search(SearchCommand::ActivateSearchNameHit { hit_index: 9 });
-    assert!(!crate::app::commands::handle_command(
-        harness.state_mut(),
-        missing
-    ));
+    // (what, command, whether handled, then (name hit, text match, active tab))
+    for (label, command, handled, expected) in [
+        (
+            "next goes to a match",
+            SearchCommand::NextSearchMatch,
+            true,
+            (None, Some(0), 0),
+        ),
+        (
+            "a name hit",
+            SearchCommand::ActivateSearchNameHit { hit_index: 1 },
+            true,
+            (Some(1), None, 1),
+        ),
+        (
+            "a name hit that is not there",
+            SearchCommand::ActivateSearchNameHit { hit_index: 9 },
+            false,
+            (Some(1), None, 1),
+        ),
+    ] {
+        let app = harness.state_mut();
+        let result = crate::app::commands::handle_command(app, AppCommand::Search(command));
+        assert_eq!(result, handled, "{label}: handled");
+        assert_eq!(active(app), expected, "{label}");
+    }
+}
+
+/// The caret of the tab that matches by name only.
+fn text_tab_caret(app: &ScratchpadApp) -> Option<crate::app::domain::CursorRange> {
+    let tab = &app.tab_manager.tabs.as_slice()[1];
+    tab.layout.active_view().and_then(|view| view.cursor_range)
 }
 
 #[test]

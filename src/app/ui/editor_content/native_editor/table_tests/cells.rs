@@ -198,31 +198,33 @@ fn an_ime_preedit_is_clipped_to_the_cell() {
                 .iter()
                 .find(|(_, shape)| shape.galley.text().starts_with("長い"))
                 .unwrap();
-            let chars: Vec<char> = text.chars().collect();
-            let open = (0..index).rev().find(|i| chars[*i] == '|').unwrap();
-            let close = (index..chars.len()).find(|i| chars[*i] == '|').unwrap();
-            let centre = |i: usize| {
-                frame.origin.x
-                    + f32::midpoint(
-                        glyph_left(&frame.galley, i).1,
-                        glyph_right(&frame.galley, i),
-                    )
-            };
-            assert!(
-                clip.left() >= centre(open) - 0.75,
-                "ppp={scale} rtl={right_to_left} {needle}: {clip:?}"
-            );
-            assert!(
-                clip.right() <= centre(close) + 0.75,
-                "ppp={scale} rtl={right_to_left} {needle}: {clip:?}"
-            );
+            let (left, right) = cell_pipe_centres(&frame, &text, index);
+            let context = format!("ppp={scale} rtl={right_to_left} {needle}: {clip:?}");
+            assert!(clip.left() >= left - 0.75, "{context}");
+            assert!(clip.right() <= right + 0.75, "{context}");
             let caret = caret_rect(&mut ed, index).center().x;
             assert!(
                 (preedit.pos.x - caret).abs() < 1.0,
-                "the preedit starts at the caret"
+                "{context}: the preedit starts at the caret"
             );
         }
     }
+}
+
+/// The screen x of the middle of the pipes before and after char `index`
+/// of `text`, as `frame` drew them.
+fn cell_pipe_centres(frame: &Frame, text: &str, index: usize) -> (f32, f32) {
+    let chars: Vec<char> = text.chars().collect();
+    let open = (0..index).rev().find(|i| chars[*i] == '|').unwrap();
+    let close = (index..chars.len()).find(|i| chars[*i] == '|').unwrap();
+    let centre = |i: usize| {
+        frame.origin.x
+            + f32::midpoint(
+                glyph_left(&frame.galley, i).1,
+                glyph_right(&frame.galley, i),
+            )
+    };
+    (centre(open), centre(close))
 }
 
 /// A selection from a wrapped paragraph row to a cell's end on a later row:

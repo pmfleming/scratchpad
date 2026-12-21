@@ -51,61 +51,69 @@ fn a_click_anywhere_in_a_cell_lands_in_that_cell() {
     let _metrics = metrics_guard();
     for (scale, right_to_left) in scales_and_directions() {
         let mut grid = Grid::new(scale, right_to_left);
-        let one = grid.index("1 | wide");
-        let cell_end = one + 2;
-        let (content_right, pipe) = (grid.right(one + 1), grid.left(cell_end));
-        assert!(pipe - content_right > 40.0, "a wide gap");
-        for fraction in [0.1, 0.5, 0.9] {
-            let x = content_right + (pipe - content_right) * fraction;
+        for (label, row, x, expected) in cell_clicks(&grid) {
             assert_eq!(
-                grid.click_at(one, x),
-                cell_end,
-                "ppp={scale} rtl={right_to_left} gap {fraction}"
-            );
-        }
-        let pipe_right = grid.right(cell_end);
-        assert_eq!(
-            grid.click_at(one, pipe_right - 0.5),
-            cell_end + 1,
-            "ppp={scale} rtl={right_to_left}: right half of a pipe"
-        );
-        assert_eq!(
-            grid.click_at(one, pipe + 0.5),
-            cell_end,
-            "ppp={scale} rtl={right_to_left}: left half of a pipe"
-        );
-        let alpha = grid.index("alpha");
-        let l_left = grid.left(alpha + 1);
-        assert_eq!(
-            grid.click_at(alpha, l_left + 1.0),
-            alpha + 1,
-            "ppp={scale} rtl={right_to_left}: inside a word"
-        );
-        // The table starts at the pane's left edge: a point left of it is
-        // outside the window, within egui's interaction radius.
-        assert_eq!(
-            grid.click_at(alpha, grid.left(alpha - 2) - 2.0),
-            alpha - 1,
-            "ppp={scale} rtl={right_to_left}: left of the table"
-        );
-        let last_pipe = grid.index("| wide content here |") + "| wide content here ".len();
-        let beyond = grid.right(last_pipe) + 30.0;
-        assert_eq!(
-            grid.click_at(alpha, beyond),
-            last_pipe,
-            "ppp={scale} rtl={right_to_left}: right of the table"
-        );
-        let empty = grid.index("|| z") + 1;
-        let (open, close) = (grid.right(empty - 1), grid.left(empty));
-        for fraction in [0.2, 0.5, 0.8] {
-            let x = open + (close - open) * fraction;
-            assert_eq!(
-                grid.click_at(empty, x),
-                empty,
-                "ppp={scale} rtl={right_to_left}: an empty cell"
+                grid.click_at(row, x),
+                expected,
+                "ppp={scale} rtl={right_to_left}: {label}"
             );
         }
     }
+}
+
+/// A click: its label, the char on whose row it is, its galley x, and the
+/// char the caret lands on.
+type Click = (String, usize, f32, usize);
+
+/// Clicks in the gap after a cell's text, on a pipe's halves, in a word,
+/// beside the table and in an empty cell, in that order.
+fn cell_clicks(grid: &Grid) -> Vec<Click> {
+    let one = grid.index("1 | wide");
+    let cell_end = one + 2;
+    let (content_right, pipe) = (grid.right(one + 1), grid.left(cell_end));
+    assert!(pipe - content_right > 40.0, "a wide gap");
+    let gap = |fraction: f32| content_right + (pipe - content_right) * fraction;
+    let mut clicks: Vec<Click> = [0.1, 0.5, 0.9]
+        .map(|fraction| (format!("gap {fraction}"), one, gap(fraction), cell_end))
+        .into();
+    let alpha = grid.index("alpha");
+    let last_pipe = grid.index("| wide content here |") + "| wide content here ".len();
+    clicks.extend([
+        (
+            "right half of a pipe".to_owned(),
+            one,
+            grid.right(cell_end) - 0.5,
+            cell_end + 1,
+        ),
+        ("left half of a pipe".to_owned(), one, pipe + 0.5, cell_end),
+        (
+            "inside a word".to_owned(),
+            alpha,
+            grid.left(alpha + 1) + 1.0,
+            alpha + 1,
+        ),
+        // The table starts at the pane's left edge: a point left of it is
+        // outside the window, within egui's interaction radius.
+        (
+            "left of the table".to_owned(),
+            alpha,
+            grid.left(alpha - 2) - 2.0,
+            alpha - 1,
+        ),
+        (
+            "right of the table".to_owned(),
+            alpha,
+            grid.right(last_pipe) + 30.0,
+            last_pipe,
+        ),
+    ]);
+    let empty = grid.index("|| z") + 1;
+    let (open, close) = (grid.right(empty - 1), grid.left(empty));
+    clicks.extend([0.2, 0.5, 0.8].map(|fraction| {
+        let x = open + (close - open) * fraction;
+        (format!("an empty cell at {fraction}"), empty, x, empty)
+    }));
+    clicks
 }
 
 #[test]

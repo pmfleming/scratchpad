@@ -280,23 +280,27 @@ fn a_selection_or_search_match_over_the_hidden_row_moves_no_row() {
                 active_range_index: active,
             };
             let frame = case.ed.settle();
-            assert_eq!(tops(&frame), plain, "{label}: a {kind} match");
+            let context = format!("{label}: a {kind} match");
+            assert_eq!(tops(&frame), plain, "{context}");
             let mark = case.ed.parts().unwrap().tables[0].rule_mark;
-            let mark = mark.unwrap_or_else(|| panic!("{label}: no mark for a {kind} match"));
-            let mut marked = Vec::new();
-            for_each_shape(&frame.output, |shape, _| {
-                if let egui::Shape::LineSegment { points, stroke } = shape
-                    && stroke.color == mark
-                {
-                    marked.push(points[0].y);
-                }
-            });
+            let mark = mark.unwrap_or_else(|| panic!("{context}: no mark"));
+            let marked = segments_in(&frame, mark);
             let rule = GridLines::of(&frame).rules()[1];
-            assert_eq!(marked.len(), 1, "{label}: a {kind} match marks one rule");
-            assert!(
-                (marked[0] - rule).abs() <= 1.0 / case.scale,
-                "{label}: {kind}"
-            );
+            assert_eq!(marked.len(), 1, "{context} marks one rule");
+            assert!((marked[0] - rule).abs() <= 1.0 / case.scale, "{context}");
         }
     });
+}
+
+/// The y of each line segment `frame` painted in `color`.
+fn segments_in(frame: &Frame, color: egui::Color32) -> Vec<f32> {
+    let mut marked = Vec::new();
+    for_each_shape(&frame.output, |shape, _| {
+        if let egui::Shape::LineSegment { points, stroke } = shape
+            && stroke.color == color
+        {
+            marked.push(points[0].y);
+        }
+    });
+    marked
 }

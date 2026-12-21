@@ -2,6 +2,7 @@
 //! from the text it started from; a change it was not told of makes it
 //! unknown.
 use super::{LineRun, MAX_RUNS};
+use crate::app::app_state::test_support::Lcg;
 use crate::app::domain::buffer::{PieceSource, TextDocument};
 use crate::app::domain::{CharCursor, CursorRange};
 use std::ops::Range;
@@ -308,44 +309,16 @@ const PIECES: [&str; 6] = ["a", "b", "\n", "x\n", "\ny", ""];
 
 #[test]
 fn after_any_edits_undo_and_redo_the_unmarked_lines_are_the_starting_texts() {
-    let mut seed = 0x9e37_79b9_u32;
-    let mut next = |range: usize| {
-        seed ^= seed << 13;
-        seed ^= seed >> 17;
-        seed ^= seed << 5;
-        seed as usize % range
-    };
+    let mut random = Lcg(0x9e37_79b9);
     for case in 0..400 {
-        let base: String = (0..next(8)).map(|_| PIECES[next(4)]).collect();
-        let mut document = tracked(&base);
-        let cursor = CursorRange::one(CharCursor::new(0));
-        for _ in 0..next(10) {
-            let len = document.piece_tree().len_chars();
-            match next(4) {
-                0 => {
-                    document.undo_last_operation();
-                }
-                1 => {
-                    document.redo_last_operation();
-                }
-                _ => {
-                    let start = next(len + 1);
-                    let range = start..start + next(len - start + 1);
-                    let text = PIECES[next(PIECES.len())].to_owned();
-                    let _ =
-                        document.replace_char_ranges_with_undo(&[(range, text)], cursor, cursor);
-                    document.seal_history_group();
-                }
-            }
-        }
-        let text = document.extract_text();
-        let runs = document.save_delta_runs().expect("known");
-        let marked = |line: &usize| runs.iter().any(|run| (run.start..run.end()).contains(line));
-        let lines: Vec<&str> = text.split('\n').collect();
-        let kept: Vec<&str> = (0..lines.len())
-            .filter(|line| !marked(line))
-            .map(|line| lines[line])
+        let base: String = (0..random.below(8))
+            .map(|_| PIECES[random.below(4)])
             .collect();
+        let mut document = tracked(&base);
+        for _ in 0..random.below(10) {
+            edit_at_random(&mut document, &mut random);
+        }
+        let kept = unmarked_lines(&document);
         if kept.is_empty() {
             continue;
         }
@@ -354,9 +327,45 @@ fn after_any_edits_undo_and_redo_the_unmarked_lines_are_the_starting_texts() {
         let found = crate::app::domain::buffer::line_diff::changed_lines(&base, &kept.join("\n"));
         assert!(
             found.iter().all(|run| run.len == 0),
-            "case {case}: {base:?} -> {text:?}: {runs:?} leaves {kept:?} unmarked"
+            "case {case}: {base:?} -> {:?}: {:?} leaves {kept:?} unmarked",
+            document.extract_text(),
+            document.save_delta_runs()
         );
     }
+}
+
+/// An undo, a redo, or a replacement of a random range with one of
+/// [`PIECES`] as a history step of its own.
+fn edit_at_random(document: &mut TextDocument, random: &mut Lcg) {
+    let len = document.piece_tree().len_chars();
+    match random.below(4) {
+        0 => {
+            document.undo_last_operation();
+        }
+        1 => {
+            document.redo_last_operation();
+        }
+        _ => {
+            let start = random.below(len + 1);
+            let range = start..start + random.below(len - start + 1);
+            let text = PIECES[random.below(PIECES.len())].to_owned();
+            let cursor = CursorRange::one(CharCursor::new(0));
+            let _ = document.replace_char_ranges_with_undo(&[(range, text)], cursor, cursor);
+            document.seal_history_group();
+        }
+    }
+}
+
+/// The lines of `document` that no run of its tracker marks, in order.
+fn unmarked_lines(document: &TextDocument) -> Vec<String> {
+    let runs = document.save_delta_runs().expect("known");
+    let marked = |line: &usize| runs.iter().any(|run| (run.start..run.end()).contains(line));
+    let text = document.extract_text();
+    text.split('\n')
+        .enumerate()
+        .filter(|(line, _)| !marked(line))
+        .map(|(_, text)| text.to_owned())
+        .collect()
 }
 
 #[test]

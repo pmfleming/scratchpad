@@ -19,12 +19,7 @@ fn the_chooser_names_the_ends_of_the_current_side_at_every_scale() {
         // 14 points draws small windows; 24 (scale 1.7) falls back to plain segments.
         for size in [14.0, 24.0] {
             let case = format!("{position:?} at {size}");
-            let (_root, mut app) = app();
-            app.state.app_settings.editor.appearance_source = EditorAppearanceSource::App;
-            app.state.app_settings.editor.font_size = size;
-            app.state.app_settings.workspace.tab_list_position = position;
-            reset_settings_layout_measurements();
-            let mut harness = ui_harness(egui::vec2(1000.0, 1800.0), app, styled_workspace);
+            let (_root, mut harness) = workspace_rows(position, size);
             let segmented = settings_control_measurements()
                 .iter()
                 .any(|m| m.label == "segments.New tab button");
@@ -33,23 +28,11 @@ fn the_chooser_names_the_ends_of_the_current_side_at_every_scale() {
                 size > 20.0,
                 "{case}: plain segments only when large"
             );
-            let names = radios(&harness)
-                .into_iter()
-                .map(|(name, _)| name)
-                .collect::<Vec<_>>();
+            let names: Vec<_> = radios(&harness).into_iter().map(|(name, _)| name).collect();
             assert_eq!(names[..4], positions, "{case}: tab position row first");
             assert_eq!(names[4..7], captions, "{case}");
-            let selected = |radios: Vec<(String, bool)>| {
-                radios[4..7]
-                    .iter()
-                    .map(|(_, selected)| *selected)
-                    .collect::<Vec<_>>()
-            };
-            assert_eq!(
-                selected(radios(&harness)),
-                [false, true, false],
-                "{case}: End by default"
-            );
+            let chosen = chooser_selection(&harness);
+            assert_eq!(chosen, [false, true, false], "{case}: End by default");
             for (index, button) in NewTabButton::ALL.into_iter().enumerate() {
                 harness
                     .get_all_by_role(egui::Role::RadioButton)
@@ -58,12 +41,42 @@ fn the_chooser_names_the_ends_of_the_current_side_at_every_scale() {
                     .click_accesskit();
                 harness.run_steps(2);
                 assert_eq!(settings(&harness).new_tab_button(), button, "{case}");
-                let mut expected = [false; 3];
-                expected[index] = true;
-                assert_eq!(selected(radios(&harness)), expected, "{case}: {button:?}");
+                let expected: Vec<bool> = (0..3).map(|choice| choice == index).collect();
+                let chosen = chooser_selection(&harness);
+                assert_eq!(chosen, expected, "{case}: {button:?}");
             }
         }
     }
+}
+
+/// The Workspace rows with the tab list at `position` and the app font at
+/// `size`, the layout measurements started over; and the app's folder.
+fn workspace_rows(
+    position: TabListPosition,
+    size: f32,
+) -> (
+    tempfile::TempDir,
+    egui_kittest::Harness<'static, crate::app::app_state::ScratchpadApp>,
+) {
+    let (root, mut app) = app();
+    app.state.app_settings.editor.appearance_source = EditorAppearanceSource::App;
+    app.state.app_settings.editor.font_size = size;
+    app.state.app_settings.workspace.tab_list_position = position;
+    reset_settings_layout_measurements();
+    (
+        root,
+        ui_harness(egui::vec2(1000.0, 1800.0), app, styled_workspace),
+    )
+}
+
+/// Which of the New Tab button chooser's three choices are selected.
+fn chooser_selection(
+    harness: &egui_kittest::Harness<'_, crate::app::app_state::ScratchpadApp>,
+) -> Vec<bool> {
+    radios(harness)[4..7]
+        .iter()
+        .map(|(_, selected)| *selected)
+        .collect()
 }
 
 /// Every radio's name and selection state, in tree order.
