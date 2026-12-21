@@ -102,6 +102,20 @@ impl InlineSpans {
     fn push(&mut self, bytes: Range<usize>, kind: InlineKind) {
         self.spans.push(InlineSpan { bytes, kind });
     }
+
+    /// Records emphasis (one delimiter character each side, `used`) or strong
+    /// emphasis (two) around `content`: its delimiters, then its text.
+    fn push_emphasis(&mut self, content: Range<usize>, used: usize) {
+        let kind = if used == 2 {
+            InlineKind::Strong
+        } else {
+            InlineKind::Italic
+        };
+        self.matches_left -= 1;
+        self.push(content.start - used..content.start, InlineKind::Marker);
+        self.push(content.end..content.end + used, InlineKind::Marker);
+        self.push(content, kind);
+    }
 }
 
 /// Whether `text` holds a byte that can start a span (a backtick, `*` or `_`):
@@ -251,25 +265,12 @@ impl Scanner<'_> {
         };
         let content = opener.end..closer.start;
         opener.end -= used;
-        let opening = opener.end..content.start;
-        let finished = opener.len() == 0;
         closer.start += used;
-        let kind = if used == 2 {
-            InlineKind::Strong
-        } else {
-            InlineKind::Italic
-        };
-        let base = self.base;
-        self.out.matches_left -= 1;
-        self.out
-            .push(base + opening.start..base + opening.end, InlineKind::Marker);
-        self.out
-            .push(base + content.end..base + closer.start, InlineKind::Marker);
-        self.out
-            .push(base + content.start..base + content.end, kind);
-        if finished {
+        if opener.len() == 0 {
             self.out.openers.pop();
         }
+        self.out
+            .push_emphasis(self.base + content.start..self.base + content.end, used);
         let waiting = self.out.openers.len();
         for bottom in &mut self.bottoms {
             *bottom = (*bottom).min(waiting);
