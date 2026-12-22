@@ -10,6 +10,7 @@ const FILE_SIZES: &[usize] = &[16 * 1024, 128 * 1024, 1024 * 1024];
 const TARGET_COUNTS: &[usize] = &[1, 8, 32];
 const BYTES_PER_TARGET: usize = 16 * 1024;
 const FILE_NAME_TARGETS: usize = 10_000;
+const CASE_INSENSITIVE_BYTES: usize = 1024 * 1024;
 
 fn plain_options() -> SearchOptions {
     SearchOptions {
@@ -128,6 +129,62 @@ fn make_targets(count: usize) -> Vec<String> {
         .collect()
 }
 
+/// One MiB of lines holding one `needle` each, whose other words are ASCII, a
+/// word with an accent on every 16th line, or no ASCII letters at all.
+fn case_insensitive_texts() -> [(&'static str, String); 3] {
+    let repeated = |line: &dyn Fn(usize) -> &'static str| {
+        let mut text = String::with_capacity(CASE_INSENSITIVE_BYTES + 128);
+        for index in 0.. {
+            if text.len() >= CASE_INSENSITIVE_BYTES {
+                break;
+            }
+            text.push_str(line(index));
+        }
+        text
+    };
+    const ASCII: &str = "alpha beta gamma delta needle epsilon zeta eta theta\n";
+    [
+        ("ascii", repeated(&|_| ASCII)),
+        (
+            "mostly_ascii",
+            repeated(&|index| {
+                if index.is_multiple_of(16) {
+                    "alpha beta café delta needle epsilon zeta eta theta\n"
+                } else {
+                    ASCII
+                }
+            }),
+        ),
+        (
+            "non_ascii",
+            repeated(&|_| "привет мир 東京 каша needle вечер утро ночь день\n"),
+        ),
+    ]
+}
+
+/// Search with match-case off, the app's default, by an ASCII query and by one
+/// that is not ASCII. Every other search bench and probe has it on.
+fn bench_case_insensitive(c: &mut Criterion) {
+    let options = SearchOptions {
+        match_case: false,
+        ..plain_options()
+    };
+    let texts = case_insensitive_texts();
+    for (group_name, query) in [
+        ("search_case_insensitive", QUERY),
+        ("search_case_insensitive_non_ascii_query", "вечер"),
+    ] {
+        let program = SearchProgram::compile(query, options).expect("valid search query");
+        let mut group = c.benchmark_group(group_name);
+        for (name, text) in &texts {
+            group.bench_with_input(BenchmarkId::from_parameter(name), text, |b, text| {
+                b.iter(|| black_box(count_matches(black_box(text), black_box(&program))));
+            });
+        }
+        group.finish();
+    }
+}
+
 criterion_group! {
     name = benches;
     config = Criterion::default().sample_size(10);
@@ -137,6 +194,7 @@ criterion_group! {
         bench_current_files_first_response,
         bench_all_tabs_completion,
         bench_all_tabs_first_response,
-        bench_file_names
+        bench_file_names,
+        bench_case_insensitive
 }
 criterion_main!(benches);

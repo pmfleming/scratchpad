@@ -96,23 +96,35 @@ pub fn search_workflow_sample(mode: &str, targets: usize, bytes_per_target: usiz
     let setup = Instant::now();
     super::support::with_isolated_app("search-workflow", |app| {
         install_search_targets(app, mode, targets, bytes_per_target);
-        let ctx = egui::Context::default();
-        crate::app::app_state::prepare_context_before_first_frame(app, &ctx);
-        render_app(app, &ctx);
-        let baseline = LayoutBaseline::take(app);
-        let setup_elapsed_ns = setup.elapsed().as_nanos();
-        let timings = measure_search(app, &ctx, &baseline);
         let expected = if mode == "active" { 1 } else { targets };
-        assert_eq!(
-            app.search_match_count(),
-            expected,
-            "search correctness must hold before judging latency"
-        );
-        json!({"setup_elapsed_ns":setup_elapsed_ns,"dispatch":timings.dispatch_ns,
-            "first_result":timings.first_result_ns,"first_render":timings.first_render_ns,"completion":timings.completion_ns,
-            "match_count":app.search_match_count(), "actual_total_bytes":targets * bytes_per_target,
-            "first_render_layout":timings.first_render_layout})
+        let mut sample = measure_installed_search(app, setup, expected);
+        sample["actual_total_bytes"] = json!(targets * bytes_per_target);
+        sample
     })
+}
+
+/// Renders the installed workspace, searches it for `needle` and reports the
+/// timings; `setup` is when installing it began.
+pub(super) fn measure_installed_search(
+    app: &mut ScratchpadApp,
+    setup: Instant,
+    expected: usize,
+) -> Value {
+    let ctx = egui::Context::default();
+    crate::app::app_state::prepare_context_before_first_frame(app, &ctx);
+    render_app(app, &ctx);
+    let baseline = LayoutBaseline::take(app);
+    let setup_elapsed_ns = setup.elapsed().as_nanos();
+    let timings = measure_search(app, &ctx, &baseline);
+    assert_eq!(
+        app.search_match_count(),
+        expected,
+        "search correctness must hold before judging latency"
+    );
+    json!({"setup_elapsed_ns":setup_elapsed_ns,"dispatch":timings.dispatch_ns,
+        "first_result":timings.first_result_ns,"first_render":timings.first_render_ns,"completion":timings.completion_ns,
+        "match_count":app.search_match_count(),
+        "first_render_layout":timings.first_render_layout})
 }
 
 /// One tab per target, or for `current` all targets as views of one tab,
@@ -269,6 +281,11 @@ pub fn run_live_text_io_profile(bytes: usize) -> Value {
 pub fn run_live_text_paste_profile(bytes: usize) -> Value {
     run_bulk_profile(bytes, false, 0)
 }
+/// The paste into a document whose lines end in CR LF, so every pasted line
+/// feed is rewritten.
+pub fn run_live_text_crlf_paste_profile(bytes: usize) -> Value {
+    paste_profile(bytes, false, 0, "base\r\n")
+}
 
 /// The I/O stress run's seed and concurrent writes, each this many bytes.
 const STRESS_BYTES: usize = 3 * 1024 * 1024 * 1024;
@@ -279,8 +296,12 @@ const WAL_SAMPLE_INTERVAL: Duration = Duration::from_millis(5);
 /// 3 GiB seed), types once while the paste is prepared, and times every
 /// frame until the text and the typing are published.
 fn run_bulk_profile(bytes: usize, io_stress: bool, pause_ms: u64) -> Value {
+    paste_profile(bytes, io_stress, pause_ms, "base")
+}
+
+fn paste_profile(bytes: usize, io_stress: bool, pause_ms: u64, base: &str) -> Value {
     super::support::with_isolated_app("live-text-bulk", |app| {
-        let ctx = install_paste_target(app);
+        let ctx = install_paste_target(app, base);
         let paste = PasteText::new(app, bytes);
         let store = app.state.persistence.session_store.clone();
         let handle = store.chunk_store_handle().expect("probe store");
@@ -294,7 +315,7 @@ fn run_bulk_profile(bytes: usize, io_stress: bool, pause_ms: u64) -> Value {
         let mut run = PasteRun::new(paste.text, io_stress, started);
         run_paste_frames(app, &mut driver, &mut run, &writers, &handle);
         let written = writers.join();
-        verify_paste(app, &run, paste.chars);
+        verify_paste(app, &run, paste.chars, base);
         let flush_started = Instant::now();
         store.flush_text_chunks().expect("chunk flush");
         let flush_ns = flush_started.elapsed().as_nanos();
@@ -322,10 +343,10 @@ fn run_bulk_profile(bytes: usize, io_stress: bool, pause_ms: u64) -> Value {
     })
 }
 
-/// One focused "base" document, rendered twice; returns the context the
+/// One focused document of `base`, rendered twice; returns the context the
 /// measured frames run in.
-fn install_paste_target(app: &mut ScratchpadApp) -> egui::Context {
-    let tab = WorkspaceTab::new(BufferState::new("bulk paste".into(), "base".into(), None));
+fn install_paste_target(app: &mut ScratchpadApp, base: &str) -> egui::Context {
+    let tab = WorkspaceTab::new(BufferState::new("bulk paste".into(), base.into(), None));
     app.tab_manager.set_tabs(vec![tab], 0);
     app.apply_history_budget_to_open_buffers();
     crate::app::app_state::workspace::request_focus_for_active_view(app);
@@ -688,16 +709,16 @@ fn run_paste_frames(
 }
 
 /// The paste and the typing during its preparation both survive, in order.
-fn verify_paste(app: &ScratchpadApp, run: &PasteRun, expected_chars: usize) {
+fn verify_paste(app: &ScratchpadApp, run: &PasteRun, expected_chars: usize, base: &str) {
     assert!(run.saw_preparing && run.queued_typing);
     let tree = active_buffer(app).document().piece_tree();
     assert_eq!(
         tree.len_chars(),
-        expected_chars + 11,
+        expected_chars + 7 + base.len(),
         "paste and input during preparation must both survive"
     );
-    let tail = tree.extract_range(expected_chars + 6..expected_chars + 11);
-    assert_eq!(tail, "tbase");
+    let tail = tree.extract_range(expected_chars + 6..tree.len_chars());
+    assert_eq!(tail, format!("t{base}"));
     assert_eq!(tree.extract_range(0..6), "prefix");
 }
 

@@ -328,7 +328,9 @@ fn emit_many_file_lazy_open_tracking() {
     let root = unique_probe_root("many-file-lazy-open");
     std::fs::create_dir_all(&root).expect("create many-file lazy-open root");
 
-    for (step_index, file_count) in [1_000usize, 10_000].into_iter().enumerate() {
+    // 1,000 files arrive one streamed result each; from 2,048 up they arrive as
+    // one batch of cold shells, which is different code.
+    for (step_index, file_count) in [1_000usize, 2_048, 10_000].into_iter().enumerate() {
         let step_root = root.join(format!("files_{file_count}"));
         std::fs::create_dir_all(&step_root).expect("create many-file lazy-open step root");
         let paths = (0..file_count)

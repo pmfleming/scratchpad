@@ -1,10 +1,14 @@
+mod capture_typing;
 mod editor_frames;
+mod history_replay;
 mod markdown_fences;
+pub use capture_typing::{CaptureTypingFixture, CapturedDocument};
 pub use editor_frames::{
     CommandFrame, EDITOR_FRAME_BUDGET_MS, EDITOR_FRAME_P99_BUDGET_MS, EDITOR_FRAME_WARMUP_FRAMES,
     EditorFrameFixture, EditorFrameHarness, EditorFrameInteraction, EditorFrameWorkload,
     FrameLatencySummary, TableShape, assert_no_markdown_work, table_document,
 };
+pub use history_replay::{HistoryReplayFixture, type_in_buffer};
 pub use markdown_fences::{
     DenseFenceProfile, EditCostMeasurement, FenceBuildMeasurement, MarkdownFenceProfile,
     run_dense_fence_profile, run_markdown_fence_index_profile,
@@ -16,13 +20,18 @@ mod render;
 pub mod residency;
 mod resource_fixtures;
 pub use resource_fixtures::SearchResultFixture;
+mod search_shapes;
+pub use search_shapes::{SearchShape, search_shape_sample};
+mod session_restore;
+pub use session_restore::{RestoredTabs, restorable_tabs, run_session_restore_profile};
 pub mod support;
 #[cfg(test)]
 mod tests;
 mod workflows;
 pub use workflows::{
-    run_file_first_render_preparation, run_live_text_bulk_profile, run_live_text_io_profile,
-    run_live_text_paste_profile, search_workflow_sample,
+    run_file_first_render_preparation, run_live_text_bulk_profile,
+    run_live_text_crlf_paste_profile, run_live_text_io_profile, run_live_text_paste_profile,
+    search_workflow_sample,
 };
 
 use crate::ScratchpadApp;
@@ -36,7 +45,7 @@ pub use render::{
 };
 use std::hint::black_box;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use support::{
     alternating_axis, bouncing_indices, build_balanced_tile_tab, build_search_current_scope_tab,
     build_view_dense_tab, collect_split_paths, cycle_profile_views, install_navigation_workspace,
@@ -116,6 +125,19 @@ pub(crate) const RECOMMENDED_SPLIT_STRESS_TILES: usize = 12;
 pub(crate) const RECOMMENDED_SPLIT_STRESS_BYTES_PER_TILE: usize = 256 * KB;
 pub(crate) const RECOMMENDED_SPLIT_STRESS_ITERATIONS: usize = 24;
 
+/// How long opening a many-file batch may take before a probe reports it as
+/// unfinished rather than timing part of it.
+const MANY_FILE_OPEN_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Tabs that hold an opened file, hydrated or cold.
+fn installed_file_count(app: &ScratchpadApp) -> usize {
+    app.tab_manager
+        .tabs
+        .iter()
+        .filter(|tab| tab.buffers.buffer.path.is_some())
+        .count()
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ManyFileFirstVisibleProfile {
     pub first_visible_ns: u128,
@@ -158,18 +180,12 @@ pub fn run_many_file_first_visible_profile(paths: Vec<PathBuf>) -> ManyFileFirst
         "selected fixture must be loaded before first-visible timing is accepted"
     );
     assert!(
-        app.wait_for_background_io_idle_timeout(std::time::Duration::from_secs(30)),
+        app.wait_for_background_io_idle_timeout(MANY_FILE_OPEN_TIMEOUT),
         "many-file background installation did not complete"
     );
     let background_completion_ns = start.elapsed().as_nanos();
     let tab_count_after_completion = app.tab_manager.tabs.len();
-    let installed_file_count = app
-        .tab_manager
-        .tabs
-        .as_slice()
-        .iter()
-        .filter(|tab| tab.buffers.buffer.path.is_some())
-        .count();
+    let installed_file_count = installed_file_count(&app);
     assert_eq!(
         installed_file_count, requested_file_count,
         "all requested files must be installed before reporting completion"
@@ -576,8 +592,20 @@ pub fn run_many_file_lazy_open_profile(paths: &[PathBuf]) -> usize {
             app,
             paths.to_vec(),
         );
-        app.wait_for_background_io_idle();
-        app.tab_manager.tabs.as_slice().len() + app.tab_manager.cold_session_tabs().len()
+        let finished = app.wait_for_background_io_idle_timeout(MANY_FILE_OPEN_TIMEOUT);
+        let installed = installed_file_count(app);
+        assert!(
+            finished,
+            "many-file lazy open timed out after {} s with {installed} of {} files installed",
+            MANY_FILE_OPEN_TIMEOUT.as_secs(),
+            paths.len()
+        );
+        assert_eq!(
+            installed,
+            paths.len(),
+            "all requested files must be installed before reporting completion"
+        );
+        installed
     })
 }
 

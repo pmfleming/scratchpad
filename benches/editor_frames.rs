@@ -13,7 +13,9 @@
 //! than the pane (idle, scrolling through it, sideways scrolling, typing in
 //! a cell, first display), and the row and column commands of the context
 //! menu on the tables at the caps, and adjacent tables at the caps, two or
-//! three in a slice (a caret jump into them, scrolling, resizing, idle).
+//! three in a slice (a caret jump into them, scrolling, resizing, idle),
+//! and a jump from far down a document to its top, and undo and redo of one
+//! character.
 //! One Criterion iteration is one frame, timed from input construction to tessellation
 //! (`scratchpad::profile::EditorFrameHarness`).
 //!
@@ -314,6 +316,21 @@ fn bench_adjacent_tables(c: &mut Criterion) {
     }
 }
 
+/// Ctrl+Home from far down a document, and undo and redo of one character,
+/// in an in-memory file and a 64 MiB file on disk.
+fn bench_long_reach(c: &mut Criterion) {
+    for interaction in [
+        EditorFrameInteraction::JumpUp,
+        EditorFrameInteraction::UndoRedo,
+    ] {
+        bench_fixtures(
+            c,
+            interaction,
+            [EditorFrameFixture::Prose, EditorFrameFixture::StoreLarge].into_iter(),
+        );
+    }
+}
+
 criterion_group!(
     benches,
     bench_scroll,
@@ -327,6 +344,7 @@ criterion_group!(
     bench_table_commands,
     bench_idle_markdown_tabs,
     bench_adjacent_tables,
+    bench_long_reach,
     write_report
 );
 criterion_main!(benches);

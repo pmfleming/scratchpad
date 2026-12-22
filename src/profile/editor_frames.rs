@@ -236,6 +236,11 @@ pub enum EditorFrameInteraction {
     /// A caret jump into tables nothing has laid out yet, then frames with
     /// no input (`adjacent_tables`).
     TableJump,
+    /// Ctrl+Home from far down the document, and the frame after it
+    /// (`jump_up`).
+    JumpUp,
+    /// Ctrl+Z and Ctrl+Y in turn on one typed character (`undo_redo`).
+    UndoRedo,
 }
 
 impl EditorFrameInteraction {
@@ -281,6 +286,8 @@ impl EditorFrameInteraction {
             Self::SidewaysScroll => "editor_frame_sideways_scroll",
             Self::TableCommand(command, frame) => table_commands::group(command, frame),
             Self::TableJump => "editor_frame_table_jump",
+            Self::JumpUp => "editor_frame_jump_up",
+            Self::UndoRedo => "editor_frame_undo_redo",
         }
     }
 }
@@ -392,6 +399,9 @@ impl EditorFrameHarness {
                 tables::place_caret_below(harness.app_mut(), shape);
             }
             harness.warm_up(SETTLE_FRAMES);
+        }
+        if workload.interaction == EditorFrameInteraction::UndoRedo {
+            undo_redo::prepare(&mut harness.frames);
         }
         if workload.fixture == EditorFrameFixture::IdleMarkdownTabs {
             idle_markdown_tabs::wait_until_indexed(&mut harness);
@@ -514,6 +524,10 @@ impl EditorFrameHarness {
             EditorFrameInteraction::TableJump => {
                 adjacent_tables::jump_frame(&mut self.frames, step)
             }
+            EditorFrameInteraction::JumpUp => jump_up::frame(&mut self.frames, step),
+            EditorFrameInteraction::UndoRedo => self
+                .frames
+                .run_event_to_tessellation_frame(|frames| undo_redo::input(frames, step)),
             interaction => self.frames.run_event_to_tessellation_frame(|frames| {
                 table_input::input(frames, interaction, step)
             }),
@@ -661,11 +675,13 @@ fn resize_input(frames: &UiRenderFrameHarness, step: usize) -> egui::RawInput {
 
 mod adjacent_tables;
 mod idle_markdown_tabs;
+mod jump_up;
 mod latency;
 mod many_tables;
 mod table_commands;
 mod table_input;
 mod tables;
+mod undo_redo;
 pub use latency::{FrameLatencySummary, assert_no_markdown_work};
 pub use table_commands::CommandFrame;
 pub use tables::{TableShape, table_document};

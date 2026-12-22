@@ -430,3 +430,40 @@ fn the_64_mib_markdown_fixture_index_fits_the_memory_budget() {
         "{per_block} entries per block of {entry_bytes} B: {needed} B of {budget} B"
     );
 }
+
+#[test]
+fn a_jump_up_lands_on_the_first_line_from_far_below() {
+    for fixture in [EditorFrameFixture::Prose, EditorFrameFixture::StoreLarge] {
+        let mut harness = small(fixture, EditorFrameInteraction::JumpUp);
+        for _ in 0..2 {
+            let before = active_buffer(harness.app()).line_count();
+            assert!(before > 1_000, "{fixture:?}: {before} lines");
+            for _ in 0..super::jump_up::JUMP_CYCLE {
+                let _ = harness.run_frame();
+            }
+            let cursor = active_view(harness.app()).cursor_range.expect("cursor");
+            assert_eq!(cursor.as_sorted_char_range(), 0..0, "{fixture:?}");
+            assert_eq!(first_row_starts(harness.app()), [Some(0)], "{fixture:?}");
+        }
+    }
+}
+
+#[test]
+fn undo_and_redo_frames_replay_one_character_of_the_open_file() {
+    let mut harness = small(
+        EditorFrameFixture::StoreLarge,
+        EditorFrameInteraction::UndoRedo,
+    );
+    let state = |harness: &EditorFrameHarness| {
+        let buffer = active_buffer(harness.app());
+        (buffer.document().piece_tree().len_chars(), buffer.is_dirty)
+    };
+    let (edited, dirty) = state(&harness);
+    assert!(dirty, "the typed character differs from the file");
+    for _ in 0..2 {
+        let _ = harness.run_frame();
+        assert_eq!(state(&harness), (edited - 1, false), "undone to the file");
+        let _ = harness.run_frame();
+        assert_eq!(state(&harness), (edited, true), "typed again");
+    }
+}

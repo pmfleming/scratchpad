@@ -1,6 +1,6 @@
 //! Versioned text fixtures shared by performance probes. Setup is outside timing.
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const REVISION: u64 = 2;
 pub fn kind() -> &'static str {
@@ -69,6 +69,35 @@ pub fn write(path: &Path, bytes: usize) -> std::io::Result<()> {
         offset += count;
     }
     file.flush()
+}
+
+/// Whether a set of files has second names for the same file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileSet {
+    /// Every path is its own file.
+    Distinct,
+    /// Every 50th path is a hard link to the file before it.
+    HardLinked,
+}
+
+const HARD_LINK_EVERY: usize = 50;
+
+/// Writes `count` files of `bytes` each, every one with its own text, to a
+/// new directory `root` and returns their paths in order.
+pub fn write_files(root: &Path, count: usize, bytes: usize, set: FileSet) -> Vec<PathBuf> {
+    std::fs::create_dir_all(root).expect("create the file fixture directory");
+    let paths: Vec<_> = (0..count)
+        .map(|index| root.join(format!("file_{index:05}.txt")))
+        .collect();
+    for (index, path) in paths.iter().enumerate() {
+        if set == FileSet::HardLinked && index % HARD_LINK_EVERY == HARD_LINK_EVERY - 1 {
+            std::fs::hard_link(&paths[index - 1], path).expect("link a file fixture");
+        } else {
+            std::fs::write(path, text(bytes, 0x51f3_77a1 ^ index as u64))
+                .expect("write a file fixture");
+        }
+    }
+    paths
 }
 
 pub fn contract(backing: &str, production: bool, path: &str) -> serde_json::Value {

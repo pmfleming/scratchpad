@@ -8,6 +8,7 @@ use crate::app::capacity_metrics::{
     CapacityMetricsSnapshot, capacity_metrics_snapshot, reset_capacity_metrics,
 };
 use crate::app::domain::{BufferState, SearchHighlightState};
+use crate::app::services::session_store::SessionStore;
 use crate::app::ui::editor_content::{EditorHighlightStyle, build_layouter};
 use eframe::{App, egui};
 use std::hint::black_box;
@@ -201,8 +202,7 @@ impl UiRenderFrameHarness {
 pub(super) const PROFILE_SCREEN_SIZE: egui::Vec2 = egui::vec2(1280.0, 720.0);
 
 pub(super) fn profile_app(session_root: &std::path::Path) -> ScratchpadApp {
-    let session_store =
-        crate::app::services::session_store::SessionStore::new(session_root.to_path_buf());
+    let session_store = SessionStore::new(session_root.to_path_buf());
     let mut app = ScratchpadApp::with_session_store(session_store);
     app.set_session_persist_on_drop(false);
     app
@@ -226,16 +226,14 @@ pub(super) fn store_backed_buffer_from_path(
     app: &ScratchpadApp,
     path: &std::path::Path,
 ) -> BufferState {
+    store_backed_buffer(&app.state.persistence.session_store, path)
+}
+
+/// [`store_backed_buffer_from_path`] over a store with no app.
+pub(super) fn store_backed_buffer(store: &SessionStore, path: &std::path::Path) -> BufferState {
     use crate::app::services::file_service::FileService;
-    let content = FileService::read_file_in_store(
-        path,
-        app.state
-            .persistence
-            .session_store
-            .chunk_store_handle()
-            .unwrap(),
-    )
-    .unwrap();
+    let content =
+        FileService::read_file_in_store(path, store.chunk_store_handle().unwrap()).unwrap();
     FileService::build_buffer_from_file_content(path, content, None)
 }
 

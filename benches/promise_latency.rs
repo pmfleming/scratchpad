@@ -7,6 +7,7 @@ use scratchpad::app::services::session_store::SessionStore;
 use scratchpad::app::ui::editor_content::native_editor::{
     CharCursor, CursorRange, EditOperation, OperationRecord,
 };
+use scratchpad::profile::{CaptureTypingFixture, CapturedDocument, HistoryReplayFixture};
 use std::hint::black_box;
 use std::time::Duration;
 
@@ -18,6 +19,7 @@ const SESSION_BYTES_PER_BUFFER: usize = 4 * 1024;
 const SNAPSHOT_SHARED_ADD_BYTES: usize = 16 * MB;
 const SNAPSHOT_SHARED_FRAGMENTS: usize = 20_000;
 const LARGE_UNDO_BYTES: usize = 16 * MB;
+const BUFFER_UNDO_BYTES: usize = 64 * MB;
 const REVERSE_WALK_CHARS: usize = 8 * 1024;
 const DENSE_LINE_TEXT_BYTES: usize = 4 * MB;
 const DENSE_LINE_LOOKUPS: usize = 1024;
@@ -277,6 +279,49 @@ fn bench_large_paste_undo_latency(c: &mut Criterion) {
     group.finish();
 }
 
+/// Undo then redo of one typed character in a 64 MiB file on disk, as a buffer
+/// replays them, each ending with whether the text equals the file.
+fn bench_buffer_undo_redo_latency(c: &mut Criterion) {
+    let mut fixture: Option<HistoryReplayFixture> = None;
+    let mut group = short_group(c, "buffer_undo_redo_latency");
+    group.bench_function(BenchmarkId::from_parameter(BUFFER_UNDO_BYTES), |b| {
+        let fixture = fixture.get_or_insert_with(|| HistoryReplayFixture::new(BUFFER_UNDO_BYTES));
+        b.iter(|| {
+            fixture.undo();
+            fixture.redo();
+        });
+    });
+    group.finish();
+}
+
+/// The first keystroke while a session capture of the document is still held,
+/// on a document of 20,000 pieces, and the capture before it.
+fn bench_capture_then_type_latency(c: &mut Criterion) {
+    for (name, typed) in [
+        ("session_capture_latency", false),
+        ("type_after_capture_latency", true),
+    ] {
+        let mut group = short_group(c, name);
+        for document in [CapturedDocument::Anchored, CapturedDocument::Unanchored] {
+            let mut fixture: Option<CaptureTypingFixture> = None;
+            group.bench_function(BenchmarkId::from_parameter(document.id()), |b| {
+                let fixture = fixture.get_or_insert_with(|| {
+                    CaptureTypingFixture::new(SNAPSHOT_SHARED_FRAGMENTS, document)
+                });
+                b.iter_custom(|iterations| {
+                    (0..iterations)
+                        .map(|_| {
+                            let (capture, edit) = fixture.capture_then_type();
+                            if typed { edit } else { capture }
+                        })
+                        .sum()
+                });
+            });
+        }
+        group.finish();
+    }
+}
+
 fn bench_session_restore_latency(c: &mut Criterion) {
     let fixture = session_fixture(SESSION_TABS);
 
@@ -398,6 +443,8 @@ criterion_group! {
         bench_reverse_character_walk_latency,
         bench_fragmented_tree_edit_latency,
         bench_large_paste_undo_latency,
+        bench_buffer_undo_redo_latency,
+        bench_capture_then_type_latency,
         bench_session_restore_latency,
         bench_session_persist_latency
 }

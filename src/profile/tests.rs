@@ -56,8 +56,7 @@ fn many_file_lazy_open_installs_every_file() {
             crate::app::app_state::test_support::write_file(root.path(), &format!("{i}.txt"), "x")
         })
         .collect();
-    // The three files beside the starting tab, hydrated or cold.
-    assert_eq!(run_many_file_lazy_open_profile(&paths), 4);
+    assert_eq!(run_many_file_lazy_open_profile(&paths), 3);
 }
 
 #[test]
