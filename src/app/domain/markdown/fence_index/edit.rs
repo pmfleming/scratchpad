@@ -48,17 +48,13 @@ impl FenceIndex {
         };
         let entering = self.machine_entering(first, edit.previous);
         let old_last = first.saturating_add(edit.removed_breaks);
-        let mut machine = entering;
-        let mut replacement: Vec<FenceEntry> = Vec::new();
-        for (offset, class) in edit.new_lines.iter().enumerate() {
-            let Ok(entry) = machine.try_entry_for_line(first + offset, class) else {
-                // A line whose step needs the line before, which the edit
-                // could not read: the scan settles it.
-                self.rescan_from(first);
-                return;
-            };
-            replacement.extend(entry);
-        }
+        let Some((replacement, machine)) = replacement_entries(entering, first, edit.new_lines)
+        else {
+            // A line whose step needs the line before, which the edit could
+            // not read: the scan settles it.
+            self.rescan_from(first);
+            return;
+        };
         let unchanged_after =
             old_last < self.frontier && self.tail_unchanged(old_last, machine, edit.next_line);
         let tail_start = self.entries.partition(|entry_line| entry_line <= old_last);
@@ -182,4 +178,20 @@ impl FenceIndex {
         scan.valid_below = scan.valid_below.min(scan_line);
         scan.control.stop_at(scan.valid_below);
     }
+}
+
+/// The entries of the edited lines `new_lines`, from line `first` on, read
+/// from `entering`, and the machine leaving them; `None` where a step needs
+/// flags `entering` does not know.
+fn replacement_entries(
+    entering: FenceMachine,
+    first: usize,
+    new_lines: &[LineClass],
+) -> Option<(Vec<FenceEntry>, FenceMachine)> {
+    let mut machine = entering;
+    let mut entries = Vec::new();
+    for (offset, class) in new_lines.iter().enumerate() {
+        entries.extend(machine.try_entry_for_line(first + offset, class).ok()?);
+    }
+    Some((entries, machine))
 }

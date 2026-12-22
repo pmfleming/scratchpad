@@ -1,33 +1,13 @@
 //! Fence state where container blocks, HTML blocks or lone carriage returns
 //! decide what is a fence line: proven where it can be, `Unknown` (plain
 //! text) everywhere else, never `Outside` inside code (see `fence_machine`).
-use super::support::{metrics_guard, reference_states, scanned, states};
-use crate::app::domain::markdown::FenceState;
-
-/// One letter per line: `O`utside, `P`rose in a container (`H` a heading
-/// there), `I`nside a fence, `U`nknown.
-fn letters(text: &str) -> String {
-    let (index, _) = scanned(text);
-    let lines = text.split('\n').count();
-    let found = states(&index, lines);
-    assert_eq!(found, reference_states(text), "index and reference agree");
-    found
-        .iter()
-        .map(|state| match state {
-            FenceState::Outside => 'O',
-            FenceState::Inside { .. } => 'I',
-            FenceState::Contained { heading: false } => 'P',
-            FenceState::Contained { heading: true } => 'H',
-            FenceState::Unknown => 'U',
-        })
-        .collect()
-}
+use super::support::{metrics_guard, state_letters};
 
 fn check(lines: &[(&str, char)]) {
     let text: Vec<&str> = lines.iter().map(|(line, _)| *line).collect();
     let text = text.join("\n");
     let expected: String = lines.iter().map(|(_, state)| *state).collect();
-    assert_eq!(letters(&text), expected, "{text:?}");
+    assert_eq!(state_letters(&text), expected, "{text:?}");
 }
 
 /// Reproduced case: a fence opened on a list item's marker line and closed

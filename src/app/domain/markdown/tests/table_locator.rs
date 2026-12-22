@@ -598,18 +598,11 @@ fn a_grid_s_blank_lines_hold_at_most_62_chars() {
         let blank = " ".repeat(spaces);
         let below = format!("|a|{nl}|-|{nl}{blank}{nl}after");
         let above = format!("before{nl}{blank}{nl}|a|{nl}|-|");
-        let expected = |line: usize| if grid { vec![line] } else { Vec::new() };
-        assert_eq!(
-            grids_in(&below, 0..4),
-            expected(0),
-            "{spaces} below, in the slice"
-        );
-        assert_eq!(grids_in(&below, 0..2), expected(0), "{spaces} below, read");
-        assert_eq!(
-            grids_in(&above, 0..4),
-            expected(2),
-            "{spaces} above, in the slice"
-        );
-        assert_eq!(grids_in(&above, 2..4), expected(2), "{spaces} above, read");
+        for (text, first, read, side) in [(&below, 0, 0..2, "below"), (&above, 2, 2..4, "above")] {
+            let expected = if grid { vec![first] } else { Vec::new() };
+            for (lines, how) in [(0..4, "in the slice"), (read, "read")] {
+                assert_eq!(grids_in(text, lines), expected, "{spaces} {side}, {how}");
+            }
+        }
     }
 }

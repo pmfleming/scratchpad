@@ -8,8 +8,7 @@
 //! Letters: `O` top-level prose, `T` a top-level fenced block, `C` a fenced
 //! block in a container, `P` prose in a container, `K` top-level indented
 //! code, `U` unknown. Heading marks: `h` a heading in a container.
-use super::support::{metrics_guard, reference_states, scanned, states};
-use crate::app::domain::markdown::FenceState;
+use super::support::{metrics_guard, state_letters};
 
 /// The documents the model labelled, made the way it made them.
 mod generated {
@@ -161,30 +160,13 @@ fn expected(label: char, heading: char) -> char {
     }
 }
 
-fn letters(text: &str) -> String {
-    let (index, _) = scanned(text);
-    let lines = text.split('\n').count();
-    let found = states(&index, lines);
-    assert_eq!(found, reference_states(text), "index and reference agree");
-    found
-        .iter()
-        .map(|state| match state {
-            FenceState::Outside => 'O',
-            FenceState::Inside { .. } => 'I',
-            FenceState::Contained { heading: false } => 'P',
-            FenceState::Contained { heading: true } => 'H',
-            FenceState::Unknown => 'U',
-        })
-        .collect()
-}
-
 fn check(text: &str, labels: &str, headings: &str) {
     let expected: String = labels
         .chars()
         .zip(headings.chars().chain(std::iter::repeat('.')))
         .map(|(label, heading)| expected(label, heading))
         .collect();
-    assert_eq!(letters(text), expected, "{text:?} (model: {labels})");
+    assert_eq!(state_letters(text), expected, "{text:?} (model: {labels})");
 }
 
 #[test]

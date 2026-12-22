@@ -205,3 +205,23 @@ fn code_runs(states: &[FenceState], lines: std::ops::Range<usize>) -> Vec<std::o
     }
     runs
 }
+
+/// The state of every line of `text` after one scan, one letter per line:
+/// `O`utside, `P`rose in a container (`H` a heading there), `I`nside a
+/// fence, `U`nknown. Checked against the reference states first.
+pub(super) fn state_letters(text: &str) -> String {
+    let (index, _) = scanned(text);
+    let lines = text.split('\n').count();
+    let found = states(&index, lines);
+    assert_eq!(found, reference_states(text), "index and reference agree");
+    found
+        .iter()
+        .map(|state| match state {
+            FenceState::Outside => 'O',
+            FenceState::Inside { .. } => 'I',
+            FenceState::Contained { heading: false } => 'P',
+            FenceState::Contained { heading: true } => 'H',
+            FenceState::Unknown => 'U',
+        })
+        .collect()
+}

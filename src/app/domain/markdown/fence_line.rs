@@ -25,295 +25,23 @@
 //! [`MAX_MARKER_COLUMN`]: that far right, every container the machine tracks
 //! has its content at least four columns to the left, so the line is
 //! indented code or continuation text whatever it holds.
-use super::{FenceChar, FenceMarker};
+mod class;
+mod html;
+
+pub(crate) use class::{LineClass, Mark, Tail};
+
+use super::FenceChar;
+use class::{
+    BLANK, DELIMITER_ROW, ENDS, FENCE_CAN_CLOSE, FENCE_CHAR, HTML_CLOSED, INDENT, LONE_CR,
+    MARK_COUNT, OVERFLOW, UNDERLINE,
+};
+use html::{TagState, ends_here};
 use std::ops::ControlFlow;
 
 /// Container markers one line can hold; more make the line `overflow`.
 pub(crate) const MAX_MARKS: usize = 4;
 /// Markers start at most this many columns in.
 const MAX_MARKER_COLUMN: u16 = 100;
-
-/// A container marker: a block quote's `>` or a list item's marker. One
-/// word (column, content column, flags), written and read whole.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Mark(u32);
-
-impl Mark {
-    const ITEM: u8 = 1;
-    const INTERRUPTS: u8 = 2;
-    const EMPTY: u8 = 4;
-    const SETEXT: u8 = 8;
-
-    fn new(col: u8, content: u8, flags: u8) -> Self {
-        Self(u32::from(col) | u32::from(content) << 8 | u32::from(flags) << 16)
-    }
-
-    /// Column of the marker.
-    #[must_use]
-    pub(crate) fn col(self) -> u8 {
-        self.0 as u8
-    }
-
-    /// Column where the container's content starts.
-    #[must_use]
-    pub(crate) fn content(self) -> u8 {
-        (self.0 >> 8) as u8
-    }
-
-    fn flags(self) -> u8 {
-        (self.0 >> 16) as u8
-    }
-
-    /// A list item, not a block quote.
-    #[must_use]
-    pub(crate) fn is_item(self) -> bool {
-        self.flags() & Self::ITEM != 0
-    }
-
-    /// An item that may interrupt a paragraph: a bullet, or the number 1,
-    /// with content on the line.
-    #[must_use]
-    pub(crate) fn interrupts(self) -> bool {
-        self.flags() & Self::INTERRUPTS != 0
-    }
-
-    /// An item with nothing after its marker.
-    #[must_use]
-    pub(crate) fn is_empty(self) -> bool {
-        self.flags() & Self::EMPTY != 0
-    }
-
-    /// A lone `-`: it may be a setext underline instead.
-    #[must_use]
-    pub(crate) fn may_be_underline(self) -> bool {
-        self.flags() & Self::SETEXT != 0
-    }
-}
-
-/// What follows a line's container markers.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Tail {
-    /// Nothing but spaces and tabs.
-    #[default]
-    Blank,
-    Text,
-    /// A run of at least three backticks or tildes; see [`LineClass::fence`].
-    Fence,
-    /// An ATX heading.
-    Heading,
-    /// A thematic break (`***`, `- - -`, `___`).
-    Break,
-    /// The start of an HTML block; see [`LineClass::html`].
-    Html,
-}
-
-/// The start of an HTML block: its CommonMark kind (1 to 7) and, for kinds
-/// 1 to 5, whether its end condition holds on the same line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct HtmlStart {
-    pub(crate) kind: u8,
-    pub(crate) closed: bool,
-}
-
-/// What one line can be, as far as Markdown's block structure goes.
-///
-/// Its fields besides the markers are bits of one word, read and written
-/// whole: the scanner sets them byte by byte as it reads, and the machine
-/// reads several at once, which would otherwise wait on each of those
-/// writes.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct LineClass {
-    marks: [Mark; MAX_MARKS],
-    bits: u64,
-    fence_len: u32,
-}
-
-// `LineClass::bits`: offset and width of each field.
-const MARK_COUNT: (u32, u32) = (0, 3);
-const OVERFLOW: (u32, u32) = (3, 1);
-const TAIL: (u32, u32) = (4, 3);
-const TAIL_COL: (u32, u32) = (8, 8);
-const INDENT: (u32, u32) = (16, 8);
-const BLANK: (u32, u32) = (24, 1);
-const LONE_CR: (u32, u32) = (25, 1);
-const UNDERLINE: (u32, u32) = (26, 1);
-const DELIMITER_ROW: (u32, u32) = (27, 1);
-/// 0: none, 1: backticks, 2: tildes.
-const FENCE_CHAR: (u32, u32) = (28, 2);
-const FENCE_CAN_CLOSE: (u32, u32) = (30, 1);
-const HTML_KIND: (u32, u32) = (32, 3);
-const HTML_CLOSED: (u32, u32) = (35, 1);
-const ENDS: (u32, u32) = (40, 8);
-
-impl LineClass {
-    fn get(&self, (offset, width): (u32, u32)) -> u8 {
-        ((self.bits >> offset) & ((1 << width) - 1)) as u8
-    }
-
-    fn set(&mut self, (offset, width): (u32, u32), value: u8) {
-        let mask = ((1u64 << width) - 1) << offset;
-        self.bits = (self.bits & !mask) | ((u64::from(value) << offset) & mask);
-    }
-
-    fn flag(&self, field: (u32, u32)) -> bool {
-        self.get(field) != 0
-    }
-
-    fn set_tail(&mut self, tail: Tail, col: u8) {
-        self.set(TAIL, tail as u8);
-        self.set(TAIL_COL, col);
-    }
-
-    /// The container markers, in order.
-    #[must_use]
-    pub(crate) fn marks(&self) -> &[Mark] {
-        &self.marks[..usize::from(self.get(MARK_COUNT))]
-    }
-
-    fn mark_count(&self) -> u8 {
-        self.get(MARK_COUNT)
-    }
-
-    /// More markers than [`MAX_MARKS`]: the line's structure is not known.
-    #[must_use]
-    pub(crate) fn overflow(&self) -> bool {
-        self.flag(OVERFLOW)
-    }
-
-    #[must_use]
-    pub(crate) fn tail(&self) -> Tail {
-        match self.get(TAIL) {
-            0 => Tail::Blank,
-            1 => Tail::Text,
-            2 => Tail::Fence,
-            3 => Tail::Heading,
-            4 => Tail::Break,
-            _ => Tail::Html,
-        }
-    }
-
-    /// Column where the tail starts.
-    #[must_use]
-    pub(crate) fn tail_col(&self) -> u8 {
-        self.get(TAIL_COL)
-    }
-
-    /// Columns of leading whitespace, saturating.
-    #[must_use]
-    pub(crate) fn indent(&self) -> u8 {
-        self.get(INDENT)
-    }
-
-    /// Nothing but whitespace: no marker, a blank tail.
-    #[must_use]
-    pub(crate) fn blank(&self) -> bool {
-        self.flag(BLANK)
-    }
-
-    /// A carriage return followed by anything but the line feed.
-    #[must_use]
-    pub(crate) fn lone_cr(&self) -> bool {
-        self.flag(LONE_CR)
-    }
-
-    /// The text is a run of `=` or of `-` with only blanks after it.
-    #[must_use]
-    pub(crate) fn underline(&self) -> bool {
-        self.flag(UNDERLINE)
-    }
-
-    /// The text could be a table's delimiter row: only `|`, `:`, `-` and
-    /// blanks, with a `-` and a `|` or `:`.
-    #[must_use]
-    pub(crate) fn delimiter_row(&self) -> bool {
-        self.flag(DELIMITER_ROW)
-    }
-
-    /// The tail's fence run, if the tail is one.
-    #[must_use]
-    pub(crate) fn fence(&self) -> Option<FenceMarker> {
-        if self.tail() != Tail::Fence {
-            return None;
-        }
-        let marker = match self.get(FENCE_CHAR) {
-            1 => FenceChar::Backtick,
-            2 => FenceChar::Tilde,
-            _ => return None,
-        };
-        Some(FenceMarker {
-            marker,
-            length: self.fence_len as usize,
-            can_close: self.flag(FENCE_CAN_CLOSE),
-        })
-    }
-
-    /// The tail's HTML start, if the tail is one.
-    #[must_use]
-    pub(crate) fn html(&self) -> Option<HtmlStart> {
-        (self.tail() == Tail::Html).then(|| HtmlStart {
-            kind: self.get(HTML_KIND),
-            closed: self.flag(HTML_CLOSED),
-        })
-    }
-
-    /// Whether the line ends a raw HTML block of `kind` (1 to 5). Known only
-    /// for the kinds the scanner was asked about.
-    #[must_use]
-    pub(crate) fn ends_html(&self, kind: u8) -> bool {
-        self.get(ENDS) & (1 << kind) != 0
-    }
-
-    /// The line as a code fence line at the top level: no marker, at most
-    /// three columns of indentation.
-    #[must_use]
-    pub(crate) fn top_level_fence(&self) -> Option<FenceMarker> {
-        self.fence()
-            .filter(|_| self.mark_count() == 0 && self.tail_col() <= 3)
-    }
-
-    /// Plain text or a blank line at the top level: no marker, no block
-    /// start, less than four columns in, nothing that could underline or
-    /// end anything, no lone CR. Outside every block it changes nothing but
-    /// whether a paragraph is open.
-    #[must_use]
-    pub(crate) fn is_plain(&self) -> bool {
-        const NOT_PLAIN: u64 = field_mask(MARK_COUNT)
-            | field_mask(OVERFLOW)
-            | field_mask(LONE_CR)
-            | field_mask(UNDERLINE)
-            | field_mask(DELIMITER_ROW);
-        self.bits & NOT_PLAIN == 0
-            && match self.tail() {
-                Tail::Blank => true,
-                Tail::Text => self.tail_col() < 4,
-                _ => false,
-            }
-    }
-}
-
-const fn field_mask((offset, width): (u32, u32)) -> u64 {
-    ((1u64 << width) - 1) << offset
-}
-
-impl std::fmt::Debug for LineClass {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("LineClass")
-            .field("marks", &self.marks())
-            .field("overflow", &self.overflow())
-            .field("tail", &self.tail())
-            .field("tail_col", &self.tail_col())
-            .field("indent", &self.indent())
-            .field("blank", &self.blank())
-            .field("lone_cr", &self.lone_cr())
-            .field("fence", &self.fence())
-            .field("html", &self.html())
-            .field("underline", &self.underline())
-            .field("delimiter_row", &self.delimiter_row())
-            .field("ends", &self.get(ENDS))
-            .finish()
-    }
-}
 
 /// HTML end markers to look for, as a mask of kinds (bit `kind`, 1 to 5).
 pub(crate) const ALL_HTML_ENDS: u8 = 0b11_1110;
@@ -356,29 +84,6 @@ enum Phase {
     Text,
     /// Nothing more to learn; skip to the end of the line.
     Skip,
-}
-
-/// Where a complete tag stands, after its name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TagState {
-    /// Between attributes; `spaced`: a blank came after the last one.
-    Between {
-        spaced: bool,
-    },
-    AttrName,
-    /// Blanks after an attribute name.
-    AfterAttrName,
-    BeforeValue,
-    Unquoted,
-    Quoted(u8),
-    /// Right after a quoted value.
-    AfterQuoted,
-    /// `/` before the final `>`.
-    Slash,
-    /// After the closing `>`: only blanks may follow.
-    Done,
-    /// A close tag's name was read: blanks, then `>`.
-    Close,
 }
 
 /// A thematic break that may run to the end of the line from a token.
@@ -472,35 +177,51 @@ impl FenceLineScanner {
         let has_cr = self.pending_cr || memchr::memchr(b'\r', bytes).is_some();
         let mut index = 0;
         while let Some(&byte) = bytes.get(index) {
-            if has_cr && self.pending_cr {
-                self.pending_cr = false;
-                if byte != b'\n' {
-                    self.class.set(LONE_CR, 1);
-                }
+            if has_cr {
+                self.settle_cr(byte);
             }
             let Some((step, end)) = self.advance(byte, bytes, index, has_cr) else {
                 return ControlFlow::Continue(());
             };
             index += step;
             match end {
-                b'\n' => {
-                    // The class is lent where it was built: copying it whole right
-                    // after its last fields were written would stall on them.
-                    self.end_line();
-                    let flow = on_line(&self.class);
-                    self.reset_line();
-                    match flow {
-                        ControlFlow::Continue(wanted) => {
-                            self.wanted = wanted;
-                            self.remembering = wanted != 0;
-                        }
-                        ControlFlow::Break(()) => return ControlFlow::Break(()),
-                    }
-                }
+                b'\n' => self.line_break(&mut on_line)?,
                 b'\r' => self.pending_cr = true,
                 _ => {}
             }
         }
+        ControlFlow::Continue(())
+    }
+
+    /// A CR the previous byte was is a line break only before a `\n`.
+    #[inline(always)]
+    fn settle_cr(&mut self, byte: u8) {
+        if self.pending_cr {
+            self.pending_cr = false;
+            if byte != b'\n' {
+                self.class.set(LONE_CR, 1);
+            }
+        }
+    }
+
+    /// A `\n` ended the line: `on_line` gets its class, and says which end
+    /// markers the next one is read for.
+    #[inline(always)]
+    fn line_break(
+        &mut self,
+        on_line: &mut impl FnMut(&LineClass) -> ControlFlow<(), u8>,
+    ) -> ControlFlow<()> {
+        // The class is lent where it was built: copying it whole right after
+        // its last fields were written would stall on them.
+        self.end_line();
+        let flow = on_line(&self.class);
+        self.reset_line();
+        let wanted = match flow {
+            ControlFlow::Continue(wanted) => wanted,
+            ControlFlow::Break(()) => return ControlFlow::Break(()),
+        };
+        self.wanted = wanted;
+        self.remembering = wanted != 0;
         ControlFlow::Continue(())
     }
 
@@ -585,6 +306,7 @@ impl FenceLineScanner {
         self.pending_cr = false;
     }
 
+    #[inline]
     fn push(&mut self, byte: u8) {
         if self.remembering {
             self.remember(byte);
@@ -615,6 +337,7 @@ impl FenceLineScanner {
 
     /// Keeps the last bytes of the line for end markers, and checks them at
     /// each `>`.
+    #[inline]
     fn remember(&mut self, byte: u8) {
         self.recent.copy_within(1.., 0);
         self.recent[self.recent.len() - 1] = byte.to_ascii_lowercase();
@@ -637,6 +360,7 @@ impl FenceLineScanner {
 
     // Tokens.
 
+    #[inline]
     fn advance_column(&mut self, byte: u8) {
         self.col = match byte {
             b'\t' => self.col.saturating_add(4 - self.col % 4),
@@ -657,19 +381,39 @@ impl FenceLineScanner {
     #[inline]
     fn token_start(&mut self, byte: u8) {
         if !is_token_byte(byte) {
-            // Most lines: text from this byte on, which nothing after it can
-            // change (no marker, block start, underline, delimiter row or
-            // thematic break begins with it).
-            let col = sat(self.col);
-            if self.class.mark_count() == 0 {
-                self.class.set(INDENT, col);
-            }
-            self.class.set_tail(Tail::Text, col);
-            self.brk.alive = false;
-            self.phase = Phase::Skip;
+            self.plain_token();
             return;
         }
         self.simple = false;
+        self.begin_token(byte);
+        if self.col > MAX_MARKER_COLUMN {
+            self.text(false);
+            return;
+        }
+        self.advance_column(byte);
+        if let Some(phase) = self.token_phase(byte) {
+            self.phase = phase;
+        }
+    }
+
+    /// Most lines: text from this byte on, which nothing after it can change
+    /// (no marker, block start, underline, delimiter row or thematic break
+    /// begins with it).
+    #[inline]
+    fn plain_token(&mut self) {
+        let col = sat(self.col);
+        if self.class.mark_count() == 0 {
+            self.class.set(INDENT, col);
+        }
+        self.class.set_tail(Tail::Text, col);
+        self.brk.alive = false;
+        self.phase = Phase::Skip;
+    }
+
+    /// Notes where a token that may be more than text starts, and starts a
+    /// thematic break there if the byte can begin one.
+    #[inline]
+    fn begin_token(&mut self, byte: u8) {
         if self.class.mark_count() == 0 {
             self.class.set(INDENT, sat(self.col));
         }
@@ -683,57 +427,64 @@ impl FenceLineScanner {
             };
             self.feed_break(byte);
         }
-        if self.col > MAX_MARKER_COLUMN {
-            self.text(false);
-            return;
-        }
-        self.advance_column(byte);
-        self.phase = match byte {
-            b'>' => Phase::QuoteSpace,
+    }
+
+    /// The phase a token's first byte leads to; `None` when the byte
+    /// settled the token as text.
+    #[inline]
+    fn token_phase(&mut self, byte: u8) -> Option<Phase> {
+        match byte {
+            b'>' => Some(Phase::QuoteSpace),
             b'-' | b'*' | b'+' => {
                 self.marker_byte = byte;
                 self.marker_end = self.col;
-                Phase::Bullet
+                Some(Phase::Bullet)
             }
             b'0'..=b'9' => {
                 self.digits = 1;
                 self.zeros_only = byte == b'0';
                 self.value_one = byte == b'1';
-                Phase::Ordinal
+                Some(Phase::Ordinal)
             }
             b'`' | b'~' => {
                 self.marker_byte = byte;
                 self.run = 1;
-                Phase::Run
+                Some(Phase::Run)
             }
             b'#' => {
                 self.hashes = 1;
-                Phase::Hashes
+                Some(Phase::Hashes)
             }
             b'<' => {
                 self.since_angle = 1;
                 self.remembering = true;
-                Phase::Angle
+                Some(Phase::Angle)
             }
-            b'=' => {
-                self.start_text(b'=', false);
-                return;
+            _ => {
+                self.text_token(byte);
+                None
             }
+        }
+    }
+
+    /// A token that is text from its first byte, which may still begin an
+    /// underline (`=`) or a delimiter row (`|`, `:`).
+    #[inline]
+    fn text_token(&mut self, byte: u8) {
+        match byte {
+            b'=' => self.start_text(b'=', false),
             b'|' | b':' => {
                 self.start_text(0, true);
                 self.delimiter_bar = true;
-                return;
             }
-            _ => {
-                self.text(false);
-                return;
-            }
-        };
+            _ => self.text(false),
+        }
     }
 
     /// The token is text whose first byte was read: `underline` the byte of
     /// a possible underline run, `delimiter` whether it may be a delimiter
     /// row.
+    #[inline]
     fn start_text(&mut self, underline: u8, delimiter: bool) {
         self.class.set_tail(Tail::Text, sat(self.token));
         self.underline = underline;
@@ -744,6 +495,7 @@ impl FenceLineScanner {
 
     /// The token is text with no candidate of its own. `overflow`: it is
     /// the rest of a line with too many markers.
+    #[inline]
     fn text(&mut self, overflow: bool) {
         if overflow {
             self.class.set(OVERFLOW, 1);
@@ -771,6 +523,7 @@ impl FenceLineScanner {
     }
 
     /// Text with no candidate left is skipped to its end.
+    #[inline]
     fn settle_text(&mut self) {
         if self.underline == 0 && !self.delimiter && !self.brk.alive {
             self.phase = Phase::Skip;
@@ -793,6 +546,7 @@ impl FenceLineScanner {
     }
 
     /// Adds a marker, or ends the markers when there is no room.
+    #[inline]
     fn push_mark(&mut self, mark: Mark) {
         let count = usize::from(self.class.mark_count());
         if count == MAX_MARKS {
@@ -803,6 +557,7 @@ impl FenceLineScanner {
         self.class.set(MARK_COUNT, self.class.mark_count() + 1);
     }
 
+    #[inline]
     fn push_bullet(&mut self, byte: u8) {
         if matches!(byte, b' ' | b'\t') {
             self.phase = Phase::Delimiter;
@@ -841,6 +596,7 @@ impl FenceLineScanner {
 
     /// After a marker: blanks, then the content. Every byte of the blanks
     /// lands here; the first other byte decides the item.
+    #[inline]
     fn push_delimiter(&mut self, byte: u8) {
         if matches!(byte, b' ' | b'\t') {
             self.advance_column(byte);
@@ -939,213 +695,9 @@ impl FenceLineScanner {
         };
     }
 
-    // HTML starts.
-
-    fn push_angle(&mut self, byte: u8) {
-        match byte {
-            b'!' => self.phase = Phase::Bang,
-            b'?' => self.html(3),
-            b'/' => {
-                self.closing = true;
-                self.phase = Phase::CloseSlash;
-            }
-            _ if byte.is_ascii_alphabetic() => self.start_tag(byte),
-            _ => self.text(false),
-        }
-    }
-
-    fn push_bang(&mut self, byte: u8) {
-        match byte {
-            b'-' => self.phase = Phase::BangDash,
-            b'[' => {
-                self.tag_len = 0;
-                self.phase = Phase::Cdata;
-            }
-            _ if byte.is_ascii_alphabetic() => self.html(4),
-            _ => self.text(false),
-        }
-    }
-
-    fn push_bang_dash(&mut self, byte: u8) {
-        if byte == b'-' {
-            self.html(2);
-        } else {
-            self.text(false);
-        }
-    }
-
-    fn push_cdata(&mut self, byte: u8) {
-        const CDATA: &[u8] = b"CDATA[";
-        if CDATA.get(usize::from(self.tag_len)) != Some(&byte) {
-            self.text(false);
-            return;
-        }
-        self.tag_len += 1;
-        if usize::from(self.tag_len) == CDATA.len() {
-            self.html(5);
-        }
-    }
-
-    fn push_close_slash(&mut self, byte: u8) {
-        if byte.is_ascii_alphabetic() {
-            self.start_tag(byte);
-        } else {
-            self.text(false);
-        }
-    }
-
-    fn start_tag(&mut self, byte: u8) {
-        self.tag[0] = byte.to_ascii_lowercase();
-        self.tag_len = 1;
-        self.phase = Phase::TagName;
-    }
-
-    fn push_tag_name(&mut self, byte: u8) {
-        if byte.is_ascii_alphanumeric() || byte == b'-' {
-            let len = usize::from(self.tag_len);
-            if let Some(slot) = self.tag.get_mut(len) {
-                *slot = byte.to_ascii_lowercase();
-            }
-            self.tag_len = self.tag_len.saturating_add(1);
-            return;
-        }
-        self.after_tag_name(Some(byte));
-    }
-
-    /// The tag name ended at `next` (`None`: the line end).
-    fn after_tag_name(&mut self, next: Option<u8>) {
-        let name = self.tag_name();
-        let blank_or_end = matches!(next, None | Some(b' ' | b'\t' | b'>'));
-        if !self.closing && is_raw_tag(name) && blank_or_end {
-            self.html(1);
-            return;
-        }
-        if is_block_tag(name) && (blank_or_end || next == Some(b'/')) {
-            if next == Some(b'/') {
-                // `/>` ends a block tag; anything else after `/` does not.
-                self.phase = Phase::Tag(TagState::Slash);
-                self.block_tag_slash = true;
-                return;
-            }
-            self.html(6);
-            return;
-        }
-        if !self.closing && is_raw_tag(name) {
-            self.text(false);
-            return;
-        }
-        let state = if self.closing {
-            TagState::Close
-        } else {
-            TagState::Between { spaced: false }
-        };
-        match next {
-            None => self.end_tag(state),
-            Some(byte) => self.push_tag(state, byte),
-        }
-    }
-
-    fn tag_name(&self) -> &[u8] {
-        let len = usize::from(self.tag_len);
-        if len > self.tag.len() {
-            // Longer than any name of interest.
-            &[]
-        } else {
-            &self.tag[..len]
-        }
-    }
-
-    fn push_tag(&mut self, state: TagState, byte: u8) {
-        let blank = matches!(byte, b' ' | b'\t');
-        let next = match state {
-            TagState::Between { spaced } => match byte {
-                _ if blank => Some(TagState::Between { spaced: true }),
-                b'/' => Some(TagState::Slash),
-                b'>' => Some(TagState::Done),
-                _ if spaced && is_attr_start(byte) => Some(TagState::AttrName),
-                _ => None,
-            },
-            TagState::AttrName => match byte {
-                _ if is_attr_char(byte) => Some(TagState::AttrName),
-                _ if blank => Some(TagState::AfterAttrName),
-                b'=' => Some(TagState::BeforeValue),
-                b'/' => Some(TagState::Slash),
-                b'>' => Some(TagState::Done),
-                _ => None,
-            },
-            TagState::AfterAttrName => match byte {
-                _ if blank => Some(TagState::AfterAttrName),
-                b'=' => Some(TagState::BeforeValue),
-                b'/' => Some(TagState::Slash),
-                b'>' => Some(TagState::Done),
-                _ if is_attr_start(byte) => Some(TagState::AttrName),
-                _ => None,
-            },
-            TagState::BeforeValue => match byte {
-                _ if blank => Some(TagState::BeforeValue),
-                b'"' | b'\'' => Some(TagState::Quoted(byte)),
-                _ if is_unquoted_char(byte) => Some(TagState::Unquoted),
-                _ => None,
-            },
-            TagState::Unquoted => match byte {
-                _ if is_unquoted_char(byte) => Some(TagState::Unquoted),
-                _ if blank => Some(TagState::Between { spaced: true }),
-                b'>' => Some(TagState::Done),
-                _ => None,
-            },
-            TagState::Quoted(quote) if byte == quote => Some(TagState::AfterQuoted),
-            TagState::Quoted(_) => Some(state),
-            TagState::AfterQuoted => match byte {
-                _ if blank => Some(TagState::Between { spaced: true }),
-                b'/' => Some(TagState::Slash),
-                b'>' => Some(TagState::Done),
-                _ => None,
-            },
-            TagState::Slash if byte == b'>' => {
-                if self.block_tag_slash {
-                    self.html(6);
-                    return;
-                }
-                Some(TagState::Done)
-            }
-            TagState::Slash => None,
-            TagState::Done => blank.then_some(TagState::Done),
-            TagState::Close => match byte {
-                _ if blank => Some(TagState::Close),
-                b'>' => Some(TagState::Done),
-                _ => None,
-            },
-        };
-        match next {
-            Some(next) => self.phase = Phase::Tag(next),
-            None => self.text(false),
-        }
-    }
-
-    /// The line ended in a complete tag's `state`.
-    fn end_tag(&mut self, state: TagState) {
-        if state == TagState::Done {
-            self.html(7);
-        } else {
-            self.class.set_tail(Tail::Text, sat(self.token));
-        }
-    }
-
-    /// The token starts an HTML block of `kind`.
-    fn html(&mut self, kind: u8) {
-        self.class.set(HTML_KIND, kind);
-        self.class.set(HTML_CLOSED, 0);
-        self.tail(Tail::Html);
-        if kind <= 5 {
-            // Its end marker may follow on this line, even overlapping the
-            // start (`<!-->`, `<?>`): no byte is skipped while it is looked
-            // for.
-            self.closing_kind = kind;
-        }
-    }
-
     // Thematic breaks.
 
+    #[inline]
     fn feed_break(&mut self, byte: u8) {
         let brk = &mut self.brk;
         match byte {
@@ -1161,21 +713,26 @@ impl FenceLineScanner {
     // The end of the line.
 
     /// Completes the class at the line's end, in place.
+    #[inline]
     fn end_line(&mut self) {
         if self.phase == Phase::Skip {
             // Skipped text: its class was settled when the skip began (no
             // candidate left, so nothing to add).
             return;
         }
-        let end_col = sat(self.col);
+        self.end_phase();
+        self.settle_line();
+    }
+
+    /// Completes the token the line ended in.
+    #[inline]
+    fn end_phase(&mut self) {
         match self.phase {
-            Phase::Space => {
-                self.class.set_tail(Tail::Blank, end_col);
-            }
+            Phase::Space => self.class.set_tail(Tail::Blank, sat(self.col)),
             Phase::QuoteSpace => {
                 self.quote_mark(false);
                 if !self.class.overflow() {
-                    self.class.set_tail(Tail::Blank, end_col);
+                    self.class.set_tail(Tail::Blank, sat(self.col));
                 }
             }
             // A marker with nothing but blanks after it: an empty item.
@@ -1189,25 +746,26 @@ impl FenceLineScanner {
                 }
             }
             Phase::Tag(state) => self.end_tag(state),
-            Phase::Ordinal
-            | Phase::Run
-            | Phase::Angle
-            | Phase::Bang
-            | Phase::BangDash
-            | Phase::Cdata
-            | Phase::CloseSlash => {
-                self.class.set_tail(Tail::Text, sat(self.token));
-            }
-            Phase::Info | Phase::Text | Phase::Skip => {
-                if self.class.tail() == Tail::Text {
-                    self.class.set(UNDERLINE, u8::from(self.underline != 0));
-                    self.class.set(
-                        DELIMITER_ROW,
-                        u8::from(self.delimiter && self.delimiter_dash && self.delimiter_bar),
-                    );
-                }
-            }
+            Phase::Info | Phase::Text | Phase::Skip => self.end_text(),
+            // A token cut short: text.
+            _ => self.class.set_tail(Tail::Text, sat(self.token)),
         }
+    }
+
+    /// Text's whole-line candidates, decided at its end.
+    #[inline]
+    fn end_text(&mut self) {
+        if self.class.tail() == Tail::Text {
+            self.class.set(UNDERLINE, u8::from(self.underline != 0));
+            let row = self.delimiter && self.delimiter_dash && self.delimiter_bar;
+            self.class.set(DELIMITER_ROW, u8::from(row));
+        }
+    }
+
+    /// A thematic break that ran to the end replaces the tokens it covers;
+    /// then whether the line is blank. Written in one store.
+    #[inline]
+    fn settle_line(&mut self) {
         let mut bits = self.class;
         if self.brk.alive && self.brk.count >= 3 {
             bits.set(MARK_COUNT, self.brk.marks);
@@ -1244,118 +802,6 @@ impl FenceLineScanner {
 
 fn sat(col: u16) -> u8 {
     u8::try_from(col).unwrap_or(u8::MAX)
-}
-
-/// The kinds (bits 1 to 5) whose end marker ends `recent` (the last bytes,
-/// lowercased, ending in `>`), given that `available` bytes were read.
-fn ends_here(recent: &[u8; 11], available: u32) -> u8 {
-    const MARKERS: [(&[u8], u8); 8] = [
-        (b"</script>", 1),
-        (b"</pre>", 1),
-        (b"</style>", 1),
-        (b"</textarea>", 1),
-        (b"-->", 2),
-        (b"?>", 3),
-        (b">", 4),
-        (b"]]>", 5),
-    ];
-    let mut kinds = 0;
-    for (marker, kind) in MARKERS {
-        let fits = usize::try_from(available).unwrap_or(usize::MAX) >= marker.len();
-        if fits && recent.ends_with(marker) {
-            kinds |= 1 << kind;
-        }
-    }
-    kinds
-}
-
-/// CommonMark's kind 1 tags, whose blocks end at a closing raw tag.
-fn is_raw_tag(name: &[u8]) -> bool {
-    matches!(name, b"pre" | b"script" | b"style" | b"textarea")
-}
-
-/// CommonMark's kind 6 tags (0.31), whose blocks end at a blank line.
-fn is_block_tag(name: &[u8]) -> bool {
-    matches!(
-        name,
-        b"address"
-            | b"article"
-            | b"aside"
-            | b"base"
-            | b"basefont"
-            | b"blockquote"
-            | b"body"
-            | b"caption"
-            | b"center"
-            | b"col"
-            | b"colgroup"
-            | b"dd"
-            | b"details"
-            | b"dialog"
-            | b"dir"
-            | b"div"
-            | b"dl"
-            | b"dt"
-            | b"fieldset"
-            | b"figcaption"
-            | b"figure"
-            | b"footer"
-            | b"form"
-            | b"frame"
-            | b"frameset"
-            | b"h1"
-            | b"h2"
-            | b"h3"
-            | b"h4"
-            | b"h5"
-            | b"h6"
-            | b"head"
-            | b"header"
-            | b"hr"
-            | b"html"
-            | b"iframe"
-            | b"legend"
-            | b"li"
-            | b"link"
-            | b"main"
-            | b"menu"
-            | b"menuitem"
-            | b"nav"
-            | b"noframes"
-            | b"ol"
-            | b"optgroup"
-            | b"option"
-            | b"p"
-            | b"param"
-            | b"search"
-            | b"section"
-            | b"summary"
-            | b"table"
-            | b"tbody"
-            | b"td"
-            | b"tfoot"
-            | b"th"
-            | b"thead"
-            | b"title"
-            | b"tr"
-            | b"track"
-            | b"ul"
-    )
-}
-
-fn is_attr_start(byte: u8) -> bool {
-    byte.is_ascii_alphabetic() || matches!(byte, b'_' | b':')
-}
-
-fn is_attr_char(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b':' | b'-')
-}
-
-fn is_unquoted_char(byte: u8) -> bool {
-    !matches!(
-        byte,
-        b' ' | b'\t' | b'"' | b'\'' | b'=' | b'<' | b'>' | b'`'
-    )
 }
 
 /// A byte that can begin something other than plain text: a container

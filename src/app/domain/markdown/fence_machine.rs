@@ -28,6 +28,8 @@
 //! change and which the line before decides (see [`FenceMachine::resolved`]),
 //! but with how its line is labelled when that is not the state's own label
 //! (a closing fence line belongs to its block).
+mod step;
+
 use super::fence_line::{LineClass, Tail};
 use super::{FenceChar, FenceState};
 
@@ -77,6 +79,19 @@ enum Leaf {
     Indented,
 }
 
+impl Leaf {
+    /// The leaf as the packed machine holds it: its code and fence length.
+    const fn encoded(self) -> (u8, u16) {
+        match self {
+            Self::None => (LEAF_NONE, 0),
+            Self::Fence(FenceChar::Backtick, length) => (LEAF_BACKTICKS, length),
+            Self::Fence(FenceChar::Tilde, length) => (LEAF_TILDES, length),
+            Self::Html(kind) => (LEAF_HTML + kind, 0),
+            Self::Indented => (LEAF_INDENTED, 0),
+        }
+    }
+}
+
 /// The machine, unpacked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
@@ -107,6 +122,23 @@ impl Open {
         para: Para::No,
         after_blank: Some(true),
     };
+
+    /// The flags of the state, besides its line's label.
+    const fn flags(&self) -> u8 {
+        let mut flags = (self.para as u8) << PARA_SHIFT;
+        if self.fresh {
+            flags |= FRESH;
+        }
+        if self.table {
+            flags |= TABLE;
+        }
+        flags
+            | match self.after_blank {
+                Some(true) => AFTER_BLANK,
+                Some(false) => 0,
+                None => BLANK_UNKNOWN,
+            }
+    }
 }
 
 /// The open containers, innermost last: one byte each in one word, so that
@@ -250,26 +282,8 @@ impl FenceMachine {
         let own = (own as u8) << OWN_SHIFT;
         match state {
             State::Open(open) => {
-                let (leaf, fence_len) = match open.leaf {
-                    Leaf::None => (LEAF_NONE, 0),
-                    Leaf::Fence(FenceChar::Backtick, length) => (LEAF_BACKTICKS, length),
-                    Leaf::Fence(FenceChar::Tilde, length) => (LEAF_TILDES, length),
-                    Leaf::Html(kind) => (LEAF_HTML + kind, 0),
-                    Leaf::Indented => (LEAF_INDENTED, 0),
-                };
-                let mut flags = own | ((open.para as u8) << PARA_SHIFT);
-                if open.fresh {
-                    flags |= FRESH;
-                }
-                if open.table {
-                    flags |= TABLE;
-                }
-                flags |= match open.after_blank {
-                    Some(true) => AFTER_BLANK,
-                    Some(false) => 0,
-                    None => BLANK_UNKNOWN,
-                };
-                Self::from_parts(open.stack.bits, leaf, fence_len, flags)
+                let (leaf, fence_len) = open.leaf.encoded();
+                Self::from_parts(open.stack.bits, leaf, fence_len, own | open.flags())
             }
             State::Unsure { para, html7 } => Self::from_parts(
                 0,
@@ -411,24 +425,17 @@ impl FenceMachine {
     #[must_use]
     pub(crate) fn resolved(before: Self, previous: &LineClass, after: Self) -> Self {
         let target = after.canonical();
-        let mut found: Option<Self> = None;
-        let mut agree = true;
-        for para in [Para::No, Para::Yes, Para::Maybe] {
-            for after_blank in [false, true] {
-                let entering = before.with_context(para, after_blank);
-                let mut machine = entering;
-                if machine.try_advance(previous).is_err() || machine.canonical() != target {
-                    continue;
-                }
-                let exact = machine.following();
-                match found {
-                    None => found = Some(exact),
-                    Some(other) => agree &= other == exact,
-                }
-            }
-        }
-        match found {
-            Some(exact) if agree => exact,
+        let mut candidates = [Para::No, Para::Yes, Para::Maybe]
+            .into_iter()
+            .flat_map(|para| [false, true].map(|after_blank| (para, after_blank)))
+            .filter_map(|(para, after_blank)| {
+                let mut machine = before.with_context(para, after_blank);
+                machine.try_advance(previous).ok()?;
+                (machine.canonical() == target).then(|| machine.following())
+            });
+        let first = candidates.next();
+        match first {
+            Some(exact) if candidates.all(|other| other == exact) => exact,
             _ => after.with_context(Para::Maybe, previous.blank()),
         }
     }
@@ -499,7 +506,7 @@ impl FenceMachine {
         let (state, own) = if line.lone_cr() {
             (State::Lost, Own::After)
         } else {
-            step(before.following().unpack(), line)?
+            step::step(before.following().unpack(), line)?
         };
         let after = Self::pack(state, own);
         *self = after;
@@ -582,33 +589,28 @@ impl FenceMachine {
     /// an open leaf block, empty item or table take the full step.
     #[inline(never)]
     fn skips_in_containers(self, line: &LineClass) -> Option<u8> {
-        if self.leaf() != LEAF_NONE
-            || self.flags() & (FRESH | TABLE) != 0
-            || line.overflow()
-            || !line.marks().is_empty()
-        {
-            return None;
-        }
         let stack = Stack::from_bits(self.stack_bits());
         let has_quote = stack.position(QUOTE).is_some();
-        if has_quote && self.flags() & (AFTER_BLANK | BLANK_UNKNOWN) != 0 {
-            // The quotes may end here.
+        if !self.may_skip_in(has_quote, line) {
             return None;
         }
         if line.blank() {
             return Some(((Para::No as u8) << PARA_SHIFT) | AFTER_BLANK);
         }
-        if has_quote || line.tail() != Tail::Text || line.underline() || line.delimiter_row() {
-            return None;
-        }
-        let content: u32 = (0..stack.depth())
-            .map(|index| u32::from(stack.level(index)))
-            .sum();
-        let col = u32::from(line.tail_col());
-        if col < content || col - content >= 4 {
-            return None;
-        }
-        Some((Para::Yes as u8) << PARA_SHIFT)
+        let text = line.tail() == Tail::Text && !line.underline() && !line.delimiter_row();
+        (!has_quote && text && indented_into(stack, line.tail_col()))
+            .then_some((Para::Yes as u8) << PARA_SHIFT)
+    }
+
+    /// No leaf block, empty item or table is open, the line has no marker,
+    /// and no quote may end at it.
+    fn may_skip_in(self, has_quote: bool, line: &LineClass) -> bool {
+        let quotes_may_end = has_quote && self.flags() & (AFTER_BLANK | BLANK_UNKNOWN) != 0;
+        self.leaf() == LEAF_NONE
+            && self.flags() & (FRESH | TABLE) == 0
+            && !line.overflow()
+            && line.marks().is_empty()
+            && !quotes_may_end
     }
 
     /// [`Self::entry_for_line`] for a line that may change the state, kept
@@ -626,412 +628,12 @@ impl FenceMachine {
     }
 }
 
-/// One line read in `state`: the state after it and how the line is
-/// labelled.
-fn step(state: State, line: &LineClass) -> Result<(State, Own), NeedsContext> {
-    match state {
-        State::Open(open) => step_open(open, line),
-        State::Unsure { para, html7 } => unsure(para, html7, line),
-        State::Lost => Ok((State::Lost, Own::After)),
-    }
-}
-
-/// An open state of the containers `stack`.
-fn state_of(stack: Stack, leaf: Leaf, para: Para) -> State {
-    State::Open(Open {
-        stack,
-        leaf,
-        fresh: false,
-        table: false,
-        para,
-        after_blank: Some(false),
-    })
-}
-
-const UNSURE: State = State::Unsure {
-    para: Para::Maybe,
-    html7: false,
-};
-
-/// Where the line's markers stand against the open containers.
-struct Cursor<'a> {
-    line: &'a LineClass,
-    /// The content column reached.
-    cur: i32,
-    /// Markers used.
-    used: usize,
-}
-
-impl Cursor<'_> {
-    fn marks(&self) -> &[super::fence_line::Mark] {
-        self.line.marks()
-    }
-
-    /// Column of the next marker, or of the tail.
-    fn next_col(&self) -> i32 {
-        self.marks()
-            .get(self.used)
-            .map_or(i32::from(self.line.tail_col()), |mark| {
-                i32::from(mark.col())
-            })
-    }
-
-    /// Nothing but blanks is left.
-    fn rest_blank(&self) -> bool {
-        self.used >= self.marks().len() && self.line.tail() == Tail::Blank
-    }
-}
-
-/// Matches the line's markers against `open`'s containers: how many it
-/// continues, and where the line stands after them.
-fn continued<'a>(open: &Open, line: &'a LineClass) -> (usize, Cursor<'a>) {
-    let mut cursor = Cursor {
-        line,
-        cur: 0,
-        used: 0,
-    };
-    let depth = open.stack.depth();
-    let mut matched = 0;
-    for index in 0..depth {
-        let level = open.stack.level(index);
-        if level == QUOTE {
-            match cursor.marks().get(cursor.used) {
-                Some(mark) if !mark.is_item() && i32::from(mark.col()) - cursor.cur <= 3 => {
-                    cursor.cur = i32::from(mark.content());
-                    cursor.used += 1;
-                }
-                _ => break,
-            }
-        } else if cursor.rest_blank() {
-            if open.fresh && index + 1 == depth {
-                break;
-            }
-        } else if cursor.next_col() - cursor.cur >= i32::from(level) {
-            cursor.cur += i32::from(level);
-        } else {
-            break;
-        }
-        matched += 1;
-    }
-    (matched, cursor)
-}
-
-fn known(para: Para) -> Result<Para, NeedsContext> {
-    if para == Para::Unknown {
-        Err(NeedsContext)
-    } else {
-        Ok(para)
-    }
-}
-
-fn step_open(mut open: Open, line: &LineClass) -> Result<(State, Own), NeedsContext> {
-    // A blank line ends every block quote: here, on the line after it, so
-    // that quotes separated by blank lines keep one stored state.
-    if let Some(quote) = open.stack.position(QUOTE)
-        && open.after_blank.ok_or(NeedsContext)?
-    {
-        open.stack = open.stack.truncated(quote);
-        open.fresh = false;
-    }
-    let (matched, mut cursor) = continued(&open, line);
-    let levels = open.stack;
-    let all = matched == levels.depth();
-    let mut para = if open.table { Para::Maybe } else { open.para };
-    if open.leaf != Leaf::None {
-        if all && let Some(result) = continue_leaf(&open, &cursor) {
-            return Ok(result);
-        }
-        // The leaf ends here (indented code at a less indented line).
-        para = Para::No;
-    }
-    if cursor.rest_blank() {
-        let kept = if line.blank() && !open.fresh {
-            levels
-        } else {
-            levels.truncated(matched)
-        };
-        let state = match state_of(kept, Leaf::None, Para::No) {
-            State::Open(mut open) => {
-                open.after_blank = Some(line.blank());
-                State::Open(open)
-            }
-            other => other,
-        };
-        return Ok((state, Own::After));
-    }
-    if line.overflow() {
-        return Ok((UNSURE, Own::After));
-    }
-    if cursor.next_col() - cursor.cur >= 4 {
-        return Ok((
-            match known(para)? {
-                Para::Yes => state_of(levels, Leaf::None, Para::Yes),
-                Para::No => state_of(levels.truncated(matched), Leaf::Indented, Para::No),
-                _ => UNSURE,
-            },
-            Own::After,
-        ));
-    }
-    new_blocks(&open, matched, &mut cursor, para)
-}
-
-/// The open leaf block, continued by a line that matched every container:
-/// `None` when the line ends it and is read as a new block.
-fn continue_leaf(open: &Open, cursor: &Cursor<'_>) -> Option<(State, Own)> {
-    let levels = open.stack;
-    let line = cursor.line;
-    let same = (state_of(levels, open.leaf, Para::No), Own::After);
-    let ended = |own| (state_of(levels, Leaf::None, Para::No), own);
-    match open.leaf {
-        Leaf::Fence(marker, length) => {
-            let closes = cursor.used >= cursor.marks().len()
-                && i32::from(line.tail_col()) - cursor.cur <= 3
-                && line
-                    .fence()
-                    .is_some_and(|fence| fence.closes(marker, usize::from(length)));
-            Some(if closes { ended(Own::Before) } else { same })
-        }
-        Leaf::Html(kind) if kind >= 6 => Some(if cursor.rest_blank() {
-            ended(Own::After)
-        } else {
-            same
-        }),
-        Leaf::Html(kind) => Some(if line.ends_html(kind) {
-            ended(Own::Before)
-        } else {
-            same
-        }),
-        Leaf::Indented => {
-            (cursor.rest_blank() || cursor.next_col() - cursor.cur >= 4).then_some(same)
-        }
-        Leaf::None => None,
-    }
-}
-
-/// The line's new containers and the block after them.
-fn new_blocks(
-    open: &Open,
-    matched: usize,
-    cursor: &mut Cursor<'_>,
-    mut para: Para,
-) -> Result<(State, Own), NeedsContext> {
-    let levels = open.stack;
-    let all = matched == levels.depth();
-    let line = cursor.line;
-    let mut stack = levels;
-    let mut first = true;
-    let mut fresh = false;
-    let close = |stack: Stack, first: bool| {
-        if first {
-            stack.truncated(matched)
-        } else {
-            stack
-        }
-    };
-    while let Some(&mark) = cursor.marks().get(cursor.used) {
-        if i32::from(mark.col()) - cursor.cur >= 4 {
-            stack = close(stack, first);
-            return Ok((state_of(stack, Leaf::Indented, Para::No), Own::After));
-        }
-        let level = if mark.is_item() {
-            if first && all && !mark.interrupts() {
-                match known(para)? {
-                    Para::Yes => {
-                        let para = if mark.may_be_underline() {
-                            Para::Maybe
-                        } else {
-                            Para::Yes
-                        };
-                        return Ok((state_of(levels, Leaf::None, para), Own::After));
-                    }
-                    Para::Maybe => return Ok((UNSURE, Own::After)),
-                    _ => {}
-                }
-            }
-            let width = i32::from(mark.content()) - cursor.cur;
-            u8::try_from(width).unwrap_or(u8::MAX).max(2)
-        } else {
-            QUOTE
-        };
-        let Some(pushed) = close(stack, first).pushed(level) else {
-            // Deeper than tracked.
-            return Ok((UNSURE, Own::After));
-        };
-        stack = pushed;
-        cursor.cur = i32::from(mark.content());
-        cursor.used += 1;
-        first = false;
-        para = Para::No;
-        fresh = mark.is_item() && mark.is_empty();
-    }
-    let rel = i32::from(line.tail_col()) - cursor.cur;
-    if line.tail() == Tail::Blank {
-        let state = match state_of(stack, Leaf::None, Para::No) {
-            State::Open(mut open) => {
-                open.fresh = fresh;
-                State::Open(open)
-            }
-            other => other,
-        };
-        return Ok((state, Own::After));
-    }
-    if rel >= 4 {
-        return Ok((state_of(stack, Leaf::Indented, Para::No), Own::After));
-    }
-    let stack_closed = close(stack, first);
-    match line.tail() {
-        Tail::Fence => {
-            let Some(fence) = line.fence() else {
-                return Ok((UNSURE, Own::After));
-            };
-            let Ok(length) = u16::try_from(fence.length) else {
-                return Ok((State::Lost, Own::After));
-            };
-            Ok((
-                state_of(stack_closed, Leaf::Fence(fence.marker, length), Para::No),
-                Own::Opener,
-            ))
-        }
-        Tail::Heading => {
-            let own = if stack_closed.is_empty() {
-                Own::After
-            } else {
-                Own::Heading
-            };
-            Ok((state_of(stack_closed, Leaf::None, Para::No), own))
-        }
-        Tail::Break => Ok((state_of(stack_closed, Leaf::None, Para::No), Own::After)),
-        Tail::Html => html_start(levels, stack_closed, first, para, line),
-        Tail::Text | Tail::Blank => text(open, matched, stack, first, para, line),
-    }
-}
-
-/// An HTML block start after the line's markers. Kind 7 cannot interrupt a
-/// paragraph: where one is open it is text.
-fn html_start(
-    levels: Stack,
-    stack: Stack,
-    first: bool,
-    para: Para,
-    line: &LineClass,
-) -> Result<(State, Own), NeedsContext> {
-    let (kind, closed) = line
-        .html()
-        .map_or((7, false), |html| (html.kind, html.closed));
-    if kind == 7 && first {
-        match known(para)? {
-            Para::Yes => return Ok((state_of(levels, Leaf::None, Para::Yes), Own::After)),
-            Para::Maybe => {
-                return Ok((
-                    State::Unsure {
-                        para: Para::Maybe,
-                        html7: true,
-                    },
-                    Own::After,
-                ));
-            }
-            _ => {}
-        }
-    }
-    if kind <= 5 && closed {
-        return Ok((state_of(stack, Leaf::None, Para::No), Own::After));
-    }
-    if kind <= 5 && stack.position(QUOTE).is_some() {
-        return Ok((UNSURE, Own::After));
-    }
-    Ok((state_of(stack, Leaf::Html(kind), Para::No), Own::After))
-}
-
-/// A text tail. A line of `=` or `--` may be a setext underline: what it
-/// leaves open is not tracked.
-fn text(
-    open: &Open,
-    matched: usize,
-    stack: Stack,
-    first: bool,
-    para: Para,
-    line: &LineClass,
-) -> Result<(State, Own), NeedsContext> {
-    let levels = open.stack;
-    let next = if line.underline() {
-        Para::Maybe
-    } else {
-        Para::Yes
-    };
-    if !first {
-        return Ok((state_of(stack, Leaf::None, next), Own::After));
-    }
-    if matched == levels.depth() {
-        // GFM: after a delimiter row under a paragraph line, the lines are
-        // table rows, not a paragraph.
-        let table = open.table || (line.delimiter_row() && known(para)? != Para::No);
-        if table {
-            let state = match state_of(levels, Leaf::None, Para::Maybe) {
-                State::Open(mut open) => {
-                    open.table = true;
-                    State::Open(open)
-                }
-                other => other,
-            };
-            return Ok((state, Own::After));
-        }
-        return Ok((state_of(levels, Leaf::None, next), Own::After));
-    }
-    Ok((
-        match known(para)? {
-            Para::Yes => state_of(levels, Leaf::None, next),
-            Para::No => state_of(levels.truncated(matched), Leaf::None, next),
-            _ => UNSURE,
-        },
-        Own::After,
-    ))
-}
-
-/// A line read while unsure: it stays unsure until a line that ends every
-/// container proves where it stands.
-fn unsure(para: Para, html7: bool, line: &LineClass) -> Result<(State, Own), NeedsContext> {
-    let stay = |para, html7| Ok((State::Unsure { para, html7 }, Own::After));
-    let lost = Ok((State::Lost, Own::After));
-    if line.blank() {
-        return stay(Para::No, false);
-    }
-    if line.overflow() {
-        return stay(Para::Maybe, html7);
-    }
-    if html7 {
-        return if line.tail() == Tail::Fence {
-            lost
-        } else {
-            stay(Para::Maybe, true)
-        };
-    }
-    let marks = line.marks();
-    let first_col = marks.first().map_or(line.tail_col(), |mark| mark.col());
-    let restart = || step_open(Open::START, line);
-    if first_col == 0 {
-        if known(para)? == Para::No {
-            return restart();
-        }
-        return match marks.first() {
-            None => match line.tail() {
-                Tail::Html if line.html().is_some_and(|html| html.kind == 7) => {
-                    stay(Para::Maybe, true)
-                }
-                Tail::Fence | Tail::Heading | Tail::Break | Tail::Html => restart(),
-                _ => stay(Para::Maybe, false),
-            },
-            Some(mark) if mark.is_item() && mark.interrupts() => restart(),
-            Some(_) => stay(Para::Maybe, false),
-        };
-    }
-    if marks.is_empty() && first_col <= 3 {
-        match line.tail() {
-            Tail::Html if line.html().is_some_and(|html| html.kind >= 6) => {
-                return stay(Para::Maybe, true);
-            }
-            Tail::Fence | Tail::Html => return lost,
-            _ => {}
-        }
-    }
-    stay(Para::Maybe, false)
+/// Whether text at column `col` continues every item of `stack` (no quote):
+/// at or past the innermost content, less than four columns past it.
+fn indented_into(stack: Stack, col: u8) -> bool {
+    let content: u32 = (0..stack.depth())
+        .map(|index| u32::from(stack.level(index)))
+        .sum();
+    let col = u32::from(col);
+    col >= content && col - content < 4
 }
