@@ -1,5 +1,7 @@
 //! Native pathname ownership and short-lived observations of physical identity.
 pub(crate) mod encoding;
+#[cfg(test)]
+pub(crate) mod probe_counts;
 use std::{
     hash::{Hash, Hasher},
     io,
@@ -97,6 +99,8 @@ impl CanonicalPathKey {
                 resolution: PathResolution::Unanchored(io::ErrorKind::InvalidInput),
             };
         }
+        #[cfg(test)]
+        probe_counts::note(|counts| &mut counts.canonicalized);
         let (comparison, resolution) = match std::fs::canonicalize(&requested) {
             Ok(path) => (path, PathResolution::Resolved),
             Err(error) => (requested.clone(), PathResolution::Unresolved(error.kind())),
@@ -131,6 +135,8 @@ impl CanonicalPathKey {
     /// neither inode numbers nor Windows file IDs are retained in session state.
     #[must_use]
     pub(crate) fn compare(&self, other: &Self) -> PathMatch {
+        #[cfg(test)]
+        probe_counts::note(|counts| &mut counts.compared);
         let left = Self::resolve(self.requested.clone());
         let right = Self::resolve(other.requested.clone());
         if matches!(left.resolution, PathResolution::Unanchored(_))
@@ -145,6 +151,8 @@ impl CanonicalPathKey {
         {
             return PathMatch::SameLocation;
         }
+        #[cfg(test)]
+        probe_counts::note(|counts| &mut counts.identities);
         match super::platform::file_identity::same_file(&left.requested, &right.requested) {
             Ok(true) => PathMatch::SameFile,
             Ok(false) => PathMatch::Different,

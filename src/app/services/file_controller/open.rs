@@ -659,4 +659,6 @@ impl FileController {
 }
 
 #[cfg(test)]
+mod path_work_tests;
+#[cfg(test)]
 mod tests;

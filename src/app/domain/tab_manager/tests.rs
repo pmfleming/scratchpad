@@ -25,6 +25,23 @@ fn path_owner_rechecks_hard_links_after_replacement() {
     assert!(manager.find_tab_by_path(&original).is_some());
 }
 
+/// The direction a remembered identity gets wrong: `a` is replaced after it was
+/// opened by a file that already has a second name `b` (as saving over it from
+/// elsewhere can), so `b` is now the open file and must not open a second time.
+#[test]
+fn a_replaced_file_is_found_by_the_other_name_of_its_replacement() {
+    let root = tempfile::tempdir().unwrap();
+    let a = write_file(root.path(), "a", "first");
+    let mut manager = TabManager::new();
+    manager.set_tabs(vec![tab("other"), disk_tab(&a, "first")], 0);
+    let staged = write_file(root.path(), "staged", "second");
+    let b = root.path().join("b");
+    std::fs::hard_link(&staged, &b).unwrap();
+    assert!(manager.find_tab_by_path(&b).is_none());
+    std::fs::rename(&staged, &a).unwrap();
+    assert_eq!(manager.find_tab_by_path(&b).unwrap().0, 1);
+}
+
 #[test]
 fn restored_aliases_keep_independent_edits_as_recovered_copies() {
     let root = tempfile::tempdir().unwrap();

@@ -103,3 +103,24 @@ fn canonicalization_errors_are_not_reported_as_missing() {
     let key = CanonicalPathKey::from_path(&invalid);
     assert_eq!(key.resolution(), PathResolution::Unresolved(expected));
 }
+
+#[test]
+fn path_work_is_counted_per_comparison() {
+    use super::probe_counts::{PathProbes, take};
+    let root = tempfile::tempdir().unwrap();
+    let [a, b] = ["a", "b"].map(|name| {
+        let path = root.path().join(name);
+        std::fs::write(&path, name).unwrap();
+        CanonicalPathKey::from_path(&path)
+    });
+    let _ = take();
+    assert_eq!(a.compare(&b), PathMatch::Different);
+    let counted = PathProbes {
+        compared: 1,
+        canonicalized: 2,
+        identities: 1,
+    };
+    assert_eq!(take(), counted);
+    assert_eq!(counted.filesystem(), 6);
+    assert_eq!(take(), PathProbes::default());
+}
