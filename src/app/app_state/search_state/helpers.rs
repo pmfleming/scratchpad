@@ -1,6 +1,6 @@
 use super::worker::{SearchFileIdentity, SearchTargetSnapshot};
 use super::{ReplacementTargetPlan, SearchMatch};
-use crate::app::domain::{BufferId, EditorViewState, SearchHighlightState, ViewId, WorkspaceTab};
+use crate::app::domain::{BufferId, BufferState, SearchHighlightState, ViewId, WorkspaceTab};
 use crate::app::services::search::SearchError;
 use crate::app::ui::editor_content::native_editor::CursorRange;
 use std::collections::{HashMap, HashSet};
@@ -66,31 +66,115 @@ pub(super) fn build_replacement_targets(
     Ok(targets)
 }
 
-pub(super) fn collect_search_targets_for_views<'a>(
+/// One target per file shown in `tab`, in the order of its views, the file of
+/// `prioritized_buffer_id` first and the others round after it. A target
+/// names the first view of its file in layout order. It costs one snapshot
+/// per file, however many views show it.
+pub(super) fn collect_search_targets_in_tab(
     tab_index: usize,
     tab: &WorkspaceTab,
     tab_label: &str,
-    search_range: Option<Range<usize>>,
     prioritized_buffer_id: Option<BufferId>,
-    views: impl IntoIterator<Item = &'a EditorViewState>,
 ) -> Vec<SearchTargetSnapshot> {
-    let mut targets_by_file = HashMap::with_capacity(tab.buffers().count());
-    for view in views {
-        if let Some(target) =
-            build_search_target_from_view(tab_index, tab, view, tab_label, search_range.clone())
-        {
-            targets_by_file
-                .entry(target.file_identity.clone())
-                .or_insert(target);
+    let mut files = shown_files(tab);
+    let prioritized = prioritized_buffer_id
+        .and_then(|buffer_id| tab.buffer_by_id(buffer_id))
+        .map(file_identity_for_buffer)
+        .and_then(|file| files.iter().position(|shown| shown.identity == file));
+    files.rotate_left(prioritized.unwrap_or(0));
+    files
+        .into_iter()
+        .map(|file| file.into_target(tab_index, tab_label, None))
+        .collect()
+}
+
+/// A file of a tab, with the buffer and the view that stand for it.
+struct ShownFile<'a> {
+    identity: SearchFileIdentity,
+    buffer: &'a BufferState,
+    view_id: ViewId,
+}
+
+impl<'a> ShownFile<'a> {
+    fn new(buffer: &'a BufferState, view_id: ViewId) -> Self {
+        Self {
+            identity: file_identity_for_buffer(buffer),
+            buffer,
+            view_id,
         }
     }
 
-    let mut ordered_files = ordered_unique_file_identities(tab);
-    rotate_prioritized_file(&mut ordered_files, tab, prioritized_buffer_id);
-    ordered_files
-        .into_iter()
-        .filter_map(|file| targets_by_file.remove(&file))
+    fn into_target(
+        self,
+        tab_index: usize,
+        tab_label: &str,
+        search_range: Option<Range<usize>>,
+    ) -> SearchTargetSnapshot {
+        count_target_snapshot();
+        let document_snapshot = self.buffer.document_snapshot();
+        let search_range = search_range.map(|range| document_snapshot.normalize_char_range(range));
+        SearchTargetSnapshot {
+            file_identity: self.identity,
+            tab_index,
+            view_id: self.view_id,
+            buffer_id: self.buffer.id,
+            tab_label: tab_label.to_owned(),
+            buffer_label: self.buffer.display_name(),
+            document_snapshot,
+            search_range,
+        }
+    }
+}
+
+/// The files of `tab` in the order of its views.
+fn shown_files(tab: &WorkspaceTab) -> Vec<ShownFile<'_>> {
+    // Most tabs have one view: nothing to look up or to compare.
+    if let [view] = tab.layout.views() {
+        let buffer = tab.buffer_by_id(view.buffer_id);
+        return buffer
+            .map(|buffer| ShownFile::new(buffer, view.id))
+            .into_iter()
+            .collect();
+    }
+    let buffers: HashMap<_, _> = tab.buffers().map(|buffer| (buffer.id, buffer)).collect();
+    let mut first_views = first_view_of_each_file(tab, &buffers);
+    let mut listed = HashSet::with_capacity(buffers.len());
+    tab.layout
+        .views()
+        .iter()
+        .filter(|view| listed.insert(view.buffer_id))
+        .filter_map(|view| buffers.get(&view.buffer_id))
+        .filter_map(|buffer| first_views.remove(&file_identity_for_buffer(buffer)))
         .collect()
+}
+
+/// Each file under the first of its views in layout order, which can show
+/// another buffer of the file than the first view in the list does.
+fn first_view_of_each_file<'a>(
+    tab: &'a WorkspaceTab,
+    buffers: &HashMap<BufferId, &'a BufferState>,
+) -> HashMap<SearchFileIdentity, ShownFile<'a>> {
+    let views: HashMap<_, _> = tab
+        .layout
+        .views()
+        .iter()
+        .map(|view| (view.id, view.buffer_id))
+        .collect();
+    let in_layout = tab.ordered_view_ids_in_layout_order();
+    let in_list = tab.layout.views().iter().map(|view| view.id);
+    let mut files = HashMap::with_capacity(buffers.len());
+    let mut seen = HashSet::with_capacity(buffers.len());
+    for view_id in in_layout.into_iter().chain(in_list) {
+        if seen.len() == buffers.len() {
+            break;
+        }
+        let shown = views.get(&view_id).and_then(|id| buffers.get(id));
+        if let Some(buffer) = shown.filter(|buffer| seen.insert(buffer.id)) {
+            let file = ShownFile::new(buffer, view_id);
+            files.entry(file.identity.clone()).or_insert(file);
+        }
+    }
+    files
 }
 
 pub(super) fn fallback_selection_for_target(target: &ReplacementTargetPlan) -> CursorRange {
@@ -120,7 +204,8 @@ pub(super) fn build_search_target(
     search_range: Option<Range<usize>>,
 ) -> Option<SearchTargetSnapshot> {
     let view = tab.layout.view(view_id)?;
-    build_search_target_from_view(tab_index, tab, view, tab_label, search_range)
+    let buffer = tab.buffer_by_id(view.buffer_id)?;
+    Some(ShownFile::new(buffer, view.id).into_target(tab_index, tab_label, search_range))
 }
 
 pub(super) fn first_match_index(
@@ -138,68 +223,11 @@ pub(super) fn matches_buffer(
     search_match.tab_index == tab_index && search_match.buffer_id == buffer_id
 }
 
-fn ordered_unique_file_identities(tab: &WorkspaceTab) -> Vec<SearchFileIdentity> {
-    let mut seen_files = HashSet::with_capacity(tab.layout.views.len());
-    let mut ordered_files = Vec::with_capacity(tab.layout.views.len());
-    for view in &tab.layout.views {
-        let Some(buffer) = tab.buffer_by_id(view.buffer_id) else {
-            continue;
-        };
-        let identity = file_identity_for_buffer(buffer);
-        if seen_files.insert(identity.clone()) {
-            ordered_files.push(identity);
-        }
-    }
-    ordered_files
-}
-
-fn rotate_prioritized_file(
-    ordered_files: &mut [SearchFileIdentity],
-    tab: &WorkspaceTab,
-    prioritized_buffer_id: Option<BufferId>,
-) {
-    let Some(prioritized_buffer_id) = prioritized_buffer_id else {
-        return;
-    };
-    let Some(buffer) = tab.buffer_by_id(prioritized_buffer_id) else {
-        return;
-    };
-    let prioritized_file = file_identity_for_buffer(buffer);
-    if let Some(index) = ordered_files
-        .iter()
-        .position(|identity| *identity == prioritized_file)
-    {
-        ordered_files.rotate_left(index);
-    }
-}
-
 fn same_replacement_target(left: &SearchMatch, right: &SearchMatch) -> bool {
     left.tab_index == right.tab_index && left.buffer_id == right.buffer_id
 }
 
-fn build_search_target_from_view(
-    tab_index: usize,
-    tab: &WorkspaceTab,
-    view: &EditorViewState,
-    tab_label: &str,
-    search_range: Option<Range<usize>>,
-) -> Option<SearchTargetSnapshot> {
-    let buffer = tab.buffer_by_id(view.buffer_id)?;
-    let document_snapshot = buffer.document_snapshot();
-    let search_range = search_range.map(|range| document_snapshot.normalize_char_range(range));
-    Some(SearchTargetSnapshot {
-        file_identity: file_identity_for_buffer(buffer),
-        tab_index,
-        view_id: view.id,
-        buffer_id: view.buffer_id,
-        tab_label: tab_label.to_owned(),
-        buffer_label: buffer.display_name(),
-        document_snapshot,
-        search_range,
-    })
-}
-
-fn file_identity_for_buffer(buffer: &crate::app::domain::BufferState) -> SearchFileIdentity {
+fn file_identity_for_buffer(buffer: &BufferState) -> SearchFileIdentity {
     buffer
         .path
         .clone()
@@ -208,47 +236,23 @@ fn file_identity_for_buffer(buffer: &crate::app::domain::BufferState) -> SearchF
 }
 
 #[cfg(test)]
-mod tests {
-    use super::collect_search_targets_for_views;
-    use crate::app::domain::{BufferState, SplitAxis, WorkspaceTab};
-    use std::path::PathBuf;
-
-    #[test]
-    fn target_collection_searches_one_file_once_across_many_views() {
-        let mut tab = WorkspaceTab::new(BufferState::new(
-            "many.md".to_owned(),
-            "plan".to_owned(),
-            None,
-        ));
-        for _ in 0..8 {
-            assert!(tab.split_active_view(SplitAxis::Vertical).is_some());
-        }
-
-        let targets =
-            collect_search_targets_for_views(0, &tab, "tab", None, None, tab.layout.views.iter());
-
-        assert_eq!(targets.len(), 1);
-        assert_eq!(targets[0].buffer_id, tab.buffers.buffer.id);
-    }
-
-    #[test]
-    fn target_collection_searches_same_saved_path_once() {
-        let path = PathBuf::from("shared.md");
-        let first = BufferState::new(
-            "shared.md".to_owned(),
-            "plan".to_owned(),
-            Some(path.clone()),
-        );
-        let second = BufferState::new("shared.md".to_owned(), "plan".to_owned(), Some(path));
-        let mut tab = WorkspaceTab::new(first);
-        assert!(
-            tab.open_buffer_as_split(second, SplitAxis::Vertical, true, 0.5)
-                .is_some()
-        );
-
-        let targets =
-            collect_search_targets_for_views(0, &tab, "tab", None, None, tab.layout.views.iter());
-
-        assert_eq!(targets.len(), 1);
-    }
+thread_local! {
+    static TARGET_SNAPSHOTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
+
+/// Counts one document taken for a search target, for tests; nothing outside
+/// them.
+fn count_target_snapshot() {
+    #[cfg(test)]
+    TARGET_SNAPSHOTS.with(|taken| taken.set(taken.get() + 1));
+}
+
+/// Search targets built on this thread since the last call.
+#[cfg(test)]
+pub(super) fn take_target_snapshots() -> usize {
+    TARGET_SNAPSHOTS.with(|taken| taken.replace(0))
+}
+
+#[cfg(test)]
+#[path = "target_tests.rs"]
+mod target_tests;

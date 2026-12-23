@@ -357,6 +357,22 @@ Done early so the lens is a pass or fail signal for everything after it.
 
 **20. Search target collection builds one snapshot per buffer** (draft 5). `collect_search_targets_for_views` (`search_state/helpers.rs:69-93`) builds a target for every view, twice (`runtime.rs:299-309`), then discards duplicates; and the iterator calls the linear `tab.layout.view(view_id)` (`tab.rs:553`) per pane, about a million steps at 1,000 views. Skip a view whose buffer already has a target, and stop consuming once every buffer in the tab has one; use a direct path for a single-view tab. Output order, active-file rotation and cross-tab dedupe unchanged. Verify with counters on `build_search_target_from_view` and on view lookups (`tab.rs:554` has `count_view_lookup`) at 1,000 shared views, through the runtime entry point.
 
+**Outcome (item 20).** Done. `collect_search_targets_in_tab` first finds the files of a tab, each with the view that stands for it, and then takes one snapshot per file. A tab with one view goes a direct way; any other one looks its buffers and views up in maps, and the walk through the layout stops once every buffer has been seen.
+- Different from the plan: the views are not looked up one by one at all, so a tab with many different files is no longer quadratic either, only stopping early would have left that. The parameters for the views and for a search range had one value at every caller and are gone.
+- Collecting the targets, µs, median of 200, two alternating launches each of the same throwaway test on both builds. "Tab" and "All" are the search scopes:
+
+| workspace | before, Tab / All | after, Tab / All |
+|---|---:|---:|
+| one view | 1.0 to 1.1 / 1.3 to 1.4 | 0.4 / 0.8 |
+| five views of one document | 4.0 to 4.2 / 2.5 to 2.6 | 1.1 / 1.4 to 1.5 |
+| four files | 1.5 to 2.5 / 1.9 to 3.2 | 1.4 to 2.4 / 1.8 |
+| 1,000 views of one document | 665 to 675 / 659 to 680 | 34 to 35 / 33 to 35 |
+| 1,000 files in one tab | 1,449 to 1,452 / 1,520 to 1,534 | 547 to 548 / 636 to 637 |
+| 10,000 tabs | 4.8 / 5,981 to 6,060 | 4.6 to 4.7 / 3,654 to 3,664 |
+
+- Tests: against the old way of collecting, for one view, one document in four, seven documents in sixteen, and several buffers of one path, with each buffer first in turn; and through `collect_search_targets` that 1,000 views of one document cost one snapshot and 200 files 200, with at most one view lookup.
+- Lens: no function over a limit, no clone group.
+
 **21. Duplicate tab names cached between frames** (draft 6). `duplicate_name_counts` (`tab_strip/entries.rs:16-27`) hashes every tab name into a new map each frame, for both strip orientations; the same count is rebuilt with cloned names at `search_state/runtime.rs:203-208`. Cache a duplicate-only map in `ChromeState`, keyed by `path_index_generation` (still raised on every membership change after item 12) and a process-wide names counter. The counter is raised by a new `BufferState::set_name` (writers at `state.rs:433`, `file_controller/rename.rs:198`, `support.rs:222`), by both primary-buffer swaps (`sync_active_buffer_to` and `take_by_id`, `tab.rs:416,436`), and wherever a whole `BufferState` is replaced (`state.rs:390,412`, `tab/layout.rs:37`). A debug assertion compares the cached map with a fresh count each frame, so every UI test checks the invalidation. Do not hold a borrow of the map across mutable UI calls. Verify by alternating timing on `tab_strip_frame_rendering` and `editor_frame_typing/tabs_10000`, with unique and repeated names, warm and just-invalidated; tests for rename, Save As, close, restore, combine, split and switching the active view.
 
 **22. Status bar does not rescan a single-line document each frame** (draft 7). `has_visible_control_substitutions` (`state.rs:317-325`) walks every span for a tab character when the document has one line, each frame (`status_bar/model.rs:113`), and uses the infallible iterator, which panics on an unreadable unpinned chunk and pulls every chunk into the foreground cache. Switch to the fallible iterator. Memoise tab presence only, by buffer id and document revision, held by the caller (`collect_active_status_details` takes `&ScratchpadApp`) or in `ChromeState`, not on `BufferState`; evaluate line count and artifact flags each time. Never cache a failed read as "no tab". If the last answer was "no tab" and the edit inserted none, keep it; otherwise say in the commit that one scan per edit remains. Tests: two status collections on an unchanged single-line buffer scan once; an injected read failure does not panic.

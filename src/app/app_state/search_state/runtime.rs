@@ -1,5 +1,5 @@
 use super::helpers::{
-    build_search_target, collect_search_targets_for_views, first_match_index, matches_buffer,
+    build_search_target, collect_search_targets_in_tab, first_match_index, matches_buffer,
 };
 use super::visual;
 use super::worker::{
@@ -9,7 +9,6 @@ use super::{
     ScratchpadApp, SearchFocusTarget, SearchFreshness, SearchMatch, SearchScope, SearchStatus,
 };
 use crate::app::app_state::workspace;
-use crate::app::domain::BufferId;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -226,13 +225,8 @@ pub(super) fn collect_search_targets(
                         &duplicate_names,
                     )
                     .unwrap_or_else(|| format!("Tab {}", tab_index + 1));
-                    collect_search_targets_for_tab(
-                        app,
-                        tab_index,
-                        prioritized_buffer_id,
-                        None,
-                        &label,
-                    )
+                    let tab = &app.tab_manager.tabs.as_slice()[tab_index];
+                    collect_search_targets_in_tab(tab_index, tab, &label, prioritized_buffer_id)
                 })
                 .filter(|target| seen_files.insert(target.file_identity.clone()))
                 .collect()
@@ -258,15 +252,15 @@ fn set_selection_only_search_error(app: &mut ScratchpadApp) {
 }
 
 fn collect_active_tab_search_targets(app: &ScratchpadApp) -> Vec<SearchTargetSnapshot> {
-    collect_search_targets_for_tab(
-        app,
-        app.tab_manager.active_tab_index,
-        app.tab_manager
-            .active_tab()
-            .and_then(|tab| tab.layout.active_view())
-            .map(|view| view.buffer_id),
-        None,
-        &search_tab_label(app, app.tab_manager.active_tab_index),
+    let tab_index = app.tab_manager.active_tab_index;
+    let Some(tab) = app.tab_manager.active_tab() else {
+        return Vec::new();
+    };
+    collect_search_targets_in_tab(
+        tab_index,
+        tab,
+        &search_tab_label(app, tab_index),
+        tab.layout.active_view().map(|view| view.buffer_id),
     )
 }
 
@@ -283,29 +277,6 @@ fn active_search_target(
         tab.layout.active_view_id(),
         &tab_label,
         search_range,
-    )
-}
-
-fn collect_search_targets_for_tab(
-    app: &ScratchpadApp,
-    tab_index: usize,
-    prioritized_buffer_id: Option<BufferId>,
-    search_range: Option<Range<usize>>,
-    tab_label: &str,
-) -> Vec<SearchTargetSnapshot> {
-    let Some(tab) = app.tab_manager.tabs.as_slice().get(tab_index) else {
-        return Vec::new();
-    };
-    collect_search_targets_for_views(
-        tab_index,
-        tab,
-        tab_label,
-        search_range,
-        prioritized_buffer_id,
-        tab.ordered_view_ids_in_layout_order()
-            .into_iter()
-            .filter_map(|view_id| tab.layout.view(view_id))
-            .chain(tab.layout.views().iter()),
     )
 }
 
