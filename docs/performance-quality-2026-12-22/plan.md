@@ -375,6 +375,26 @@ Done early so the lens is a pass or fail signal for everything after it.
 
 **21. Duplicate tab names cached between frames** (draft 6). `duplicate_name_counts` (`tab_strip/entries.rs:16-27`) hashes every tab name into a new map each frame, for both strip orientations; the same count is rebuilt with cloned names at `search_state/runtime.rs:203-208`. Cache a duplicate-only map in `ChromeState`, keyed by `path_index_generation` (still raised on every membership change after item 12) and a process-wide names counter. The counter is raised by a new `BufferState::set_name` (writers at `state.rs:433`, `file_controller/rename.rs:198`, `support.rs:222`), by both primary-buffer swaps (`sync_active_buffer_to` and `take_by_id`, `tab.rs:416,436`), and wherever a whole `BufferState` is replaced (`state.rs:390,412`, `tab/layout.rs:37`). A debug assertion compares the cached map with a fresh count each frame, so every UI test checks the invalidation. Do not hold a borrow of the map across mutable UI calls. Verify by alternating timing on `tab_strip_frame_rendering` and `editor_frame_typing/tabs_10000`, with unique and repeated names, warm and just-invalidated; tests for rename, Save As, close, restore, combine, split and switching the active view.
 
+**Outcome (item 21).** Done. `ChromeState::duplicate_names` keeps the map with the key it was counted under: `path_index_generation`, which every opening, closing, combining and restoring still raises after item 12, and a count of name changes. The tab strip in both orientations and the all-tabs search ask the same place. It hands out a shared map, so nothing stays borrowed while the strip changes the app.
+- Which generation: `open_files_generation` would be wrong here, since an untitled tab has a name and no file.
+- `buffer/name_changes.rs` holds the count, raised by `BufferState::set_name` (rename, Save As, recovery), by both replacements of a whole buffer and by both ways another buffer takes a tab's first place. `tab/layout.rs:37` goes through those two.
+- **Different from the plan:** the count is kept per thread, not for the process. All tabs belong to the thread that draws them, and a buffer changed elsewhere has to be installed there. With one count for the process, tests running side by side would raise it for each other and hide a raise that is missing.
+- The debug assertion compares every kept answer with a fresh count. The library tests give 7,364 kept answers in about 150 tests, most of them frames of the whole app; the tests of streamed restores ask after every step. Each of the five raises was taken out in turn, and a test failed every time. A further test changes a name behind the count and expects the assertion.
+- ms per frame at 10,000 tabs, p50, five alternating launches for the idle and renamed cases and two for the others, some with other programs busy:
+
+| | before | after |
+|---|---:|---:|
+| idle, unique names | 0.41 to 0.48 | 0.20 to 0.23 |
+| idle, ten tabs of each name | 0.51 to 0.55 | 0.20 to 0.21 |
+| scroll | 0.43 to 0.47 | 0.22 to 0.26 |
+| typing | 0.48 to 0.50 | 0.26 to 0.30 |
+| the frame after a rename, unique names | 0.42 to 0.47 | 0.43 to 0.45 |
+| the frame after a rename, ten of each name | 0.51 to 0.56 | 0.53 to 0.65 |
+
+  The last row is the same count as before; in three launches each on an idle machine it is 0.52 to 0.55 before and 0.53 to 0.54 after. With 1,000 tabs a typed frame goes from 0.26 to 0.27 to 0.23 to 0.24. `prose` and `shared_views_5` are level.
+- `tab_strip_frame_rendering` at 10,000 tabs, two alternating launches: its ten frames take 4.7 to 5.0 ms before and 2.8 to 2.9 after. The whole scenario takes 1.38 s of processor time before and 1.51 after: this build has the loop of `record_installed` in its slow form (item 8), seen in the symbols of the two binaries, and that is the set-up.
+- Tests: rename, Save As, close, another active view, closing the active file, combining, taking apart, new tabs, a document loaded again in both ways, recovery, and a file taken out of a tab.
+
 **22. Status bar does not rescan a single-line document each frame** (draft 7). `has_visible_control_substitutions` (`state.rs:317-325`) walks every span for a tab character when the document has one line, each frame (`status_bar/model.rs:113`), and uses the infallible iterator, which panics on an unreadable unpinned chunk and pulls every chunk into the foreground cache. Switch to the fallible iterator. Memoise tab presence only, by buffer id and document revision, held by the caller (`collect_active_status_details` takes `&ScratchpadApp`) or in `ChromeState`, not on `BufferState`; evaluate line count and artifact flags each time. Never cache a failed read as "no tab". If the last answer was "no tab" and the edit inserted none, keep it; otherwise say in the commit that one scan per edit remains. Tests: two status collections on an unchanged single-line buffer scan once; an injected read failure does not panic.
 
 ## Stage 5. Input path

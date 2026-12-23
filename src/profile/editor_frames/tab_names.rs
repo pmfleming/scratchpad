@@ -11,7 +11,8 @@ const TABS_PER_NAME: usize = 10;
 pub(super) fn install_repeated_names(app: &mut ScratchpadApp, tabs: usize, bytes: usize) {
     super::super::support::install_navigation_workspace(app, tabs, 1, bytes);
     for (index, tab) in app.tab_manager.tabs.as_mut_slice().iter_mut().enumerate() {
-        tab.active_buffer_mut().name = format!("tab_{}_root.rs", index / TABS_PER_NAME);
+        tab.active_buffer_mut()
+            .set_name(format!("tab_{}_root.rs", index / TABS_PER_NAME));
     }
 }
 
@@ -21,7 +22,8 @@ pub(super) fn renamed_frame(
     step: usize,
 ) -> RenderPreparationSample {
     if let Some(tab) = harness.app_mut().tab_manager.active_tab_mut() {
-        tab.active_buffer_mut().name = format!("tab_{}_root.rs", step % 2);
+        tab.active_buffer_mut()
+            .set_name(format!("tab_{}_root.rs", step % 2));
     }
     harness
         .frames

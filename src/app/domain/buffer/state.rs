@@ -5,7 +5,7 @@ use super::{
     BufferLength, BufferTextMetadata, DocumentSnapshot, EncodingSource, LineEndingStyle,
     TextArtifactSummary, TextDocument, TextDocumentOperationRecord, TextFormatMetadata,
     TextHistoryApplyError, TextReplacementError, TextReplacements,
-    buffer_text_metadata_from_piece_tree,
+    buffer_text_metadata_from_piece_tree, name_changes,
 };
 use crate::app::CanonicalPathKey;
 use crate::app::domain::CursorRange;
@@ -388,6 +388,7 @@ impl BufferState {
                 return false;
             }
             *self = loaded;
+            name_changes::raise();
             self.id = id;
             self.temp_id = temp_id;
             self.markdown = markdown;
@@ -410,6 +411,7 @@ impl BufferState {
             Some(self.document.clone())
         };
         *self = loaded;
+        name_changes::raise();
         self.id = id;
         self.temp_id = temp_id;
         self.markdown = markdown;
@@ -430,7 +432,16 @@ impl BufferState {
         self.freshness = BufferFreshness::InSync;
         self.is_settings_file = false;
         self.is_dirty = true;
-        self.name = format!("{} ({label})", self.name);
+        self.set_name(format!("{} ({label})", self.name));
+    }
+
+    /// Gives the buffer another name. Assigning the field is for a buffer no
+    /// tab shows yet: see `name_changes`.
+    pub(crate) fn set_name(&mut self, name: String) {
+        if self.name != name {
+            self.name = name;
+            name_changes::raise();
+        }
     }
 
     pub(crate) fn set_path(&mut self, path: Option<PathBuf>) {

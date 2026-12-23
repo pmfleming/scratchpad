@@ -195,7 +195,7 @@ fn finish_rename(
     let new_key = target_path.as_deref().map(CanonicalPathKey::from_path);
     {
         let buffer = app.tab_manager.tabs.as_mut_slice()[index].active_buffer_mut();
-        buffer.name.clone_from(&normalized_name);
+        buffer.set_name(normalized_name.clone());
         if let Some(target_path) = target_path {
             buffer.set_path(Some(target_path.clone()));
             buffer.sync_to_disk_state(FileService::read_disk_state(&target_path).ok());

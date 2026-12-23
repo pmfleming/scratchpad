@@ -1,3 +1,4 @@
+use crate::app::domain::buffer::name_changes;
 use crate::app::domain::{BufferId, BufferState, EditorViewState, PaneNode, ViewId, tab_support};
 use crate::app::path_identity::alias_index::{AliasIndex, ObservedPath};
 use std::collections::HashSet;
@@ -414,6 +415,7 @@ impl WorkspaceTabBuffers {
         };
 
         std::mem::swap(&mut self.buffer, &mut self.extra_buffers[buffer_index]);
+        name_changes::raise();
         true
     }
 
@@ -433,6 +435,7 @@ impl WorkspaceTabBuffers {
                 .iter()
                 .position(|buffer| buffer.id == replacement_buffer_id)?;
             let replacement = self.extra_buffers.swap_remove(replacement_index);
+            name_changes::raise();
             Some(std::mem::replace(&mut self.buffer, replacement))
         } else {
             let buffer_index = self

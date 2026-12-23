@@ -113,10 +113,12 @@ fn contents(tabs: &[WorkspaceTab]) -> Vec<Vec<(String, Option<String>, String)>>
         .collect()
 }
 
-/// The indexes are what building them again would make them, and no content
-/// is kept for a tab that has another document.
+/// The indexes and the duplicated names are what making them again would
+/// give, and no content is kept for a tab that has another document.
 fn assert_consistent(app: &ScratchpadApp) {
     let manager = &app.tab_manager;
+    // Checked against the tabs in debug builds, like every frame's.
+    let _ = app.state.chrome.duplicate_names.of(manager);
     let mut rebuilt = manager.clone();
     rebuilt.rebuild_buffer_tab_index();
     assert_eq!(manager.buffer_tab_index, rebuilt.buffer_tab_index);

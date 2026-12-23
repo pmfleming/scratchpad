@@ -26,8 +26,10 @@ fn batched_search_labels_preserve_duplicate_names_and_active_first_order() {
         assert_eq!(target.tab_label, search_tab_label(&app, target.tab_index));
     }
 
-    // Counts are request-local: renaming a tab must not leave stale duplicate labels.
-    app.tab_manager.tabs.as_mut_slice()[2].buffers.buffer.name = "renamed.txt".into();
+    // Renaming a tab must not leave stale duplicate labels.
+    app.tab_manager.tabs.as_mut_slice()[2]
+        .active_buffer_mut()
+        .set_name("renamed.txt".into());
     for target in collect_search_targets(&app, SearchScope::AllOpenTabs) {
         assert_eq!(target.tab_label, search_tab_label(&app, target.tab_index));
     }

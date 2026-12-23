@@ -3,6 +3,7 @@ mod document;
 pub(crate) mod edit_tree;
 mod history;
 pub(crate) mod line_diff;
+pub(crate) mod name_changes;
 mod persistent_vector;
 mod piece_tree;
 pub use persistent_vector::PersistentVector;

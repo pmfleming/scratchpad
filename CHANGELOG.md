@@ -35,6 +35,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 - Opening files is no longer slowed down by the closed documents the session keeps: with 10,000 of them, opening 200 new files took 21 s and takes 0.05 s. The tabs of a large restored session load their text about twice as fast.
 - Jumping far in a document (Ctrl+Home, Ctrl+End, Page Down, a search result) shows the text it lands on at once, without an empty frame in between, and jumping up no longer lays out everything on the way: 0.4 ms instead of 79 in a 64 MiB file.
 - The window no longer slows down while search results are listed for a heavily edited document: a frame took 9.5 ms and takes 0.3.
+- With very many tabs open, every frame is about twice as fast: 0.2 ms instead of 0.4 to 0.5 at 10,000 tabs, because the names that several tabs share are worked out only when a tab or a name changes.
 - Typing in a UTF-8 or UTF-16 document no longer reads all of it in the background to look for characters the encoding cannot hold: these encodings can hold every character. An unreadable document is no longer read again every frame for that.
 - Searching a large file is about two to seven times faster when its text is not all ASCII: 1 GiB takes 0.11 s instead of 0.86 s the first time and 0.29 s after that.
 - Settings > Workspace > Place new tabs now shows four previews labelled Start, End, Before and After. Each shows the new tab as a solid block and the active tab as an outline on the current side of the window.

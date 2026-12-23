@@ -4,36 +4,15 @@ mod vertical;
 
 use super::{HeaderLayout, TabStripOutcome};
 use crate::app::app_state::ScratchpadApp;
-use crate::app::domain::WorkspaceTab;
+use crate::app::app_state::tab_names::DuplicateNameCounts;
 use crate::app::ui::tab_drag::{self, TabDropZone};
 use eframe::egui;
-use std::collections::HashMap;
-
-type DuplicateNameCounts = HashMap<String, usize>;
-
-/// The names more than one tab has, and how many have each. Counted on
-/// borrowed names, once a frame: only the duplicated names are copied.
-pub(crate) fn duplicate_name_counts(tabs: &[WorkspaceTab]) -> DuplicateNameCounts {
-    let mut counts = HashMap::<&str, usize>::with_capacity(tabs.len());
-    for tab in tabs {
-        *counts.entry(&tab.buffers.buffer.name).or_insert(0) += 1;
-    }
-    counts
-        .into_iter()
-        .filter(|&(_, count)| count > 1)
-        .map(|(name, count)| (name.to_owned(), count))
-        .collect()
-}
-
-#[cfg(test)]
-#[path = "entries_tests.rs"]
-mod tests;
 
 pub(crate) fn show_vertical_tab_region(
     ui: &mut egui::Ui,
     app: &mut ScratchpadApp,
 ) -> TabStripOutcome {
-    let duplicate_name_counts = duplicate_name_counts(app.tab_manager.tabs.as_slice());
+    let duplicate_name_counts = app.state.chrome.duplicate_names.of(&app.tab_manager);
     vertical::show_vertical_tab_region(ui, app, &duplicate_name_counts)
 }
 
@@ -43,7 +22,7 @@ pub(crate) fn show_tab_region(
     app: &mut ScratchpadApp,
     layout: &HeaderLayout,
 ) -> TabStripOutcome {
-    let duplicate_name_counts = duplicate_name_counts(app.tab_manager.tabs.as_slice());
+    let duplicate_name_counts = app.state.chrome.duplicate_names.of(&app.tab_manager);
     horizontal::show_tab_region(ctx, ui, app, layout, &duplicate_name_counts)
 }
 

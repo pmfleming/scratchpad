@@ -9,7 +9,7 @@ use super::{
     ScratchpadApp, SearchFocusTarget, SearchFreshness, SearchMatch, SearchScope, SearchStatus,
 };
 use crate::app::app_state::workspace;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -197,14 +197,7 @@ pub(super) fn collect_search_targets(
         SearchScope::ActiveWorkspaceTab => collect_active_tab_search_targets(app),
         SearchScope::AllOpenTabs => {
             let active_tab_index = app.tab_manager.active_tab_index;
-            // Naming each target used to rescan every tab for duplicate names:
-            // O(tabs²) work on the UI thread before the worker could even start.
-            let mut duplicate_names = HashMap::new();
-            for tab in app.tab_manager.tabs.as_slice() {
-                *duplicate_names
-                    .entry(tab.buffers.buffer.name.clone())
-                    .or_insert(0) += 1;
-            }
+            let duplicate_names = app.state.chrome.duplicate_names.of(&app.tab_manager);
             let mut seen_files = HashSet::<SearchFileIdentity>::new();
             (0..app.tab_manager.tabs.as_slice().len())
                 .map(|offset| {
