@@ -49,10 +49,10 @@ fn live_texts(tabs: &[WorkspaceTab]) -> HashMap<String, String> {
 
 /// Every text and history is stored as it is in `tabs`.
 async fn assert_stored(db: &mut Database, tabs: &[WorkspaceTab]) {
-    assert!(texts(db, ReadScope::All).await == live_texts(tabs));
+    assert_eq!(texts(db, ReadScope::All).await, live_texts(tabs));
     for tab in tabs {
         let history = tab.active_buffer().document().exported_history();
-        assert!(db.read_history(&id_of(tab)).await.unwrap() == history);
+        assert_eq!(db.read_history(&id_of(tab)).await.unwrap(), history);
     }
 }
 

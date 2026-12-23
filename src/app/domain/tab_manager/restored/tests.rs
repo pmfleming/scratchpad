@@ -193,7 +193,7 @@ fn only_changes_of_the_open_files_raise_their_generation() {
     });
     change(true, "detach", &mut |m| {
         m.change_tab_files(0, |tab| {
-            tab.active_buffer_mut().recover_as_untitled("recovered")
+            tab.active_buffer_mut().recover_as_untitled("recovered");
         });
     });
     change(true, "close", &mut |m| m.close_tab_internal(0));
