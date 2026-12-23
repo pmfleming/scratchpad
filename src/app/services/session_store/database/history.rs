@@ -353,11 +353,13 @@ fn history_flag(c: &mut CheckedRow, index: usize) -> bool {
 }
 impl Database {
     pub(super) async fn prime_history_caches(&mut self, ids: &[String]) -> io::Result<()> {
-        if ids.is_empty() {
-            return Ok(());
-        }
-        let encoded = serde_json::to_string(ids).map_err(invalid)?;
-        let rows=self.query_collect("SELECT d.id,h.now_id,h.tip_id,h.edited_at,h.edit_seq,EXISTS(SELECT 1 FROM history e WHERE e.temp_id=d.id) FROM documents d LEFT JOIN document_history h ON h.temp_id=d.id WHERE d.id IN (SELECT value FROM json_each(?))",[encoded.as_str()],read_history_head).await?;
+        let stored: Vec<_> = ids.iter().filter(|id| !self.is_new_document(id)).collect();
+        let rows = if stored.is_empty() {
+            Vec::new()
+        } else {
+            let encoded = serde_json::to_string(&stored).map_err(invalid)?;
+            self.query_collect("SELECT d.id,h.now_id,h.tip_id,h.edited_at,h.edit_seq,EXISTS(SELECT 1 FROM history e WHERE e.temp_id=d.id) FROM documents d LEFT JOIN document_history h ON h.temp_id=d.id WHERE d.id IN (SELECT value FROM json_each(?))",[encoded.as_str()],read_history_head).await?
+        };
         let mut known = HashSet::new();
         for (id, positions, has_entries) in rows {
             known.insert(id.clone());

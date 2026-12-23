@@ -303,6 +303,9 @@ Done early so the lens is a pass or fail signal for everything after it.
 - `validate_contents` for `ReadScope::All` selects the piece ids twice (`read.rs:199,346`); reuse the set. `protect_damaged` runs between the two and writes only the quarantine table; confirm in `quarantine.rs`.
 - Expect a partial gain: content preparation is about 390 ms of a 1.2 s first save (`docs/lens-worklist.md:469`).
 - Verify: statement count on a 10,000-document first save, `content_prepare_ns`, FULL save and reopen on mixed multipart, damaged, quarantined and faulted stores, the session store fault and recovery suites, `session_persist_latency` and `session_restore_latency`.
+**Outcome (item 16).** Done as three commits.
+- **Reads.** `ContentInventory::is_new` is the strict rule: in neither set. For such a document the three questions about its text are not asked, and its metadata and history are not looked for either; those two queries are skipped when nothing in the save can be stored, as are the empty layout queries of a save that adds no layout. An old tail is taken from the cache only for a document that can have one. The first save of 200 untitled documents, half of them typed in, runs 1,602 statements instead of 2,204. 10,000 files: preparing 432 to 361 ms, the whole save 1.11 to 1.04 s. `session_persist_latency` 76.1 to 76.9 before, 74.3 to 74.6 after in two alternating passes; replacing one of 10,000 tabs prepares in 59 to 61 ms instead of 74 to 93. Saves that change nothing and restores are level.
+- Tests: every stored shape (empty, one block, typed tail, several blocks, a full tail, a piece map of three parts) through a first save, edits, restarts and new documents beside old ones; a refused insert into each table and the retry; documents that lost their first piece, which are not new and are read as before; and that a new document is not asked about.
 
 ## Stage 4. Small changes with a clear mechanism
 

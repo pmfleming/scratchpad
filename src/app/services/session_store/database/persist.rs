@@ -401,6 +401,12 @@ impl Database {
             && self.stored_snapshot(id)
             && snapshot.is_none_or(|s| s.snapshot.len_bytes() == 0)
     }
+    /// Whether the inventory of this save proves that nothing is stored for it.
+    pub(super) fn is_new_document(&self, id: &str) -> bool {
+        self.inventory
+            .as_ref()
+            .is_some_and(|inventory| inventory.is_new(id))
+    }
     fn stored_snapshot(&self, id: &str) -> bool {
         self.inventory
             .as_ref()
@@ -474,9 +480,11 @@ impl Database {
         let ids: Vec<_> = prepared
             .buffers
             .keys()
-            .filter(|id| !self.document_cache.contains_key(*id))
-            .cloned()
+            .filter(|id| !self.document_cache.contains_key(*id) && !self.is_new_document(id))
             .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
         let ids = serde_json::to_string(&ids).map_err(invalid)?;
         for row in self
             .query_collect(
@@ -503,6 +511,9 @@ impl Database {
             .filter(|id| !self.layout_cache.contains_key(id))
             .collect();
         prepared.new_layouts = layout_ids.iter().copied().collect();
+        if layout_ids.is_empty() {
+            return Ok(());
+        }
         for (id, tab) in self.read_layouts(&layout_ids).await? {
             prepared.new_layouts.remove(&id);
             self.layout_cache

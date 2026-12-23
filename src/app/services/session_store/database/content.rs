@@ -39,6 +39,14 @@ impl TailCheckpoint {
 type BlockRow = (i64, i64, i64, i64);
 /// A tail segment to store: `(start_byte, offset, body, digest)`.
 type TailRow = (usize, usize, Vec<u8>, [u8; 32]);
+/// What the last save left of a document, which the next one builds on. A new
+/// document has none of it.
+#[derive(Default)]
+struct StoredContent {
+    blocks: Vec<BlockRow>,
+    tail: Option<TailCheckpoint>,
+    pieces: Vec<blake3::Hash>,
+}
 pub(super) struct PreparedContent {
     blocks: Vec<BlockRow>,
     old_blocks: Vec<BlockRow>,
@@ -113,13 +121,12 @@ impl Database {
             self.drain_chunk_batch().await?;
         }
         let blocks = block_rows(capture.blocks, &store)?;
-        let old_blocks = self.read_block_rows(id).await?;
-        self.cache_tail_checkpoint(id).await?;
-        let (checkpoint, append, tail) = prepare_tail(capture.tail, self.tail_cache.get(id));
-        let old_pieces = self
-            .read_piece_parts(id)
-            .await?
-            .map_or_else(Vec::new, |(_, _, hashes)| hashes);
+        let old = if self.is_new_document(id) {
+            StoredContent::default()
+        } else {
+            self.read_stored_content(id).await?
+        };
+        let (checkpoint, append, tail) = prepare_tail(capture.tail, old.tail.as_ref());
         let pieces = tree
             .encode_pieces()
             .chunks(65536)
@@ -127,13 +134,23 @@ impl Database {
             .collect();
         Ok(PreparedContent {
             blocks,
-            old_blocks,
+            old_blocks: old.blocks,
             tail,
             replace_tail: append.is_none(),
             checkpoint,
             pieces,
-            old_pieces,
+            old_pieces: old.pieces,
             bytes: number(tree.len_bytes())?,
+        })
+    }
+    async fn read_stored_content(&mut self, id: &str) -> io::Result<StoredContent> {
+        let blocks = self.read_block_rows(id).await?;
+        self.cache_tail_checkpoint(id).await?;
+        let parts = self.read_piece_parts(id).await?;
+        Ok(StoredContent {
+            blocks,
+            tail: self.tail_cache.get(id).cloned(),
+            pieces: parts.map_or_else(Vec::new, |(_, _, hashes)| hashes),
         })
     }
     async fn read_block_rows(&self, id: &str) -> io::Result<Vec<BlockRow>> {

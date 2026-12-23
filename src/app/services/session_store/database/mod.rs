@@ -16,6 +16,8 @@ mod documents;
 mod documents_tests;
 #[cfg(test)]
 mod fault_tests;
+#[cfg(test)]
+mod first_save_tests;
 mod history;
 #[cfg(test)]
 mod history_fingerprint_tests;
@@ -120,6 +122,14 @@ struct ContentInventory {
     snapshots: HashSet<String>,
     full_cleanup_pending: bool,
     connection_changes: Option<i64>,
+}
+impl ContentInventory {
+    /// Whether nothing is stored for the document. Its text and history rows
+    /// reference its row, so without that there are none. A missing first piece
+    /// alone proves nothing: damage can have taken it and left the others.
+    fn is_new(&self, id: &str) -> bool {
+        !self.buffers.contains(id) && !self.snapshots.contains(id)
+    }
 }
 
 pub(super) struct Database {
