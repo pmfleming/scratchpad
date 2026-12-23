@@ -566,9 +566,9 @@ impl ScratchpadApp {
                 session_manager::poll_close_intents(self);
             }
             Err(error) => {
-                if self.state.persistence.session_store.writes_blocked()
-                    && let Some(close) = action.close
-                {
+                let blocked = self.state.persistence.session_store.writes_blocked();
+                self.state.persistence.saving_refused = blocked;
+                if blocked && let Some(close) = action.close {
                     session_manager::finish_unavailable_close(self, close);
                 }
                 session_manager::poll_close_intents(self);

@@ -113,6 +113,7 @@ impl ScratchpadApp {
                     pending_activity: Vec::new(),
                     pending_history_forgets: std::collections::HashMap::new(),
                     last_session_persist: Instant::now(),
+                    saving_refused: false,
                 },
                 user_manual_path: manual_files::resolve_user_manual_path(),
                 window: WindowRuntimeState::default(),

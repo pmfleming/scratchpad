@@ -44,6 +44,16 @@ impl AppDiagnostic {
         }
     }
 
+    /// Whether both tell of the same event. When it happened and its details,
+    /// such as the number of a request, may differ.
+    pub(super) fn is_same_as(&self, other: &Self) -> bool {
+        self.kind == other.kind
+            && self.message == other.message
+            && self.source == other.source
+            && self.operation == other.operation
+            && self.path == other.path
+    }
+
     pub(super) fn with_source(mut self, source: impl Into<String>) -> Self {
         self.source = Some(source.into());
         self

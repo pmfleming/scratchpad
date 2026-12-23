@@ -124,6 +124,8 @@ pub(crate) struct AppPersistenceState {
     pub(crate) pending_activity: Vec<crate::app::services::session_store::activity::ActivityEvent>,
     pub(crate) pending_history_forgets: std::collections::HashMap<String, u64>,
     pub(crate) last_session_persist: Instant,
+    /// The store refused a save and takes no more, until a new session starts.
+    pub(crate) saving_refused: bool,
 }
 
 #[derive(Default)]

@@ -185,6 +185,14 @@ impl SessionStore {
             .call(move |db| block_on(db.conn.execute_batch(&sql)).map_err(super::error))
             .unwrap();
     }
+    /// Leaves the store as a failure does that it cannot recover from.
+    pub(crate) fn block_writes_for_test(&self) {
+        let block = |db: &mut super::Database| {
+            db.blocked = Some("not enough space for temporary files".into());
+            Ok(())
+        };
+        self.worker().unwrap().call(block).unwrap();
+    }
     pub(crate) fn integer_for_test(&self, sql: &str) -> i64 {
         let sql = sql.to_owned();
         self.worker()

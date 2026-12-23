@@ -1,9 +1,102 @@
 use super::{
-    AppDiagnostic, AppDiagnosticKind, DiagnosticsState, ERROR_LOG_NAME, append_diagnostic_to_path,
-    build_io_diagnostic, extract_hexes, should_capture_log_record,
+    AppDiagnostic, AppDiagnosticKind, DiagnosticsState, ERROR_LOG_NAME, build_io_diagnostic,
+    extract_hexes,
+    log_file::{KEPT, LARGEST, append},
+    repeats::Repeats,
+    should_capture_log_record,
 };
 use log::{Level, Metadata};
 use std::fs;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+fn records(path: &Path) -> Vec<serde_json::Value> {
+    let contents = fs::read_to_string(path).unwrap();
+    let lines = contents.lines();
+    lines
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_log_that_grew_too_long_keeps_its_last_whole_records() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join(ERROR_LOG_NAME);
+    let long = "é".repeat(1_000);
+    let line = |n: usize| format!("{{\"message\":\"{n} {long}\"}}\n");
+    let lines = LARGEST as usize / 2_000 + 1;
+    fs::write(&path, (0..lines).map(line).collect::<String>()).unwrap();
+    append(&path, &AppDiagnostic::new(AppDiagnosticKind::Io, "newest")).unwrap();
+
+    assert!(fs::metadata(&path).unwrap().len() < KEPT + 1_000);
+    let kept = records(&path);
+    assert_eq!(kept.last().unwrap()["message"], "newest");
+    let number = |record: &serde_json::Value| -> usize {
+        let message = record["message"].as_str().unwrap();
+        message.split(' ').next().unwrap().parse().unwrap()
+    };
+    let numbers: Vec<_> = kept[..kept.len() - 1].iter().map(number).collect();
+    assert!(numbers.len() > 500);
+    assert_eq!(numbers, (lines - numbers.len()..lines).collect::<Vec<_>>());
+
+    append(&path, &AppDiagnostic::new(AppDiagnosticKind::Io, "next")).unwrap();
+    assert_eq!(records(&path).len(), kept.len() + 1, "only added to");
+}
+
+#[test]
+fn a_long_log_without_line_breaks_is_emptied() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join(ERROR_LOG_NAME);
+    fs::write(&path, vec![0; LARGEST as usize + 1]).unwrap();
+    append(&path, &AppDiagnostic::new(AppDiagnosticKind::Io, "newest")).unwrap();
+    assert_eq!(records(&path).len(), 1);
+}
+
+#[test]
+fn failures_that_take_turns_are_written_ever_more_rarely() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join(ERROR_LOG_NAME);
+    let mut state = DiagnosticsState::new(path.clone());
+    let failure = |operation, request: usize| {
+        let details = [("request_id", request.to_string())];
+        build_io_diagnostic(operation, None, "test", "disk full".into(), details)
+    };
+    for request in 1..=250 {
+        state.record(failure("commit", request));
+        state.record(failure("result", request));
+    }
+    let written = records(&path);
+    let told: Vec<_> = written
+        .iter()
+        .map(|r| {
+            (
+                r["operation"].as_str().unwrap(),
+                r["details"]["times"].as_str(),
+            )
+        })
+        .collect();
+    let expected = [None, Some("10"), Some("100")];
+    let expected = expected.map(|times| [("commit", times), ("result", times)]);
+    assert_eq!(told, expected.concat());
+    assert_eq!(written[2]["details"]["request_id"], "10");
+}
+
+#[test]
+fn an_event_is_news_again_after_a_quiet_while() {
+    let event = AppDiagnostic::new(AppDiagnosticKind::Io, "disk full");
+    let mut repeats = Repeats::default();
+    let start = Instant::now();
+    let after = |minutes| start + Duration::from_mins(minutes);
+    assert_eq!(repeats.count(&event, start), Some(1));
+    assert_eq!(repeats.count(&event, after(9)), None);
+    assert_eq!(repeats.count(&event, after(18)), None, "still going on");
+    assert_eq!(repeats.count(&event, after(28)), Some(1));
+    for other in 0..40 {
+        let other = AppDiagnostic::new(AppDiagnosticKind::Io, format!("other {other}"));
+        assert_eq!(repeats.count(&other, after(28)), Some(1));
+    }
+    assert_eq!(repeats.count(&event, after(28)), Some(1), "forgotten");
+}
 
 #[test]
 fn structured_log_creates_parent_and_preserves_ordered_records_when_appending() {
@@ -18,9 +111,9 @@ fn structured_log_creates_parent_and_preserves_ordered_records_when_appending() 
         [("encoding", "UTF-8".to_owned())],
     );
 
-    append_diagnostic_to_path(&path, &diagnostic).unwrap();
+    append(&path, &diagnostic).unwrap();
 
-    append_diagnostic_to_path(&path, &AppDiagnostic::new(AppDiagnosticKind::Io, "second")).unwrap();
+    append(&path, &AppDiagnostic::new(AppDiagnosticKind::Io, "second")).unwrap();
     let contents = fs::read_to_string(path).unwrap();
     let records: Vec<serde_json::Value> = contents
         .lines()

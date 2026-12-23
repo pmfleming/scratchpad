@@ -1,5 +1,7 @@
 mod egui_warning;
+mod log_file;
 mod model;
+mod repeats;
 #[cfg(test)]
 mod tests;
 pub mod window_trace;
@@ -14,12 +16,10 @@ use model::{AppDiagnostic, TrackedWidget};
 use eframe::egui;
 use log::{Level, LevelFilter, Log, Metadata, Record};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
 use std::panic;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const ERROR_LOG_NAME: &str = "error.log";
 const RECENT_CONFLICT_LIMIT: usize = 256;
@@ -39,6 +39,7 @@ struct DiagnosticsState {
     current_pass: HashMap<String, TrackedWidget>,
     recent_conflicts: HashSet<String>,
     recent_conflict_order: VecDeque<String>,
+    repeats: repeats::Repeats,
     last_write_error: Option<String>,
 }
 
@@ -53,6 +54,7 @@ impl DiagnosticsState {
             current_pass: HashMap::new(),
             recent_conflicts: HashSet::new(),
             recent_conflict_order: VecDeque::new(),
+            repeats: repeats::Repeats::default(),
             last_write_error: None,
         }
     }
@@ -65,6 +67,7 @@ impl DiagnosticsState {
             self.current_pass.clear();
             self.recent_conflicts.clear();
             self.recent_conflict_order.clear();
+            self.repeats = repeats::Repeats::default();
             self.last_write_error = None;
         }
     }
@@ -172,7 +175,7 @@ impl DiagnosticsState {
             }
         }
 
-        self.append_diagnostic(&diagnostic);
+        self.record(diagnostic);
     }
 
     fn resolve_sites(
@@ -219,8 +222,20 @@ impl DiagnosticsState {
         self.append_diagnostic(&diagnostic);
     }
 
+    /// Writes `diagnostic`, unless it only repeats one that was written.
+    fn record(&mut self, diagnostic: AppDiagnostic) {
+        match self.repeats.count(&diagnostic, Instant::now()) {
+            None => {}
+            Some(1) => self.append_diagnostic(&diagnostic),
+            Some(times) => {
+                let times = [("times", times.to_string())];
+                self.append_diagnostic(&diagnostic.with_details(times));
+            }
+        }
+    }
+
     fn append_diagnostic(&mut self, diagnostic: &AppDiagnostic) {
-        match append_diagnostic_to_path(&self.log_path, diagnostic) {
+        match log_file::append(&self.log_path, diagnostic) {
             Ok(()) => self.last_write_error = None,
             Err(error) => self.last_write_error = Some(error.to_string()),
         }
@@ -371,7 +386,7 @@ fn build_io_diagnostic(
 fn record_diagnostic(diagnostic: AppDiagnostic) {
     with_state(|state| {
         let diagnostic = diagnostic.with_frame(state.frame);
-        state.append_diagnostic(&diagnostic);
+        state.record(diagnostic);
     });
 }
 
@@ -404,15 +419,6 @@ fn with_state(action: impl FnOnce(&mut DiagnosticsState)) {
     {
         action(&mut state);
     }
-}
-
-fn append_diagnostic_to_path(path: &Path, diagnostic: &AppDiagnostic) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-    let line = serde_json::to_string(diagnostic).map_err(io::Error::other)?;
-    writeln!(file, "{line}")
 }
 
 fn timestamp_now() -> String {

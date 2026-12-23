@@ -1,7 +1,10 @@
 use super::super::SessionStore;
 use crate::app::app_state::{
     ScratchpadApp,
-    test_support::{close_input, close_tab, close_view, logic, note, split_tab, test_app},
+    test_support::{
+        close_input, close_tab, close_view, logic, note, split_tab, test_app,
+        wait_for_background_io,
+    },
 };
 use crate::app::domain::WorkspaceTab;
 use crate::app::services::{session_manager, settings_store::SettingsStore};
@@ -51,10 +54,7 @@ fn failed_blocking_restore_cannot_erase_healthy_tabs_after_quarantine() {
     // The DB still permits healthy streaming clients to save. The fallback app must not.
     assert!(!store.writes_blocked());
     app.tab_manager.mark_session_dirty();
-    app.state.persistence.last_session_persist = Instant::now()
-        .checked_sub(std::time::Duration::from_secs(2))
-        .unwrap();
-    session_manager::maybe_persist_session(&mut app, &egui::Context::default());
+    save_on_time(&mut app);
     assert!(!app.state.background_io.has_pending_persist());
     session_manager::persist_session_now(&mut app).unwrap();
     drop(app); // default drop persistence is enabled
@@ -64,6 +64,44 @@ fn failed_blocking_restore_cannot_erase_healthy_tabs_after_quarantine() {
     }
     let restored = store.load_startup_visible().unwrap().unwrap();
     assert_eq!(restored.tabs[0].active_buffer().text(), "healthy");
+}
+
+/// What the app does for the session in the first frame after its interval.
+fn save_on_time(app: &mut ScratchpadApp) {
+    app.state.persistence.last_session_persist = Instant::now()
+        .checked_sub(std::time::Duration::from_secs(2))
+        .unwrap();
+    session_manager::maybe_persist_session(app, &egui::Context::default());
+}
+
+#[test]
+fn a_blocked_store_is_asked_to_save_once_and_a_new_session_saves_again() {
+    let root = tempfile::tempdir().unwrap();
+    let store = SessionStore::new(root.path().join("session"));
+    let mut app = app_on(store.clone(), root.path());
+    app.tab_manager.set_tabs(tabs(), 0);
+    store.block_writes_for_test();
+    app.tab_manager.mark_session_dirty();
+    save_on_time(&mut app);
+    assert!(app.state.background_io.has_pending_persist(), "tried once");
+    wait_for_background_io(&mut app);
+    let status = app.state.status.current.as_ref().unwrap();
+    assert!(status.detail.as_ref().unwrap().contains("not enough space"));
+
+    app.tab_manager.mark_session_dirty();
+    save_on_time(&mut app);
+    assert!(!app.state.background_io.has_pending_persist(), "no use");
+    assert!(app.tab_manager.session_dirty, "still not saved");
+
+    session_manager::start_new_session(&mut app, &egui::Context::default());
+    wait_for_reset(&mut app);
+    let (backup, _) = reset_backup(&app);
+    app.tab_manager.mark_session_dirty();
+    save_on_time(&mut app);
+    assert!(app.state.background_io.has_pending_persist(), "a new store");
+    wait_for_background_io(&mut app);
+    assert!(!app.tab_manager.session_dirty);
+    std::fs::remove_dir_all(backup).unwrap();
 }
 
 #[test]

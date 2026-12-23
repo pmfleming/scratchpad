@@ -18,6 +18,7 @@ pub(crate) fn maybe_persist_session(app: &mut ScratchpadApp, ctx: &egui::Context
     ctx.request_repaint_after(std::time::Duration::from_mins(1));
     if app.startup_restore_pending()
         || app.state.persistence.session_restore_failed
+        || saving_refused(app)
         || app.state.persistence.close_in_flight
         || !app.state.persistence.close_queue.is_empty()
         || (!app.tab_manager.session_dirty
@@ -40,6 +41,13 @@ pub(crate) fn maybe_persist_session(app: &mut ScratchpadApp, ctx: &egui::Context
     let request = capture_session(app);
     app.tab_manager.clear_session_dirty();
     app.queue_background_session_persist(request);
+}
+
+/// Whether trying to save again is of no use: the user was told once that the
+/// store takes nothing more. A new session has a store of its own.
+fn saving_refused(app: &ScratchpadApp) -> bool {
+    let persistence = &app.state.persistence;
+    persistence.saving_refused && persistence.session_store.writes_blocked()
 }
 
 pub(crate) fn persist_session_now(app: &mut ScratchpadApp) -> io::Result<()> {
