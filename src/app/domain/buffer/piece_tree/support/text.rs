@@ -74,10 +74,34 @@ pub(in crate::app::domain::buffer::piece_tree) fn byte_index_for_char_offset(
         return char_offset.min(text.len());
     }
 
-    text.char_indices()
-        .map(|(index, _)| index)
-        .nth(char_offset)
-        .unwrap_or(text.len())
+    let bytes = text.as_bytes();
+    let mut block_start = 0;
+    let mut chars_before = 0;
+    for block in bytes.as_chunks::<CHAR_COUNT_BLOCK>().0 {
+        let starts = usize::from(
+            block
+                .iter()
+                .map(|byte| u8::from(starts_char(*byte)))
+                .sum::<u8>(),
+        );
+        if chars_before + starts > char_offset {
+            break;
+        }
+        chars_before += starts;
+        block_start += CHAR_COUNT_BLOCK;
+    }
+    let mut starts = (block_start..bytes.len()).filter(|index| starts_char(bytes[*index]));
+    starts.nth(char_offset - chars_before).unwrap_or(text.len())
+}
+
+/// Bytes whose characters are counted together; at most 255, so that the count
+/// fits the byte the compiler can add up many of at once.
+const CHAR_COUNT_BLOCK: usize = 128;
+
+/// Whether a character of valid UTF-8 starts at `byte`.
+#[inline]
+fn starts_char(byte: u8) -> bool {
+    byte & 0b1100_0000 != 0b1000_0000
 }
 
 pub(in crate::app::domain::buffer::piece_tree) fn compact_preview(line_text: &str) -> String {
@@ -86,4 +110,25 @@ pub(in crate::app::domain::buffer::piece_tree) fn compact_preview(line_text: &st
         return trimmed.to_owned();
     };
     format!("{}...", &trimmed[..end_byte])
+}
+
+#[cfg(test)]
+mod char_offset_tests {
+    use super::byte_index_for_char_offset;
+
+    #[test]
+    fn every_character_is_found_at_its_byte_in_texts_around_the_block_size() {
+        for unit in ["a", "é", "東", "🦀", "ab é東\n🦀"] {
+            for count in [1, 31, 32, 33, 43, 64, 127, 128, 129, 300] {
+                let text = unit.repeat(count);
+                let starts: Vec<_> = text.char_indices().map(|(index, _)| index).collect();
+                for (offset, start) in starts.iter().enumerate() {
+                    assert_eq!(byte_index_for_char_offset(&text, offset), *start);
+                }
+                for past in [starts.len(), starts.len() + 200] {
+                    assert_eq!(byte_index_for_char_offset(&text, past), text.len());
+                }
+            }
+        }
+    }
 }

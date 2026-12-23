@@ -1,6 +1,6 @@
 use super::{
     ByteSpan, Piece, PieceTreeInternalNode, PieceTreeLeaf, PieceTreeLite, PieceTreeSpan,
-    PieceTreeText, byte_range_for_char_range,
+    PieceTreeText, byte_index_for_char_offset, byte_range_for_char_range,
 };
 use std::{io, ops::Range};
 
@@ -74,6 +74,33 @@ impl PieceTreeLite {
             line = end;
         }
         Ok(pin)
+    }
+    /// The start of the line after the one holding `offset`, or `limit` when no
+    /// line ends before it, with the text that was read to find it. Pieces
+    /// without a line break are passed over by their counts. For background
+    /// scans: what is read does not enter the foreground cache.
+    pub(crate) fn try_next_line_start(
+        &self,
+        offset: usize,
+        limit: usize,
+    ) -> io::Result<(usize, Option<PieceTreeText<'_>>)> {
+        let address = self.find_leaf_for_char_offset(offset);
+        let mut position = address.leaf_start_char;
+        for piece in Pieces::new(self, address.node_index, address.leaf_index) {
+            if position >= limit {
+                break;
+            }
+            let end = position + piece.char_len;
+            if end > offset && piece.newline_count > 0 {
+                let text = self.storage.try_text_for_span(piece.byte_span(), false)?;
+                let from = offset.saturating_sub(position);
+                if let Some(chars) = chars_through_line_break(&text, from, piece.is_ascii) {
+                    return Ok(((position + from + chars).min(limit), Some(text)));
+                }
+            }
+            position = end;
+        }
+        Ok((limit, None))
     }
     pub(crate) fn try_line_index_at_offset(&self, offset: usize) -> io::Result<usize> {
         let offset = offset.min(self.len_chars());
@@ -302,6 +329,22 @@ impl PieceTreeLite {
         }
         Ok(pin)
     }
+}
+
+/// Characters from character `from` through the first line break at or after it.
+fn chars_through_line_break(text: &str, from: usize, is_ascii: bool) -> Option<usize> {
+    let start = if is_ascii {
+        from
+    } else {
+        byte_index_for_char_offset(text, from)
+    };
+    let rest = &text[start..];
+    let bytes = memchr::memchr(b'\n', rest.as_bytes())?;
+    Some(if is_ascii {
+        bytes + 1
+    } else {
+        rest[..bytes].chars().count() + 1
+    })
 }
 
 fn not_resident() -> io::Error {

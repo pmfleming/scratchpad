@@ -63,6 +63,7 @@ fn flushed_storage_configuration() -> serde_json::Value {
 fn count_needles_by_window(snapshot: &DocumentSnapshot, program: &SearchProgram) -> StepOutcome {
     let mut matches = 0;
     for chunk in snapshot.chunk_iter_for_range(0..snapshot.len_chars(), 256 * KB, 5, 5) {
+        let chunk = chunk.expect("plan a search window");
         let (text, offset) = snapshot.search_text_cow(Some(chunk.window_range));
         matches += search_program(&text, program)
             .matches

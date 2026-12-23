@@ -475,6 +475,10 @@ impl PieceTreeLite {
     pub(crate) fn inject_read_failure_for_test(&self) {
         self.storage.inject_read_failure_for_test();
     }
+    #[cfg(test)]
+    pub(crate) fn lose_original_chunk_for_test(&mut self, byte: usize) {
+        self.storage.lose_original_chunk_for_test(byte);
+    }
     #[must_use]
     pub fn from_string(text: String) -> Self {
         let pieces = build_chunked_pieces(PieceBuffer::Original, 0, &text);

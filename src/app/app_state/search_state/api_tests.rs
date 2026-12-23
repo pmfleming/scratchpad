@@ -9,6 +9,7 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 mod name_hits;
+mod unreadable;
 
 #[test]
 fn lazy_preview_lookup_builds_and_reuses_cached_entry() {

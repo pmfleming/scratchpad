@@ -19,6 +19,7 @@ pub(crate) mod recent;
 pub(crate) mod replace;
 pub(crate) mod runtime;
 pub(crate) mod selection;
+mod stop;
 pub(crate) mod visual;
 mod worker;
 
@@ -45,6 +46,7 @@ pub(crate) fn profile_snapshot_search_controlled(
         generation,
         fragments::intra_buffer_parallelism(),
     )
+    .ok()
 }
 
 #[cfg(test)]

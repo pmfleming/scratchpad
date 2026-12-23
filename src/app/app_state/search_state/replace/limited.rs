@@ -1,5 +1,6 @@
 //! A complete replacement review is built independently of the bounded result
 //! list. Only one target's search ranges are materialized at a time.
+use super::super::stop::SearchStop;
 use super::super::{ReplaceAllConfirmation, ReplacementPlan, ReplacementTargetPlan, ScratchpadApp};
 use crate::app::services::search::SearchProgram;
 use std::sync::mpsc::{self, Receiver};
@@ -166,7 +167,14 @@ impl ReplacementScan {
                 &generation,
                 1,
             )
-            .ok_or_else(|| "Could not read a replacement target".to_owned())?;
+            .map_err(|stop| match stop {
+                SearchStop::Failed(cause) => {
+                    format!("Could not read {}: {cause}", target.buffer_label)
+                }
+                SearchStop::Cancelled | SearchStop::LimitReached => {
+                    "The replacement review stopped early".to_owned()
+                }
+            })?;
             if ranges.is_empty() {
                 continue;
             }

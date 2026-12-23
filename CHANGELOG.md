@@ -29,6 +29,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Changed
 
+- Searching a large file is about two to seven times faster when its text is not all ASCII: 1 GiB takes 0.11 s instead of 0.86 s the first time and 0.29 s after that.
 - Settings > Workspace > Place new tabs now shows four previews labelled Start, End, Before and After. Each shows the new tab as a solid block and the active tab as an outline on the current side of the window.
 - **Session format change.** Sessions are saved in format 14 (recovery export version 11), which adds the Markdown switch. The first start after upgrading shows the incompatible-session warning; **Start new session** moves the old session to a backup in temporary storage, so tabs with unsaved text from the old session do not come back. Saved files and settings are not affected. Save or export unsaved tabs before upgrading.
 - The fields whose text is something to look for show a magnifying glass at their start, before the hint and the typed text: the Settings search, the search window's Find field, the tab overflow list's Filter, and History's "Find files by name or path" field.
@@ -119,6 +120,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- A search that meets a file it cannot read ends with an error that names the file and the reason, shows no results and does not offer Replace All. Before, it could go on searching for ever, stop search from working until a restart, or finish with only some of the matches.
 - Combining tabs, or splitting a tab into its files, while a restored session was still loading its other tabs could mix up the tabs that were not loaded yet: the session could no longer be saved, or a saved one came back without a document. A tab that takes part is now loaded first; if it cannot be, the tabs stay as they are and the reason is reported.
 - With Markdown on, lists, block quotes and HTML blocks are followed as CommonMark reads them. Lines in list items and block quotes are styled like other text (emphasis, code spans, headings from their `#`), and fenced code in a list item or quote is drawn as code. The rest of a file no longer turns plain after a list item whose text starts with `**`, `*`, a digit or `-` followed by indented code, a numbered item not numbered 1, a tab after a list marker, `* * *`, one-line HTML such as `<!DOCTYPE html>`, an HTML comment or `<pre>` block over several lines, or text starting with `<` that is no HTML; a heading right after a list item is a heading. An HTML block right after a list item is no longer styled as Markdown. Indented code is no longer styled. Where a line could be read two ways (a line of `=` that may underline the paragraph above), the lines after it stay plain until one ends every list and quote.
 - With Markdown on, at most 128 emphasis and code spans are styled per line, so every line of dense text is styled whatever the scroll position; before, 512 were styled for all the lines shown at once.

@@ -283,6 +283,16 @@ impl PieceTreeStorage {
         }
         self.add.bulk_intake = enabled;
     }
+    /// Loses the body of the imported chunk that holds `byte`, and no other.
+    #[cfg(test)]
+    pub(super) fn lose_original_chunk_for_test(&mut self, byte: usize) {
+        if let OriginalTextStorage::Chunked(original) = &mut self.original {
+            let chunks = &mut Arc::make_mut(original).chunks;
+            let after = chunks.partition_point(|chunk| chunk.logical_start <= byte);
+            let chunk = &mut chunks[after - 1];
+            chunk.text = ChunkText::Missing(chunk.byte_len);
+        }
+    }
     #[cfg(test)]
     pub(super) fn inject_read_failure_for_test(&self) {
         *self.fault.lock().unwrap() = Some("injected unreadable text".into());

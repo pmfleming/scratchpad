@@ -1,4 +1,5 @@
 use super::super::name_hits::name_match;
+use super::super::stop::{SearchStop, Searched, StopSignal};
 use super::results::SearchResultAccumulator;
 use super::{SearchRequest, SearchResult, SearchTargetSnapshot};
 use crate::app::app_state::search_state::SearchStatus;
@@ -8,7 +9,7 @@ use crate::app::app_state::search_state::fragments::{
 use crate::app::services::search::SearchProgram;
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread;
 
@@ -40,14 +41,17 @@ pub(crate) fn process_search_request_with_partials(
     let total_targets = request.targets.len();
     let program = match SearchProgram::compile(&request.query, request.options) {
         Ok(program) => program.with_result_limit(request.result_limit),
-        Err(error) => return Some(invalid_query_result(generation, error.message())),
+        Err(error) => {
+            let status = SearchStatus::InvalidQuery(error.message().to_owned());
+            return Some(empty_result(generation, status));
+        }
     };
 
     let overflow_targets = (request.result_limit != usize::MAX).then(|| request.targets.clone());
     let limit = request.result_limit;
     let target_count = request.targets.len();
     let mut results = SearchResultAccumulator::default();
-    let processed = if search_target_parallelism(target_count) <= 1 {
+    let ended = if search_target_parallelism(target_count) <= 1 {
         process_search_targets_serial(
             request,
             &program,
@@ -66,21 +70,23 @@ pub(crate) fn process_search_request_with_partials(
             &mut partial_emit,
         )
     };
-    if latest_generation.load(Ordering::Relaxed) != generation {
-        return None;
-    }
-    if program.result_limit_exceeded() {
-        return overflow_preview(
+    let reported = match ended {
+        Ok(()) => Ok(results.finish(generation)),
+        Err(SearchStop::LimitReached) => overflow_preview(
             &program,
             overflow_targets.unwrap_or_default(),
             limit,
             generation,
             latest_generation,
-        );
-    }
-    processed?;
-
-    (latest_generation.load(Ordering::Relaxed) == generation).then(|| results.finish(generation))
+        ),
+        Err(stop) => Err(stop),
+    };
+    let result = match reported {
+        Ok(result) => result,
+        Err(SearchStop::Failed(cause)) => empty_result(generation, SearchStatus::Error(cause)),
+        Err(SearchStop::Cancelled | SearchStop::LimitReached) => return None,
+    };
+    (latest_generation.load(Ordering::Relaxed) == generation).then_some(result)
 }
 
 /// Over the result limit: the first `limit` matches in target order, for
@@ -91,8 +97,9 @@ fn overflow_preview(
     limit: usize,
     generation: u64,
     latest_generation: &AtomicU64,
-) -> Option<SearchResult> {
-    let program = SearchProgram::compile(program.query(), program.options()).ok()?;
+) -> Searched<SearchResult> {
+    let program = SearchProgram::compile(program.query(), program.options())
+        .map_err(|error| SearchStop::Failed(error.message().to_owned()))?;
     let mut previews = SearchResultAccumulator::default();
     let mut remaining = limit;
     for target in targets {
@@ -106,13 +113,38 @@ fn overflow_preview(
             generation,
             latest_generation,
             remaining,
-        )?;
+        )
+        .map_err(|stop| stop.in_file(&target.buffer_label))?;
         remaining -= ranges.len();
         previews.push_target_matches(&target, &ranges, None);
     }
     let mut result = previews.finish(generation);
     result.status = SearchStatus::Error(SEARCH_RESULT_LIMIT_MESSAGE.into());
-    Some(result)
+    Ok(result)
+}
+
+/// One target's matches, counted against the result limit of the whole search.
+fn search_target(
+    target: &SearchTargetSnapshot,
+    program: &SearchProgram,
+    generation: u64,
+    latest_generation: &AtomicU64,
+    intra_parallelism: usize,
+) -> Searched<Vec<Range<usize>>> {
+    let ranges = search_target_ranges(
+        &target.document_snapshot,
+        target.search_range.clone(),
+        program,
+        generation,
+        latest_generation,
+        intra_parallelism,
+    )
+    .map_err(|stop| stop.in_file(&target.buffer_label))?;
+    if program.reserve_result_matches(ranges.len()) {
+        Ok(ranges)
+    } else {
+        Err(SearchStop::LimitReached)
+    }
 }
 
 fn process_search_targets_serial(
@@ -122,7 +154,7 @@ fn process_search_targets_serial(
     results: &mut SearchResultAccumulator,
     total_targets: usize,
     mut partial_emit: Option<&mut dyn FnMut(SearchResult)>,
-) -> Option<()> {
+) -> Searched<()> {
     let SearchRequest {
         generation,
         targets,
@@ -135,19 +167,15 @@ fn process_search_targets_serial(
 
     for (index, target) in targets.into_iter().enumerate() {
         if latest_generation.load(Ordering::Relaxed) != generation {
-            return None;
+            return Err(SearchStop::Cancelled);
         }
-        let ranges = search_target_ranges(
-            &target.document_snapshot,
-            target.search_range.clone(),
+        let ranges = search_target(
+            &target,
             program,
             generation,
             latest_generation,
             intra_parallelism,
         )?;
-        if !program.reserve_result_matches(ranges.len()) {
-            return Some(());
-        }
         let name = name_match(&target, program, include_file_names);
         results.push_target_matches(&target, &ranges, name);
 
@@ -160,7 +188,7 @@ fn process_search_targets_serial(
             last_emitted_match_count = results.match_count();
         }
     }
-    Some(())
+    Ok(())
 }
 
 fn process_search_targets_parallel(
@@ -170,7 +198,7 @@ fn process_search_targets_parallel(
     results: &mut SearchResultAccumulator,
     total_targets: usize,
     partial_emit: &mut Option<&mut dyn FnMut(SearchResult)>,
-) -> Option<()> {
+) -> Searched<()> {
     let SearchRequest {
         generation,
         targets,
@@ -182,17 +210,17 @@ fn process_search_targets_parallel(
     let chunk_size = target_count.div_ceil(worker_count);
     let mut indexed_iter = targets.into_iter().enumerate();
     let (outcome_tx, outcome_rx) = mpsc::channel::<TargetSearchOutcome>();
-    let stale = AtomicBool::new(false);
+    let stop = StopSignal::default();
     let mut last_emitted_match_count = 0usize;
 
-    thread::scope(|scope| -> Option<()> {
+    thread::scope(|scope| {
         for _ in 0..worker_count {
             let chunk = indexed_iter.by_ref().take(chunk_size).collect::<Vec<_>>();
             if chunk.is_empty() {
                 break;
             }
             let tx = outcome_tx.clone();
-            let stale_ref = &stale;
+            let stop = &stop;
             scope.spawn(move || {
                 search_target_chunk(
                     chunk,
@@ -200,7 +228,7 @@ fn process_search_targets_parallel(
                     latest_generation,
                     generation,
                     include_file_names,
-                    stale_ref,
+                    stop,
                     tx,
                 );
             });
@@ -216,13 +244,15 @@ fn process_search_targets_parallel(
             &mut last_emitted_match_count,
             partial_emit,
         );
-
-        if stale.load(Ordering::Relaxed) && latest_generation.load(Ordering::Relaxed) != generation
-        {
-            return None;
-        }
-        Some(())
-    })
+    });
+    let ended = if program.result_limit_exceeded() {
+        Err(SearchStop::LimitReached)
+    } else if stop.is_raised() {
+        Err(SearchStop::Cancelled)
+    } else {
+        Ok(())
+    };
+    stop.conclude(ended)
 }
 
 fn search_target_chunk(
@@ -231,31 +261,25 @@ fn search_target_chunk(
     latest_generation: &AtomicU64,
     generation: u64,
     include_file_names: bool,
-    stale: &AtomicBool,
+    stop: &StopSignal,
     outcome_tx: mpsc::Sender<TargetSearchOutcome>,
 ) {
     for (target_index, target) in chunk {
-        if stale.load(Ordering::Relaxed) || program.result_limit_exceeded() {
+        if stop.is_raised() || program.result_limit_exceeded() {
             return;
         }
-        if latest_generation.load(Ordering::Relaxed) != generation {
-            stale.store(true, Ordering::Relaxed);
-            return;
-        }
-        let Some(ranges) = search_target_ranges(
-            &target.document_snapshot,
-            target.search_range.clone(),
-            program,
-            generation,
-            latest_generation,
-            1,
-        ) else {
-            stale.store(true, Ordering::Relaxed);
-            return;
+        let found = if latest_generation.load(Ordering::Relaxed) == generation {
+            search_target(&target, program, generation, latest_generation, 1)
+        } else {
+            Err(SearchStop::Cancelled)
         };
-        if !program.reserve_result_matches(ranges.len()) {
-            return;
-        }
+        let ranges = match found {
+            Ok(ranges) => ranges,
+            Err(reason) => {
+                stop.raise(reason);
+                return;
+            }
+        };
         let name = name_match(&target, program, include_file_names);
         if outcome_tx
             .send(TargetSearchOutcome {
@@ -302,14 +326,15 @@ fn collect_parallel_outcomes(
     }
 }
 
-fn invalid_query_result(generation: u64, message: &str) -> SearchResult {
+/// A search that ends in `status` with nothing found.
+fn empty_result(generation: u64, status: SearchStatus) -> SearchResult {
     SearchResult {
         generation,
         matches: Vec::new(),
         result_groups: Vec::new(),
         name_hits: super::super::name_hits::NameHits::default(),
         displayed_match_count: 0,
-        status: SearchStatus::InvalidQuery(message.to_owned()),
+        status,
     }
 }
 
@@ -495,3 +520,6 @@ mod budget_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod unreadable_tests;
