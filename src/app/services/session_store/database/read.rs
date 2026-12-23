@@ -178,7 +178,10 @@ impl Database {
     ) -> io::Result<()> {
         match scope {
             ReadScope::All => {
-                self.validate_document_pieces(&manifest.tabs).await?;
+                // Protecting a damaged document writes no text, so the ids still
+                // hold, and a full read refuses it all the same.
+                let stored = self.validate_document_pieces(&manifest.tabs).await?;
+                validate_required(&manifest.tabs, |id| stored.contains(id))?;
             }
             ReadScope::Active => {
                 self.validate_tab_text(&manifest.tabs).await?;
@@ -193,12 +196,6 @@ impl Database {
                 )
                 .await?;
             }
-        }
-        if matches!(scope, ReadScope::All) {
-            let stored = self
-                .string_set("SELECT id FROM document_pieces WHERE part=0")
-                .await?;
-            validate_required(&manifest.tabs, |id| stored.contains(id))?;
         }
         Ok(())
     }
@@ -341,7 +338,12 @@ impl Database {
         self.validate_tab_text(std::slice::from_ref(tab)).await?;
         self.read_histories(std::slice::from_mut(tab)).await
     }
-    pub(super) async fn validate_document_pieces(&mut self, tabs: &[SessionTab]) -> io::Result<()> {
+    /// Protects every document of `tabs` without text; the ids of all documents
+    /// that have one.
+    async fn validate_document_pieces(
+        &mut self,
+        tabs: &[SessionTab],
+    ) -> io::Result<HashSet<String>> {
         let ids = self
             .string_set("SELECT id FROM document_pieces WHERE part=0")
             .await?;
@@ -356,6 +358,6 @@ impl Database {
             )
             .await?;
         }
-        Ok(())
+        Ok(ids)
     }
 }

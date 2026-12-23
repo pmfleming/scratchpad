@@ -211,3 +211,21 @@ fn large_tails_go_in_a_few_at_a_time() {
         assert_stored(&mut db, &tabs).await;
     });
 }
+
+#[test]
+fn a_full_read_lists_the_stored_texts_once_and_still_refuses_a_missing_one() {
+    const LIST: &str = "SELECT id FROM document_pieces WHERE part=0";
+    block_on(async {
+        let (_root, mut db) = database().await;
+        let tabs = [tab("kept"), tab("lost")];
+        db.persist(capture(&tabs), 1).await.unwrap();
+        statement_counts::take();
+        db.load(ReadScope::All).await.unwrap();
+        assert_eq!(statement_counts::take().starting(LIST), 1);
+        let lost = id_of(&tabs[1]);
+        exec_for(&db, "DELETE FROM document_pieces WHERE id=?", &lost).await;
+        assert!(db.load(ReadScope::All).await.is_err());
+        assert_eq!(count(&db, "quarantine").await, 1);
+        assert!(db.quarantined.contains_key(&lost) && db.blocked.is_none());
+    });
+}
