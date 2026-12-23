@@ -1,6 +1,8 @@
 use super::history_rows::HistoryRows;
 use super::{
-    ContentInventory, Database, SessionPersistProfile, error, invalid, quarantine::damaged,
+    ContentInventory, Database, SessionPersistProfile, error, invalid,
+    path_holders::{Claims, PathHolders},
+    quarantine::damaged,
 };
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::services::session_store::{
@@ -56,12 +58,6 @@ fn drop_loading_previews(request: &mut SessionPersistRequest) {
         keep
     });
     request.active_tab_index = active.saturating_sub(removed_before_active);
-}
-/// Inventory is refreshed before preparation and consumed only by a successful
-/// commit. Only proven-new, pathless documents can bypass retained-path
-/// release and incremental history replacement.
-fn bypasses_release(inventory: &ContentInventory, id: &str, buffer: &RecoveryBuffer) -> bool {
-    !inventory.buffers.contains(id) && buffer.metadata.path_key.is_none()
 }
 /// The stored session state, with the active index clamped to the stored tabs.
 fn state_row(request: &SessionPersistRequest) -> io::Result<super::layouts::StateRow> {
@@ -738,20 +734,38 @@ impl Database {
     ) -> io::Result<()> {
         let mut buffers: Vec<_> = prepared.buffers.iter().collect();
         buffers.sort_unstable_by(|a, b| a.0.cmp(b.0));
-        let new: Vec<_> = buffers
-            .iter()
-            .filter(|(id, buffer)| bypasses_release(inventory, id, buffer))
-            .map(|(id, buffer)| (*id, *buffer))
-            .collect();
+        let changed = self.changed_file_rows(&buffers);
+        let claims = Claims::of(&changed);
+        let mut holders = if changed.is_empty() || inventory.buffers.is_empty() {
+            PathHolders::default()
+        } else {
+            self.read_path_holders(|id| prepared.buffers.get(id).map(|b| &b.metadata))
+                .await?
+        };
+        // Only documents that are new and share no path with another one can
+        // bypass path release and incremental history replacement.
+        let (new, others): (Vec<_>, Vec<_>) = buffers.into_iter().partition(|(id, buffer)| {
+            !inventory.buffers.contains(*id) && claims.is_uncontested(&buffer.metadata, &holders)
+        });
         self.insert_new_documents(&new).await?;
-        for (id, buffer) in buffers {
-            if bypasses_release(inventory, id, buffer) {
-                continue;
-            }
-            self.write_document(id, buffer, inventory, &mut prepared.retained_snapshots)
+        for (id, buffer) in others {
+            let released = self
+                .write_document(id, buffer, inventory, &mut holders)
                 .await?;
+            prepared.retained_snapshots.extend(released);
         }
         Ok(())
+    }
+    /// The rows of documents with a path that differ from the committed ones.
+    fn changed_file_rows<'a>(
+        &self,
+        buffers: &[(&'a String, &'a RecoveryBuffer)],
+    ) -> Vec<&'a super::document_rows::DocumentRow> {
+        buffers
+            .iter()
+            .map(|(_, buffer)| &buffer.metadata)
+            .filter(|row| row.path.is_some() && self.document_cache.get(&row.id) != Some(row))
+            .collect()
     }
     /// Inserts proven-new documents and their complete histories in bulk.
     async fn insert_new_documents(&self, new: &[(&String, &RecoveryBuffer)]) -> io::Result<()> {
@@ -769,20 +783,23 @@ impl Database {
         .await
     }
     /// Writes one document's changed metadata and history. A changed path first
-    /// releases the retained document that held it, adding to `retained`.
+    /// releases the retained documents that held it; returns those that got an
+    /// empty text.
     async fn write_document(
         &self,
         id: &str,
         buffer: &RecoveryBuffer,
         inventory: &ContentInventory,
-        retained: &mut Vec<String>,
-    ) -> io::Result<()> {
+        holders: &mut PathHolders,
+    ) -> io::Result<Vec<String>> {
+        let mut released = Vec::new();
         if self.document_cache.get(id) != Some(&buffer.metadata) {
-            if let Some(key) = &buffer.metadata.path_key {
-                retained.extend(self.release_retained_path(id, key).await?);
-            }
+            released = self
+                .release_retained_path(&buffer.metadata, inventory, holders)
+                .await?;
             self.write_document_row(&buffer.metadata, inventory.buffers.contains(id))
                 .await?;
+            self.follow_written_path(&buffer.metadata, holders);
         }
         if let (Some(entries), Some(fingerprints)) = (&buffer.history, &buffer.history_fingerprints)
         {
@@ -794,7 +811,7 @@ impl Database {
             self.execute_cached("INSERT INTO document_history VALUES(?,0,0,0,0)", [id])
                 .await?;
         }
-        Ok(())
+        Ok(released)
     }
 
     async fn write_prepared_snapshots(

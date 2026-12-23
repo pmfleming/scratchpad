@@ -234,6 +234,38 @@ Done early so the lens is a pass or fail signal for everything after it.
 
 **13. Candidates for path release are read once per transaction** (draft 12, first part; no behaviour change). `release_retained_path` (`session_store/database/documents.rs:11-43`) selects every other stored document with a path, and canonicalises and compares each, per changed document, inside `BEGIN IMMEDIATE`. Read the non-quarantined candidates once per transaction into two maps (requested spelling, freshly resolved canonical path) to document ids; update the maps when a row is written and when one is released; skip the read when the inventory has no buffers. Release every `SameLocation` holder, not the first; other hard-link names keep their association, as now. Do not use the indexed `path_key` lookup here: the stored key is the canonical path at the last save and misses a retargeted symlink. New file-backed documents with no holder in the maps then go through `insert_new_documents` (`bypasses_release`, `persist.rs:63-65`). Verify with the file-backed save profile at 1,000 and 10,000 files, a statement count, and tests for Save As over a closed file, a rename, two files swapping names in one save, a hard link (not released), a retargeted symlink (released), rollback and restart.
 
+**Outcome (item 13).** Done. `database/path_holders.rs` reads the stored paths at most once per transaction, and only when a row with a path is written and the store holds documents. A row is found by its stored spelling or by the place it leads to now; every hit is then compared live, as before, and every holder is released. The map follows each row that is written or released.
+- Where the path of an open document leads was already read for its own row in the same save, so only the paths of closed documents are looked at.
+- New documents go in with `insert_new_documents` when their path is held by nobody and no other row of the same save names it. Two new documents of one file (a closed tab and an open one) are still written one by one, so the outcome is that of today: the higher document id keeps the path.
+- Missing and unresolvable paths follow item 11: they are held by their own spelling only.
+- Tests, all but the counts passing on the old code too: renaming over a closed file, two files swapping names, a chain of three renames with every order of writing, two holders at once, two new documents of one file, a missing file under two spellings, a protected document, a hard link beside a retargeted symlink, a refused save and its retry, most with a restart and the text of every document.
+- `statement_counts` counts the statements of a test. 200 files, and then 100 open beside 100 closed:
+
+| save | statements before | after | path compares before | after | resolutions before | after |
+|---|---:|---:|---:|---:|---:|---:|
+| first save of 200 | 3,247 | 1,488 | 19,900 | 0 | 60,100 | 200 |
+| 100 open files edited | 1,411 | 1,312 | 19,900 | 0 | 59,900 | 200 |
+| one file edited | 25 | 25 | 199 | 0 | 698 | 200 |
+
+- File-backed saves, ms, one pass each (10,000 before is the baseline; its parent was not run again):
+
+| files | set | save | before | after |
+|---:|---|---|---:|---:|
+| 1,000 | distinct | first | 6,570 | 115 |
+| 1,000 | distinct | type in one | 77 (baseline 33) | 21 |
+| 1,000 | hard-linked | first | 6,604 | 115 |
+| 1,000 | hard-linked | type in one | 40 (baseline 28) | 17 |
+| 10,000 | distinct | first | 661,052 | 1,969 |
+| 10,000 | distinct | unchanged | 122 | 124 |
+| 10,000 | distinct | type in one | 304 | 231 |
+| 10,000 | hard-linked | first | not measured | 1,293 |
+| 10,000 | hard-linked | unchanged | not measured | 119 |
+| 10,000 | hard-linked | type in one | not measured | 186 |
+
+- `warm_save_costs_at_ten_thousand_tabs`, which the baseline did not reach, first round of the item 12 build against this one: unchanged 77 and 77 ms, one tab replaced 198 and 166, first closed 199 and 152, last closed 148 and 150; the second pass has the high values the other way round.
+- 10,000 untitled tabs, two alternating passes against item 12: first save 1.18 against 1.17 to 1.18 s (one launch of item 12 read 2.25), steady save 81 and 81 to 82 ms, `session_persist_latency` 76.2 to 76.5 and 76.3 to 77.0, restores level.
+- Lens: no function over a limit, no clone group, mean module locality 86.186 to 86.201.
+
 **14. Release runs only when the document's path changed** (draft 12, second part; conditional). `write_document` (`persist.rs:773-787`) releases whenever any metadata differs. Gate it on the cached row being missing or its `path` or `path_key` differing; `DocumentRow` resolves `path_key` again on every save (`document_rows.rs:84-88`), so the active document's own retarget still triggers it. Reviewers disagree on whether this is safe: today any metadata change also repairs a closed document whose symlink was later retargeted onto an unchanged active path. Write that test first. Merge only if the closed document cannot win a later lookup for the active path with the gate in place; otherwise drop this item and record why.
 
 **15. Reopening files asks the store once per batch** (draft 10, third part). `retained_tab_by_path` (`documents.rs:74-100`) loads every stored row per path, and `stream_cold_file_shells` crosses to the database worker once per path (`path_lane.rs:138-153`). Query `path_key = ?` first (matching keys already sort first, so the winner is unchanged), and add one worker call that takes the whole list of paths for the misses, keeping hint-then-rowid priority and bounding how long the worker is held. Measure distinct and alias-heavy reopens against empty and populated stores.

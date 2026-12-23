@@ -26,11 +26,14 @@ mod insert;
 #[cfg(test)]
 mod inventory_tests;
 mod layouts;
+mod path_holders;
 mod persist;
 mod profiling;
 #[cfg(test)]
 mod reference_tests;
 pub use profiling::SessionMaintenanceFixture;
+#[cfg(test)]
+mod path_release_tests;
 mod quarantine;
 #[cfg(test)]
 mod quarantine_tests;
@@ -49,6 +52,8 @@ mod schema_reset;
 mod schema_reset_tests;
 #[cfg(test)]
 mod size_tests;
+#[cfg(test)]
+mod statement_counts;
 #[cfg(test)]
 mod test_fixture;
 #[cfg(test)]
@@ -288,6 +293,8 @@ impl Database {
         })
     }
     async fn statement(&self, sql: &str) -> io::Result<turso::Statement> {
+        #[cfg(test)]
+        statement_counts::note(sql);
         if let Some(statement) = self.statements().get(sql).cloned() {
             return Ok(statement);
         }
@@ -326,6 +333,8 @@ impl Database {
     }
 
     async fn string_set(&self, sql: &str) -> io::Result<HashSet<String>> {
+        #[cfg(test)]
+        statement_counts::note(sql);
         let mut rows = self.conn.query(sql, ()).await.map_err(error)?;
         let mut values = HashSet::new();
         while let Some(row) = rows.next().await.map_err(error)? {

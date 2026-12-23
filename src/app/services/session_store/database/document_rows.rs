@@ -72,6 +72,11 @@ pub(super) struct DocumentRow {
     pub(crate) markdown: bool,
 }
 impl DocumentRow {
+    /// The stored path and where it led when this row was captured, which is
+    /// the path itself when nothing was there.
+    pub(super) fn path_and_place(&self) -> Option<(&str, &str)> {
+        self.path.as_deref().zip(self.path_key.as_deref())
+    }
     pub(crate) fn capture(b: &SessionBuffer) -> io::Result<Self> {
         Ok(Self {
             id: b.temp_id.clone(),
