@@ -206,6 +206,13 @@ fn lookups_and_spans_cross_leaves_nodes_and_sampled_unicode_lines() {
             "β😀\n".repeat(130),
             "z".repeat(300_000)
         ),
+        // The second line starts in the sixth leaf of one node and ends in the
+        // third leaf of the next, which is entered at its first.
+        format!(
+            "{}\n{}\ntail",
+            "a".repeat(super::MAX_LEAF_BYTES * 6),
+            "b".repeat(super::MAX_LEAF_BYTES * (super::MAX_LEAVES_PER_INTERNAL - 4))
+        ),
     ] {
         let mut tree = PieceTreeLite::from_string(text.clone());
         assert_line_lookup_matches(&tree, &text);

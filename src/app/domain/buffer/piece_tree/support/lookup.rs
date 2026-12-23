@@ -8,22 +8,16 @@ pub(in crate::app::domain::buffer::piece_tree) fn line_lookup_in_leaves(
     safe_line: usize,
 ) -> (usize, usize) {
     let mut cursor = LineLookupCursor::new(address);
+    let mut first_leaf = address.leaf_index;
 
-    for (node_index, node) in tree.root.nodes.iter().enumerate().skip(address.node_index) {
-        let leaf_start = if node_index == address.node_index {
-            address.leaf_index
-        } else {
-            0
-        };
-
+    for node in tree.root.nodes.iter().skip(address.node_index) {
+        // Only the first node is entered at a leaf other than its first.
+        let leaf_start = std::mem::take(&mut first_leaf);
         if leaf_start == 0 && cursor.advance_over(node.metrics, safe_line) {
             continue;
         }
 
         for leaf in node.leaves.iter().skip(leaf_start) {
-            if cursor.advance_over(leaf.metrics, safe_line) {
-                continue;
-            }
             if let Some(line_info) = scan_leaf_for_line_lookup(tree, leaf, safe_line, &mut cursor) {
                 return line_info;
             }
@@ -75,6 +69,9 @@ fn scan_leaf_for_line_lookup(
     safe_line: usize,
     cursor: &mut LineLookupCursor,
 ) -> Option<(usize, usize)> {
+    if cursor.advance_over(leaf.metrics, safe_line) {
+        return None;
+    }
     for piece in &leaf.pieces {
         if cursor.advance_over(piece.metrics(), safe_line) {
             continue;
