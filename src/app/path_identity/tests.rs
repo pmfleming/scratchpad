@@ -124,3 +124,35 @@ fn path_work_is_counted_per_comparison() {
     assert_eq!(counted.filesystem(), 6);
     assert_eq!(take(), PathProbes::default());
 }
+
+/// A path compared with itself is decided by its spelling: the answer is the
+/// one the filesystem used to give, whether or not a file is there.
+#[test]
+fn equal_spellings_are_compared_without_the_filesystem() {
+    use super::probe_counts::take;
+    let root = tempfile::tempdir().unwrap();
+    let present = root.path().join("present");
+    std::fs::write(&present, "text").unwrap();
+    let relative = Path::new("relative");
+    let cases = [
+        (present.clone(), PathMatch::SameLocation),
+        (root.path().join("missing"), PathMatch::SameLocation),
+        (root.path().join("invalid\0name"), PathMatch::SameLocation),
+    ];
+    for (path, expected) in cases {
+        let [left, right] = [0; 2].map(|_| CanonicalPathKey::from_path(&path));
+        let _ = take();
+        assert_eq!(left.compare(&right), expected, "{path:?}");
+        assert!(super::paths_match(&path, &path));
+        let work = take();
+        assert_eq!((work.compared, work.filesystem()), (2, 0), "{path:?}");
+    }
+    // Without an absolute form, not even the same spelling is a match.
+    let [left, right] = [0; 2].map(|_| CanonicalPathKey::from_path_at(relative, relative));
+    let _ = take();
+    assert_eq!(left.compare(&right), PathMatch::Uncertain);
+    assert_eq!(take().filesystem(), 0);
+    // Other spellings are observed once a side, not once more to make a key.
+    assert!(super::paths_match(&present, &root.path().join("./present")));
+    assert_eq!(take().filesystem(), 2);
+}

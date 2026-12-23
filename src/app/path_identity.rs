@@ -120,6 +120,7 @@ impl CanonicalPathKey {
     }
 
     /// Absolute spelling supplied by the caller, before symlink resolution.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn requested_path(&self) -> &Path {
         &self.requested
@@ -135,29 +136,7 @@ impl CanonicalPathKey {
     /// neither inode numbers nor Windows file IDs are retained in session state.
     #[must_use]
     pub(crate) fn compare(&self, other: &Self) -> PathMatch {
-        #[cfg(test)]
-        probe_counts::note(|counts| &mut counts.compared);
-        let left = Self::resolve(self.requested.clone());
-        let right = Self::resolve(other.requested.clone());
-        if matches!(left.resolution, PathResolution::Unanchored(_))
-            || matches!(right.resolution, PathResolution::Unanchored(_))
-        {
-            return PathMatch::Uncertain;
-        }
-        if left.requested.as_os_str() == right.requested.as_os_str()
-            || (left.resolution == PathResolution::Resolved
-                && right.resolution == PathResolution::Resolved
-                && left.comparison.as_os_str() == right.comparison.as_os_str())
-        {
-            return PathMatch::SameLocation;
-        }
-        #[cfg(test)]
-        probe_counts::note(|counts| &mut counts.identities);
-        match super::platform::file_identity::same_file(&left.requested, &right.requested) {
-            Ok(true) => PathMatch::SameFile,
-            Ok(false) => PathMatch::Different,
-            Err(_) => PathMatch::Uncertain,
-        }
+        compare_requests(&self.requested, &other.requested)
     }
 
     /// Deliberate ownership policy: exact absolute location or verified alias.
@@ -172,7 +151,50 @@ impl CanonicalPathKey {
 /// Filesystem changes after the check remain possible; this is not a lock.
 #[must_use]
 pub(crate) fn paths_match(left: &Path, right: &Path) -> bool {
-    CanonicalPathKey::from_path(left).matches(&CanonicalPathKey::from_path(right))
+    compare_requests(&absolute(left), &absolute(right)).is_match()
+}
+
+/// The path as the current directory anchors it. Without that directory a
+/// relative path stays relative, and so matches nothing.
+fn absolute(path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        return path.to_owned();
+    }
+    std::env::current_dir().map_or_else(|_| path.to_owned(), |base| base.join(path))
+}
+
+/// Observes both requests now, unless their spelling already decides: one
+/// absolute spelling names one place whatever the filesystem holds there.
+fn compare_requests(left: &Path, right: &Path) -> PathMatch {
+    #[cfg(test)]
+    probe_counts::note(|counts| &mut counts.compared);
+    if left.as_os_str() == right.as_os_str() {
+        return if left.is_absolute() {
+            PathMatch::SameLocation
+        } else {
+            PathMatch::Uncertain
+        };
+    }
+    let left = CanonicalPathKey::resolve(left.to_owned());
+    let right = CanonicalPathKey::resolve(right.to_owned());
+    if matches!(left.resolution, PathResolution::Unanchored(_))
+        || matches!(right.resolution, PathResolution::Unanchored(_))
+    {
+        return PathMatch::Uncertain;
+    }
+    if left.resolution == PathResolution::Resolved
+        && right.resolution == PathResolution::Resolved
+        && left.comparison.as_os_str() == right.comparison.as_os_str()
+    {
+        return PathMatch::SameLocation;
+    }
+    #[cfg(test)]
+    probe_counts::note(|counts| &mut counts.identities);
+    match super::platform::file_identity::same_file(&left.requested, &right.requested) {
+        Ok(true) => PathMatch::SameFile,
+        Ok(false) => PathMatch::Different,
+        Err(_) => PathMatch::Uncertain,
+    }
 }
 
 #[cfg(test)]

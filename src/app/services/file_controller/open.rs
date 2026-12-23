@@ -1,5 +1,5 @@
 use super::FileController;
-use super::support::{LoadedFile, OpenPathDecision};
+use super::support::LoadedFile;
 use crate::app::CanonicalPathKey;
 use crate::app::app_state::{
     PendingBackgroundAction, PendingOpenTabsAction, ScratchpadApp, StatusDomain, StatusSeverity,
@@ -7,7 +7,7 @@ use crate::app::app_state::{
 };
 use crate::app::commands::{AppCommand, WorkspaceCommand};
 use crate::app::diagnostics;
-use crate::app::domain::{BufferId, BufferState, WorkspaceTab};
+use crate::app::domain::{BufferId, BufferState, ViewId, WorkspaceTab};
 use crate::app::services::background_io::{ColdFileShellResult, LoadedPathResult};
 use crate::app::services::file_service::FileService;
 use crate::app::services::session_store::activity::{self, ActivityKind};
@@ -196,12 +196,9 @@ impl FileController {
         let batch = Self::prepare_open_batch(
             app,
             paths,
-            |app, path| {
-                if Self::activate_existing_path(app, &path).is_some() {
-                    OpenPathDecision::Resolved(OpenPathOutcome::AlreadyOpen)
-                } else {
-                    OpenPathDecision::Unresolved(path)
-                }
+            |app, path, open_at| {
+                Self::activate_open_path(app, path, open_at);
+                OpenPathOutcome::AlreadyOpen
             },
             || OpenPathOutcome::AlreadyOpen,
         );
@@ -321,8 +318,8 @@ impl FileController {
             queued_paths: Vec::new(),
         };
         for shell in shells {
-            Self::release_pending_open_path(app, &shell.path);
-            Self::accept_cold_file_shell(app, &mut batch, &mut summary, shell);
+            let key = Self::release_pending_open_path(app, &shell.path);
+            Self::accept_cold_file_shell(app, &mut batch, &mut summary, (key, shell));
         }
         Self::install_cold_file_tabs(app, batch.tabs, selected_path);
         app.apply_current_tab_ordering();
@@ -333,14 +330,13 @@ impl FileController {
         app: &mut ScratchpadApp,
         batch: &mut ColdShellBatch,
         summary: &mut OpenBatchSummary,
-        shell: ColdFileShellResult,
+        (path_key, shell): (CanonicalPathKey, ColdFileShellResult),
     ) {
-        let path_key = CanonicalPathKey::from_path(&shell.path);
         if batch
             .queued_paths
             .iter()
             .any(|queued| queued.matches(&path_key))
-            || app.tab_manager.find_tab_by_path(&shell.path).is_some()
+            || app.tab_manager.path_owner(&path_key).is_some()
         {
             summary.record_outcome(OpenPathOutcome::AlreadyOpen);
             return;
@@ -478,25 +474,31 @@ impl FileController {
         Self::apply_open_summary(app, summary);
     }
 
-    pub(super) fn activate_existing_path(app: &mut ScratchpadApp, path: &Path) -> Option<String> {
-        if let Some((index, view_id)) = app.tab_manager.find_tab_by_path(path) {
-            crate::app::commands::handle_command(
-                app,
-                AppCommand::Workspace(WorkspaceCommand::ActivateTab { index }),
-            );
-            crate::app::commands::handle_command(
-                app,
-                AppCommand::Workspace(WorkspaceCommand::ActivateView { view_id }),
-            );
-            if crate::app::app_state::settings_state::is_settings_file_path(app, path) {
-                crate::app::app_state::settings_state::mark_active_buffer_as_settings_file(app);
-            }
-            Some(path.file_name().map_or_else(
-                || path.display().to_string(),
-                |name| name.to_string_lossy().into_owned(),
-            ))
-        } else {
-            None
+    /// Shows the tab that has `path` open; false when none has.
+    pub(super) fn activate_existing_path(app: &mut ScratchpadApp, path: &Path) -> bool {
+        let Some(open_at) = app.tab_manager.find_tab_by_path(path) else {
+            return false;
+        };
+        Self::activate_open_path(app, path, open_at);
+        true
+    }
+
+    /// Shows the tab and view that have `path` open.
+    pub(super) fn activate_open_path(
+        app: &mut ScratchpadApp,
+        path: &Path,
+        (index, view_id): (usize, ViewId),
+    ) {
+        crate::app::commands::handle_command(
+            app,
+            AppCommand::Workspace(WorkspaceCommand::ActivateTab { index }),
+        );
+        crate::app::commands::handle_command(
+            app,
+            AppCommand::Workspace(WorkspaceCommand::ActivateView { view_id }),
+        );
+        if crate::app::app_state::settings_state::is_settings_file_path(app, path) {
+            crate::app::app_state::settings_state::mark_active_buffer_as_settings_file(app);
         }
     }
 
@@ -545,16 +547,14 @@ impl FileController {
         if app.state.cancelled_loading_previews.remove(&loaded.path) {
             return;
         }
-        Self::release_pending_open_path(app, &loaded.path);
-        let preview = app
-            .tab_manager
-            .find_tab_by_path(&loaded.path)
-            .and_then(|(index, view)| {
-                app.tab_manager.tabs.as_slice()[index]
-                    .buffer_for_view(view)
-                    .filter(|buffer| buffer.is_loading_preview)
-                    .map(|buffer| (index, buffer.id))
-            });
+        let key = Self::release_pending_open_path(app, &loaded.path);
+        let open_at = app.tab_manager.find_tab_by_path_key(&key);
+        let preview = open_at.and_then(|(index, view)| {
+            app.tab_manager.tabs.as_slice()[index]
+                .buffer_for_view(view)
+                .filter(|buffer| buffer.is_loading_preview)
+                .map(|buffer| (index, buffer.id))
+        });
         if let Some(tab) = loaded.retained_tab {
             if let Some((index, _)) = preview {
                 app.tab_manager.close_tab_internal(index);
@@ -573,7 +573,8 @@ impl FileController {
             Self::replace_staged_large_file_preview(app, summary, index, buffer_id, loaded);
             return;
         }
-        if Self::activate_existing_path(app, &loaded.path).is_some() {
+        if let Some(open_at) = open_at {
+            Self::activate_open_path(app, &loaded.path, open_at);
             summary.record_outcome(OpenPathOutcome::AlreadyOpen);
             return;
         }

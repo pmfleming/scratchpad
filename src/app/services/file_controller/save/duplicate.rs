@@ -10,7 +10,7 @@ impl FileController {
     }
 
     pub(super) fn save_copy_to_path(app: &mut ScratchpadApp, index: usize, path: PathBuf) -> bool {
-        if Self::activate_existing_path(app, &path).is_some() {
+        if Self::activate_existing_path(app, &path) {
             app.state.status.set_warning_status_in_domain(
                 StatusDomain::File,
                 "Choose a different path for the copy.",

@@ -1,5 +1,5 @@
 use super::FileController;
-use super::support::{DeferredBufferRefresh, LoadedFile, OpenPathDecision};
+use super::support::{DeferredBufferRefresh, LoadedFile};
 use crate::app::app_state::{
     PendingBackgroundAction, PendingOpenHereAction, ScratchpadApp, StatusDomain,
 };
@@ -18,11 +18,6 @@ enum OpenHerePathOutcome {
     Migrated,
     AlreadyInCurrentTab,
     Failed,
-}
-
-enum ExistingOpenHerePath {
-    AlreadyInCurrentTab { view_id: ViewId },
-    NeedsMigration { source_index: usize },
 }
 
 impl FileController {
@@ -44,22 +39,9 @@ impl FileController {
         {
             app.tab_manager.set_active_tab_index_clamped(index);
         }
-        let batch = Self::prepare_open_batch(
-            app,
-            paths,
-            |app, path| {
-                if let Some(existing_path) = Self::find_existing_open_here_path(app, &path) {
-                    OpenPathDecision::Resolved(Self::resolve_existing_open_here_path(
-                        app,
-                        path,
-                        existing_path,
-                    ))
-                } else {
-                    OpenPathDecision::Unresolved(path)
-                }
-            },
-            || OpenHerePathOutcome::AlreadyInCurrentTab,
-        );
+        let batch = Self::prepare_open_batch(app, paths, Self::resolve_open_here_path, || {
+            OpenHerePathOutcome::AlreadyInCurrentTab
+        });
         let mut summary = OpenHereBatchSummary::default();
         for outcome in batch.resolved {
             summary = summary.record(outcome);
@@ -124,13 +106,9 @@ impl FileController {
         let mut outcomes = Vec::new();
 
         for loaded in loaded_paths {
-            Self::release_pending_open_path(app, &loaded.path);
-            if let Some(existing_path) = Self::find_existing_open_here_path(app, &loaded.path) {
-                outcomes.push(Self::resolve_existing_open_here_path(
-                    app,
-                    loaded.path,
-                    existing_path,
-                ));
+            let key = Self::release_pending_open_path(app, &loaded.path);
+            if let Some(open_at) = app.tab_manager.find_tab_by_path_key(&key) {
+                outcomes.push(Self::resolve_open_here_path(app, &loaded.path, open_at));
                 continue;
             }
 
@@ -186,49 +164,29 @@ impl FileController {
         app.tab_manager.mark_session_dirty();
     }
 
-    fn find_existing_open_here_path(
-        app: &ScratchpadApp,
-        path: &Path,
-    ) -> Option<ExistingOpenHerePath> {
-        let target_index = app.tab_manager.active_tab_index;
-        app.tab_manager
-            .find_tab_by_path(path)
-            .map(|(existing_tab_index, view_id)| {
-                if existing_tab_index == target_index {
-                    ExistingOpenHerePath::AlreadyInCurrentTab { view_id }
-                } else {
-                    ExistingOpenHerePath::NeedsMigration {
-                        source_index: existing_tab_index,
-                    }
-                }
-            })
-    }
-
-    fn resolve_existing_open_here_path(
+    /// Brings a file that is open already, at `open_at`, into the active tab,
+    /// or shows it when it is there.
+    fn resolve_open_here_path(
         app: &mut ScratchpadApp,
-        path: PathBuf,
-        existing_path: ExistingOpenHerePath,
+        path: &Path,
+        (index, view_id): (usize, ViewId),
     ) -> OpenHerePathOutcome {
-        match existing_path {
-            ExistingOpenHerePath::AlreadyInCurrentTab { view_id } => {
-                crate::app::commands::handle_command(
-                    app,
-                    AppCommand::Workspace(WorkspaceCommand::ActivateView { view_id }),
-                );
-                if crate::app::app_state::settings_state::is_settings_file_path(app, &path) {
-                    crate::app::app_state::settings_state::mark_active_buffer_as_settings_file(app);
-                }
-                OpenHerePathOutcome::AlreadyInCurrentTab
-            }
-            ExistingOpenHerePath::NeedsMigration { source_index } => {
-                Self::migrate_open_here_path(app, path, source_index)
-            }
+        if index != app.tab_manager.active_tab_index {
+            return Self::migrate_open_here_path(app, path, index);
         }
+        crate::app::commands::handle_command(
+            app,
+            AppCommand::Workspace(WorkspaceCommand::ActivateView { view_id }),
+        );
+        if crate::app::app_state::settings_state::is_settings_file_path(app, path) {
+            crate::app::app_state::settings_state::mark_active_buffer_as_settings_file(app);
+        }
+        OpenHerePathOutcome::AlreadyInCurrentTab
     }
 
     fn migrate_open_here_path(
         app: &mut ScratchpadApp,
-        path: PathBuf,
+        path: &Path,
         source_index: usize,
     ) -> OpenHerePathOutcome {
         let target_index = app.tab_manager.active_tab_index;
@@ -240,7 +198,7 @@ impl FileController {
             }),
         );
 
-        if let Some((current_index, current_view_id)) = app.tab_manager.find_tab_by_path(&path)
+        if let Some((current_index, current_view_id)) = app.tab_manager.find_tab_by_path(path)
             && current_index == app.tab_manager.active_tab_index
         {
             crate::app::commands::handle_command(
@@ -249,7 +207,7 @@ impl FileController {
                     view_id: current_view_id,
                 }),
             );
-            if crate::app::app_state::settings_state::is_settings_file_path(app, &path) {
+            if crate::app::app_state::settings_state::is_settings_file_path(app, path) {
                 crate::app::app_state::settings_state::mark_active_buffer_as_settings_file(app);
             }
             return OpenHerePathOutcome::Migrated;

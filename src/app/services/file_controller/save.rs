@@ -308,7 +308,7 @@ impl FileController {
             return false;
         }
 
-        Self::activate_existing_path(app, path).is_some()
+        Self::activate_existing_path(app, path)
     }
 
     fn format_with_selected_encoding(

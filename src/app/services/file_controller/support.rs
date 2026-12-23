@@ -1,7 +1,7 @@
 use super::FileController;
 use crate::app::CanonicalPathKey;
 use crate::app::app_state::{OpenFileDialogState, ScratchpadApp, StatusDomain, StatusSeverity};
-use crate::app::domain::BufferState;
+use crate::app::domain::{BufferState, ViewId};
 use crate::app::platform_file::{self, OpenFileDialogKind};
 use eframe::egui;
 use std::path::{Path, PathBuf};
@@ -16,11 +16,6 @@ pub(in crate::app::services::file_controller) struct DeferredBufferRefresh {
 pub(in crate::app::services::file_controller) struct LoadedFile {
     pub(in crate::app::services::file_controller) artifact_warning: Option<String>,
     pub(in crate::app::services::file_controller) buffer: BufferState,
-}
-
-pub(in crate::app::services::file_controller) enum OpenPathDecision<T> {
-    Resolved(T),
-    Unresolved(PathBuf),
 }
 
 pub(in crate::app::services::file_controller) struct PreparedOpenBatch<T> {
@@ -74,54 +69,54 @@ impl FileController {
         app.reload_settings_before_workspace_change();
     }
 
+    /// Sorts `paths` into the outcomes of those that are open already, given
+    /// where, or about to be, and those reserved here for this batch to load.
     pub(super) fn prepare_open_batch<T>(
         app: &mut ScratchpadApp,
         paths: Vec<PathBuf>,
-        mut resolve_existing: impl FnMut(&mut ScratchpadApp, PathBuf) -> OpenPathDecision<T>,
-        mut pending_conflict: impl FnMut() -> T,
+        mut already_open: impl FnMut(&mut ScratchpadApp, &Path, (usize, ViewId)) -> T,
+        mut already_pending: impl FnMut() -> T,
     ) -> PreparedOpenBatch<T> {
         let mut batch = PreparedOpenBatch {
             pending_paths: Vec::new(),
             resolved: Vec::new(),
         };
         for path in paths {
-            match resolve_existing(app, path) {
-                OpenPathDecision::Resolved(outcome) => batch.resolved.push(outcome),
-                OpenPathDecision::Unresolved(path) => {
-                    if Self::reserve_pending_open_path(app, &path) {
-                        batch.pending_paths.push(path);
-                    } else {
-                        batch.resolved.push(pending_conflict());
-                    }
-                }
+            let key = CanonicalPathKey::from_path(&path);
+            if let Some(open_at) = app.tab_manager.find_tab_by_path_key(&key) {
+                batch.resolved.push(already_open(app, &path, open_at));
+            } else if Self::reserve_unopened_path(app, key) {
+                batch.pending_paths.push(path);
+            } else {
+                batch.resolved.push(already_pending());
             }
         }
         batch
     }
 
+    /// Reserves a path no tab has open. False when an open of it, under this
+    /// or another name, is pending.
+    fn reserve_unopened_path(app: &mut ScratchpadApp, key: CanonicalPathKey) -> bool {
+        let pending = &mut app.state.pending_open_file_paths;
+        !pending.iter().any(|other| other.matches(&key)) && pending.insert(key)
+    }
+
+    #[cfg(test)]
     pub(super) fn reserve_pending_open_path(app: &mut ScratchpadApp, path: &Path) -> bool {
         let key = CanonicalPathKey::from_path(path);
-        if Self::is_open_or_pending_path(app, &key) {
-            return false;
-        }
-
-        app.state.pending_open_file_paths.insert(key)
+        app.tab_manager.find_tab_by_path_key(&key).is_none()
+            && Self::reserve_unopened_path(app, key)
     }
 
-    pub(super) fn release_pending_open_path(app: &mut ScratchpadApp, path: &Path) {
+    /// Ends the reservation of a path whose load has arrived, and returns its
+    /// key as resolved now, for the rest of the delivery.
+    pub(super) fn release_pending_open_path(
+        app: &mut ScratchpadApp,
+        path: &Path,
+    ) -> CanonicalPathKey {
         let key = CanonicalPathKey::from_path(path);
-        app.state.pending_open_file_paths.retain(|pending| {
-            pending.requested_path().as_os_str() != key.requested_path().as_os_str()
-        });
-    }
-
-    fn is_open_or_pending_path(app: &ScratchpadApp, key: &CanonicalPathKey) -> bool {
-        app.tab_manager.find_tab_by_path_key(key).is_some()
-            || app
-                .state
-                .pending_open_file_paths
-                .iter()
-                .any(|pending| pending.matches(key))
+        app.state.pending_open_file_paths.remove(&key);
+        key
     }
 
     pub(super) fn handle_open_dialog(app: &mut ScratchpadApp, dialog_kind: OpenFileDialogKind) {
