@@ -68,6 +68,7 @@ pub(super) fn update_logic(app: &mut ScratchpadApp, ctx: &egui::Context) {
     let background_poll_started_at = Instant::now();
     app.poll_background_io(ctx);
     app.maintain_markdown_fence_indexes();
+    super::note_titles::maintain(app, ctx);
     app.maintain_save_deltas(ctx);
     crate::app::services::session_manager::poll_close_intents(app);
     if app.state.window.exit_after_input && !pending_accepted_input(app) {

@@ -10,6 +10,7 @@ pub use persistent_vector::PersistentVector;
 pub(crate) use piece_tree::{PieceBuffer, StorageBlock, StorageCapture, text_cache};
 mod snapshot;
 mod state;
+pub(crate) mod title;
 pub(crate) use state::{
     BULK_TEXT_BYTES, PrepareTextRequest, PreparedText, StorageAttention, TextHistoryEvent,
     register_existing_buffer_id,

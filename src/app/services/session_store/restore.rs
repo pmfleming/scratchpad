@@ -162,6 +162,8 @@ impl Restorer {
                 state.observed_disk_digest = buffer.observed_disk_digest;
                 state.observed_disk_missing = buffer.observed_disk_missing;
                 state.pending_disk_observation = buffer.pending_disk_observation;
+                // Notes kept from before they were named by their text.
+                state.refresh_text_name();
                 Ok(state)
             })
             .collect()

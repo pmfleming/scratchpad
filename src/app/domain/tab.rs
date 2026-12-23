@@ -1,4 +1,4 @@
-use crate::app::domain::buffer::name_changes;
+use crate::app::domain::buffer::{name_changes, title::UNTITLED};
 use crate::app::domain::{BufferId, BufferState, EditorViewState, PaneNode, ViewId, tab_support};
 use crate::app::path_identity::alias_index::{AliasIndex, ObservedPath};
 use std::collections::HashSet;
@@ -83,7 +83,7 @@ impl WorkspaceTab {
 
     #[must_use]
     pub(crate) fn untitled() -> Self {
-        Self::new(BufferState::new("Untitled".to_owned(), String::new(), None))
+        Self::new(BufferState::new(UNTITLED.to_owned(), String::new(), None))
     }
 
     #[must_use]

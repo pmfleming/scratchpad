@@ -23,6 +23,7 @@ mod instance_broker;
 #[cfg(test)]
 mod lifecycle_tests;
 pub(crate) mod markdown_fences;
+pub(crate) mod note_titles;
 mod runtime_state;
 pub(crate) mod save_deltas;
 pub(crate) mod search_state;
@@ -167,6 +168,7 @@ pub(crate) struct ScratchpadAppState {
     pub(crate) settings_preview_quote_index: usize,
     pub(crate) background_io: BackgroundIoState,
     pub(crate) file_watch: FileWatchState,
+    pub(crate) note_titles: note_titles::NoteTitles,
     pub(crate) broker_inbox: Option<BrokerInbox>,
     pub(crate) deferred_launch_requests: VecDeque<LaunchRequest>,
 }

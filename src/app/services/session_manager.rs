@@ -43,6 +43,7 @@ pub(crate) fn maybe_persist_session(app: &mut ScratchpadApp, ctx: &egui::Context
 }
 
 pub(crate) fn persist_session_now(app: &mut ScratchpadApp) -> io::Result<()> {
+    crate::app::app_state::note_titles::settle(app);
     if app.state.persistence.close_in_flight || !app.state.persistence.close_queue.is_empty() {
         app.tab_manager.mark_session_dirty();
         return Ok(());
@@ -83,6 +84,7 @@ pub(crate) fn request_session_persist(app: &mut ScratchpadApp) {
 /// Commit the closed archive and the remaining workspace before the UI removes
 /// the tab. A failed transaction leaves the live tab and its latest edits intact.
 pub(crate) fn persist_tab_close(app: &mut ScratchpadApp, index: usize) -> io::Result<()> {
+    crate::app::app_state::note_titles::settle(app);
     let Some(tab) = app.tab_manager.tabs.as_slice().get(index) else {
         return close_without_tab(app, index);
     };
@@ -204,6 +206,7 @@ pub(crate) fn acknowledge_capture(
 
 /// Retain a final view's document and the remaining layout in the same commit.
 pub(crate) fn persist_view_close(app: &mut ScratchpadApp, view: ViewId) -> io::Result<()> {
+    crate::app::app_state::note_titles::settle(app);
     let tabs = app.tab_manager.tabs.as_slice();
     let queued = tabs.iter().position(|t| {
         t.layout

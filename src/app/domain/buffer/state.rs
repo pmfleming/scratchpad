@@ -93,6 +93,8 @@ pub struct BufferState {
     /// for every file; switched per tab and kept in the session.
     pub(crate) markdown: bool,
     pub(crate) right_to_left_reading_order: bool,
+    /// Whether the name is the first line of the text (see `title`).
+    pub(super) named_by_text: bool,
     pub temp_id: String,
     pub(crate) artifact_summary: TextArtifactSummary,
     pub(crate) format: TextFormatMetadata,
@@ -465,9 +467,11 @@ impl BufferState {
         self.set_name(format!("{} ({label})", self.name));
     }
 
-    /// Gives the buffer another name. Assigning the field is for a buffer no
-    /// tab shows yet: see `name_changes`.
+    /// Gives the buffer another name, which no longer follows the text.
+    /// Assigning the field is for a buffer no tab shows yet: see
+    /// `name_changes`.
     pub(crate) fn set_name(&mut self, name: String) {
+        self.named_by_text = false;
         if self.name != name {
             self.name = name;
             name_changes::raise();
@@ -605,6 +609,7 @@ impl BufferState {
         Self {
             id,
             document: markdown::reconciled(document, state.markdown),
+            named_by_text: state.name == super::title::UNTITLED,
             name: state.name,
             storage_attention: None,
             storage_committed_revision: None,

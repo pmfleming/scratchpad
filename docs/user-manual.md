@@ -559,6 +559,16 @@ New tab:
   points to the new tab and the bar marks the active one. When space is
   tight or the font is large, the choices appear as text only.
 
+Names of untitled documents:
+
+- A document without a file is named after its first line with words, without the
+  Markdown markers it starts with and cut at 60 characters. An empty one is
+  Untitled.
+- The name follows the text when typing pauses for half a second, and when you go
+  to another tab. Renaming the tab or saving the document ends that.
+- Save As suggests the name as a file name, without the characters that Windows or
+  Linux do not allow.
+
 Rename:
 
 - `F2`: rename the active workspace tab.

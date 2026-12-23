@@ -6,6 +6,7 @@
 
 use super::{FileController, SavePathPurpose, default_save_as_file_name};
 use crate::app::app_state::{ScratchpadApp, StatusDomain, StatusSeverity};
+use crate::app::domain::buffer::title::title_file_name;
 use crate::app::domain::{BufferId, PendingAction};
 use crate::app::platform_file;
 use eframe::egui;
@@ -35,6 +36,7 @@ impl FileController {
                 .set_info_status_in_domain(StatusDomain::File, "The save dialog is already open.");
             return false;
         }
+        crate::app::app_state::note_titles::settle(app);
         let Some(buffer) = app
             .tab_manager
             .tabs
@@ -45,7 +47,11 @@ impl FileController {
             return false;
         };
         let buffer_id = buffer.id;
-        let file_name = default_save_as_file_name(&buffer.name);
+        let file_name = if buffer.is_named_by_text() {
+            title_file_name(&buffer.name)
+        } else {
+            default_save_as_file_name(&buffer.name)
+        };
         let folders = app
             .state
             .app_settings
