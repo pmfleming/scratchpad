@@ -5,7 +5,9 @@ use crate::app::services::search::SearchMode;
 use crate::app::theme;
 use eframe::egui;
 use egui_phosphor as icons;
-use shortcuts::{TextInputKind, consume_search_strip_shortcuts, consume_text_input_keys};
+use shortcuts::{
+    TextInputKind, consume_search_strip_shortcuts, consume_text_input_keys, drop_shortcut_text,
+};
 
 const TOGGLE_TEXT_SIZE: f32 = 13.0;
 const TOGGLE_ICON_SIZE: f32 = 15.0;
@@ -17,6 +19,7 @@ pub(super) fn show_search_controls(
     find_id: egui::Id,
     replace_id: egui::Id,
 ) {
+    drop_shortcut_text(ui);
     find_keys(ui, state, actions, find_id);
     let (caret_width, find) = ui
         .horizontal(|ui| {

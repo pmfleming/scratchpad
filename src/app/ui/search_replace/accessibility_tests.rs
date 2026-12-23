@@ -314,3 +314,34 @@ fn the_find_field_shows_a_magnifying_glass_before_its_hint_and_its_query() {
     }
     assert_search_field_shots(&shots, &FIND_FIELDS);
 }
+
+#[test]
+fn alt_shortcuts_do_not_type_their_letter_into_the_field() {
+    use crate::app::app_state::SearchScope;
+    let root = tempfile::tempdir().unwrap();
+    let mut harness = harness(egui::vec2(1100.0, 900.0), searched_app(root.path(), 5));
+    assert!(find_focused(&harness));
+    for (key, text) in [(egui::Key::Num4, "4"), (egui::Key::R, "r")] {
+        // As a window reports it: the key and then its text, in one frame.
+        harness.input_mut().events.extend([
+            egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::ALT,
+            },
+            egui::Event::Text(text.into()),
+        ]);
+        harness.run_steps(2);
+    }
+    harness.event(egui::Event::Text("s4".into()));
+    harness.run_steps(2);
+    let search = &harness.state().state.search_state;
+    assert_eq!(search.query(), "needles4", "only what was typed");
+    assert_eq!(search.scope(), SearchScope::AllOpenTabs);
+    assert_eq!(
+        search.mode(),
+        crate::app::services::search::SearchMode::Regex
+    );
+}

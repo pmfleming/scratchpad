@@ -73,6 +73,36 @@ pub(super) fn consume_search_strip_shortcuts(
     consume_search_action_shortcuts(ui, state, actions, text_input_focused);
 }
 
+/// Takes the character of an Alt shortcut out of this frame's input, before a
+/// field shows it: a key pressed with Alt also arrives as text, right after
+/// the key itself. The key stays, for the shortcut.
+pub(super) fn drop_shortcut_text(ui: &egui::Ui) {
+    ui.input_mut(|input| {
+        let mut follows_shortcut = false;
+        input.events.retain(|event| {
+            let text = matches!(event, egui::Event::Text(_));
+            let keep = !(text && follows_shortcut);
+            follows_shortcut = is_alt_shortcut(event);
+            keep
+        });
+    });
+}
+
+fn is_alt_shortcut(event: &egui::Event) -> bool {
+    use egui::Key::{C, Num1, Num2, Num3, Num4, Num5, P, R, W};
+    let egui::Event::Key {
+        key,
+        pressed: true,
+        modifiers,
+        ..
+    } = event
+    else {
+        return false;
+    };
+    let alone = modifiers.alt && !modifiers.ctrl && !modifiers.command;
+    alone && matches!(key, Num1 | Num2 | Num3 | Num4 | Num5 | R | C | P | W)
+}
+
 fn consume_search_scope_shortcuts(ui: &mut egui::Ui, state: &mut SearchStripState) {
     for (key, scope) in [
         (egui::Key::Num1, SearchScope::SelectionOnly),

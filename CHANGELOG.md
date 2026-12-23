@@ -135,6 +135,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- In the search window, the Alt shortcuts (Alt+1 to 5, Alt+R, C, W and P) no longer also type their letter or digit into the field.
 - The tab order by last edit is spelled "Edited" in the tab menu, not "Editted".
 - A search that meets a file it cannot read ends with an error that names the file and the reason, shows no results and does not offer Replace All. Before, it could go on searching for ever, stop search from working until a restart, or finish with only some of the matches.
 - Combining tabs, or splitting a tab into its files, while a restored session was still loading its other tabs could mix up the tabs that were not loaded yet: the session could no longer be saved, or a saved one came back without a document. A tab that takes part is now loaded first; if it cannot be, the tabs stay as they are and the reason is reported.
