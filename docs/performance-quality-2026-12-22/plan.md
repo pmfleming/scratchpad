@@ -36,6 +36,15 @@ Each numbered item is one commit unless it says otherwise. They are implemented 
   - A skewed search fixture (one 256 MiB file and 15 small ones) and one where the first 1,250 of 10,000 targets hold no match.
 - A failing-direction alias test that today's code passes and a wrong design would fail: open `a`; rename over `a` a file that has a second hard link `b`; `find_tab_by_path(b)` must return `a`'s tab.
 
+**Outcome (item 0).** Done as three commits: counters and the alias test, probe fix and fixtures, and the record, `baseline.md`. No product code changed. Findings later items should know:
+- 1,000 files make 1.5 million compares streamed and 1.0 million as cold shells, so the comparison is confirmed as the Many Files regression.
+- Restoring open files (item 12) is worse than opening them: 47 s of UI-thread time for 200 file tabs, and 1,000 do not finish in 120 s. The first save of 10,000 open files (items 13 and 14) takes 661 s on the database thread, 1,000 take 6.6 s.
+- `production_paste` publishes in 132 ms, inside its 150 ms gate, not the 248 ms item 29 quotes.
+- The gate counts inline-test functions, but blocks only above wider limits, and one function is over them: `profile_retained_history_timeline` in `text_history/tests/performance.rs`. Item 8a is that one function. The gate also fails on mean module locality (86.27 against 97), so clearing items 3 to 8a does not make it pass.
+- The counters needed hooks in `path_identity.rs`, which rule 7 reserves for items 10 and 11. They are test-only; the review record was already stale. `file_identity.rs` is untouched: an identity check is counted where it is called, as two opens and two stats.
+- The new workflows are in their own binary, `workflow_probe`, so the scenario tables the performance lens reads did not change. `many_file_lazy_open_tracking` gained a step at 2,048 files.
+- One full test run in several failed once in `startup_restore_completes_without_a_single_ui_pass` with "chunk read deadline exceeded": the 250 ms limit of a foreground text read, met with 16 test threads on a busy disk. It passed alone and in every later full run.
+
 ## Stage 1. Correctness
 
 **1. Combining or splitting tabs keeps unloaded tabs in place** (new; found in round 2 by Opus and Astra independently, read only, not reproduced).
