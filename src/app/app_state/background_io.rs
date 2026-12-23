@@ -615,15 +615,20 @@ impl ScratchpadApp {
         revision: u64,
         result: Result<Option<bool>, String>,
     ) {
-        let Some(PendingBackgroundAction::RefreshEncodingCompliance(_)) =
+        let Some(PendingBackgroundAction::RefreshEncodingCompliance(check)) =
             self.take_pending_action(request_id, PendingActionKind::RefreshEncodingCompliance)
         else {
             return;
         };
-        // A superseded check (`Ok(None)`) leaves the buffer stale, so the
-        // status bar queues the check for its current revision next frame.
-        if let Ok(Some(has_non_compliant_characters)) = result
-            && let Some(buffer) = self.tab_manager.buffer_by_id_mut(buffer_id)
+        let has_non_compliant_characters = match result {
+            // Superseded, or never queued: the buffer stays stale, and the
+            // status bar queues the check for its current text next frame.
+            Ok(None) => return,
+            Ok(answer) => answer,
+            Err(_) => None,
+        };
+        if let Some(buffer) = self.tab_manager.buffer_by_id_mut(buffer_id)
+            && check.answers_for(buffer)
         {
             buffer.apply_encoding_compliance_refresh(revision, has_non_compliant_characters);
         }

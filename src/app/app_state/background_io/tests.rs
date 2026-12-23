@@ -165,6 +165,7 @@ fn stale_encoding_compliance_result_clears_action_without_mutating_buffer() {
         PendingBackgroundAction::RefreshEncodingCompliance(PendingEncodingComplianceAction {
             buffer_id,
             revision: stale_revision,
+            encoding_name: "UTF-8".to_owned(),
             superseded: std::sync::Arc::default(),
         }),
     );
@@ -566,6 +567,109 @@ fn serve_held_analysis_lane(
         app.apply_background_io_result(result);
     }
     full_checks
+}
+
+fn choose_encoding(app: &mut ScratchpadApp, name: &str) {
+    let buffer = active_mut(app);
+    let mut format = buffer.format.clone();
+    format.encoding_name = name.to_owned();
+    buffer.replace_format_without_text_change(format);
+}
+
+/// Whether the status is out of date, and what it says.
+fn encoding_status(app: &ScratchpadApp) -> (bool, bool) {
+    let buffer = app.tab_manager.active_tab().unwrap().active_buffer();
+    (
+        buffer.encoding_compliance_refresh_needed(),
+        buffer.has_non_compliant_characters,
+    )
+}
+
+#[test]
+fn a_document_in_a_unicode_encoding_is_never_read_for_its_encoding_status() {
+    let root = tempfile::tempdir().unwrap();
+    let (buffer, _session) = store_bound_cp1252_buffer(root.path(), &"text 😀\n".repeat(4096));
+    let mut app = app_with_buffer(buffer);
+    let lane = app.state.background_io.tx.hold_analysis_lane_for_test();
+    app.queue_active_buffer_encoding_compliance_refresh();
+    assert_eq!(serve_held_analysis_lane(&mut app, &lane), 1);
+    assert_eq!(encoding_status(&app), (false, true));
+    for encoding in ["UTF-8", "UTF-16LE", "UTF-16BE"] {
+        choose_encoding(&mut app, encoding);
+        assert_eq!(encoding_status(&app), (false, false), "{encoding}");
+        let caret = crate::app::domain::CursorRange::one(crate::app::domain::CharCursor::new(0));
+        for typed in ["é", "\n", "😀"] {
+            let buffer = active_mut(&mut app);
+            let typed = [(0..0, typed.to_owned())];
+            buffer
+                .replace_char_ranges_with_undo(&typed, caret, caret)
+                .unwrap();
+            app.queue_active_buffer_encoding_compliance_refresh();
+            assert_eq!(pending_encoding_checks(&app), 0, "{encoding}");
+        }
+        assert_eq!(encoding_status(&app), (false, false), "{encoding}");
+    }
+    choose_encoding(&mut app, "windows-1252");
+    assert_eq!(encoding_status(&app), (true, false), "asked again");
+}
+
+#[test]
+fn a_check_that_comes_back_for_another_encoding_is_not_the_answer() {
+    let root = tempfile::tempdir().unwrap();
+    // Russian: not windows-1252, but windows-1251 and Unicode.
+    let (buffer, _session) = store_bound_cp1252_buffer(root.path(), &"текст\n".repeat(4096));
+    let mut app = app_with_buffer(buffer);
+    let lane = app.state.background_io.tx.hold_analysis_lane_for_test();
+
+    app.queue_active_buffer_encoding_compliance_refresh();
+    choose_encoding(&mut app, "UTF-8");
+    assert_eq!(serve_held_analysis_lane(&mut app, &lane), 1);
+    assert_eq!(encoding_status(&app), (false, false));
+
+    choose_encoding(&mut app, "windows-1252");
+    app.queue_active_buffer_encoding_compliance_refresh();
+    choose_encoding(&mut app, "windows-1251");
+    app.queue_active_buffer_encoding_compliance_refresh();
+    assert_eq!(pending_encoding_checks(&app), 1, "one at a time");
+    assert_eq!(serve_held_analysis_lane(&mut app, &lane), 0, "superseded");
+    assert_eq!(encoding_status(&app), (true, false));
+    app.queue_active_buffer_encoding_compliance_refresh();
+    assert_eq!(serve_held_analysis_lane(&mut app, &lane), 1);
+    assert_eq!(encoding_status(&app), (false, false));
+}
+
+#[test]
+fn an_unreadable_document_is_checked_once_and_a_full_lane_is_asked_again() {
+    let root = tempfile::tempdir().unwrap();
+    let (buffer, _session) = store_bound_cp1252_buffer(root.path(), &"text 😀\n".repeat(4096));
+    let mut app = app_with_buffer(buffer);
+    let lane = app.state.background_io.tx.hold_analysis_lane_for_test();
+    app.queue_active_buffer_encoding_compliance_refresh();
+    serve_held_analysis_lane(&mut app, &lane);
+    assert_eq!(encoding_status(&app), (false, true));
+
+    active_mut(&mut app)
+        .document()
+        .piece_tree()
+        .inject_read_failure_for_test();
+    choose_encoding(&mut app, "windows-1251");
+    app.queue_active_buffer_encoding_compliance_refresh();
+    assert_eq!(serve_held_analysis_lane(&mut app, &lane), 0);
+    assert_eq!(
+        encoding_status(&app),
+        (false, true),
+        "the last answer stays"
+    );
+    app.queue_active_buffer_encoding_compliance_refresh();
+    assert_eq!(pending_encoding_checks(&app), 0);
+    choose_encoding(&mut app, "windows-1252");
+    assert_eq!(encoding_status(&app), (true, true), "the next change asks");
+
+    // No worker takes the request.
+    drop(lane);
+    app.queue_active_buffer_encoding_compliance_refresh();
+    assert_eq!(pending_encoding_checks(&app), 0);
+    assert_eq!(encoding_status(&app), (true, true), "nothing was checked");
 }
 
 /// Typing on a very large file used to queue one full-file encoding check per

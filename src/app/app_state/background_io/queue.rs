@@ -52,30 +52,26 @@ impl ScratchpadApp {
     /// reports no answer) and the check for the latest revision is queued
     /// once that one has come back, on the next frame that still needs it.
     pub(crate) fn queue_active_buffer_encoding_compliance_refresh(&mut self) {
-        let Some((buffer_id, revision)) = self.tab_manager.active_tab().and_then(|tab| {
-            let buffer = tab.active_buffer();
-            buffer
-                .encoding_compliance_refresh_needed()
-                .then(|| (buffer.id, buffer.document_revision()))
-        }) else {
+        let Some(buffer) = self
+            .tab_manager
+            .active_tab()
+            .map(crate::app::domain::WorkspaceTab::active_buffer)
+            .filter(|buffer| buffer.encoding_compliance_refresh_needed())
+        else {
             return;
         };
+        let (buffer_id, revision) = (buffer.id, buffer.document_revision());
         if let Some(pending) = self
             .state
             .background_io
             .pending_encoding_compliance_refresh(buffer_id)
         {
-            if pending.revision != revision {
+            if !pending.answers_for(buffer) {
                 pending.superseded.store(true, Ordering::Release);
             }
             return;
         }
-        let Some((snapshot, format)) = self.tab_manager.active_tab().map(|tab| {
-            let buffer = tab.active_buffer();
-            (buffer.document_snapshot(), buffer.format.clone())
-        }) else {
-            return;
-        };
+        let (snapshot, format) = (buffer.document_snapshot(), buffer.format.clone());
         self.queue_background_encoding_compliance_refresh(buffer_id, revision, snapshot, format);
     }
 
@@ -437,6 +433,7 @@ impl ScratchpadApp {
             PendingBackgroundAction::RefreshEncodingCompliance(PendingEncodingComplianceAction {
                 buffer_id,
                 revision,
+                encoding_name: format.encoding_name.clone(),
                 superseded: Arc::clone(&superseded),
             }),
         );

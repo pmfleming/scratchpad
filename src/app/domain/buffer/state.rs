@@ -441,7 +441,7 @@ impl BufferState {
     pub(crate) fn replace_format_without_text_change(&mut self, format: TextFormatMetadata) {
         self.format = format;
         self.sync_document_preferred_line_ending();
-        self.refresh.encoding_compliance_stale = true;
+        self.encoding_compliance_unknown();
     }
 
     pub(crate) fn replace_char_ranges_with_undo(
@@ -778,15 +778,21 @@ impl BufferState {
         self.refresh.text_metadata_refresh_stale
     }
 
+    /// Applies the check of the text at `revision`. `None` is a check that
+    /// could not read it: the last answer stays, and the next change of the
+    /// text or its encoding asks again. Asking again at once would read the
+    /// unreadable text every frame.
     pub(crate) fn apply_encoding_compliance_refresh(
         &mut self,
         revision: u64,
-        has_non_compliant: bool,
+        has_non_compliant: Option<bool>,
     ) {
         if self.document_revision() != revision {
             return;
         }
-        self.has_non_compliant_characters = has_non_compliant;
+        if let Some(has_non_compliant) = has_non_compliant {
+            self.has_non_compliant_characters = has_non_compliant;
+        }
         self.refresh.encoding_compliance_stale = false;
     }
 

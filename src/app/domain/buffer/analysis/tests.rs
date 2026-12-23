@@ -16,6 +16,75 @@ fn display_line_count_from_piece_tree_uses_metrics_and_last_char() {
     assert_eq!(display_line_count_from_piece_tree(&trailing_newline), 2);
 }
 
+/// Every encoding there is, by name, and a label that names none.
+const ENCODINGS: [&str; 41] = [
+    "UTF-8",
+    "UTF-16LE",
+    "UTF-16BE",
+    "replacement",
+    "IBM866",
+    "ISO-8859-2",
+    "ISO-8859-3",
+    "ISO-8859-4",
+    "ISO-8859-5",
+    "ISO-8859-6",
+    "ISO-8859-7",
+    "ISO-8859-8",
+    "ISO-8859-8-I",
+    "ISO-8859-10",
+    "ISO-8859-13",
+    "ISO-8859-14",
+    "ISO-8859-15",
+    "ISO-8859-16",
+    "KOI8-R",
+    "KOI8-U",
+    "macintosh",
+    "windows-874",
+    "windows-1250",
+    "windows-1251",
+    "windows-1252",
+    "windows-1253",
+    "windows-1254",
+    "windows-1255",
+    "windows-1256",
+    "windows-1257",
+    "windows-1258",
+    "x-mac-cyrillic",
+    "GBK",
+    "gb18030",
+    "Big5",
+    "EUC-JP",
+    "ISO-2022-JP",
+    "Shift_JIS",
+    "EUC-KR",
+    "x-user-defined",
+    "no such encoding",
+];
+
+#[test]
+fn only_an_encoding_that_loses_no_character_represents_all_text() {
+    // Some of every script, and the one character gb18030 has no place for.
+    let mut characters: String = ('\0'..=char::MAX).step_by(101).collect();
+    characters.push('\u{e5e5}');
+    for name in ENCODINGS {
+        let format = TextFormatMetadata::detected(
+            "",
+            name.to_owned(),
+            false,
+            EncodingSource::ExplicitUserChoice,
+            false,
+        );
+        let survives = encoding_rs::Encoding::for_label(name.as_bytes())
+            .is_some_and(|encoding| !encoding.encode(&characters).2);
+        assert_eq!(format.represents_all_text(), survives, "{name}");
+        assert_eq!(
+            format.has_non_compliant_characters(&characters),
+            !survives,
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn display_line_count_from_piece_tree_tracks_edited_buffers() {
     let mut tree = PieceTreeLite::from_string("one\nthree".to_owned());

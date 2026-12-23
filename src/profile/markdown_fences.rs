@@ -129,7 +129,8 @@ pub struct MarkdownFenceProfile {
     pub(crate) document_bytes: usize,
     pub(crate) document_lines: usize,
     pub(crate) import_ms: f64,
-    /// One fallible read of the whole file, as each encoding check makes.
+    /// One fallible read of the whole file, as an encoding check makes for an
+    /// encoding that cannot hold any text.
     pub(crate) full_file_read_ms: f64,
     pub(crate) entries: usize,
     pub(crate) index_bytes: usize,
@@ -140,7 +141,8 @@ pub struct MarkdownFenceProfile {
     pub(crate) rebuild_during_typing: FenceBuildMeasurement,
     /// From the last typed frame until the encoding status is current for
     /// the latest revision and the analysis lane is idle, with the status
-    /// bar's per-frame request repeated as idle frames would.
+    /// bar's per-frame request repeated as idle frames would. The file is
+    /// UTF-8, which needs no check, so this is what else typing queued.
     pub(crate) typing_queue_drain_ms: f64,
     pub(crate) shift_edit_at_top: EditCostMeasurement,
     /// UI-thread cost of an edit that adds a fence at the top: classify,
@@ -205,9 +207,8 @@ pub fn run_markdown_fence_index_profile(document_bytes: usize) -> MarkdownFenceP
     let (marker_edit_ui_us, marker_edit_rescan) = marker_edit_cost(app, buffer_id);
     switch_markdown(app, buffer_id, false);
 
-    // Typing last. Typed frames keep at most one encoding check per buffer on
-    // the analysis lane, which the scan shares; each typed edit reaches the
-    // index through the document's edit log while the scan runs.
+    // Typing last. Each typed edit reaches the index through the document's
+    // edit log while the scan runs.
     let frames_typing_idle = frames(&mut harness, EditorFrameInteraction::Typing, IDLE_FRAMES);
     let typing_queue_drain_ms = drain_after_typing(harness.app_mut(), buffer_id);
     assert!(switch_markdown(harness.app_mut(), buffer_id, true));
@@ -289,7 +290,8 @@ fn switch_markdown(app: &mut ScratchpadApp, buffer_id: BufferId, on: bool) -> bo
     }
 }
 
-/// One fallible pass over the whole document, as an encoding check makes.
+/// One fallible pass over the whole document, as the encoding check of a
+/// file in a legacy encoding makes.
 fn time_full_read(app: &ScratchpadApp, buffer_id: BufferId) -> f64 {
     let snapshot = app
         .tab_manager

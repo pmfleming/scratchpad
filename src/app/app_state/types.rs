@@ -122,9 +122,20 @@ pub(crate) struct PendingSessionPersistAction {
 pub(crate) struct PendingEncodingComplianceAction {
     pub(crate) buffer_id: BufferId,
     pub(crate) revision: u64,
-    /// Set once the buffer has moved past `revision`: the lane then stops the
-    /// check at its next span instead of reading the rest of the document.
+    /// The encoding the text is checked against. Another one can be chosen
+    /// without changing the text.
+    pub(crate) encoding_name: String,
+    /// Set once the buffer has moved past `revision` or to another encoding:
+    /// the lane then stops the check at its next span instead of reading the rest of the document.
     pub(crate) superseded: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl PendingEncodingComplianceAction {
+    /// Whether the check is of the text and the encoding `buffer` has now.
+    pub(crate) fn answers_for(&self, buffer: &crate::app::domain::BufferState) -> bool {
+        self.revision == buffer.document_revision()
+            && self.encoding_name == buffer.format.encoding_name
+    }
 }
 
 pub(crate) struct PendingTextMetadataAction {

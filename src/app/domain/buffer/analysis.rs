@@ -225,6 +225,10 @@ pub struct TextFormatMetadata {
     pub(crate) has_decoding_warnings: bool,
 }
 
+fn holds_any_text(encoding: &'static Encoding) -> bool {
+    encoding.output_encoding() == encoding_rs::UTF_8
+}
+
 impl TextFormatMetadata {
     #[cfg(test)]
     #[must_use]
@@ -311,18 +315,22 @@ impl TextFormatMetadata {
         }
     }
 
+    /// Whether the encoding can hold any text, so that no text needs to be
+    /// looked at: the encodings that are written through UTF-8, which are the
+    /// Unicode ones.
+    #[must_use]
+    pub(crate) fn represents_all_text(&self) -> bool {
+        self.encoding().is_some_and(holds_any_text)
+    }
+
+    fn encoding(&self) -> Option<&'static Encoding> {
+        Encoding::for_label(self.encoding_name.as_bytes())
+    }
+
     #[must_use]
     pub(crate) fn has_non_compliant_characters(&self, text: &str) -> bool {
-        let Some(encoding) = Encoding::for_label(self.encoding_name.as_bytes()) else {
-            return true;
-        };
-
-        if encoding == encoding_rs::UTF_8 {
-            return false;
-        }
-
-        let (_, _, had_replacements) = encoding.encode(text);
-        had_replacements
+        self.encoding()
+            .is_none_or(|encoding| !holds_any_text(encoding) && encoding.encode(text).2)
     }
 
     fn apply_inspection(&mut self, inspection: &TextInspection) {

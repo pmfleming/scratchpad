@@ -22,9 +22,19 @@ impl BufferState {
         }
         self.refresh.text_metadata_refresh_stale = false;
         self.refresh.line_ending_metadata_exact = true;
-        self.refresh.encoding_compliance_stale = true;
+        self.encoding_compliance_unknown();
         // Whole-text metadata covers the operation that led here too.
         self.refresh.metadata_applied_for = Some(self.document.history_token());
+    }
+
+    /// The text or its encoding changed. An encoding that can hold any text
+    /// answers at once; for another one the text has to be read.
+    pub(super) fn encoding_compliance_unknown(&mut self) {
+        let settled = self.format.represents_all_text();
+        self.refresh.encoding_compliance_stale = !settled;
+        if settled {
+            self.has_non_compliant_characters = false;
+        }
     }
 
     pub(super) fn sync_document_preferred_line_ending(&mut self) {

@@ -92,7 +92,8 @@ pub(super) fn unavailable_result(request: BackgroundIoRequest) -> Option<Backgro
             request_id,
             buffer_id,
             revision,
-            result: unavailable("encoding compliance refresh"),
+            // Not a failed check: a full lane has room again later.
+            result: Ok(None),
         },
     })
 }
@@ -174,8 +175,8 @@ mod tests {
                 revision,
                 result,
             } => {
-                assert_eq!((buffer_id, revision), (7, 9));
-                (request_id, one(result.map(drop)))
+                assert_eq!((buffer_id, revision, result), (7, 9, Ok(None)));
+                (request_id, Vec::new())
             }
             _ => panic!("unexpected fallback result"),
         }
@@ -250,7 +251,7 @@ mod tests {
                     superseded: std::sync::Arc::default(),
                 },
                 "encoding compliance refresh",
-                1,
+                0,
             ),
         ];
         for (request, service, count) in cases {
