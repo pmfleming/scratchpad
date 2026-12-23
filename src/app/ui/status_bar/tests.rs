@@ -206,3 +206,31 @@ fn storage_warning_is_visible_in_settings_and_empty_workspaces_at_narrow_width()
         assert!(harness.query_by_label("Start new session").is_some());
     }
 }
+
+#[test]
+fn an_unchanged_line_is_looked_through_once_and_an_unreadable_one_is_no_panic() {
+    use crate::app::app_state::test_support::{buffer_mut, note, test_app_with_tabs};
+    use crate::app::domain::buffer::take_tab_character_scans;
+    let root = tempfile::tempdir().unwrap();
+    let tab = crate::app::domain::WorkspaceTab::new(note("line", "one line"));
+    let mut app = test_app_with_tabs(root.path(), vec![tab]);
+    app.set_session_persist_on_drop(false);
+    let available = |app: &crate::app::app_state::ScratchpadApp| {
+        let details = super::collect_active_status_details(app, true).unwrap();
+        details.control_chars.is_available
+    };
+    let _ = take_tab_character_scans();
+    assert!(!available(&app) && !available(&app));
+    assert_eq!(take_tab_character_scans(), 1, "one look for two frames");
+    buffer_mut(&mut app).document_mut().insert_direct(3, "\t");
+    assert!(available(&app) && available(&app));
+    assert_eq!(take_tab_character_scans(), 1, "one for the edit");
+
+    let buffer = buffer_mut(&mut app);
+    buffer.document_mut().insert_direct(0, "x");
+    buffer
+        .document()
+        .piece_tree()
+        .inject_read_failure_for_test();
+    assert!(!available(&app));
+}

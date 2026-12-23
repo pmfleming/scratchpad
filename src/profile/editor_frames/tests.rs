@@ -533,7 +533,7 @@ fn the_upkeep_fixtures_show_what_they_measure() {
     one_line.warm_up(1);
     let buffer = active_buffer(one_line.app());
     assert_eq!(buffer.line_count(), 1);
-    assert!(!buffer.has_visible_control_substitutions());
+    assert!(!buffer.has_visible_control_substitutions().unwrap());
 
     let mut renamed = small(
         EditorFrameFixture::RepeatedNames,

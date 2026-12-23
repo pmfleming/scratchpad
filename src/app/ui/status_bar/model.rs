@@ -110,7 +110,7 @@ pub(super) fn collect_active_status_details(
             icon,
             icon_tooltip,
             icon_color,
-            is_available: buffer.has_visible_control_substitutions(),
+            is_available: app.state.chrome.tab_characters.shows_control_chars(buffer),
         },
         disk: DiskStatus {
             label: disk_state_label(buffer),

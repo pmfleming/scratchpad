@@ -17,7 +17,9 @@ impl BufferState {
         self.artifact_summary = artifact_summary;
         self.document
             .set_preferred_line_ending(preferred_line_ending);
-        if self.show_control_chars && !self.has_visible_control_substitutions() {
+        // Not for a text that cannot be read: it may still have some.
+        if self.show_control_chars && matches!(self.has_visible_control_substitutions(), Ok(false))
+        {
             self.show_control_chars = false;
         }
         self.refresh.text_metadata_refresh_stale = false;

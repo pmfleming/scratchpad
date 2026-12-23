@@ -28,6 +28,7 @@ pub(crate) mod save_deltas;
 pub(crate) mod search_state;
 pub(crate) mod settings_state;
 mod startup_state;
+pub(crate) mod tab_characters;
 pub(crate) mod tab_names;
 #[cfg(test)]
 pub(crate) mod test_support;

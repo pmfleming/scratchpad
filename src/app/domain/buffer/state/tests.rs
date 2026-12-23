@@ -33,14 +33,17 @@ fn visible_control_availability_includes_line_breaks_tabs_and_format_controls() 
     assert!(
         BufferState::new("sample.txt".to_owned(), "a\nb".to_owned(), None)
             .has_visible_control_substitutions()
+            .unwrap()
     );
     assert!(
         BufferState::new("sample.txt".to_owned(), "a\tb".to_owned(), None)
             .has_visible_control_substitutions()
+            .unwrap()
     );
     assert!(
         BufferState::new("sample.txt".to_owned(), "a\u{200E}b".to_owned(), None)
             .has_visible_control_substitutions()
+            .unwrap()
     );
     assert!(
         BufferState::new(
@@ -49,11 +52,28 @@ fn visible_control_availability_includes_line_breaks_tabs_and_format_controls() 
             None
         )
         .has_visible_control_substitutions()
+        .unwrap()
     );
     assert!(
         !BufferState::new("sample.txt".to_owned(), "plain".to_owned(), None)
             .has_visible_control_substitutions()
+            .unwrap()
     );
+}
+
+#[test]
+fn visible_control_mode_stays_on_for_a_line_that_cannot_be_read() {
+    let mut buffer = BufferState::new("sample.txt".to_owned(), "a\tb".to_owned(), None);
+    buffer.show_control_chars = true;
+    buffer
+        .document()
+        .piece_tree()
+        .inject_read_failure_for_test();
+    assert!(buffer.has_visible_control_substitutions().is_err());
+    let revision = buffer.document_revision();
+    let (summary, format) = (buffer.artifact_summary.clone(), buffer.format.clone());
+    buffer.apply_text_metadata_refresh(revision, summary, format);
+    assert!(buffer.show_control_chars);
 }
 
 #[test]

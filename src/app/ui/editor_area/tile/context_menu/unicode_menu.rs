@@ -125,7 +125,7 @@ fn render_unicode_menu_contents(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
     let right_to_left = buffer.is_some_and(|buffer| buffer.right_to_left_reading_order);
     let show_control_chars = buffer.is_some_and(|buffer| buffer.show_control_chars);
     let control_chars_available =
-        buffer.is_some_and(|buffer| buffer.has_visible_control_substitutions());
+        buffer.is_some_and(|buffer| app.state.chrome.tab_characters.shows_control_chars(buffer));
     let (direction_label, direction_icon) = if right_to_left {
         ("Left to right", TEXT_ALIGN_LEFT)
     } else {

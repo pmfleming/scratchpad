@@ -1,3 +1,4 @@
+use super::tab_characters::TabCharacterMemo;
 use super::tab_names::DuplicateTabNames;
 use super::{AppSurface, CHROME_TRANSITION_FRAMES};
 use std::time::{Duration, Instant};
@@ -49,6 +50,7 @@ pub(crate) struct ChromeState {
     pub(crate) transition: ChromeTransitionTracker,
     pub(crate) vertical_tabs: VerticalTabListState,
     pub(crate) duplicate_names: DuplicateTabNames,
+    pub(crate) tab_characters: TabCharacterMemo,
     active_surface: AppSurface,
     pending_status_bar_visible: Option<bool>,
 }
@@ -59,6 +61,7 @@ impl Default for ChromeState {
             transition: ChromeTransitionTracker::default(),
             vertical_tabs: VerticalTabListState::default(),
             duplicate_names: DuplicateTabNames::default(),
+            tab_characters: TabCharacterMemo::default(),
             active_surface: AppSurface::Workspace,
             pending_status_bar_visible: None,
         }

@@ -9,6 +9,7 @@ use super::{
 };
 use crate::app::CanonicalPathKey;
 use crate::app::domain::CursorRange;
+use std::io;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,6 +21,17 @@ mod preparation;
 pub(crate) use preparation::{BULK_TEXT_BYTES, PrepareTextRequest, PreparedText};
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+thread_local! {
+    static TAB_CHARACTER_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Texts looked through for a tab character on this thread since the last call.
+#[cfg(test)]
+pub(crate) fn take_tab_character_scans() -> usize {
+    TAB_CHARACTER_SCANS.with(|scans| scans.replace(0))
+}
 
 static NEXT_BUFFER_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_TEMP_BUFFER_ID: AtomicU64 = AtomicU64::new(1);
@@ -314,14 +326,32 @@ impl BufferState {
         BufferLength::from_metrics(self.document.piece_tree().metrics(), self.line_count())
     }
 
-    pub(crate) fn has_visible_control_substitutions(&self) -> bool {
-        self.line_count() > 1
-            || self.artifact_summary.has_control_chars()
-            || self
-                .document
-                .piece_tree()
-                .spans_for_range(0..self.document.piece_tree().len_chars())
-                .any(|span| span.text.contains('\t'))
+    /// Whether showing control characters would change the text on screen.
+    /// Looks for a tab in all of it when nothing else answers.
+    pub(crate) fn has_visible_control_substitutions(&self) -> io::Result<bool> {
+        if self.has_control_substitutions_besides_tabs() {
+            return Ok(true);
+        }
+        self.contains_tab_character()
+    }
+
+    /// A line break or a control character the text is known to have.
+    pub(crate) fn has_control_substitutions_besides_tabs(&self) -> bool {
+        self.line_count() > 1 || self.artifact_summary.has_control_chars()
+    }
+
+    /// Looks through the text up to its first tab character. Text that is not
+    /// in memory is read without keeping it there.
+    pub(crate) fn contains_tab_character(&self) -> io::Result<bool> {
+        #[cfg(test)]
+        TAB_CHARACTER_SCANS.with(|scans| scans.set(scans.get() + 1));
+        let tree = self.document.piece_tree();
+        for span in tree.try_spans_for_range(0..tree.len_chars()) {
+            if span?.text.contains('\t') {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     #[must_use]

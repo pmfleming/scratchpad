@@ -48,6 +48,8 @@ pub use piece_tree::{
 };
 pub(crate) use snapshot::SnapshotRevision;
 pub use snapshot::{DocumentChunk, DocumentChunks, DocumentSnapshot};
+#[cfg(test)]
+pub(crate) use state::take_tab_character_scans;
 pub use state::{
     BufferFreshness, BufferId, BufferState, BufferViewStatus, DiskFileState, RestoredBufferState,
 };
