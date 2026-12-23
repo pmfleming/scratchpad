@@ -1,8 +1,9 @@
 use super::model::{menu_keys, shortcut_tooltip_for_menu_label};
 use crate::app::chrome::{MenuRow, menu_row_button, with_flat_row_visuals};
+use crate::app::shortcut_tooltips;
 use crate::app::theme;
 use crate::app::theme::text_primary;
-use crate::app::ui::widget_ids;
+use crate::app::ui::{tile_header::ClosingLook, widget_ids};
 use eframe::egui;
 use egui_phosphor::CARET_RIGHT;
 
@@ -37,7 +38,8 @@ pub(super) fn menu_action_button(
     let keys = menu_keys(ui.ctx(), label);
     let row = MenuRow {
         label,
-        icon,
+        spoken: None,
+        icon: icon.map(Into::into),
         trailing: keys.as_deref(),
         tooltip: shortcut_tooltip_for_menu_label(ui.ctx(), label),
         enabled,
@@ -50,6 +52,86 @@ pub(super) fn menu_action_button(
     )
 }
 
+/// The row that closes what `look` describes.
+pub(super) fn close_row(ui: &mut egui::Ui, look: &ClosingLook) -> bool {
+    let shortcut = look.shortcut();
+    let keys = shortcut_tooltips::keys(ui.ctx(), shortcut);
+    let row = MenuRow {
+        label: "Close",
+        spoken: Some(&look.description),
+        icon: Some(look.menu_icon()),
+        trailing: keys.as_deref(),
+        tooltip: Some(shortcut_tooltips::action(
+            ui.ctx(),
+            shortcut,
+            &look.description,
+        )),
+        enabled: true,
+    };
+    let size = egui::vec2(EDITOR_CONTEXT_MENU_WIDTH, EDITOR_CONTEXT_ROW_HEIGHT);
+    menu_row_button(ui, "editor_context.close", size, row)
+}
+
+/// Width of one button of `button_row`, and the space between two.
+const ROW_BUTTON_WIDTH: f32 = 28.0;
+const ROW_BUTTON_GAP: f32 = 4.0;
+/// So that the text starts where the labels of the other rows do.
+const ROW_ICON_WIDTH: f32 = 32.0;
+
+/// A menu row with `buttons` small buttons at its end: its icon (named
+/// `name`), `text`, then what `add_buttons` adds with `row_button`.
+pub(super) fn button_row(
+    ui: &mut egui::Ui,
+    (icon, name): (&str, &str),
+    text: &str,
+    buttons: usize,
+    add_buttons: impl FnOnce(&mut egui::Ui),
+) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = ROW_BUTTON_GAP;
+        ui.add_sized(
+            egui::vec2(ROW_ICON_WIDTH, EDITOR_CONTEXT_ROW_HEIGHT),
+            egui::Label::new(egui::RichText::new(icon).font(egui_phosphor::font_id(16.0))),
+        )
+        .accessible_name(name)
+        .on_hover_text(name);
+        let used = buttons as f32 * (ROW_BUTTON_WIDTH + ROW_BUTTON_GAP);
+        let text_size = egui::vec2(
+            EDITOR_CONTEXT_MENU_WIDTH - used - ROW_ICON_WIDTH - ROW_BUTTON_GAP,
+            EDITOR_CONTEXT_ROW_HEIGHT,
+        );
+        let left = egui::Layout::left_to_right(egui::Align::Center);
+        ui.allocate_ui_with_layout(text_size, left, |ui| {
+            ui.set_min_size(text_size);
+            ui.colored_label(text_primary(ui), text);
+        });
+        add_buttons(ui);
+    });
+}
+
+/// One button of a `button_row`.
+pub(super) fn row_button(
+    ui: &mut egui::Ui,
+    key: impl std::hash::Hash,
+    icon: &str,
+    label: &str,
+    tooltip: &str,
+    enabled: bool,
+) -> bool {
+    let response =
+        widget_ids::surface_response(ui, key, widget_ids::WidgetRole::IconButton, |ui| {
+            let icon = egui::RichText::new(icon).font(egui_phosphor::font_id(16.0));
+            let size = egui::vec2(ROW_BUTTON_WIDTH, EDITOR_CONTEXT_ROW_HEIGHT);
+            ui.add_enabled(enabled, egui::Button::new(icon).min_size(size))
+                .accessible_name(label)
+        });
+    let clicked = response.clicked();
+    response
+        .on_hover_text(tooltip)
+        .on_disabled_hover_text(tooltip);
+    clicked
+}
+
 pub(super) fn paint_context_menu_row_label(
     ui: &egui::Ui,
     rect: egui::Rect,
@@ -58,7 +140,14 @@ pub(super) fn paint_context_menu_row_label(
     enabled: bool,
 ) {
     let keys = menu_keys(ui.ctx(), label);
-    theme::paint_menu_row(ui, rect, icon, label, keys.as_deref(), enabled);
+    theme::paint_menu_row(
+        ui,
+        rect,
+        icon.map(Into::into),
+        label,
+        keys.as_deref(),
+        enabled,
+    );
 }
 
 /// A menu row that opens `add_contents` as a submenu, with a caret at its

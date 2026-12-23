@@ -1,3 +1,4 @@
+pub(crate) mod closing;
 pub(crate) mod control;
 pub(crate) mod split;
 
@@ -9,6 +10,7 @@ use crate::app::ui::transition;
 use crate::app::ui::widget_ids;
 use eframe::egui;
 
+pub(crate) use closing::ClosingLook;
 pub(crate) use control::TileControl;
 pub(crate) use split::{
     SplitPreviewOverlay, TILE_GAP, TileAction, TileSplitHandler, paint_split_preview,
@@ -80,7 +82,10 @@ pub(crate) fn render_tile_header(
         *state.preview_overlay =
             Some(split_handler.make_preview(preview_state, title, preview_lines, rects.split_hit));
     }
-    if layout.can_close && close_button_clicked(ui, &control, rects.close_hit) {
+    if layout.can_close
+        && let Some(look) = ClosingLook::of(tab, request.view_id)
+        && close_button_clicked(ui, &control, rects.close_hit, &look)
+    {
         state.actions.push(TileAction::Close(request.view_id));
     }
 }
@@ -137,7 +142,7 @@ struct HeaderButton {
 const PROMOTE_BUTTON: HeaderButton = HeaderButton {
     icon: egui_phosphor::ARROW_LINE_UP,
     action: ShortcutAction::PromoteTileToTab,
-    label: "Promote Tile",
+    label: "Promote to tab",
 };
 
 const TILE_CONTROL_PADDING: f32 = 6.0;
@@ -192,7 +197,7 @@ fn show_split_control(
     let tooltip = shortcut_tooltips::action(
         ui.ctx(),
         ShortcutAction::SplitTile,
-        "Split Tile (drag in a direction to choose placement)",
+        "Split pane (drag in a direction to choose placement)",
     );
     TileControl::new(egui_phosphor::ARROWS_SPLIT)
         .visibility(controls_visible)
@@ -216,12 +221,18 @@ fn header_button_clicked(
         .clicked()
 }
 
-fn close_button_clicked(ui: &mut egui::Ui, control: &TileControlContext, rect: egui::Rect) -> bool {
+fn close_button_clicked(
+    ui: &mut egui::Ui,
+    control: &TileControlContext,
+    rect: egui::Rect,
+    look: &ClosingLook,
+) -> bool {
     if control.visibility <= 0.0 {
         return false;
     }
-    let tooltip = shortcut_tooltips::action(ui.ctx(), ShortcutAction::CloseTile, "Close Tile");
-    crate::app::ui::close_button::CloseButton::new("Close Tile")
+    let tooltip = shortcut_tooltips::action(ui.ctx(), look.shortcut(), &look.description);
+    crate::app::ui::close_button::CloseButton::new(&look.description)
+        .icon(look.lines())
         .hint(&tooltip)
         .show_at(
             ui,

@@ -30,7 +30,7 @@ pub(super) fn render_tab_list_actions(ui: &mut egui::Ui, app: &mut ScratchpadApp
             ui,
             egui::vec2(WIDTH - CARET_WIDTH, ROW_HEIGHT),
         );
-        crate::app::theme::paint_menu_row(ui, rect, Some(PUSH_PIN), "Tab list", None, true);
+        crate::app::theme::paint_menu_row(ui, rect, Some(PUSH_PIN.into()), "Tab list", None, true);
         let mut choice = auto_hide;
         // The scope fills the row (its margin is inside it): the row's
         // cursor then ends at the row's edge, where the arrow follows as in

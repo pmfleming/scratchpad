@@ -1,5 +1,5 @@
 //! One flat close control for captions, tabs, tiles and floating panels.
-use super::{transition, widget_ids};
+use super::{line_icon::LineIcon, transition, widget_ids};
 use crate::app::theme;
 use eframe::egui;
 use std::hash::Hash;
@@ -8,6 +8,7 @@ pub(crate) struct CloseButton<'a> {
     label: &'a str,
     hint: &'a str,
     size: egui::Vec2,
+    icon: Option<&'static LineIcon>,
 }
 
 #[cfg(test)]
@@ -19,11 +20,18 @@ impl<'a> CloseButton<'a> {
             label,
             hint: label,
             size: egui::Vec2::splat(26.0),
+            icon: None,
         }
     }
 
     pub(crate) fn size(mut self, size: egui::Vec2) -> Self {
         self.size = size;
+        self
+    }
+
+    /// An icon for what is closed, in place of the X.
+    pub(crate) fn icon(mut self, icon: Option<&'static LineIcon>) -> Self {
+        self.icon = icon;
         self
     }
 
@@ -79,13 +87,15 @@ impl<'a> CloseButton<'a> {
             );
         }
         let icon_size = (response.rect.size().min_elem() * 0.75).min(16.0);
-        ui.painter().text(
-            response.rect.center(),
-            egui::Align2::CENTER_CENTER,
-            egui_phosphor::X,
-            egui_phosphor::font_id(icon_size),
-            color,
-        );
+        let center = response.rect.center();
+        if let Some(icon) = self.icon {
+            icon.paint(ui.painter(), center, icon_size, color);
+        } else {
+            let font = egui_phosphor::font_id(icon_size);
+            let align = egui::Align2::CENTER_CENTER;
+            ui.painter()
+                .text(center, align, egui_phosphor::X, font, color);
+        }
         response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(self.hint)

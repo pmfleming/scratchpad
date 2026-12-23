@@ -16,8 +16,8 @@ pub use buffer::{
 pub(crate) use panes::{PaneBranch, SplitPath};
 pub use panes::{PaneNode, SplitAxis, TileDirection};
 pub use selection::{CharCursor, CursorRange};
-pub(crate) use tab::TabAttentionState;
 pub use tab::WorkspaceTab;
+pub(crate) use tab::{PaneClosing, TabAttentionState};
 pub use tab_manager::TabManager;
 pub(crate) use tab_manager::{
     DisplayTabSlot, OpenFileAliases, PathOwner, PendingAction, StreamedTabs,

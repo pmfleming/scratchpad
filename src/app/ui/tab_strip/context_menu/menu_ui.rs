@@ -44,7 +44,8 @@ pub(super) fn menu_value_button(
 ) -> bool {
     let row = MenuRow {
         label,
-        icon,
+        spoken: None,
+        icon: icon.map(Into::into),
         trailing: value,
         tooltip: shortcut_tooltip_for_menu_label(ui, label),
         enabled,
@@ -183,7 +184,8 @@ pub(super) fn primary_menu_button_enabled(
     let keys = menu_shortcut_keys(ui, label);
     let row = MenuRow {
         label,
-        icon: Some(icon),
+        spoken: None,
+        icon: Some(icon.into()),
         trailing: keys.as_deref(),
         tooltip: shortcut_tooltip_for_menu_label(ui, label),
         enabled,

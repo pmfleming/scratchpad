@@ -22,6 +22,17 @@ pub(crate) enum TabAttentionState {
     StorageProblem,
 }
 
+/// What closing a pane takes away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PaneClosing {
+    /// The pane: its file is open in another one.
+    Pane,
+    /// The pane and its file, which no other pane shows.
+    PaneAndFile,
+    /// The only pane of the tab, and so the tab.
+    File,
+}
+
 static NEXT_LAYOUT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 pub(crate) fn next_layout_id() -> u64 {
@@ -271,6 +282,19 @@ impl WorkspaceTab {
     pub(crate) fn is_last_view_for_buffer(&self, view_id: ViewId) -> Option<bool> {
         let buffer_id = self.layout.view(view_id)?.buffer_id;
         Some(self.layout.view_count_for_buffer(buffer_id) <= 1)
+    }
+
+    /// What closing the pane `view_id` takes away; `None` if it is not here.
+    #[must_use]
+    pub(crate) fn pane_closing(&self, view_id: ViewId) -> Option<PaneClosing> {
+        let last_view = self.is_last_view_for_buffer(view_id)?;
+        Some(if self.layout.leaf_count() <= 1 {
+            PaneClosing::File
+        } else if last_view {
+            PaneClosing::PaneAndFile
+        } else {
+            PaneClosing::Pane
+        })
     }
 
     pub(crate) fn buffer_and_view_mut(

@@ -31,6 +31,8 @@ pub(crate) struct SplitPreviewOverlay {
 pub(crate) enum TileAction {
     Activate(ViewId),
     Close(ViewId),
+    /// Closes the tab at this index, asking about unsaved text.
+    CloseTab(usize),
     Promote(ViewId),
     ResizeSplit {
         path: crate::app::domain::SplitPath,

@@ -212,6 +212,9 @@ fn apply_tile_actions(app: &mut ScratchpadApp, actions: Vec<TileAction>) {
             TileAction::Close(view_id) => {
                 AppCommand::Workspace(WorkspaceCommand::CloseView { view_id })
             }
+            TileAction::CloseTab(index) => {
+                AppCommand::Workspace(WorkspaceCommand::RequestCloseTab { index })
+            }
             TileAction::Promote(view_id) => {
                 AppCommand::Workspace(WorkspaceCommand::PromoteViewToTab { view_id })
             }

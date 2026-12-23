@@ -30,6 +30,8 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 ### Changed
 
 - With two panes of one file, typing in one no longer moves the text in the other. A scrolled pane used to jump to the start of the file at every keystroke, for one frame or for good.
+- Closing says what goes. With several panes, a pane's close button and the editor menu's Close show one of two panes struck through when the file stays open in another pane, and crossed out when the file closes with the pane; the plain X closes a file. The tooltip names the file. With one pane the menu's Close closes the file, where it was unavailable. A shortcut no longer cuts off the label of its menu row.
+- The four split directions in the editor menu are buttons, like the zoom ones above them.
 - Opening many files at once no longer freezes the window: 2,048 files open in 0.1 s instead of 39 s, and 10,000 in about 0.6 s, where they did not finish in five minutes.
 - Starting with a large saved session no longer blocks the window: 200 open files took 47 s of it and 1,000 did not finish in two minutes; 1,000 now take 0.03 s and 10,000 take 0.7 s, with the tabs still loading their text in the background. Tabs come back in their saved order with the saved focus also when a file was opened by hand while the session was being restored.
 - The first save of a session with many open files no longer compares each path with every other one: 1,000 files are saved in 0.1 s instead of 6.6, and 10,000 in one to two seconds instead of eleven minutes.

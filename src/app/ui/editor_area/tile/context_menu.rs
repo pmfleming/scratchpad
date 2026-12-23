@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod closing_tests;
 mod model;
 mod table_menu;
 mod unicode_menu;
@@ -12,14 +14,15 @@ use crate::app::app_state::{
 use crate::app::commands::{
     AppCommand, DialogCommand, EditCommand, SearchCommand, WorkspaceCommand,
 };
+use crate::app::domain::PaneClosing;
 use crate::app::shortcut_tooltips;
 use crate::app::theme;
-use crate::app::ui::{tile_header::TileAction, widget_ids};
+use crate::app::ui::tile_header::{ClosingLook, TileAction};
 use eframe::egui;
 use egui_phosphor::{
     ARROW_CLOCKWISE, ARROW_COUNTER_CLOCKWISE, ARROW_LINE_UP, ARROWS_COUNTER_CLOCKWISE,
     ARROWS_SPLIT, CLIPBOARD_TEXT, CLOCK_COUNTER_CLOCKWISE, COPY, MAGNIFYING_GLASS, SCISSORS,
-    SELECTION_ALL, TRASH, X,
+    SELECTION_ALL, TRASH,
 };
 use model::{
     SPLIT_MENU_ITEMS, queue_split_action, shortcut_tooltip_for_menu_label,
@@ -27,8 +30,8 @@ use model::{
 };
 use unicode_menu::render_display_unicode_menu;
 use widgets::{
-    EDITOR_CONTEXT_MENU_WIDTH, EDITOR_CONTEXT_ROW_HEIGHT, icon_rail_button,
-    icon_rail_leading_space, menu_action_button, set_menu_width,
+    EDITOR_CONTEXT_MENU_WIDTH, button_row, close_row, icon_rail_button, icon_rail_leading_space,
+    menu_action_button, row_button, set_menu_width,
 };
 
 pub(super) fn attach_editor_context_menu(
@@ -61,7 +64,7 @@ pub(super) fn attach_editor_context_menu(
             ui.separator();
             render_file_menu(ui, app);
             ui.separator();
-            render_tile_menu(ui, actions, request, can_promote);
+            render_tile_menu(ui, app, actions, request, can_promote);
             ui.separator();
             render_edit_button_rail(ui, app);
         });
@@ -148,6 +151,7 @@ fn render_file_menu(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
 
 fn render_tile_menu(
     ui: &mut egui::Ui,
+    app: &ScratchpadApp,
     actions: &mut Vec<TileAction>,
     request: &TileRenderRequest,
     can_promote: bool,
@@ -157,8 +161,26 @@ fn render_tile_menu(
         actions.push(TileAction::Promote(request.view_id));
         ui.close();
     }
-    if menu_action_button(ui, "Close pane", Some(X), request.multiple_tiles_visible) {
-        actions.push(TileAction::Close(request.view_id));
+    close_menu_row(ui, app, actions, request);
+}
+
+/// "Close", with the icon and tooltip of what goes: the pane, the pane and
+/// its file, or, with one pane, the file.
+fn close_menu_row(
+    ui: &mut egui::Ui,
+    app: &ScratchpadApp,
+    actions: &mut Vec<TileAction>,
+    request: &TileRenderRequest,
+) {
+    let tab = &app.tab_manager.tabs.as_slice()[request.tab_index];
+    let Some(look) = ClosingLook::of(tab, request.view_id) else {
+        return;
+    };
+    if close_row(ui, &look) {
+        actions.push(match look.closing {
+            PaneClosing::Pane | PaneClosing::PaneAndFile => TileAction::Close(request.view_id),
+            PaneClosing::File => TileAction::CloseTab(request.tab_index),
+        });
         ui.close();
     }
 }
@@ -287,35 +309,16 @@ fn run_icon_rail_action(
 
 /// "Split" with the four directions inline, one click each.
 fn split_menu_row(ui: &mut egui::Ui, actions: &mut Vec<TileAction>) {
-    let rect = widget_ids::allocate_exact_rect(
-        ui,
-        egui::vec2(EDITOR_CONTEXT_MENU_WIDTH, EDITOR_CONTEXT_ROW_HEIGHT),
-    );
-    theme::paint_menu_row(ui, rect, Some(ARROWS_SPLIT), "Split", None, true);
-    widget_ids::rect_scope_with_layout(
-        ui,
-        rect.shrink2(egui::vec2(6.0, 1.0)),
-        "editor_context.split",
-        egui::Layout::right_to_left(egui::Align::Center),
-        |ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            for item in SPLIT_MENU_ITEMS.iter().rev() {
-                let hint = shortcut_tooltip_for_menu_label(ui.ctx(), item.label)
-                    .unwrap_or_else(|| item.label.to_owned());
-                if theme::icon_button_with_hint(
-                    ui,
-                    ("editor_context.split", item.label),
-                    item.icon,
-                    item.label,
-                    &hint,
-                    true,
-                )
-                .clicked()
-                {
-                    queue_split_action(actions, item.direction);
-                    ui.close();
-                }
+    let buttons = SPLIT_MENU_ITEMS.len();
+    button_row(ui, (ARROWS_SPLIT, "Split"), "Split", buttons, |ui| {
+        for item in SPLIT_MENU_ITEMS {
+            let hint = shortcut_tooltip_for_menu_label(ui.ctx(), item.label)
+                .unwrap_or_else(|| item.label.to_owned());
+            let key = ("editor_context.split", item.label);
+            if row_button(ui, key, item.icon, item.label, &hint, true) {
+                queue_split_action(actions, item.direction);
+                ui.close();
             }
-        },
-    );
+        }
+    });
 }

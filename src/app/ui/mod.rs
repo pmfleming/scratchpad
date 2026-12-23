@@ -7,6 +7,7 @@ pub(crate) mod close_button;
 pub(crate) mod dialogs;
 pub(crate) mod editor_area;
 pub mod editor_content;
+pub(crate) mod line_icon;
 pub(crate) mod recovery;
 pub(crate) mod scrolling;
 pub(crate) mod search_icon;

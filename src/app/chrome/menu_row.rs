@@ -1,12 +1,14 @@
 use crate::app::theme;
-use crate::app::ui::{visuals::with_visual_overrides, widget_ids};
+use crate::app::ui::{line_icon::MenuIcon, visuals::with_visual_overrides, widget_ids};
 use eframe::egui;
 use std::hash::Hash;
 
 /// Contents of a flat context-menu action row.
 pub(crate) struct MenuRow<'a> {
     pub(crate) label: &'a str,
-    pub(crate) icon: Option<&'a str>,
+    /// What a screen reader says, when that is more than the label.
+    pub(crate) spoken: Option<&'a str>,
+    pub(crate) icon: Option<MenuIcon<'a>>,
     /// Right-aligned shortcut keys or current value.
     pub(crate) trailing: Option<&'a str>,
     pub(crate) tooltip: Option<String>,
@@ -34,8 +36,8 @@ pub(crate) fn menu_row_button(
                 )
             },
         );
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, row.enabled, row.label));
+        let spoken = row.spoken.unwrap_or(row.label);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, row.enabled, spoken));
         theme::paint_menu_row(
             ui,
             response.rect,

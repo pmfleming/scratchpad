@@ -89,7 +89,6 @@ fn menu_action(label: &str) -> Option<ShortcutAction> {
         "Right to left" | "Left to right" => ShortcutAction::ToggleReadingOrder,
         "Control chars" => ShortcutAction::ToggleControlChars,
         "Promote to tab" => ShortcutAction::PromoteTileToTab,
-        "Close pane" => ShortcutAction::CloseTile,
         "Split Left" => ShortcutAction::SplitLeft,
         "Split Right" => ShortcutAction::SplitRight,
         "Split Up" => ShortcutAction::SplitUp,

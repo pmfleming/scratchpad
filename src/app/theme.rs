@@ -1,3 +1,4 @@
+use crate::app::ui::line_icon::MenuIcon;
 use crate::app::ui::widget_ids;
 use eframe::egui::{self, Color32, Vec2};
 use std::hash::Hash;
@@ -468,10 +469,11 @@ pub(crate) fn menu_style(fill: egui::Color32) -> egui::style::StyleModifier {
 }
 
 /// A menu row label: icon, text and, right-aligned, its shortcut or value.
+/// The text comes first: a shortcut that leaves no room for it is cut short.
 pub(crate) fn paint_menu_row(
     ui: &egui::Ui,
     rect: egui::Rect,
-    icon: Option<&str>,
+    icon: Option<MenuIcon<'_>>,
     label: &str,
     trailing: Option<&str>,
     enabled: bool,
@@ -484,46 +486,48 @@ pub(crate) fn paint_menu_row(
     } else {
         text_muted(ui).gamma_multiply(0.7)
     };
-    let inner = rect;
+    let left = rect.left() + if icon.is_some() { LABEL_X } else { ICON_X };
     if let Some(icon) = icon {
-        text(
-            ui,
-            egui::Rect::from_min_size(
-                inner.min + egui::vec2(ICON_X, 0.0),
-                egui::vec2(18.0, inner.height()),
-            ),
-            icon,
-            size,
-            if enabled { text_muted(ui) } else { color },
+        let place = egui::Rect::from_min_size(
+            rect.min + egui::vec2(ICON_X, 0.0),
+            egui::vec2(18.0, rect.height()),
         );
+        let color = if enabled { text_muted(ui) } else { color };
+        paint_menu_icon(ui, place, icon, size, color);
     }
-    let mut right = inner.right() - 10.0;
+    let width = |text: &str, size| {
+        let font = font(ui, size);
+        let galley = ui.painter().layout_no_wrap(text.to_owned(), font, color);
+        galley.size().x
+    };
+    let mut right = rect.right() - 10.0;
     if let Some(trailing) = trailing {
-        let width = ui
-            .painter()
-            .layout_no_wrap(trailing.to_owned(), font(ui, 11.0), color)
-            .size()
-            .x;
-        let tail = egui::Rect::from_min_max(
-            egui::pos2(right - width, inner.top()),
-            egui::pos2(right, inner.bottom()),
-        );
-        text(ui, tail, trailing, 11.0, text_muted(ui));
-        right = tail.left() - 8.0;
+        let room = right - left - width(label, size).ceil() - 8.0;
+        let tail = width(trailing, 11.0).min(room).max(0.0);
+        let place = egui::Rect::from_x_y_ranges(right - tail..=right, rect.y_range());
+        text(ui, place, trailing, 11.0, text_muted(ui));
+        right -= tail + 8.0;
     }
-    text(
-        ui,
-        egui::Rect::from_min_max(
-            egui::pos2(
-                inner.left() + if icon.is_some() { LABEL_X } else { ICON_X },
-                inner.top(),
-            ),
-            egui::pos2(right, inner.bottom()),
-        ),
-        label,
-        size,
-        color,
-    );
+    let place = egui::Rect::from_x_y_ranges(left..=right, rect.y_range());
+    text(ui, place, label, size, color);
+}
+
+fn paint_menu_icon(
+    ui: &egui::Ui,
+    place: egui::Rect,
+    icon: MenuIcon<'_>,
+    size: f32,
+    color: Color32,
+) {
+    match icon {
+        MenuIcon::Glyph(glyph) => text(ui, place, glyph, size, color),
+        MenuIcon::Lines(icon) => {
+            // As wide as a glyph, from the same left edge.
+            let size = size.max(16.0);
+            let center = egui::pos2(place.left() + size * 0.5, place.center().y);
+            icon.paint(ui.painter(), center, size, color);
+        }
+    }
 }
 
 /// Transparent menu rows that take the list selection colour on hover; square corners.
