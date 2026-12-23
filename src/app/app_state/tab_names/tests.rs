@@ -169,6 +169,7 @@ fn kept_names_follow_a_document_that_is_loaded_again_or_recovered() {
 /// The guard every debug build has: an answer that is not true any more is
 /// not given.
 #[test]
+#[cfg(debug_assertions)]
 #[should_panic(expected = "a tab was opened, closed or renamed without")]
 fn a_name_changed_behind_the_count_is_noticed() {
     let root = tempfile::tempdir().unwrap();
