@@ -137,23 +137,31 @@ fn apply_list_navigation(app: &mut ScratchpadApp, actions: &SearchStripActions) 
         app.state.search_state.closed.active = Some(row);
         search_runtime::request_search_focus(app, SearchFocusTarget::Results);
     }
-    if actions.focus_results && !app.state.search_state.closed.hits.is_empty() {
-        app.state.search_state.closed.active.get_or_insert(0);
-        search_runtime::request_search_focus(app, SearchFocusTarget::Results);
-    } else if actions.focus_results {
-        let results = &app.state.search_state.results;
-        if results.active_match_index.is_none() && results.names.active.is_none() {
-            // Row 0: the first name hit, or else the first match.
-            if !activate_search_name_hit(app, 0) {
-                activate_search_match_at(app, 0);
-            }
-        }
+    if actions.focus_results {
+        activate_a_row(app);
         search_runtime::request_search_focus(app, SearchFocusTarget::Results);
     }
     if actions.focus_find {
         search_runtime::request_search_focus(app, SearchFocusTarget::FindInput);
     }
 }
+
+/// The active row of the list stays; without one, the first becomes active.
+fn activate_a_row(app: &mut ScratchpadApp) {
+    use crate::app::app_state::search_controller::activate_search_match_at;
+    use crate::app::app_state::search_state::name_hits::activate_search_name_hit;
+    if !app.state.search_state.closed.hits.is_empty() {
+        app.state.search_state.closed.active.get_or_insert(0);
+        return;
+    }
+    let results = &app.state.search_state.results;
+    let active = results.active_match_index.is_some() || results.names.active.is_some();
+    // The first name hit, or else the first match.
+    if !active && !activate_search_name_hit(app, 0) {
+        activate_search_match_at(app, 0);
+    }
+}
+
 /// A panel input that differs from the search state, as the command that applies it.
 type InputChange = fn(&SearchStripState, &SearchState) -> Option<SearchCommand>;
 

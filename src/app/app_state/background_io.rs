@@ -1,7 +1,8 @@
 use super::{
     PendingActionKind, PendingBackgroundAction, PendingEncodingComplianceAction,
-    PendingSavePathAction, PendingSessionHydrationAction, PendingSessionPersistAction,
-    PendingStartupRestoreAction, PendingTextMetadataAction, ScratchpadApp,
+    PendingRetainedOpenAction, PendingSavePathAction, PendingSessionHydrationAction,
+    PendingSessionPersistAction, PendingStartupRestoreAction, PendingTextMetadataAction,
+    ScratchpadApp,
 };
 use crate::app::app_state::workspace::restore_conflict as workspace_restore_conflict;
 use crate::app::diagnostics;
@@ -26,7 +27,7 @@ mod queue;
 
 impl ScratchpadApp {
     fn apply_retained_reopened_result(&mut self, request_id: u64, result: RestoredTabResult) {
-        let Some(PendingBackgroundAction::ReopenRetained(action)) =
+        let Some(PendingBackgroundAction::ReopenRetained(mut action)) =
             self.take_pending_action(request_id, PendingActionKind::ReopenRetained)
         else {
             return;
@@ -43,6 +44,7 @@ impl ScratchpadApp {
         };
         let target = action
             .document
+            .take()
             .unwrap_or_else(|| tab.active_buffer().temp_id.clone());
         let tabs = self.tab_manager.tabs.as_slice();
         let holds_target = |tab: &WorkspaceTab| tab.buffers().any(|b| b.temp_id == target);
@@ -54,21 +56,19 @@ impl ScratchpadApp {
         } else if !tabs.iter().any(holds_target) {
             crate::app::app_state::workspace::lifecycle::install_archive(self, *tab);
         }
-        let location = self
-            .tab_manager
-            .tabs
-            .as_slice()
-            .iter()
-            .enumerate()
-            .find_map(|(index, tab)| {
-                let buffer = tab.buffers().find(|b| b.temp_id == target)?;
-                let view = tab
-                    .layout
-                    .views()
-                    .iter()
-                    .find(|v| v.buffer_id == buffer.id)?;
-                Some((index, view.id, buffer.id))
-            });
+        self.show_retained_document(&target, &action);
+    }
+
+    /// Activates the first view of the document `target`, at the edit and with
+    /// the match the request was for.
+    fn show_retained_document(&mut self, target: &str, action: &PendingRetainedOpenAction) {
+        let mut tabs = self.tab_manager.tabs.as_slice().iter().enumerate();
+        let location = tabs.find_map(|(index, tab)| {
+            let buffer = tab.buffers().find(|b| b.temp_id == target)?;
+            let mut views = tab.layout.views().iter();
+            let view = views.find(|v| v.buffer_id == buffer.id)?;
+            Some((index, view.id, buffer.id))
+        });
         if let Some((index, view, buffer)) = location {
             self.tab_manager.set_active_tab_index_clamped(index);
             self.tab_manager.tabs.as_mut_slice()[index].activate_view(view);

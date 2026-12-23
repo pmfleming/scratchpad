@@ -23,28 +23,7 @@ pub(super) fn show(
 ) {
     let limited = state.progress.status == SearchStatus::Error(SEARCH_RESULT_LIMIT_MESSAGE.into());
     let updating = state.progress.searching || state.progress.freshness == SearchFreshness::Stale;
-    let closed = state.scope == SearchScope::ClosedDocuments;
-    ui.horizontal(|ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            // The result limit is signalled by colouring the status line, not a warning row.
-            let color = if limited && !updating {
-                ui.visuals().warn_fg_color
-            } else {
-                text_muted(ui)
-            };
-            let text = if closed {
-                closed::status_text(app, state)
-            } else {
-                navigation(ui, state, actions, color);
-                status_text(app, state, limited, updating)
-            };
-            let text = egui::RichText::new(text);
-            let label = egui::Label::new(text.size(STATUS_TEXT_SIZE).color(color)).truncate();
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                status_label(ui, label, (limited, updating && !closed), actions);
-            });
-        });
-    });
+    ui.horizontal(|ui| status_line(ui, app, state, (limited, updating), actions));
     if updating {
         progress_bar(ui, state);
     } else if let SearchStatus::Error(message) = &state.progress.status
@@ -52,6 +31,37 @@ pub(super) fn show(
     {
         ui.horizontal(|ui| error_line(ui, message, actions));
     }
+}
+
+/// The status at the left; the steps through the matches at the right, which
+/// closed documents do not have.
+fn status_line(
+    ui: &mut egui::Ui,
+    app: &ScratchpadApp,
+    state: &SearchStripState,
+    (limited, updating): (bool, bool),
+    actions: &mut SearchStripActions,
+) {
+    // The result limit is signalled by colouring the status line, not a warning row.
+    let color = if limited && !updating {
+        ui.visuals().warn_fg_color
+    } else {
+        text_muted(ui)
+    };
+    let closed = state.scope == SearchScope::ClosedDocuments;
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let text = if closed {
+            closed::status_text(app, state)
+        } else {
+            navigation(ui, state, actions, color);
+            status_text(app, state, limited, updating)
+        };
+        let text = egui::RichText::new(text);
+        let label = egui::Label::new(text.size(STATUS_TEXT_SIZE).color(color)).truncate();
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            status_label(ui, label, (limited, updating && !closed), actions);
+        });
+    });
 }
 
 /// While searching, the status explains why Replace waits; at the result limit it
