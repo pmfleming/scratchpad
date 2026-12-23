@@ -8,9 +8,7 @@
 //! located yet (the caches are emptied untimed first, as for first display),
 //! and keeps measuring the frames after the jump, which finish any table
 //! work the jump frame left. At the end of the document the caret goes back
-//! to the top untimed: a jump up lays out everything between the caret and
-//! the old viewport in one slice (`viewport_text_slice` keeps the old end
-//! line), with Markdown on or off, which is not what this measures.
+//! to the top untimed, so every timed jump covers the same distance.
 use super::super::render::store_backed_buffer_from_path;
 use super::super::render::{PROFILE_SCREEN_SIZE, UiRenderFrameHarness};
 use super::super::support::install_profile_tab;
@@ -86,7 +84,7 @@ pub(super) fn jump_frame(
     if step.is_multiple_of(JUMP_CYCLE) {
         let jump = step / JUMP_CYCLE;
         if jump > 0 && jump_target(jump) < jump_target(jump - 1) {
-            // Back to the top first, untimed: every timed jump goes down.
+            // Back to the top first, untimed.
             set_caret(frames.app_mut(), 0, 0);
             for _ in 0..JUMP_CYCLE {
                 frames.run_untimed_frame(frames.timed_input(PROFILE_SCREEN_SIZE));

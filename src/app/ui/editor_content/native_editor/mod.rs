@@ -299,6 +299,12 @@ fn paint_editor_frame(
         CursorPaintOutcome::default()
     };
     if let Some(intent) = paint_outcome.reveal_intent {
+        if !galley_context.covers_viewport {
+            // The caret jumped away from the lines on screen, so this pass
+            // has no text for them. Its scroll applies to the next pass,
+            // which is drawn instead of this one.
+            ui.ctx().request_discard("caret revealed far away");
+        }
         view.request_intent(intent);
     }
     if let Some((rect, cursor_rect)) = paint_outcome.ime_geometry {

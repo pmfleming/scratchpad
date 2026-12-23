@@ -1,8 +1,8 @@
 //! Function 1 (heading colour) through the editor's layout path, and checks
 //! 6 (headings part) and the geometry half of check 1 with Markdown on.
 use super::{
-    Arc, BufferState, EditorViewState, TextEditOptions, build_editor_galley, egui,
-    warm_nearby_layout_slices,
+    Arc, BufferState, EditorViewState, TextEditOptions, build_editor_galley, editor_row_height,
+    egui, viewport_text_slice, warm_nearby_layout_slices,
 };
 use crate::app::domain::markdown::{DocumentFences, FenceIndexStatus, FenceScanBatch};
 use crate::app::domain::{MarkdownStyle, TextDocument};
@@ -359,15 +359,7 @@ fn warmed_slices_match_the_main_path() {
     let mut warmed = EditorViewState::new(buffer.id);
     run_frame(&ctx, |ui| {
         let visible = super::super::interactions::viewport_line_capacity(center, row).unwrap();
-        warm_nearby_layout_slices(
-            ui,
-            &buffer,
-            &mut warmed,
-            options,
-            center,
-            f32::INFINITY,
-            0..1,
-        );
+        warm_around(ui, &buffer, &mut warmed, options, center, None);
         let below = viewport(center.min.y + visible as f32 * row, 800.0);
         let entries = warmed.layout_cache.len();
         assert_eq!(entries, 2);
@@ -436,6 +428,40 @@ fn typing_a_fence_above_a_heading_uncolours_it_in_the_same_frame() {
     assert!(coloured(&typed).is_empty(), "{:?}", coloured(&typed));
 }
 
+/// Warms the slices beside the one a frame shows at `viewport`, or, with a
+/// caret to reveal, the one it shows around that line.
+fn warm_around(
+    ui: &mut egui::Ui,
+    buffer: &BufferState,
+    view: &mut EditorViewState,
+    options: TextEditOptions<'_>,
+    viewport: egui::Rect,
+    caret: Option<usize>,
+) {
+    let row = editor_row_height(ui, options.editor_font_id);
+    let shown = viewport_text_slice(buffer, viewport, row, caret, None, options).unwrap();
+    warm_nearby_layout_slices(ui, buffer, view, options, viewport, f32::INFINITY, &shown);
+}
+
+/// The viewport a far jump leaves is not worth preparing.
+#[test]
+fn a_far_jump_warms_no_slice_beside_the_viewport_it_leaves() {
+    let _metrics = metrics_guard();
+    let buffer = BufferState::new("a.txt".into(), "body text\n".repeat(1_000), None);
+    let font = egui::FontId::monospace(16.0);
+    let options = options(&font, false, None);
+    let row = row_height(&font);
+    let ctx = egui::Context::default();
+    for (caret, warmed_slices) in [(None, 2), (Some(490), 2), (Some(0), 0), (Some(900), 0)] {
+        let mut view = EditorViewState::new(buffer.id);
+        run_frame(&ctx, |ui| {
+            let at = viewport(500.0 * row, 400.0);
+            warm_around(ui, &buffer, &mut view, options, at, caret);
+        });
+        assert_eq!(view.layout_cache.len(), warmed_slices, "caret {caret:?}");
+    }
+}
+
 /// A slice holding a grid table is not warmed: its first layout (cell
 /// widths, a parted galley) is the costly one, and building one above and
 /// one below the frame's own slice could overrun the frame. Such a slice
@@ -462,15 +488,8 @@ fn slices_holding_a_grid_table_are_not_warmed() {
         let mut view = EditorViewState::new(buffer.id);
         let before = crate::app::capacity_metrics::capacity_metrics_snapshot();
         run_frame(&ctx, |ui| {
-            warm_nearby_layout_slices(
-                ui,
-                &buffer,
-                &mut view,
-                options,
-                viewport(top_line * row, 400.0),
-                f32::INFINITY,
-                0..1,
-            );
+            let at = viewport(top_line * row, 400.0);
+            warm_around(ui, &buffer, &mut view, options, at, None);
         });
         let after = crate::app::capacity_metrics::capacity_metrics_snapshot();
         assert_eq!(view.layout_cache.len(), warmed_slices, "line {top_line}");

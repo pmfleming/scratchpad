@@ -55,6 +55,10 @@ pub(super) struct EditorGalleyContext {
     /// The document lines of the slice when it was laid out with Markdown
     /// styles (Markdown on, not a long-line window).
     pub(super) markdown_lines: Option<std::ops::Range<usize>>,
+    /// Whether the slice holds every line of the viewport it was laid out
+    /// for. It does not when the caret jumped far away: the slice is then cut
+    /// around the caret, and the viewport is still where it was.
+    pub(super) covers_viewport: bool,
 }
 
 struct ViewportTextSlice<'a> {
@@ -68,6 +72,7 @@ struct ViewportTextSlice<'a> {
     virtual_width: Option<f32>,
     /// Document lines of the viewport the slice was cut for.
     visible: std::ops::Range<usize>,
+    covers_viewport: bool,
 }
 
 pub(super) fn build_editor_galley(
@@ -149,7 +154,7 @@ pub(super) fn build_editor_galley(
                 options,
                 effective_viewport,
                 wrap_width,
-                slice.char_range.clone(),
+                &slice,
             );
         }
         built
@@ -182,6 +187,7 @@ impl ViewportTextSlice<'_> {
             tables,
             top_offset: 0.0,
             markdown_lines: markdown_styled.then_some(self.start_line..self.end_line),
+            covers_viewport: self.covers_viewport,
         }
     }
 }
@@ -289,34 +295,12 @@ fn viewport_text_slice<'b>(
     cursor_offset: Option<usize>,
     options: TextEditOptions<'_>,
 ) -> io::Result<ViewportTextSlice<'b>> {
-    let line_count = buffer.line_count().max(1);
-    let top_line = if row_height > 0.0 {
-        (viewport.min.y.max(0.0) / row_height).floor() as usize
-    } else {
-        0
-    };
-    let visible_lines =
-        super::interactions::viewport_line_capacity(viewport, row_height).unwrap_or(1);
-    let overscan_lines = visible_lines.clamp(4, 24);
-    let mut start_line = top_line
-        .saturating_sub(overscan_lines)
-        .min(line_count.saturating_sub(1));
-    // A grid's hidden row takes no room (at most one line in three): with
-    // Markdown on, enough lines below the view to fill it even then.
-    let below = if options.markdown.is_some() {
-        overscan_lines.max(visible_lines / 2 + 1)
-    } else {
-        overscan_lines
-    };
-    let mut end_line = (top_line + visible_lines + below).min(line_count.saturating_sub(1));
-    if let Some(cursor_line) = cursor_line.filter(|line| *line < line_count) {
-        if cursor_line < start_line {
-            start_line = cursor_line.saturating_sub(overscan_lines);
-        } else if cursor_line > end_line {
-            start_line = cursor_line.saturating_sub(overscan_lines);
-            end_line = (cursor_line + overscan_lines).min(line_count.saturating_sub(1));
-        }
-    }
+    let window = LineWindow::of_viewport(viewport, row_height, options.markdown.is_some());
+    let SliceLines {
+        first: start_line,
+        last: end_line,
+        covers_viewport,
+    } = window.slice_lines(cursor_line, buffer.line_count().max(1));
     let tree = buffer.document().piece_tree();
     let mut pin = tree.pin_lines(start_line..end_line)?;
     let start_char = tree.line_info(start_line).start_char;
@@ -351,8 +335,82 @@ fn viewport_text_slice<'b>(
         end_line: end_line + 1,
         display_column_base,
         virtual_width,
-        visible: top_line..top_line + visible_lines,
+        visible: window.top..window.top + window.visible,
+        covers_viewport,
     })
+}
+
+/// The lines a viewport shows, and how many beside them a slice holds.
+struct LineWindow {
+    top: usize,
+    visible: usize,
+    above: usize,
+    below: usize,
+}
+
+/// The first and last line of a slice.
+struct SliceLines {
+    first: usize,
+    last: usize,
+    /// Whether they include every line of the viewport.
+    covers_viewport: bool,
+}
+
+impl LineWindow {
+    fn of_viewport(viewport: egui::Rect, row_height: f32, markdown: bool) -> Self {
+        let top = if row_height > 0.0 {
+            (viewport.min.y.max(0.0) / row_height).floor() as usize
+        } else {
+            0
+        };
+        let visible =
+            super::interactions::viewport_line_capacity(viewport, row_height).unwrap_or(1);
+        let overscan = visible.clamp(4, 24);
+        Self {
+            top,
+            visible,
+            above: overscan,
+            // A grid's hidden row takes no room (at most one line in three):
+            // with Markdown on, enough lines below the view to fill it even
+            // then.
+            below: if markdown {
+                overscan.max(visible / 2 + 1)
+            } else {
+                overscan
+            },
+        }
+    }
+
+    /// The lines of the viewport, and those up to a caret to reveal less than
+    /// about a view above it (an arrow key, Page Up). For a caret farther
+    /// away, up or down, only the lines around it: the viewport is about to
+    /// move there, and what lies between has no bound.
+    fn slice_lines(&self, cursor_line: Option<usize>, line_count: usize) -> SliceLines {
+        let last_line = line_count.saturating_sub(1);
+        let view = SliceLines {
+            first: self.top.saturating_sub(self.above).min(last_line),
+            last: (self.top + self.visible + self.below).min(last_line),
+            covers_viewport: true,
+        };
+        let Some(cursor_line) = cursor_line.filter(|line| *line <= last_line) else {
+            return view;
+        };
+        let above_cursor = cursor_line.saturating_sub(self.above);
+        if (view.first..=view.last).contains(&cursor_line) {
+            view
+        } else if cursor_line < view.first && cursor_line + self.visible + self.below >= self.top {
+            SliceLines {
+                first: above_cursor,
+                ..view
+            }
+        } else {
+            SliceLines {
+                first: above_cursor,
+                last: (cursor_line + self.above).min(last_line),
+                covers_viewport: false,
+            }
+        }
+    }
 }
 
 struct LongLineWindow {
@@ -452,15 +510,20 @@ fn warm_nearby_layout_slices(
     options: TextEditOptions<'_>,
     viewport: egui::Rect,
     wrap_width: f32,
-    range: std::ops::Range<usize>,
+    shown: &ViewportTextSlice<'_>,
 ) {
     let tree = buffer.document().piece_tree();
     if tree.store().is_some() {
+        let range = &shown.char_range;
         let length = range.len().clamp(4096, 256 * 1024);
         tree.prefetch_range(
             range.start.saturating_sub(length)
                 ..range.end.saturating_add(length).min(tree.len_chars()),
         );
+        return;
+    }
+    if !shown.covers_viewport {
+        // The view is about to leave this viewport.
         return;
     }
     let row_height = editor_row_height(ui, options.editor_font_id);

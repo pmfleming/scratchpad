@@ -32,6 +32,12 @@ pub(super) struct PieceTreeStorage {
 pub struct TextPin {
     pub(super) bodies: Vec<Arc<String>>,
 }
+#[cfg(test)]
+impl TextPin {
+    pub(crate) fn held_bodies(&self) -> usize {
+        self.bodies.len()
+    }
+}
 impl TextPin {
     pub(crate) fn extend(&mut self, other: Self) {
         if self.bodies.is_empty() {

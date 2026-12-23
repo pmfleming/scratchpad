@@ -7,6 +7,7 @@ use super::{
 use crate::ScratchpadApp;
 use crate::app::domain::EditorViewState;
 use crate::app::ui::scrolling::DisplayRow;
+use eframe::egui;
 
 fn small(fixture: EditorFrameFixture, interaction: EditorFrameInteraction) -> EditorFrameHarness {
     let mut workload = EditorFrameWorkload::standard(fixture, interaction);
@@ -465,5 +466,56 @@ fn undo_and_redo_frames_replay_one_character_of_the_open_file() {
         assert_eq!(state(&harness), (edited - 1, false), "undone to the file");
         let _ = harness.run_frame();
         assert_eq!(state(&harness), (edited, true), "typed again");
+    }
+}
+
+/// Vertices drawn by one frame with `event`: a pane without its text draws
+/// about a tenth of a full one.
+fn drawn_vertices(harness: &mut EditorFrameHarness, event: Option<egui::Event>) -> usize {
+    let sample = harness.frames.run_event_to_tessellation_frame(|frames| {
+        let mut input = frames.timed_input(super::PROFILE_SCREEN_SIZE);
+        input.events.extend(event);
+        input
+    });
+    sample.vertex_count
+}
+
+#[test]
+fn the_frame_a_far_caret_jump_arrives_in_draws_the_text_it_lands_on() {
+    let _guard = crate::app::capacity_metrics::markdown_work_guard();
+    use super::jump_up::ctrl_key;
+    for fixture in [
+        EditorFrameFixture::Prose,
+        EditorFrameFixture::StoreLarge,
+        EditorFrameFixture::MarkdownProse,
+        EditorFrameFixture::SharedViews,
+    ] {
+        let mut harness = small(fixture, EditorFrameInteraction::Idle);
+        let full = drawn_vertices(&mut harness, None);
+        for key in [egui::Key::End, egui::Key::Home] {
+            let drawn = drawn_vertices(&mut harness, Some(ctrl_key(key)));
+            assert!(
+                drawn * 10 > full * 7,
+                "{fixture:?} {key:?}: {drawn} of {full}"
+            );
+            let passes = harness.frames.ctx().cumulative_pass_nr();
+            for _ in 0..3 {
+                let _ = drawn_vertices(&mut harness, None);
+            }
+            assert_eq!(
+                harness.frames.ctx().cumulative_pass_nr(),
+                passes + 3,
+                "{fixture:?} {key:?}: later frames are drawn once"
+            );
+        }
+        // A jump the app makes, as a search result or Go to Line does.
+        for line in [900, 0] {
+            super::table_input::set_caret(harness.app_mut(), line, 0);
+            let drawn = drawn_vertices(&mut harness, None);
+            assert!(
+                drawn * 10 > full * 7,
+                "{fixture:?} line {line}: {drawn} of {full}"
+            );
+        }
     }
 }

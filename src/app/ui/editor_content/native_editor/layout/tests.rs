@@ -1,12 +1,16 @@
 use super::{
-    cursor_line_for_viewport_slice, display_text_slice, editor_interaction_id, preview_text_slice,
+    LineWindow, cursor_line_for_viewport_slice, display_text_slice, editor_interaction_id,
+    preview_text_slice, viewport_text_slice,
 };
 use crate::app::domain::{
     BufferState, CursorRevealMode, EditorViewState, SearchReplacementPreview,
     SearchReplacementPreviewEntry,
 };
 use crate::app::ui::editor_content::extent;
-use crate::app::ui::editor_content::native_editor::{CharCursor, CursorRange};
+use crate::app::ui::editor_content::native_editor::{
+    CharCursor, CursorRange, EditorHighlightStyle, TextEditOptions,
+};
+use eframe::egui;
 
 #[test]
 fn editor_interaction_id_is_stable_per_view() {
@@ -27,6 +31,109 @@ fn viewport_slice_ignores_offscreen_cursor_without_pending_reveal() {
     assert_eq!(cursor_line_for_viewport_slice(&buffer, &view), None);
     view.request_cursor_reveal(CursorRevealMode::KeepVisible);
     assert_eq!(cursor_line_for_viewport_slice(&buffer, &view), Some(120));
+}
+
+/// A view of 40 lines from line 1,000 of a document of 10,000 lines.
+fn window_of_forty_lines(markdown: bool) -> LineWindow {
+    let viewport = egui::Rect::from_min_size(egui::pos2(0.0, 20_000.0), egui::vec2(800.0, 800.0));
+    LineWindow::of_viewport(viewport, 20.0, markdown)
+}
+
+#[test]
+fn a_slice_holds_the_viewport_and_a_caret_near_it_or_only_a_caret_far_away() {
+    // The caret's line, then the slice's first and last line and whether the
+    // slice still holds the viewport.
+    let cases = [
+        (None, 976, 1064, true),
+        (Some(1_020), 976, 1064, true),
+        (Some(976), 976, 1064, true),
+        (Some(1_064), 976, 1064, true),
+        // An arrow key, Page Up and a little more keep the viewport.
+        (Some(975), 951, 1064, true),
+        (Some(960), 936, 1064, true),
+        (Some(936), 912, 1064, true),
+        // Farther away, on either side: only around the caret.
+        (Some(935), 911, 959, false),
+        (Some(0), 0, 24, false),
+        (Some(1_065), 1_041, 1_089, false),
+        (Some(9_999), 9_975, 9_999, false),
+        // Not a line of the document.
+        (Some(10_000), 976, 1064, true),
+    ];
+    for (caret, first, last, covers) in cases {
+        let lines = window_of_forty_lines(false).slice_lines(caret, 10_000);
+        assert_eq!(
+            (lines.first, lines.last, lines.covers_viewport),
+            (first, last, covers),
+            "caret on line {caret:?}"
+        );
+    }
+}
+
+#[test]
+fn a_markdown_slice_has_more_lines_below() {
+    let plain = window_of_forty_lines(false);
+    let mut markdown = window_of_forty_lines(true);
+    assert_eq!((plain.below, markdown.below), (24, 24));
+    markdown.below = 60;
+    let last = |caret| markdown.slice_lines(caret, 10_000).last;
+    assert_eq!(
+        [last(None), last(Some(970)), last(Some(0))],
+        [1_100, 1_100, 24]
+    );
+    // 60 visible lines: half of them and one more, for hidden rows.
+    let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 1_200.0));
+    assert_eq!(LineWindow::of_viewport(viewport, 20.0, true).below, 31);
+}
+
+#[test]
+fn a_slice_at_the_end_of_a_short_document_holds_its_viewport() {
+    let window = LineWindow {
+        top: 0,
+        visible: 40,
+        above: 24,
+        below: 24,
+    };
+    let lines = window.slice_lines(None, 3);
+    assert_eq!(
+        (lines.first, lines.last, lines.covers_viewport),
+        (0, 2, true)
+    );
+}
+
+#[test]
+fn a_far_caret_holds_only_the_text_around_it_in_memory() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("source");
+    std::fs::write(
+        &path,
+        "one line of a long file, forty bytes long\n".repeat(200_000),
+    )
+    .unwrap();
+    let (document, _) = crate::app::domain::TextDocument::import_utf8_file(
+        &path,
+        0,
+        &crate::app::services::chunk_store::ImportContext::default(),
+    )
+    .unwrap();
+    let mut buffer = BufferState::new("source".into(), String::new(), Some(path));
+    *buffer.document_mut() = document;
+    let font = egui::FontId::monospace(18.0);
+    let highlight = EditorHighlightStyle::new(egui::Color32::YELLOW, egui::Color32::BLACK);
+    for word_wrap in [false, true] {
+        for (top, caret) in [(150_000, 0), (0, 150_000)] {
+            let viewport = egui::Rect::from_min_size(
+                egui::pos2(0.0, top as f32 * 20.0),
+                egui::vec2(800.0, 800.0),
+            );
+            let options =
+                TextEditOptions::new(false, word_wrap, &font, egui::Color32::WHITE, highlight);
+            let slice =
+                viewport_text_slice(&buffer, viewport, 20.0, Some(caret), None, options).unwrap();
+            assert!(slice.end_line - slice.start_line <= 49, "caret {caret}");
+            assert!(slice.pin.held_bodies() <= 2, "caret {caret}");
+        }
+    }
 }
 
 type CursorPairs = &'static [(usize, usize)];

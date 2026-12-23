@@ -1,13 +1,13 @@
-//! Ctrl+Home from far down a document. A jump down lays out the lines around
-//! its target; a jump up keeps the old viewport's last line in the slice
-//! (`viewport_text_slice`), so its cost grows with the distance jumped.
+//! Ctrl+Home from far down a document. Like a jump down, it lays out the
+//! lines around its target, not those jumped over, and the frame it arrives
+//! in draws the lines it lands on in a second pass.
 use super::super::render::{PROFILE_SCREEN_SIZE, RenderPreparationSample, UiRenderFrameHarness};
 use super::table_input::set_caret;
 use crate::ScratchpadApp;
 use eframe::egui;
 
-/// Frames per jump, both timed: the one Ctrl+Home arrives in and the next,
-/// one of which lays the jump out.
+/// Frames per jump, both timed: the one Ctrl+Home arrives in, which lays the
+/// jump out, and the next.
 pub(super) const JUMP_CYCLE: usize = 2;
 /// Lines jumped over, or the whole document when it is shorter. A 64 MiB
 /// file has about 590,000 lines, more than one slice can lay out in memory.
