@@ -272,6 +272,55 @@ fn a_hard_link_is_kept_and_a_retargeted_link_is_released() {
     });
 }
 
+/// The path of the open document does not change here, only the link of the
+/// closed one, first away from the open file and then onto it. A save of the
+/// open document has to release the closed one even so: its stored key can be
+/// the current one, and of two equal keys the newer row wins a lookup.
+#[cfg(unix)]
+#[test]
+fn a_link_turned_onto_an_open_file_is_released_by_the_next_change_of_that_file() {
+    use std::os::unix::fs::symlink;
+    block_on(async {
+        for led_there_before in [false, true] {
+            let (root, mut db) = database().await;
+            let [target, other, link] =
+                ["target", "other", "link"].map(|name| root.path().join(name));
+            std::fs::write(&target, "").unwrap();
+            std::fs::write(&other, "").unwrap();
+            let turn_to = |file: &Path| {
+                let _ = std::fs::remove_file(&link);
+                symlink(file, &link).unwrap();
+            };
+            let mut live = tab("live");
+            db.persist(request(std::slice::from_ref(&live)), 1)
+                .await
+                .unwrap();
+            turn_to(if led_there_before { &target } else { &other });
+            let closed = file_tab(&link, "closed");
+            db.persist(request(&[live.clone(), closed.clone()]), 2)
+                .await
+                .unwrap();
+            turn_to(&other);
+            live = at_path(live, &target);
+            db.persist(request(std::slice::from_ref(&live)), 3)
+                .await
+                .unwrap();
+            assert_eq!(stored_path(&db, &id_of(&closed)).await, Some(link.clone()));
+            turn_to(&target);
+            live.active_buffer_mut().show_control_chars = true;
+            db.persist(request(std::slice::from_ref(&live)), 4)
+                .await
+                .unwrap();
+            let mut db = reopen(db, &root).await;
+            for path in [&target, &link] {
+                let owner = found(&db, path).await;
+                assert_eq!(owner, Some(id_of(&live)), "before: {led_there_before}");
+            }
+            assert_released(&mut db, &id_of(&closed), "closed").await;
+        }
+    });
+}
+
 #[test]
 fn a_failed_save_releases_nothing_and_the_next_one_does() {
     block_on(async {
