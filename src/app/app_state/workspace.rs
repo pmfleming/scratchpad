@@ -117,12 +117,7 @@ pub(crate) fn commit_tab_rename(app: &mut ScratchpadApp) -> bool {
 
     let buffer_id = rename_state.buffer_id;
     let draft = rename_state.draft.clone();
-    let Some(index) = app
-        .tab_manager
-        .tabs
-        .iter()
-        .position(|tab| tab.buffers().any(|buffer| buffer.id == buffer_id))
-    else {
+    let Some((index, _)) = app.tab_manager.buffer_location(buffer_id) else {
         app.state.dialogs.cancel_tab_rename();
         return false;
     };

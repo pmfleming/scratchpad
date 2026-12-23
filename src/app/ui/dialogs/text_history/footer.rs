@@ -24,11 +24,8 @@ pub(super) fn validate(app: &ScratchpadApp, state: &mut HistoryUi) {
     if let Some(id) = state.forget
         && !app
             .tab_manager
-            .tabs
-            .as_slice()
-            .iter()
-            .flat_map(|tab| tab.buffers())
-            .any(|buffer| buffer.id == id && visible(buffer, state))
+            .buffer_by_id(id)
+            .is_some_and(|buffer| visible(buffer, state))
     {
         state.forget = None;
     }

@@ -1,7 +1,7 @@
 use super::{ScratchpadApp, StatusDomain};
 use crate::app::app_state::StatusSeverity;
 use crate::app::domain::buffer::SnapshotRevision;
-use crate::app::domain::{BufferState, WorkspaceTab};
+use crate::app::domain::{BufferState, TabManager, WorkspaceTab};
 use crate::app::services::chunk_store::{ChunkStoreHandle, Health};
 use crate::app::services::session_store::CapturedClosedTab;
 use eframe::egui::{Event, ImeEvent};
@@ -162,7 +162,7 @@ fn count_ram_and_attention(
         tails = tails.saturating_add(bytes);
         new_refusal |= refused;
     }
-    let tabs = app.tab_manager.tabs.as_slice();
+    let tabs = &app.tab_manager;
     let refusal = &mut persistence.storage.refusal;
     if refusal.as_ref().is_some_and(|(owner, _)| {
         !refusal_owner_unchanged(tabs, owner.as_ref())
@@ -211,13 +211,11 @@ fn deferred_text_bytes(event: &Event) -> usize {
 
 /// A refusal stays relevant while its buffer is unchanged (or, for an
 /// ownerless refusal, while no tabs are open).
-fn refusal_owner_unchanged(tabs: &[WorkspaceTab], owner: Option<&(u64, SnapshotRevision)>) -> bool {
+fn refusal_owner_unchanged(tabs: &TabManager, owner: Option<&(u64, SnapshotRevision)>) -> bool {
     owner.map_or_else(
-        || tabs.is_empty(),
+        || tabs.tabs.is_empty(),
         |(id, revision)| {
-            tabs.iter()
-                .flat_map(|tab| tab.buffers())
-                .find(|buffer| buffer.id == *id)
+            tabs.buffer_by_id(*id)
                 .is_some_and(|buffer| buffer.storage_revision() == *revision)
         },
     )
@@ -246,7 +244,7 @@ mod tests {
         HEALTHY, REFUSED, UNAVAILABLE, deferred_text_bytes, health_kind, pressure_level,
         refusal_owner_unchanged, storage_warning,
     };
-    use crate::app::domain::{BufferState, WorkspaceTab};
+    use crate::app::domain::{BufferState, TabManager, WorkspaceTab};
     use crate::app::services::chunk_store::Health;
     use eframe::egui::{Event, ImeEvent};
 
@@ -314,21 +312,23 @@ mod tests {
 
     #[test]
     fn refusals_stay_only_while_their_buffer_is_unchanged() {
-        assert!(refusal_owner_unchanged(&[], None));
-        let mut tabs = vec![WorkspaceTab::new(BufferState::new(
-            "note".into(),
-            "text".into(),
-            None,
-        ))];
+        assert!(refusal_owner_unchanged(
+            &TabManager::for_test_tabs(Vec::new()),
+            None
+        ));
+        let note = BufferState::new("note".into(), "text".into(), None);
+        let mut tabs = TabManager::for_test_tabs(vec![WorkspaceTab::new(note)]);
         assert!(!refusal_owner_unchanged(&tabs, None));
-        let buffer = tabs[0].active_buffer();
+        let buffer = tabs.tabs[0].active_buffer();
         let owner = (buffer.id, buffer.storage_revision());
         assert!(refusal_owner_unchanged(&tabs, Some(&owner)));
         assert!(!refusal_owner_unchanged(
             &tabs,
             Some(&(owner.0 + 1, owner.1.clone()))
         ));
-        tabs[0].active_buffer_mut().replace_text("edited".into());
+        tabs.tabs[0]
+            .active_buffer_mut()
+            .replace_text("edited".into());
         assert!(!refusal_owner_unchanged(&tabs, Some(&owner)));
     }
 }

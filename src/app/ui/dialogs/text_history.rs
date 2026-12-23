@@ -341,11 +341,9 @@ fn prepare_history_state(
         }
     }
     if first
-        || !app.tab_manager.tabs.as_slice().iter().any(|tab| {
-            state
-                .selected
-                .is_some_and(|id| tab.buffer_by_id(id).is_some())
-        })
+        || state
+            .selected
+            .is_none_or(|id| app.tab_manager.buffer_by_id(id).is_none())
     {
         state.selected = active_buffer(app);
     }

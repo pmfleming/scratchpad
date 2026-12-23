@@ -385,26 +385,11 @@ impl ScratchpadApp {
     }
 }
 
-/// The buffer by id: through the tab manager's buffer index, or by a search
-/// when that index is behind.
+/// The buffer by id, counted for the tests of how often scans look one up.
 fn find_buffer_mut(tabs: &mut TabManager, buffer_id: BufferId) -> Option<&mut BufferState> {
     #[cfg(test)]
     BUFFER_LOOKUPS.with(|lookups| lookups.set(lookups.get() + 1));
-    let indexed = tabs.tab_index_for_buffer(buffer_id).filter(|&index| {
-        tabs.tabs
-            .as_slice()
-            .get(index)
-            .is_some_and(|tab| tab.buffer_by_id(buffer_id).is_some())
-    });
-    let tab = match indexed {
-        Some(index) => tabs.tabs.as_mut_slice().get_mut(index),
-        None => tabs
-            .tabs
-            .as_mut_slice()
-            .iter_mut()
-            .find(|tab| tab.buffer_by_id(buffer_id).is_some()),
-    }?;
-    tab.buffer_by_id_mut(buffer_id)
+    tabs.buffer_by_id_mut(buffer_id)
 }
 
 #[cfg(test)]

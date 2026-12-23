@@ -209,6 +209,33 @@ fn replace_all_changes_every_buffer_in_scope() {
     assert_eq!(tab_texts(&app), ["bar one", "bar two bar"]);
 }
 
+/// Replacing in many tabs looks each target up by id several times: while it
+/// plans, validates twice, stages and installs. Every lookup goes through the
+/// index, so the tabs looked at grow with the targets, not with their square.
+#[test]
+fn replace_all_looks_at_each_tab_a_fixed_number_of_times() {
+    const TABS: usize = 1_000;
+    let mut app = app_with_search_text("foo");
+    let tabs = (0..TABS)
+        .map(|i| WorkspaceTab::new(BufferState::new(format!("{i}"), "foo".to_owned(), None)))
+        .collect();
+    app.tab_manager.set_tabs(tabs, 0);
+    skip_replace_review(&mut app);
+    start_replace(&mut app, "foo", "bar");
+    app.set_search_scope(super::SearchScope::AllOpenTabs);
+    wait_for_search_results(&mut app);
+    assert_eq!(app.search_match_count(), TABS);
+    let looked_at = &crate::app::domain::tab_manager::TABS_LOOKED_AT;
+    let _ = looked_at.take();
+    assert!(search(&mut app, SearchCommand::ReplaceAllMatches));
+    poll_until(&mut app, 30000, super::replace::transaction::poll, |app| {
+        app.state.search_state.replace.pending.is_none()
+    });
+    let looked_at = looked_at.take();
+    assert!(tab_texts(&app).iter().all(|text| text == "bar"));
+    assert!((TABS..=8 * TABS).contains(&looked_at), "{looked_at}");
+}
+
 #[test]
 fn replacement_typing_updates_preview_without_mutating_buffer() {
     let mut app = app_with_search_text("foo foo");

@@ -31,14 +31,8 @@ impl ScratchpadApp {
             Ok(_) => return self.discard_text_preparation(buffer_id, None),
             Err(cause) => return self.discard_text_preparation(buffer_id, Some(cause)),
         };
-        let location = self
-            .tab_manager
-            .tabs
-            .as_slice()
-            .iter()
-            .position(|tab| tab.buffer_by_id(buffer_id).is_some());
-        match location {
-            Some(index) => self.install_prepared_text(index, buffer_id, *prepared),
+        match self.tab_manager.buffer_location(buffer_id) {
+            Some((index, _)) => self.install_prepared_text(index, buffer_id, *prepared),
             None => self.recover_prepared_text(*prepared),
         }
     }
@@ -51,7 +45,7 @@ impl ScratchpadApp {
                 crate::app::services::chunk_store::Health::Healthy
             )
         });
-        if let Some(buffer) = self.buffer_by_id_mut(buffer_id) {
+        if let Some(buffer) = self.tab_manager.buffer_by_id_mut(buffer_id) {
             buffer.cancel_text_preparation();
             if let Some(cause) = refusal {
                 buffer.storage_refusal =

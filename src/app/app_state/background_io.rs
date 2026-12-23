@@ -597,7 +597,7 @@ impl ScratchpadApp {
             return;
         };
         if let Ok((_length, _line_count, artifact_summary, format)) = result
-            && let Some(buffer) = self.buffer_by_id_mut(buffer_id)
+            && let Some(buffer) = self.tab_manager.buffer_by_id_mut(buffer_id)
         {
             buffer.apply_text_metadata_refresh(revision, artifact_summary, format);
         }
@@ -618,7 +618,7 @@ impl ScratchpadApp {
         // A superseded check (`Ok(None)`) leaves the buffer stale, so the
         // status bar queues the check for its current revision next frame.
         if let Ok(Some(has_non_compliant_characters)) = result
-            && let Some(buffer) = self.buffer_by_id_mut(buffer_id)
+            && let Some(buffer) = self.tab_manager.buffer_by_id_mut(buffer_id)
         {
             buffer.apply_encoding_compliance_refresh(revision, has_non_compliant_characters);
         }
@@ -689,14 +689,6 @@ impl ScratchpadApp {
         result
             .inspect_err(|error| self.state.status.report_session_restore_failed(error))
             .ok()
-    }
-
-    fn buffer_by_id_mut(&mut self, buffer_id: u64) -> Option<&mut crate::app::domain::BufferState> {
-        self.tab_manager
-            .tabs
-            .as_mut_slice()
-            .iter_mut()
-            .find_map(|tab| tab.buffer_by_id_mut(buffer_id))
     }
 
     pub(crate) fn hydrate_tab_if_needed(&mut self, index: usize) -> bool {

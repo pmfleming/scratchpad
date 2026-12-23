@@ -39,18 +39,10 @@ fn start_kind(app: &mut ScratchpadApp, plan: ReplacementPlan, all: bool) -> bool
     let mut bases = Vec::new();
     let mut requests: Vec<(u64, PrepareTextRequest)> = Vec::new();
     for target in &plan.targets {
-        let Some(tab) = app
-            .tab_manager
-            .tabs
-            .as_slice()
-            .iter()
-            .find(|t| t.buffer_by_id(target.buffer_id).is_some())
-        else {
+        let Some((index, buffer)) = app.tab_manager.buffer_location(target.buffer_id) else {
             return false;
         };
-        let Some(buffer) = tab.buffer_by_id(target.buffer_id) else {
-            return false;
-        };
+        let tab = &app.tab_manager.tabs[index];
         bases.push((target.buffer_id, buffer.document().history_token()));
         let mut snapshot = buffer.clone();
         let previous = tab
@@ -349,14 +341,7 @@ fn stage_targets(
     let mut locked_updated = None;
     let mut staged = Vec::new();
     for (id, prepared) in prepared {
-        let Some((index, buffer)) = app
-            .tab_manager
-            .tabs
-            .as_slice()
-            .iter()
-            .enumerate()
-            .find_map(|(i, t)| t.buffer_by_id(id).map(|b| (i, b)))
-        else {
+        let Some((index, buffer)) = app.tab_manager.buffer_location(id) else {
             return Err("A replacement target closed. No files were changed.");
         };
         let tab = &app.tab_manager.tabs.as_slice()[index];

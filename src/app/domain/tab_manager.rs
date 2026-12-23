@@ -1,5 +1,5 @@
 use crate::app::CanonicalPathKey;
-use crate::app::domain::{BufferId, ViewId, WorkspaceTab};
+use crate::app::domain::{BufferId, BufferState, ViewId, WorkspaceTab};
 use crate::app::services::session_store::ColdSessionTab;
 use std::collections::{HashMap, HashSet};
 
@@ -300,17 +300,44 @@ impl TabManager {
         self.path_owner(key).map(|(_, tab, view)| (tab, view))
     }
 
-    /// The buffer with `buffer_id` in any open tab, searched in tab order.
-    #[must_use]
-    pub(crate) fn buffer_by_id(
-        &self,
-        buffer_id: BufferId,
-    ) -> Option<&crate::app::domain::BufferState> {
-        self.tabs
-            .as_slice()
-            .iter()
-            .find_map(|tab| tab.buffer_by_id(buffer_id))
+    /// The position of the tab that holds `buffer_id`: through the index, or by
+    /// a search when the index is behind (`tabs` can change without it). No two
+    /// tabs hold the same id: new ids are counted on from the highest one
+    /// stored, and a document that is open is not opened again.
+    fn tab_of_buffer(&self, buffer_id: BufferId) -> Option<usize> {
+        let holds = |tab: &WorkspaceTab| {
+            #[cfg(test)]
+            TABS_LOOKED_AT.set(TABS_LOOKED_AT.get() + 1);
+            tab.buffer_by_id(buffer_id).is_some()
+        };
+        self.tab_index_for_buffer(buffer_id)
+            .filter(|&index| self.tabs.get(index).is_some_and(holds))
+            .or_else(|| self.tabs.iter().position(holds))
     }
+
+    /// The buffer with `buffer_id` and the position of the tab that holds it.
+    #[must_use]
+    pub(crate) fn buffer_location(&self, buffer_id: BufferId) -> Option<(usize, &BufferState)> {
+        let index = self.tab_of_buffer(buffer_id)?;
+        Some((index, self.tabs.get(index)?.buffer_by_id(buffer_id)?))
+    }
+
+    /// The buffer with `buffer_id` in any open tab.
+    #[must_use]
+    pub(crate) fn buffer_by_id(&self, buffer_id: BufferId) -> Option<&BufferState> {
+        self.buffer_location(buffer_id).map(|(_, buffer)| buffer)
+    }
+
+    pub(crate) fn buffer_by_id_mut(&mut self, buffer_id: BufferId) -> Option<&mut BufferState> {
+        let index = self.tab_of_buffer(buffer_id)?;
+        self.tabs.get_mut(index)?.buffer_by_id_mut(buffer_id)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tabs looked at on this thread to find buffers by id.
+    pub(crate) static TABS_LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn next_path_index_generation() -> u64 {

@@ -11,12 +11,7 @@ pub(crate) struct LockedSelection {
 
 pub(crate) fn release(app: &mut ScratchpadApp) {
     if let Some(locked) = app.state.search_state.query.selection.take()
-        && let Some(buffer) = app
-            .tab_manager
-            .tabs
-            .as_mut_slice()
-            .iter_mut()
-            .find_map(|t| t.buffer_by_id_mut(locked.buffer))
+        && let Some(buffer) = app.tab_manager.buffer_by_id_mut(locked.buffer)
     {
         let tree = buffer.document_mut().piece_tree_mut();
         tree.release_anchor(locked.start);
@@ -51,13 +46,7 @@ pub(crate) fn resolve(app: &ScratchpadApp) -> Option<(usize, u64, u64, Range<usi
         return None;
     }
     let locked = app.state.search_state.query.selection.as_ref()?;
-    let (index, buffer) = app
-        .tab_manager
-        .tabs
-        .as_slice()
-        .iter()
-        .enumerate()
-        .find_map(|(i, t)| t.buffer_by_id(locked.buffer).map(|b| (i, b)))?;
+    let (index, buffer) = app.tab_manager.buffer_location(locked.buffer)?;
     let tree = buffer.document().piece_tree();
     let start = tree.anchor_position(locked.start)?;
     let end = tree.anchor_position(locked.end)?;

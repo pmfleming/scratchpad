@@ -289,3 +289,39 @@ fn moved_tabs_keep_their_index_entries_and_unloaded_content() {
         assert_indexed(&manager);
     }
 }
+
+/// Lookups by id trust the index only as far as the tab it names, so they are
+/// right while `tabs` has changed without it, and a closed buffer is not found.
+#[test]
+fn buffers_are_found_by_id_while_the_index_is_behind() {
+    let find = |manager: &mut TabManager, id: BufferId| {
+        let found = manager.buffer_location(id).map(|(index, _)| index);
+        let read = manager.buffer_by_id(id).map(|buffer| buffer.id);
+        assert_eq!(read, found.map(|_| id));
+        let written = manager.buffer_by_id_mut(id).map(|buffer| buffer.id);
+        assert_eq!(written, read);
+        found
+    };
+    let mut manager = TabManager::for_test_tabs(vec![tab("a"), tab("b"), tab("c")]);
+    let ids: Vec<_> = manager
+        .tabs
+        .iter()
+        .map(|tab| tab.active_buffer().id)
+        .collect();
+    let _ = super::TABS_LOOKED_AT.take();
+    assert_eq!(find(&mut manager, ids[2]), Some(2));
+    assert_eq!(super::TABS_LOOKED_AT.take(), 3, "one tab a lookup");
+    // Stale: every entry names a tab that holds another buffer, or none.
+    manager.tabs.rotate_left(1);
+    for (id, index) in [(ids[0], 2), (ids[1], 0), (ids[2], 1)] {
+        assert_eq!(find(&mut manager, id), Some(index));
+    }
+    manager.tabs.truncate(1);
+    assert_eq!(find(&mut manager, ids[0]), None);
+    assert_eq!(find(&mut manager, ids[1]), Some(0));
+    // Missing: a tab the index has never seen.
+    let unseen = tab("d");
+    let unseen_id = unseen.active_buffer().id;
+    manager.tabs.push(unseen);
+    assert_eq!(find(&mut manager, unseen_id), Some(1));
+}

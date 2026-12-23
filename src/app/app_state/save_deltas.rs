@@ -269,13 +269,7 @@ impl ScratchpadApp {
         if !reloaded {
             jobs.finished(buffer_id);
         }
-        let Some(buffer) = self
-            .tab_manager
-            .tabs
-            .as_mut_slice()
-            .iter_mut()
-            .find_map(|tab| tab.buffer_by_id_mut(buffer_id))
-        else {
+        let Some(buffer) = self.tab_manager.buffer_by_id_mut(buffer_id) else {
             return;
         };
         if buffer.document_revision() != revision {
