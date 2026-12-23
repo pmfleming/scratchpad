@@ -445,10 +445,7 @@ fn a_missing_chunk_is_passed_over_or_ends_the_scan() {
     assert_eq!(tree.read_fault(), None);
 
     let mut read = tree.try_spans_for_range(range);
-    assert_eq!(
-        read.by_ref().take(readable).filter(Result::is_ok).count(),
-        readable
-    );
+    assert!(read.by_ref().take(readable).all(|span| span.is_ok()));
     assert!(read.next().unwrap().is_err());
     assert!(read.next().is_none());
 }

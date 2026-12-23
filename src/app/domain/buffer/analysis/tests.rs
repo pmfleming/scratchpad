@@ -102,9 +102,10 @@ fn heuristic(text: &str, encoding: &str, decoding_warnings: bool) -> TextFormatM
 
 #[test]
 fn encoding_label_names_known_windows_ansi_encoding() {
-    let format = heuristic("plain", "windows-1252", false);
-
-    assert_eq!(format.encoding_label(), "Windows-1252 (ANSI)");
+    assert_eq!(
+        heuristic("plain", "windows-1252", false).encoding_label(),
+        "Windows-1252 (ANSI)"
+    );
 }
 
 #[test]

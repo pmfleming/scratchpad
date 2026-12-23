@@ -198,9 +198,8 @@ impl PaneNode {
     ) -> Option<Vec<PaneBranch>> {
         for split_depth in (0..leaf_path.len()).rev() {
             let split_path = &leaf_path[..split_depth];
-            if self
-                .node_at_path(split_path)
-                .is_some_and(|node| node.split_axis() == Some(direction.axis()))
+            if let Some(Self::Split { axis, .. }) = self.node_at_path(split_path)
+                && *axis == direction.axis()
             {
                 return Some(split_path.to_vec());
             }
@@ -222,13 +221,6 @@ impl PaneNode {
             node = node.child_mut(*branch)?;
         }
         Some(node)
-    }
-
-    fn split_axis(&self) -> Option<SplitAxis> {
-        match self {
-            Self::Split { axis, .. } => Some(*axis),
-            Self::Leaf { .. } => None,
-        }
     }
 
     fn adjust_split_ratio_for_direction(

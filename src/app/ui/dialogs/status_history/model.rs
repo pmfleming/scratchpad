@@ -46,7 +46,7 @@ impl StatusRow {
     pub(super) fn subtitle(&self) -> String {
         let base = format!(
             "{} · {}",
-            severity_name(self.severity),
+            severity_mark(self.severity).name,
             domain_label(self.domain)
         );
         if self.repeats > 1 {
@@ -102,12 +102,19 @@ impl Counts {
     }
 }
 
-pub(super) fn severity_name(severity: StatusSeverity) -> &'static str {
-    match severity {
-        StatusSeverity::Info => "Info",
-        StatusSeverity::Warning => "Warning",
-        StatusSeverity::Error => "Error",
-    }
+/// How a severity is named and drawn.
+pub(super) struct SeverityMark {
+    pub(super) name: &'static str,
+    pub(super) icon: &'static str,
+}
+
+pub(super) fn severity_mark(severity: StatusSeverity) -> SeverityMark {
+    let (name, icon) = match severity {
+        StatusSeverity::Info => ("Info", egui_phosphor::INFO),
+        StatusSeverity::Warning => ("Warning", egui_phosphor::WARNING),
+        StatusSeverity::Error => ("Error", egui_phosphor::WARNING_OCTAGON),
+    };
+    SeverityMark { name, icon }
 }
 
 pub(super) fn domain_label(domain: StatusDomain) -> &'static str {

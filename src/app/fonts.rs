@@ -32,34 +32,41 @@ impl EditorFontPreset {
 
     #[must_use]
     pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Standard => "Standard",
-            Self::Flex => "Flex",
-            Self::Mono => "Mono",
-            Self::Serif => "Serif",
-        }
+        self.bundled().label
     }
 
-    fn font_asset(self) -> (&'static str, &'static [u8]) {
+    fn bundled(self) -> BundledFont {
         match self {
-            Self::Standard => (
-                "editor-noto-sans-display",
-                include_bytes!("../../fonts/NotoSansDisplay-Regular.ttf"),
-            ),
-            Self::Flex => (
-                "editor-noto-sans-flex",
-                include_bytes!("../../fonts/NotoSans-VF.ttf"),
-            ),
-            Self::Mono => (
-                "editor-noto-sans-mono",
-                include_bytes!("../../fonts/NotoSansMono-Regular.ttf"),
-            ),
-            Self::Serif => (
-                "editor-noto-serif-display",
-                include_bytes!("../../fonts/NotoSerifDisplay-Regular.ttf"),
-            ),
+            Self::Standard => BundledFont {
+                label: "Standard",
+                name: "editor-noto-sans-display",
+                bytes: include_bytes!("../../fonts/NotoSansDisplay-Regular.ttf"),
+            },
+            Self::Flex => BundledFont {
+                label: "Flex",
+                name: "editor-noto-sans-flex",
+                bytes: include_bytes!("../../fonts/NotoSans-VF.ttf"),
+            },
+            Self::Mono => BundledFont {
+                label: "Mono",
+                name: "editor-noto-sans-mono",
+                bytes: include_bytes!("../../fonts/NotoSansMono-Regular.ttf"),
+            },
+            Self::Serif => BundledFont {
+                label: "Serif",
+                name: "editor-noto-serif-display",
+                bytes: include_bytes!("../../fonts/NotoSerifDisplay-Regular.ttf"),
+            },
         }
     }
+}
+
+/// A font shipped with the app: its label in Settings, and the name and bytes
+/// it is registered with.
+struct BundledFont {
+    label: &'static str,
+    name: &'static str,
+    bytes: &'static [u8],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -174,9 +181,9 @@ pub(crate) fn apply_editor_fonts(
 
     let (font_name, warning) = match selection.source {
         EditorFontSource::Scratchpad => {
-            let (font_name, font_bytes) = selection.scratchpad_preset.font_asset();
-            insert_font(&mut fonts, font_name, font_bytes, tab_width);
-            (font_name, None)
+            let font = selection.scratchpad_preset.bundled();
+            insert_font(&mut fonts, font.name, font.bytes, tab_width);
+            (font.name, None)
         }
         EditorFontSource::Os => match load_os_editor_font(selection.os_family.as_deref()) {
             Ok(os_font) => {
@@ -190,9 +197,9 @@ pub(crate) fn apply_editor_fonts(
                 (OS_EDITOR_FONT_NAME, None)
             }
             Err(error) => {
-                let (font_name, font_bytes) = selection.scratchpad_preset.font_asset();
-                insert_font(&mut fonts, font_name, font_bytes, tab_width);
-                (font_name, Some(error))
+                let font = selection.scratchpad_preset.bundled();
+                insert_font(&mut fonts, font.name, font.bytes, tab_width);
+                (font.name, Some(error))
             }
         },
     };
@@ -234,11 +241,11 @@ pub(crate) fn apply_editor_fonts(
 /// face is the Mono preset's own entry, so with that preset it is the same
 /// face; it is parsed only when code is first laid out.
 fn insert_code_family(fonts: &mut egui::FontDefinitions, tab_width: f32) {
-    let (code_name, code_bytes) = EditorFontPreset::Mono.font_asset();
-    if !fonts.font_data.contains_key(code_name) {
-        insert_font(fonts, code_name, code_bytes, tab_width);
+    let code = EditorFontPreset::Mono.bundled();
+    if !fonts.font_data.contains_key(code.name) {
+        insert_font(fonts, code.name, code.bytes, tab_width);
     }
-    let candidates = std::iter::once(code_name)
+    let candidates = std::iter::once(code.name)
         .chain(FALLBACK_FONT_ASSETS.iter().map(|(name, _)| *name))
         .map(str::to_owned)
         .collect();

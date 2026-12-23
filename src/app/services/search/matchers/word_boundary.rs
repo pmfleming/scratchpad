@@ -106,10 +106,9 @@ mod tests {
     fn unicode_whole_word_treats_letters_digits_and_underscore_as_word_characters() {
         let matcher = WholeWordMatcher::new("α β42 α_beta α", true);
 
-        assert!(matcher.allows(0, 1));
-        assert!(!matcher.allows(2, 3));
-        assert!(!matcher.allows(6, 7));
-        assert!(matcher.allows(13, 14));
+        for (start, whole_word) in [(0, true), (2, false), (6, false), (13, true)] {
+            assert_eq!(matcher.allows(start, start + 1), whole_word, "{start}");
+        }
     }
 
     #[test]

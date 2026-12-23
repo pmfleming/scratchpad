@@ -179,7 +179,7 @@ fn show_row(ui: &mut egui::Ui, row: &StatusRow, selected: bool, new_from: u64) -
     theme::text(
         ui,
         icon,
-        severity_icon(severity),
+        model::severity_mark(severity).icon,
         14.0,
         severity_color(ui, severity),
     );
@@ -206,7 +206,7 @@ fn show_row(ui: &mut egui::Ui, row: &StatusRow, selected: bool, new_from: u64) -
 
 /// The row's accessible name and description, which also says when it is new.
 fn describe(ui: &egui::Ui, response: &egui::Response, row: &StatusRow, selected: bool, new: bool) {
-    let label = format!("{}: {}", model::severity_name(row.severity), row.text);
+    let label = format!("{}: {}", model::severity_mark(row.severity).name, row.text);
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, selected, &label)
     });
@@ -243,15 +243,6 @@ fn paint_time(ui: &egui::Ui, rect: egui::Rect, meta_left: f32, time: u64, new: b
         SUBTITLE_SIZE,
         theme::text_muted(ui),
     );
-}
-
-pub(super) fn severity_icon(severity: StatusSeverity) -> &'static str {
-    use egui_phosphor as icons;
-    match severity {
-        StatusSeverity::Info => icons::INFO,
-        StatusSeverity::Warning => icons::WARNING,
-        StatusSeverity::Error => icons::WARNING_OCTAGON,
-    }
 }
 
 pub(super) fn severity_color(ui: &egui::Ui, severity: StatusSeverity) -> egui::Color32 {
