@@ -25,7 +25,7 @@ pub(crate) fn replace_current_search_match(app: &mut ScratchpadApp) -> bool {
     let Some(buffer) = app.tab_manager.buffer_by_id(matched.buffer_id) else {
         return false;
     };
-    if buffer.document_snapshot().revision_key() != matched.target_identity {
+    if buffer.document().snapshot_revision() != matched.target_identity {
         runtime::mark_search_dirty(app);
         return false;
     }
@@ -71,7 +71,7 @@ pub(crate) fn replacement_for_match(
         .tab_manager
         .buffer_by_id(matched.buffer_id)
         .ok_or_else(stale_replacement_match_error)?;
-    if buffer.document_snapshot().revision_key() != matched.target_identity {
+    if buffer.document().snapshot_revision() != matched.target_identity {
         return Err(stale_replacement_match_error());
     }
     let context = super::selection::resolve(app)
@@ -149,7 +149,7 @@ pub(crate) fn matched_text_for_search_match(
     search_match: &super::SearchMatch,
 ) -> Option<String> {
     let buffer = app.tab_manager.buffer_by_id(search_match.buffer_id)?;
-    (buffer.document_snapshot().revision_key() == search_match.target_identity).then(|| {
+    (buffer.document().snapshot_revision() == search_match.target_identity).then(|| {
         buffer
             .document()
             .piece_tree()

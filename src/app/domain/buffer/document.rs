@@ -20,8 +20,8 @@ use super::history::{OperationDirection, TextDocumentEditOperation, TextHistoryA
 use super::next_text_history_global_seq;
 use super::{
     ByteSpan, DocumentSnapshot, LineEndingStyle, PersistedHistoryEntry, PieceHistoryEdit,
-    PieceHistoryEntry, PieceSource, PieceTreeLite, TextDocumentOperationRecord, TextHistoryBudget,
-    platform_default_line_ending,
+    PieceHistoryEntry, PieceSource, PieceTreeLite, SnapshotRevision, TextDocumentOperationRecord,
+    TextHistoryBudget, platform_default_line_ending,
 };
 use crate::app::capacity_metrics;
 use crate::app::domain::{CursorRange, buffer::OperationRecord};
@@ -235,12 +235,25 @@ impl TextDocument {
     }
 
     /// Identity plus text generation, without copying text or runtime anchors.
+    ///
+    /// It names a state of this document object, for work that comes back to
+    /// the object it left (a save, a reload). [`Self::snapshot_revision`]
+    /// names a text, whoever holds it.
     #[must_use]
     pub(crate) fn revision_key(&self) -> DocumentRevision {
         DocumentRevision {
             identity: self.identity,
             generation: self.content.piece_tree.generation(),
         }
+    }
+
+    /// The revision a [`Self::snapshot`] taken now has, without taking one: a
+    /// snapshot of a document with live anchors copies the whole piece tree.
+    /// Unlike [`Self::revision_key`] it is shared by every copy of the same
+    /// text, so it can be compared with the revision of a snapshot.
+    #[must_use]
+    pub(crate) fn snapshot_revision(&self) -> SnapshotRevision {
+        SnapshotRevision::new(&self.content.piece_tree)
     }
 
     #[must_use]

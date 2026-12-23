@@ -65,7 +65,7 @@ pub(super) fn validate_replacement_target(
     let Some(buffer) = app.tab_manager.buffer_by_id(target.buffer_id) else {
         return false;
     };
-    buffer.document_snapshot().revision_key() == target.target_identity
+    buffer.document().snapshot_revision() == target.target_identity
         && !buffer.is_preparing_text()
         && !buffer.is_loading_preview
         && buffer

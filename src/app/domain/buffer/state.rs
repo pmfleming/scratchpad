@@ -32,7 +32,7 @@ pub(crate) enum StorageAttention {
 }
 impl BufferState {
     pub(crate) fn storage_revision(&self) -> super::SnapshotRevision {
-        self.document.snapshot().revision_key()
+        self.document.snapshot_revision()
     }
     pub(crate) fn acknowledge_storage(&mut self, revision: &super::SnapshotRevision) {
         self.storage_committed_revision = Some(revision.clone());

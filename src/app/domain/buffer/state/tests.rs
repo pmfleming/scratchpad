@@ -162,6 +162,50 @@ fn storage_acknowledgement_survives_anchor_cow_but_rejects_a_divergent_edit() {
 }
 
 #[test]
+fn the_revision_read_without_a_snapshot_is_the_one_a_snapshot_has() {
+    let mut buffer = super::BufferState::new("revision".into(), "first text".into(), None);
+    let check = |buffer: &super::BufferState, step: &str| {
+        let revision = buffer.document().snapshot_revision();
+        assert_eq!(
+            revision,
+            buffer.document_snapshot().revision_key(),
+            "{step}"
+        );
+        assert_eq!(revision, buffer.storage_revision(), "{step}");
+        revision
+    };
+    let new = check(&buffer, "a new document");
+
+    let document = buffer.document_mut();
+    document
+        .piece_tree_mut()
+        .create_anchor(2, super::super::AnchorBias::Right);
+    assert_eq!(check(&buffer, "an anchor"), new, "the text is the same");
+
+    // Held as a search or a save holds it, so the next edit copies the tree.
+    let held = buffer.document_snapshot();
+    buffer.document_mut().insert_direct(0, "x");
+    let edited = check(&buffer, "an edit");
+    assert_ne!(edited, new);
+    assert_eq!(held.revision_key(), new, "the snapshot keeps its own");
+
+    let mut clone = buffer.clone();
+    assert_eq!(check(&clone, "a clone"), edited);
+    clone.document_mut().insert_direct(0, "y");
+    buffer.document_mut().insert_direct(0, "z");
+    assert_ne!(
+        check(&clone, "an edited clone"),
+        check(&buffer, "its edited original"),
+        "same generation, different text"
+    );
+
+    let before = check(&buffer, "before a reload");
+    let loaded = super::BufferState::new("revision".into(), "from disk".into(), None);
+    buffer.replace_from_loaded_buffer_source(loaded, super::super::PieceSource::Load);
+    assert_ne!(check(&buffer, "a reload"), before);
+}
+
+#[test]
 fn history_with_many_tiny_replacements_uses_preparation_even_with_a_small_payload() {
     let mut buffer = super::BufferState::new("history".into(), "x".repeat(300_000), None);
     let replacements = (0..300)
