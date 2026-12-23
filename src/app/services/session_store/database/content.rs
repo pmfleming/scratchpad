@@ -57,6 +57,34 @@ pub(super) struct PreparedContent {
     old_pieces: Vec<blake3::Hash>,
     bytes: i64,
 }
+/// The five values of a row of text; every such table has five columns.
+type ContentValues = [Result<turso::Value, turso::Error>; 5];
+
+/// The tail segment to insert, unless there is none or it adds no bytes.
+fn tail_values(id: &str, content: &PreparedContent) -> Option<io::Result<ContentValues>> {
+    let (start, offset, body, digest) = content.tail.as_ref()?;
+    let values = || {
+        Ok(params![
+            id,
+            number(*start)?,
+            number(*offset)?,
+            body.as_slice(),
+            digest.as_slice()
+        ])
+    };
+    (!body.is_empty()).then(values)
+}
+/// One part of the piece map. The first carries the length of the text.
+fn piece_values(id: &str, content: &PreparedContent, part: usize) -> io::Result<ContentValues> {
+    let (body, digest) = &content.pieces[part];
+    Ok(params![
+        id,
+        number(part)?,
+        if part == 0 { content.bytes } else { 0 },
+        digest.as_bytes().as_slice(),
+        body.as_slice()
+    ])
+}
 fn number(value: usize) -> io::Result<i64> {
     i64::try_from(value).map_err(invalid)
 }
@@ -175,6 +203,37 @@ impl Database {
         self.write_tail_row(id, content).await?;
         self.write_piece_rows(id, content).await
     }
+    /// Inserts the contents of documents that have no rows of text yet.
+    pub(super) async fn insert_new_contents(
+        &self,
+        contents: &[(&String, &PreparedContent)],
+    ) -> io::Result<()> {
+        self.insert_rows(
+            "INSERT INTO document_text",
+            contents.iter().flat_map(|(id, content)| {
+                let row = |&(buffer, position, start, chunk): &BlockRow| {
+                    Ok(params![id.as_str(), buffer, position, start, chunk])
+                };
+                content.blocks.iter().map(row)
+            }),
+        )
+        .await?;
+        self.insert_rows(
+            "INSERT INTO document_tail",
+            contents
+                .iter()
+                .filter_map(|(id, content)| tail_values(id, content)),
+        )
+        .await?;
+        self.insert_rows(
+            "INSERT INTO document_pieces",
+            contents.iter().flat_map(|(id, content)| {
+                let row = |part| piece_values(id, content, part);
+                (0..content.pieces.len()).map(row)
+            }),
+        )
+        .await
+    }
     /// Replaces the block rows after the prefix that is already stored.
     async fn write_block_rows(&self, id: &str, content: &PreparedContent) -> io::Result<()> {
         let common = content
@@ -204,30 +263,19 @@ impl Database {
             self.execute_cached("DELETE FROM document_tail WHERE temp_id=?", [id])
                 .await?;
         }
-        if let Some((start, offset, body, digest)) = &content.tail
-            && !body.is_empty()
-        {
-            self.execute_cached(
-                "INSERT INTO document_tail VALUES(?,?,?,?,?)",
-                params![
-                    id,
-                    number(*start)?,
-                    number(*offset)?,
-                    body.as_slice(),
-                    digest.as_slice()
-                ],
-            )
-            .await?;
+        if let Some(values) = tail_values(id, content) {
+            self.execute_cached("INSERT INTO document_tail VALUES(?,?,?,?,?)", values?)
+                .await?;
         }
         Ok(())
     }
     /// Writes the changed piece-map parts, the total length, and drops surplus parts.
     async fn write_piece_rows(&self, id: &str, content: &PreparedContent) -> io::Result<()> {
-        for (part, (body, digest)) in content.pieces.iter().enumerate() {
+        for (part, (_, digest)) in content.pieces.iter().enumerate() {
             if content.old_pieces.get(part) == Some(digest) {
                 continue;
             }
-            self.execute_cached("INSERT INTO document_pieces VALUES(?,?,?,?,?) ON CONFLICT(id,part) DO UPDATE SET bytes=excluded.bytes,digest=excluded.digest,body=excluded.body",params![id,number(part)?,if part==0 {content.bytes}else{0},digest.as_bytes().as_slice(),body.as_slice()]).await?;
+            self.execute_cached("INSERT INTO document_pieces VALUES(?,?,?,?,?) ON CONFLICT(id,part) DO UPDATE SET bytes=excluded.bytes,digest=excluded.digest,body=excluded.body",piece_values(id, content, part)?).await?;
         }
         // The first part's checksum covers only its body, not the total text length.
         // An edit in a later part can change that length while leaving this body intact.

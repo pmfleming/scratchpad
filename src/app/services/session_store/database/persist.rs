@@ -716,12 +716,11 @@ impl Database {
         inventory: &ContentInventory,
         profile: &mut SessionPersistProfile,
     ) -> io::Result<()> {
-        let mut removed_digests = HashSet::new();
         let start = Instant::now();
         self.write_buffer_history(prepared, inventory).await?;
         profile.history_write_ns = start.elapsed().as_nanos();
         let content_start = Instant::now();
-        self.write_prepared_snapshots(prepared, &mut removed_digests, profile)
+        self.write_prepared_snapshots(prepared, inventory, profile)
             .await?;
         profile.content_write_ns = content_start.elapsed().as_nanos();
         profile.snapshot_write_ns = start.elapsed().as_nanos();
@@ -730,8 +729,7 @@ impl Database {
         profile.layout_write_ns = start.elapsed().as_nanos();
         profile.manifest_write_ns = profile.layout_write_ns;
         let start = Instant::now();
-        self.delete_stale_content(prepared, inventory, removed_digests)
-            .await?;
+        self.delete_stale_content(prepared, inventory).await?;
         self.write_activity(&prepared.activity, &prepared.forgotten)
             .await?;
         profile.stale_cleanup_ns = start.elapsed().as_nanos();
@@ -827,14 +825,20 @@ impl Database {
 
     async fn write_prepared_snapshots(
         &self,
-        prepared: &mut Prepared,
-        removed_digests: &mut HashSet<Vec<u8>>,
+        prepared: &Prepared,
+        inventory: &ContentInventory,
         profile: &mut SessionPersistProfile,
     ) -> io::Result<()> {
-        let _ = removed_digests;
         let mut contents: Vec<_> = prepared.contents.iter().collect();
         contents.sort_unstable_by(|a, b| a.0.cmp(b.0));
-        for (id, content) in contents {
+        // A new document that this transaction already released from its path
+        // has an empty text, which the text prepared for it replaces.
+        let released: HashSet<_> = prepared.retained_snapshots.iter().collect();
+        let (new, others): (Vec<_>, Vec<_>) = contents
+            .into_iter()
+            .partition(|(id, _)| inventory.is_new(id) && !released.contains(id));
+        self.insert_new_contents(&new).await?;
+        for (id, content) in others {
             self.write_prepared_content(id, content).await?;
         }
         profile.snapshot_bytes_read = 0;
@@ -887,7 +891,6 @@ impl Database {
         &self,
         prepared: &Prepared,
         inventory: &ContentInventory,
-        mut removed_digests: HashSet<Vec<u8>>,
     ) -> io::Result<()> {
         let written: HashSet<_> = prepared.contents.keys().collect();
         if let Some((id, _)) = prepared.buffers.iter().find(|(id, _buffer)| {
@@ -897,7 +900,6 @@ impl Database {
         }) {
             return Err(damaged(id, "will not save: recovery text is missing"));
         }
-        let _ = &mut removed_digests;
         for id in &prepared.removed_documents {
             self.execute_cached("DELETE FROM documents WHERE id=?", [id.as_str()])
                 .await?;

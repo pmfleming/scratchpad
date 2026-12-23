@@ -168,3 +168,46 @@ fn a_refused_first_save_leaves_nothing_and_the_next_one_stores_all() {
         }
     });
 }
+
+#[test]
+fn the_texts_of_new_documents_go_in_together() {
+    block_on(async {
+        let (root, mut db) = database().await;
+        let mut tabs: Vec<_> = (0..64).map(|n| tab(&format!("text {n}"))).collect();
+        for tab in &mut tabs {
+            insert(tab, 0, "typed ");
+        }
+        let save = capture(&tabs);
+        statement_counts::take();
+        db.persist(save, 1).await.unwrap();
+        let run = statement_counts::take();
+        for table in ["document_text", "document_tail", "document_pieces"] {
+            let inserts = run.starting(&format!("INSERT INTO {table}"));
+            assert_eq!(inserts, 64 / 32, "{table}");
+        }
+        assert_eq!(run.starting("DELETE FROM document_"), 0);
+        assert_eq!(run.starting("UPDATE document_"), 0);
+        let mut db = reopen(db, &root).await;
+        assert_stored(&mut db, &tabs).await;
+    });
+}
+
+/// Rows alone would let one statement hold 32 full tails, 8 MiB.
+#[test]
+fn large_tails_go_in_a_few_at_a_time() {
+    block_on(async {
+        let (_root, mut db) = database().await;
+        let mut tabs: Vec<_> = (0..12).map(|_| tab("")).collect();
+        for (n, tab) in tabs.iter_mut().enumerate() {
+            insert(tab, 0, &n.to_string().repeat(100 * 1024));
+            insert(tab, 0, &"t".repeat(100 * 1024));
+        }
+        let save = capture(&tabs);
+        statement_counts::take();
+        db.persist(save, 1).await.unwrap();
+        // Six tails pass a MiB, and go in as four and two.
+        let inserts = statement_counts::take().starting("INSERT INTO document_tail");
+        assert_eq!(inserts, 4);
+        assert_stored(&mut db, &tabs).await;
+    });
+}
