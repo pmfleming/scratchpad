@@ -54,7 +54,7 @@ fn open_search_with_focus(app: &mut ScratchpadApp, focus_target: SearchFocusTarg
         };
     }
     app.state.search_state.query.preserve_case = app.state.app_settings.search.preserve_case;
-    runtime::mark_search_dirty(app);
+    runtime::request_search(app);
     runtime::refresh_search_state(app);
 }
 
@@ -90,7 +90,7 @@ pub(crate) fn set_search_replace_open(app: &mut ScratchpadApp, open: bool) {
 
 fn after_search_param_change(app: &mut ScratchpadApp) {
     app.state.search_state.clear_replace_all_confirmation();
-    runtime::mark_search_dirty(app);
+    runtime::request_search(app);
     runtime::refresh_search_state(app);
 }
 

@@ -51,6 +51,7 @@ fn forgetting_history_rejects_a_delayed_reopen_result() {
             expected_epoch: app.state.persistence.session_store.history_epoch(),
             document: Some(document),
             node: Some(1),
+            select: None,
         }),
     );
     let live = app.tab_manager.active_tab().unwrap().active_buffer().id;
@@ -354,6 +355,7 @@ fn timeline_cold_hydration_runs_conflict_search_and_restore_status_updates() {
                     expected_epoch: store.history_epoch(),
                     document: Some(id),
                     node: None,
+                    select: None,
                 },
             ),
         );

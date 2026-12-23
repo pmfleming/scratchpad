@@ -79,6 +79,9 @@ impl ScratchpadApp {
             }
             self.tab_manager.mark_session_dirty();
             crate::app::app_state::workspace::request_focus_for_view(self, view);
+            if let Some(selection) = &action.select {
+                super::search_state::closed::select(self, view, selection);
+            }
         }
     }
 

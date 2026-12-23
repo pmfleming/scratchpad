@@ -1,7 +1,7 @@
 use super::ScratchpadApp;
 use crate::app::domain::{BufferId, ViewId};
 use crate::app::services::repaint::RepaintSignal;
-use crate::app::services::search::{SearchMode, SearchOptions};
+use crate::app::services::search::{SearchMode, SearchOptions, SearchProgram};
 use std::ops::Range;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{
@@ -12,6 +12,7 @@ use std::sync::{
 pub(crate) mod api;
 #[cfg(test)]
 mod api_tests;
+pub(crate) mod closed;
 mod fragments;
 mod helpers;
 pub(crate) mod name_hits;
@@ -68,6 +69,7 @@ pub(crate) struct SearchState {
     pub(crate) panel: SearchPanelState,
     pub(crate) query: SearchQueryState,
     pub(crate) results: SearchResultsState,
+    pub(crate) closed: closed::ClosedSearch,
     pub(crate) runtime: SearchRuntimeState,
     pub(crate) replace: SearchReplaceState,
     preview: SearchPreviewCacheState,
@@ -382,6 +384,7 @@ impl SearchState {
         self.results.displayed_match_count = 0;
         self.results.result_groups = Arc::from(Vec::<SearchResultGroup>::new());
         self.results.names = name_hits::NameHits::default();
+        self.closed.clear();
         self.preview.entries.clear();
         self.preview.order.clear();
     }
@@ -418,6 +421,10 @@ impl SearchState {
         self.clear_replace_all_confirmation();
     }
 
+    fn query_program(&self) -> Option<SearchProgram> {
+        SearchProgram::compile(&self.query.query, self.search_options()).ok()
+    }
+
     fn search_options(&self) -> SearchOptions {
         SearchOptions {
             mode: self.query.mode,
@@ -434,6 +441,8 @@ pub(crate) enum SearchScope {
     ActiveBuffer,
     ActiveWorkspaceTab,
     AllOpenTabs,
+    /// The documents no tab holds (see `closed`).
+    ClosedDocuments,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

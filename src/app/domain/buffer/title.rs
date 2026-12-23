@@ -1,5 +1,5 @@
 //! The name of a document without a file: its first line with words in it.
-use super::{BufferState, TextDocument};
+use super::{BufferState, PieceTreeLite};
 use std::io;
 
 /// The name of a document with no such line.
@@ -11,9 +11,8 @@ const READ_CHARS: usize = 4096;
 const READ_LINES: usize = 64;
 const MAX_CHARS: usize = 60;
 
-/// The title of `document`, reading only its start.
-pub(crate) fn document_title(document: &TextDocument) -> io::Result<String> {
-    let tree = document.piece_tree();
+/// The title of the text in `tree`, reading only its start.
+pub(crate) fn tree_title(tree: &PieceTreeLite) -> io::Result<String> {
     let start = 0..tree.len_chars().min(READ_CHARS);
     let _pin = tree.pin_range(start.clone())?;
     Ok(title_of(&tree.extract_range(start)))
@@ -143,7 +142,7 @@ impl BufferState {
     /// does not say so. To be called before the text is edited.
     pub(crate) fn recognize_text_name(&mut self) {
         if !self.named_by_text && self.path.is_none() {
-            let title = document_title(self.document());
+            let title = tree_title(self.document().piece_tree());
             self.named_by_text = title.is_ok_and(|title| title == self.name);
         }
     }
@@ -153,7 +152,7 @@ impl BufferState {
         if !self.is_named_by_text() {
             return false;
         }
-        match document_title(self.document()) {
+        match tree_title(self.document().piece_tree()) {
             Ok(title) if title != self.name => {
                 self.set_name(title);
                 self.named_by_text = true;

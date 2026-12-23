@@ -28,6 +28,9 @@ pub(super) struct SearchStripActions {
     /// A file-name row chosen with Enter or a click, and one moved to with the keys.
     pub(super) selected_name_hit: Option<usize>,
     pub(super) preview_name_hit: Option<usize>,
+    /// The row of a closed document moved to with the keys, and one to open.
+    pub(super) closed_row: Option<usize>,
+    pub(super) open_closed: Option<usize>,
     pub(super) focus_results: bool,
     pub(super) focus_find: bool,
 }
@@ -47,6 +50,7 @@ pub(super) struct SearchStripState {
     pub(super) progress: SearchProgressSnapshot,
     pub(super) result_groups: Arc<[SearchResultGroup]>,
     pub(super) names: NameHits,
+    closed_rows: usize,
     pub(super) replace_availability: SearchReplaceAvailability,
     pub(super) can_undo_text_operation: bool,
     pub(super) can_redo_text_operation: bool,
@@ -84,6 +88,7 @@ impl SearchStripState {
             progress: SearchProgressSnapshot::from_progress(progress),
             result_groups: search_state.result_groups_snapshot(),
             names: search_state.results.names.clone(),
+            closed_rows: search_state.closed.hits.len(),
             replace_availability: search_state.replace_availability(),
             can_undo_text_operation: workspace_editing::active_buffer_can_undo_text_operation(app),
             can_redo_text_operation: workspace_editing::active_buffer_can_redo_text_operation(app),
@@ -105,9 +110,9 @@ impl SearchStripState {
         }
     }
 
-    /// Whether the results list has a row to move into: a match or a file name.
+    /// Whether the results list has a row to move into.
     pub(super) fn has_rows(&self) -> bool {
-        self.match_count > 0 || self.names.len() > 0
+        self.match_count > 0 || self.names.len() > 0 || self.closed_rows > 0
     }
 
     pub(super) fn target_focus(&self) -> SearchFocusTarget {

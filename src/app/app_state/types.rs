@@ -34,6 +34,8 @@ pub(crate) struct PendingRetainedOpenAction {
     pub(crate) expected_epoch: u64,
     pub(crate) document: Option<String>,
     pub(crate) node: Option<u64>,
+    /// A search match to select in the opened document.
+    pub(crate) select: Option<super::search_state::closed::ClosedSelection>,
 }
 
 pub(crate) struct PendingOpenHereAction {

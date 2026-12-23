@@ -1,9 +1,10 @@
 //! One muted status line above the results, like History's list header.
 use super::result_model::{file_count_label, match_count_label, name_hit_label};
+use super::results::closed;
 use super::state::{SearchStripActions, SearchStripState};
 use crate::app::{
     app_state::{
-        ScratchpadApp, SearchFreshness, SearchScopeOrigin, SearchStatus,
+        ScratchpadApp, SearchFreshness, SearchScope, SearchScopeOrigin, SearchStatus,
         search_state::SEARCH_RESULT_LIMIT_MESSAGE,
     },
     shortcut_tooltips, theme,
@@ -22,6 +23,7 @@ pub(super) fn show(
 ) {
     let limited = state.progress.status == SearchStatus::Error(SEARCH_RESULT_LIMIT_MESSAGE.into());
     let updating = state.progress.searching || state.progress.freshness == SearchFreshness::Stale;
+    let closed = state.scope == SearchScope::ClosedDocuments;
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // The result limit is signalled by colouring the status line, not a warning row.
@@ -30,11 +32,16 @@ pub(super) fn show(
             } else {
                 text_muted(ui)
             };
-            navigation(ui, state, actions, color);
-            let text = egui::RichText::new(status_text(app, state, limited, updating));
+            let text = if closed {
+                closed::status_text(app, state)
+            } else {
+                navigation(ui, state, actions, color);
+                status_text(app, state, limited, updating)
+            };
+            let text = egui::RichText::new(text);
             let label = egui::Label::new(text.size(STATUS_TEXT_SIZE).color(color)).truncate();
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                status_label(ui, label, (limited, updating), actions);
+                status_label(ui, label, (limited, updating && !closed), actions);
             });
         });
     });

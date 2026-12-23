@@ -101,7 +101,7 @@ fn resizing_cannot_wrap_or_overlap_the_header() {
         .get_by_role_and_label(egui::Role::Label, "Search")
         .rect();
     let mut previous_right = title.right();
-    for scope in ["Selection", "File", "Tab", "All tabs"] {
+    for scope in ["Selection", "File", "Tab", "All tabs", "Closed"] {
         let rect = harness.get_by_label(scope).rect();
         assert!(
             (rect.center().y - title.center().y).abs() < 4.0,

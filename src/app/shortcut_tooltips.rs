@@ -167,6 +167,7 @@ pub(crate) const SEARCH_MODE_REGEX: &str = "ALT+R: Regex";
 pub(crate) const SEARCH_NEXT_MATCH: &str = "F3: Next Match";
 pub(crate) const SEARCH_PREVIOUS_MATCH: &str = "SHIFT+F3: Previous Match";
 pub(crate) const SEARCH_SCOPE_ALL_TABS: &str = "ALT+4: Search All Open Files";
+pub(crate) const SEARCH_SCOPE_CLOSED: &str = "ALT+5: Search Closed Documents";
 pub(crate) const SEARCH_SCOPE_CURRENT_FILE: &str = "ALT+2: Search Current File";
 pub(crate) const SEARCH_SCOPE_CURRENT_TAB: &str = "ALT+3: Search All Files on This Tab";
 pub(crate) const SEARCH_SCOPE_SELECTION: &str = "ALT+1: Search Selected Text";

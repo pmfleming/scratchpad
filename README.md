@@ -36,6 +36,8 @@ for methodology, budgets, and additional results.
   movement, promotion, tab combining, and tab overflow.
 - Search and replace across a selection, file, workspace, or every open tab,
   with plain text, regular expressions, case, and whole-word modes.
+- Search in the documents you closed, notes that were never saved included.
+- Untitled notes named after their first line.
 - Encoding and BOM detection, mixed newline awareness, save compatibility
   checks, and external-file conflict handling.
 - Visibility for control characters, ANSI escapes, carriage-return output, and

@@ -9,6 +9,8 @@ use super::{
     ScratchpadApp, SearchFocusTarget, SearchFreshness, SearchMatch, SearchScope, SearchStatus,
 };
 use crate::app::app_state::workspace;
+use crate::app::domain::DocumentSnapshot;
+use crate::app::services::search::SearchProgram;
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
@@ -34,6 +36,7 @@ pub(crate) fn refresh_search_state(app: &mut ScratchpadApp) {
     super::replace::transaction::poll(app);
     super::replace::limited::poll(app);
     poll_search_results(app);
+    super::closed::poll(app);
     if !search_is_active(app) {
         clear_inactive_search_state(app);
         return;
@@ -53,7 +56,16 @@ pub(crate) fn refresh_search_state(app: &mut ScratchpadApp) {
     app.state.search_state.runtime.dirty = false;
 }
 
+/// The text or the tabs changed. A search of closed documents is about
+/// neither: only a new query runs it again.
 pub(crate) fn mark_search_dirty(app: &mut ScratchpadApp) {
+    if !super::closed::is_scope(app) {
+        request_search(app);
+    }
+}
+
+/// The query or its options changed.
+pub(super) fn request_search(app: &mut ScratchpadApp) {
     if app.state.search_state.panel.open {
         app.state.search_state.runtime.dirty = true;
         if !matches!(app.state.search_state.runtime.status, SearchStatus::Idle) {
@@ -72,6 +84,10 @@ fn submit_search_request(app: &mut ScratchpadApp) {
     crate::app::app_state::search_visual::clear_search_highlights(app);
     app.state.search_state.replace.excluded.clear();
     app.state.search_state.clear_replace_all_confirmation();
+    if super::closed::is_scope(app) {
+        super::closed::submit(app, generation);
+        return;
+    }
     let search = &app.state.search_state;
     let request = SearchRequest {
         result_limit: app.state.app_settings.search.result_limit.max_matches(),
@@ -193,6 +209,7 @@ pub(super) fn collect_search_targets(
             })
             .into_iter()
             .collect(),
+        SearchScope::ClosedDocuments => Vec::new(),
         SearchScope::ActiveBuffer => active_search_target(app, None).into_iter().collect(),
         SearchScope::ActiveWorkspaceTab => collect_active_tab_search_targets(app),
         SearchScope::AllOpenTabs => {
@@ -312,6 +329,21 @@ fn preferred_active_match_index(
         search_match.tab_index == app.tab_manager.active_tab_index
     })
     .or(Some(0))
+}
+
+/// The first match in `snapshot`; not looked for in a very large one, since
+/// the caller waits.
+pub(super) fn first_match_in(
+    snapshot: &DocumentSnapshot,
+    program: &SearchProgram,
+) -> Option<Range<usize>> {
+    const LARGEST: usize = 32 * 1024 * 1024;
+    if snapshot.len_bytes() > LARGEST {
+        return None;
+    }
+    let current = AtomicU64::new(0);
+    let first = super::fragments::search_target_prefix(snapshot, None, program, 0, &current, 1);
+    first.ok()?.pop()
 }
 
 pub(super) fn search_is_active(app: &ScratchpadApp) -> bool {

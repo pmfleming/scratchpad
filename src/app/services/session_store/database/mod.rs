@@ -6,6 +6,7 @@ mod activity_tests;
 mod app_safety_tests;
 mod chunks;
 pub(super) mod closed;
+mod closed_documents;
 #[cfg(test)]
 mod closed_tests;
 mod content;

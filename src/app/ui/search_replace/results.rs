@@ -2,7 +2,8 @@
 use super::result_model::{empty_message, match_preview};
 use super::state::{SearchStripActions, SearchStripState};
 use crate::app::app_state::{
-    ScratchpadApp, SearchFocusTarget, SearchResultEntry, SearchResultGroup, SearchStatus,
+    ScratchpadApp, SearchFocusTarget, SearchResultEntry, SearchResultGroup, SearchScope,
+    SearchStatus,
 };
 use crate::app::fonts::EDITOR_FONT_FAMILY;
 use crate::app::theme;
@@ -20,6 +21,7 @@ const SUBTITLE_SIZE: f32 = 11.0;
 /// Characters of context kept before a hit so it stays visible in narrow windows.
 const LEADING_CONTEXT_CHARS: usize = 24;
 
+pub(super) mod closed;
 mod names;
 #[cfg(test)]
 mod tests;
@@ -197,7 +199,13 @@ pub(super) fn show_search_results(
     state: &mut SearchStripState,
     actions: &mut SearchStripActions,
 ) {
-    if let Some(message) = empty_message(state) {
+    let closed = state.scope == SearchScope::ClosedDocuments;
+    let message = if closed {
+        closed::empty_message(state, app.state.search_state.closed.hits.len())
+    } else {
+        empty_message(state)
+    };
+    if let Some(message) = message {
         ui.add_space(ui.available_height() * 0.3);
         ui.vertical_centered(|ui| {
             ui.label(
@@ -208,7 +216,26 @@ pub(super) fn show_search_results(
         });
         return;
     }
+    if closed {
+        closed::show(ui, app, state, actions);
+        return;
+    }
     let total = state.names.len() + row_count(&state.result_groups);
+    let replacing = reviewing(app);
+    keyboard(ui, app, state, total, replacing, actions);
+    let focus = show_list(ui, (total, state.active_row()), |ui, row| {
+        show_list_row(ui, app, state, row, replacing, actions);
+    });
+    state.sync_focus(&focus, SearchFocusTarget::Results);
+}
+
+/// The scrolling list of `total` rows, which keeps the `active` one in view
+/// and takes keyboard focus as a whole; its focus response.
+fn show_list(
+    ui: &mut egui::Ui,
+    (total, active): (usize, Option<usize>),
+    mut show_row: impl FnMut(&mut egui::Ui, usize),
+) -> egui::Response {
     let mut scroll = ui
         .ctx()
         .data(|d| d.get_temp::<Scroll>(scroll_key()))
@@ -217,17 +244,15 @@ pub(super) fn show_search_results(
         egui::ScrollArea::vertical()
             .id_salt(widget_ids::scroll_id(ui, "search_results_list"))
             .auto_shrink([false, false]),
-        state.active_row(),
+        active,
     );
-    let replacing = reviewing(app);
-    keyboard(ui, app, state, total, replacing, actions);
     let output = ui
         .scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             area.show_rows(ui, ROW_HEIGHT, total, |ui, range| {
                 let rendered = range.len();
                 for row in range {
-                    show_list_row(ui, app, state, row, replacing, actions);
+                    show_row(ui, row);
                 }
                 crate::app::capacity_metrics::record_search_result_groups(
                     rendered,
@@ -248,10 +273,10 @@ pub(super) fn show_search_results(
         "search-results-focus",
     );
     focus.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListBox, true, "Search results"));
-    state.sync_focus(&focus, SearchFocusTarget::Results);
     if focus.has_focus() {
         theme::lock_navigation_focus(ui.ctx(), list_focus_id());
     }
+    focus
 }
 
 fn show_row(

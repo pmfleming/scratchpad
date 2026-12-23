@@ -133,7 +133,14 @@ fn apply_list_navigation(app: &mut ScratchpadApp, actions: &SearchStripActions) 
         activate_search_name_hit(app, hit);
         search_runtime::request_search_focus(app, SearchFocusTarget::Results);
     }
-    if actions.focus_results {
+    if let Some(row) = actions.closed_row {
+        app.state.search_state.closed.active = Some(row);
+        search_runtime::request_search_focus(app, SearchFocusTarget::Results);
+    }
+    if actions.focus_results && !app.state.search_state.closed.hits.is_empty() {
+        app.state.search_state.closed.active.get_or_insert(0);
+        search_runtime::request_search_focus(app, SearchFocusTarget::Results);
+    } else if actions.focus_results {
         let results = &app.state.search_state.results;
         if results.active_match_index.is_none() && results.names.active.is_none() {
             // Row 0: the first name hit, or else the first match.
@@ -239,6 +246,9 @@ fn dispatch_search_actions(
         dispatch_requested_command(app, target_focus, requested, command);
     }
 
+    if let Some(row) = actions.open_closed {
+        crate::app::app_state::search_state::closed::open_hit(app, row);
+    }
     if let Some(match_index) = actions.selected_match_index {
         crate::app::commands::handle_command(
             app,
@@ -269,5 +279,7 @@ fn dispatch_requested_command(
 
 #[cfg(test)]
 mod accessibility_tests;
+#[cfg(test)]
+mod closed_tests;
 #[cfg(test)]
 mod name_hit_tests;

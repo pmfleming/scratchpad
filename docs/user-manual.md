@@ -485,6 +485,7 @@ Search supports:
 - active-file scope
 - current-workspace scope
 - all-open-tabs scope
+- closed-documents scope
 - plain-text search
 - regex search
 - case-sensitive matching
@@ -501,7 +502,7 @@ Search field commands:
 - `F3` / `Shift + F3`: next / previous match.
 - `Ctrl + Enter`: replace current match.
 - `Alt + Enter`: replace all matches in the current scope.
-- `Alt + 1` / `2` / `3` / `4`: selection / active file / current workspace / all open tabs.
+- `Alt + 1` / `2` / `3` / `4` / `5`: selection / active file / current workspace / all open tabs / closed documents.
 - `Alt + R`: toggle regex mode.
 - `Alt + C`: toggle case-sensitive matching.
 - `Alt + W`: toggle whole-word matching.
@@ -531,8 +532,16 @@ results become stale, refresh search before replacing. Replace All across
 multiple files uses a confirmation step so broad edits are harder to trigger by
 accident.
 
-Search covers files already open in Scratchpad. It does not search unopened
-folders.
+The **Closed** scope searches the documents you have closed, as they were when
+you closed them, including notes that were never saved. It starts when typing
+pauses and needs at least two characters. The latest closed document comes
+first. Up and Down only move through the rows; Enter or a click opens the
+document and selects the match. For a file that changed on disk since, the match
+is looked for in its present text. Text that exists only in older edits is not
+found; use History for that. Replace is not available in this scope.
+
+Search covers files open in Scratchpad and, in the Closed scope, documents it
+keeps from before. It does not search unopened folders.
 
 ## Tabs and Workspaces
 
@@ -944,7 +953,7 @@ Search field shortcuts:
 - `F3` / `Shift + F3`: next / previous match.
 - `Ctrl + Enter`: replace current.
 - `Alt + Enter`: replace all.
-- `Alt + 1` / `2` / `3` / `4`: select search scope.
+- `Alt + 1` / `2` / `3` / `4` / `5`: select search scope.
 - `Alt + R` / `C` / `W`: toggle regex / match case / whole word.
 - `Ctrl + Z` / `Ctrl + Y`: undo / redo in the active document when a search
   text field does not own focus.
@@ -1016,7 +1025,7 @@ overrides are reported and fall back to the profile default.
 
 ## Current Limits
 
-- Search covers open files, not unopened folders.
+- Search covers open files and closed documents, not unopened folders.
 - Scratchpad supports Windows and Linux; other desktop targets are not packaged
   or tested.
 - Shortcut overrides apply to app actions, not every editor or dialog-local

@@ -79,6 +79,7 @@ fn consume_search_scope_shortcuts(ui: &mut egui::Ui, state: &mut SearchStripStat
         (egui::Key::Num2, SearchScope::ActiveBuffer),
         (egui::Key::Num3, SearchScope::ActiveWorkspaceTab),
         (egui::Key::Num4, SearchScope::AllOpenTabs),
+        (egui::Key::Num5, SearchScope::ClosedDocuments),
     ] {
         if consume_key(ui, egui::Modifiers::ALT, key) {
             state.scope = scope;

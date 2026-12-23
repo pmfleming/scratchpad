@@ -2,7 +2,9 @@
 use super::result_model::{file_count_label, match_count_label};
 use super::state::{SearchStripActions, SearchStripState};
 use crate::app::{
-    app_state::{ScratchpadApp, SearchStatus, search_state::SEARCH_RESULT_LIMIT_MESSAGE},
+    app_state::{
+        ScratchpadApp, SearchScope, SearchStatus, search_state::SEARCH_RESULT_LIMIT_MESSAGE,
+    },
     shortcut_tooltips, theme,
     theme::text_muted,
     theme::window,
@@ -39,7 +41,11 @@ fn show(
         return;
     }
     outcome(ui, app, actions);
-    if state.replace_open {
+    if state.replace_open && state.scope == SearchScope::ClosedDocuments {
+        let note = "Replace works in open documents. Open a match first.";
+        let note = egui::RichText::new(note).size(HINT_SIZE + 1.0);
+        ui.label(note.color(text_muted(ui)));
+    } else if state.replace_open {
         replace_actions(ui, app, state, actions);
     }
     ui.label(egui::RichText::new(KEY_HINTS).size(HINT_SIZE).weak());

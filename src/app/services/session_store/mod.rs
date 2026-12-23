@@ -1,5 +1,6 @@
 pub(crate) mod activity;
 mod capture;
+pub(crate) mod closed_documents;
 mod database;
 #[cfg(test)]
 mod markdown_tests;

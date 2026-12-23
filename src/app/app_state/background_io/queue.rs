@@ -17,6 +17,26 @@ impl ScratchpadApp {
         document: Option<String>,
         node: Option<u64>,
     ) {
+        self.queue_retained_open_then(target, document, node, None);
+    }
+
+    /// Opens a stored document and selects a match in it.
+    pub(crate) fn queue_retained_open_at(
+        &mut self,
+        target: crate::app::services::session_store::RetainedTarget,
+        document: Option<String>,
+        select: crate::app::app_state::search_state::closed::ClosedSelection,
+    ) {
+        self.queue_retained_open_then(target, document, None, Some(select));
+    }
+
+    fn queue_retained_open_then(
+        &mut self,
+        target: crate::app::services::session_store::RetainedTarget,
+        document: Option<String>,
+        node: Option<u64>,
+        select: Option<crate::app::app_state::search_state::closed::ClosedSelection>,
+    ) {
         let store = self.state.persistence.session_store.clone();
         let request_id = self.state.background_io.allocate_background_request_id();
         let claimed = self
@@ -34,6 +54,7 @@ impl ScratchpadApp {
                     expected_epoch: store.history_epoch(),
                     document,
                     node,
+                    select,
                 },
             ),
         );

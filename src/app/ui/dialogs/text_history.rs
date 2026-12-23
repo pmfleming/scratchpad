@@ -3,6 +3,7 @@ mod footer;
 mod list;
 mod panel;
 mod presentation;
+pub(crate) use presentation::clock as history_clock;
 mod recent;
 mod scrubber;
 mod selection;

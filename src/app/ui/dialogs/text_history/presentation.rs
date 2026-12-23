@@ -151,7 +151,8 @@ pub(super) fn age(seconds: u64) -> String {
     }
 }
 
-pub(super) fn clock(seconds: u64) -> String {
+/// A moment as History shows it: the time today, the date before that.
+pub(crate) fn clock(seconds: u64) -> String {
     if seconds == 0 {
         return String::new();
     }

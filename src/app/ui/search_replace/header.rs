@@ -12,7 +12,7 @@ pub(super) const WIDTH: window::MeasuredWidth = window::MeasuredWidth {
     discard_reason: "Search header width changed",
 };
 
-const SCOPES: [(SearchScope, &str, &str); 4] = [
+const SCOPES: [(SearchScope, &str, &str); 5] = [
     (
         SearchScope::SelectionOnly,
         "Selection",
@@ -32,6 +32,11 @@ const SCOPES: [(SearchScope, &str, &str); 4] = [
         SearchScope::AllOpenTabs,
         "All tabs",
         shortcut_tooltips::SEARCH_SCOPE_ALL_TABS,
+    ),
+    (
+        SearchScope::ClosedDocuments,
+        "Closed",
+        shortcut_tooltips::SEARCH_SCOPE_CLOSED,
     ),
 ];
 
