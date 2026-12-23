@@ -1,14 +1,15 @@
 use crate::app::CanonicalPathKey;
 use crate::app::domain::{BufferId, BufferState, ViewId, WorkspaceTab};
-use crate::app::path_identity::alias_index::AliasIndex;
 use crate::app::services::session_store::ColdSessionTab;
 use std::collections::HashMap;
 
 mod path_owners;
+mod restored;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use path_owners::{OpenFileAliases, PathOwner};
+pub(crate) use restored::StreamedTabs;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DisplayTabSlot {
@@ -34,7 +35,11 @@ pub struct TabManager {
     pub(crate) pending_action: Option<PendingAction>,
     pub(crate) session_dirty: bool,
     pub(crate) pending_scroll_to_active: bool,
+    /// Raised by every change of the indexes.
     pub(crate) path_index_generation: u64,
+    /// Raised only when a file is opened, closed, renamed or moved to another
+    /// buffer, so not by loading or moving tabs.
+    pub(crate) open_files_generation: u64,
     inactive_cleanup_key: Option<(u64, usize)>,
     pub(crate) buffer_tab_index: HashMap<BufferId, usize>,
     pub(crate) path_tab_index: HashMap<CanonicalPathKey, PathOwner>,
@@ -66,6 +71,7 @@ impl TabManager {
             session_dirty: false,
             pending_scroll_to_active,
             path_index_generation: 0,
+            open_files_generation: 0,
             inactive_cleanup_key: None,
             buffer_tab_index: HashMap::new(),
             path_tab_index: HashMap::new(),
@@ -125,14 +131,6 @@ impl TabManager {
         self.mark_session_dirty();
     }
 
-    pub(crate) fn append_restored_tab(&mut self, tab: WorkspaceTab) -> bool {
-        let previous_len = self.tabs.len();
-        self.tabs.push(tab);
-        self.dedupe_duplicate_path_owners();
-        self.rebuild_buffer_tab_index();
-        self.tabs.len() > previous_len
-    }
-
     pub(crate) fn insert_tab(&mut self, index: usize, tab: WorkspaceTab) {
         let index = index.min(self.tabs.len());
         // Not through `insert_tabs`: with its temporary lists allocated between
@@ -170,7 +168,7 @@ impl TabManager {
         let Some(&first) = indices.first() else {
             return Vec::new();
         };
-        self.path_index_generation = next_path_index_generation();
+        self.path_index_generation = next_generation();
         let mut position = first;
         let leaving = self.tabs.extract_if(first.., |_| {
             position += 1;
@@ -180,6 +178,9 @@ impl TabManager {
         for (index, tab) in indices.iter().zip(leaving) {
             unindex_tab(&mut self.buffer_tab_index, &mut self.path_tab_index, &tab);
             removed.push((tab, self.cold_session_tabs.remove(index)));
+        }
+        if removed.iter().any(|(tab, _)| restored::has_files(tab)) {
+            self.open_files_generation = next_generation();
         }
         self.remap_tab_indices(|index| index - indices.partition_point(|&left| left < index));
         removed
@@ -259,38 +260,21 @@ impl TabManager {
     pub fn set_tabs(&mut self, tabs: Vec<WorkspaceTab>, active_tab_index: usize) {
         self.tabs = tabs;
         self.cold_session_tabs.clear();
-        self.dedupe_duplicate_path_owners();
         self.active_tab_index = active_tab_index.min(self.tabs.len().saturating_sub(1));
-        self.rebuild_buffer_tab_index();
+        self.give_each_file_one_owner();
     }
 
-    pub(crate) fn reorder_tabs_by_original_indices(&mut self, original_indices: &[usize]) {
-        if self.tabs.len() != original_indices.len() {
-            return;
-        }
+    #[must_use]
+    pub(crate) fn find_tab_by_path(&self, candidate: &std::path::Path) -> Option<(usize, ViewId)> {
+        self.path_owner(&CanonicalPathKey::from_path(candidate))
+            .map(|(_, tab, view)| (tab, view))
+    }
 
-        let old_cold_tabs = std::mem::take(&mut self.cold_session_tabs);
-        let mut indexed_tabs = std::mem::take(&mut self.tabs)
-            .into_iter()
-            .enumerate()
-            .map(|(position, tab)| {
-                let original_index = original_indices[position];
-                (original_index, position, tab)
-            })
-            .collect::<Vec<_>>();
-        indexed_tabs.sort_by_key(|(original_index, _, _)| *original_index);
-        self.tabs = indexed_tabs
-            .into_iter()
-            .enumerate()
-            .map(|(new_index, (_, old_position, tab))| {
-                if let Some(cold_tab) = old_cold_tabs.get(&old_position).cloned() {
-                    self.cold_session_tabs.insert(new_index, cold_tab);
-                }
-                tab
-            })
-            .collect();
-        self.dedupe_duplicate_path_owners();
-        self.rebuild_buffer_tab_index();
+    /// The buffer that has a path open under any name of its file. For a sweep
+    /// of many paths, see `path_owner_among`.
+    #[must_use]
+    pub(crate) fn path_owner(&self, key: &CanonicalPathKey) -> Option<PathOwner> {
+        self.lone_path_owner(key)
     }
 
     /// The position of the tab that holds `buffer_id`: through the index, or by
@@ -333,7 +317,7 @@ thread_local! {
     pub(crate) static TABS_LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-fn next_path_index_generation() -> u64 {
+fn next_generation() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
@@ -365,52 +349,51 @@ impl TabManager {
         &self.cold_session_tabs
     }
 
-    /// Puts each loaded tab in the place of its unloaded shell. False when a
-    /// tab turned out to be open already and left the strip.
-    pub(crate) fn replace_restored_tabs(&mut self, loaded: Vec<(usize, WorkspaceTab)>) -> bool {
-        let count = self.tabs.len();
-        for (index, mut tab) in loaded {
-            let Some(slot) = self.tabs.get_mut(index) else {
-                continue;
-            };
-            // A background load may have started before the user adjusted zoom.
-            for view in tab.layout.views_mut() {
-                if let Some(current) = slot.layout.view(view.id) {
-                    view.set_zoom_factor(current.zoom_factor());
-                }
-            }
-            *slot = tab;
-            self.cold_session_tabs.remove(&index);
-        }
-        self.dedupe_duplicate_path_owners();
-        self.rebuild_buffer_tab_index();
-        self.tabs.len() == count
-    }
-
     pub(crate) fn rebuild_buffer_tab_index(&mut self) {
-        self.path_index_generation = next_path_index_generation();
+        self.path_index_generation = next_generation();
         self.buffer_tab_index.clear();
-        self.path_tab_index.clear();
+        let mut before = std::mem::take(&mut self.path_tab_index);
+        self.path_tab_index.reserve(before.len());
+        let mut same_files = true;
         for (tab_index, tab) in self.tabs.iter().enumerate() {
-            index_tab(
-                &mut self.buffer_tab_index,
-                &mut self.path_tab_index,
-                tab_index,
-                tab,
-            );
+            let indexes = (&mut self.buffer_tab_index, &mut self.path_tab_index);
+            same_files &= index_tab(indexes, tab_index, tab, &mut before);
+        }
+        if !same_files || !before.is_empty() {
+            self.open_files_generation = next_generation();
         }
     }
 
-    fn index_tab_buffers(&mut self, tab_index: usize) {
-        self.path_index_generation = next_path_index_generation();
-        if let Some(tab) = self.tabs.get(tab_index) {
-            index_tab(
-                &mut self.buffer_tab_index,
-                &mut self.path_tab_index,
-                tab_index,
-                tab,
-            );
+    /// Indexes the tab at `index`, which is new or has other files now.
+    fn index_tab_buffers(&mut self, index: usize) {
+        if self.index_tab(index) {
+            self.open_files_generation = next_generation();
         }
+    }
+
+    /// Indexes the tab at `index`; whether it has any file.
+    fn index_tab(&mut self, index: usize) -> bool {
+        self.path_index_generation = next_generation();
+        let Some(tab) = self.tabs.get(index) else {
+            return false;
+        };
+        let indexes = (&mut self.buffer_tab_index, &mut self.path_tab_index);
+        !index_tab(indexes, index, tab, &mut HashMap::new())
+    }
+
+    /// Changes the tab at `index` in a way that can take files from it.
+    pub(crate) fn change_tab_files(
+        &mut self,
+        index: usize,
+        change: impl FnOnce(&mut WorkspaceTab),
+    ) {
+        let Some(tab) = self.tabs.get_mut(index) else {
+            return;
+        };
+        unindex_tab(&mut self.buffer_tab_index, &mut self.path_tab_index, tab);
+        change(tab);
+        self.open_files_generation = next_generation();
+        self.index_tab(index);
     }
 
     fn remap_tab_indices_after_reorder(&mut self, from_index: usize, to_index: usize) {
@@ -434,25 +417,6 @@ impl TabManager {
     pub(crate) fn tab_index_for_buffer(&self, buffer_id: BufferId) -> Option<usize> {
         self.buffer_tab_index.get(&buffer_id).copied()
     }
-
-    pub(crate) fn dedupe_duplicate_path_owners(&mut self) {
-        let mut seen = AliasIndex::default();
-        let mut deduped_tabs = Vec::with_capacity(self.tabs.len());
-        let old_tabs = std::mem::take(&mut self.tabs);
-
-        for mut tab in old_tabs {
-            if tab.remove_duplicate_path_buffers(&mut seen) {
-                deduped_tabs.push(tab);
-            }
-        }
-
-        if deduped_tabs.is_empty() {
-            deduped_tabs.push(WorkspaceTab::untitled());
-        }
-
-        self.tabs = deduped_tabs;
-        self.active_tab_index = self.active_tab_index.min(self.tabs.len().saturating_sub(1));
-    }
 }
 
 /// Forgets the buffers and file paths `tab` owns.
@@ -469,34 +433,41 @@ fn unindex_tab(
     }
 }
 
-/// Records the buffers and file paths `tab` owns at `tab_index`.
+/// Records the buffers and file paths `tab` owns at `tab_index`. Its entries
+/// leave `before`, the paths of an older index; whether each of its files was
+/// there, with the same buffer.
 fn index_tab(
-    buffer_tab_index: &mut HashMap<BufferId, usize>,
-    path_tab_index: &mut HashMap<CanonicalPathKey, PathOwner>,
+    (buffer_tab_index, path_tab_index): (
+        &mut HashMap<BufferId, usize>,
+        &mut HashMap<CanonicalPathKey, PathOwner>,
+    ),
     tab_index: usize,
     tab: &WorkspaceTab,
-) {
+    before: &mut HashMap<CanonicalPathKey, PathOwner>,
+) -> bool {
+    let mut same_files = true;
     for buffer in tab.buffers() {
         buffer_tab_index.insert(buffer.id, tab_index);
-    }
-    for (key, owner) in tab_path_entries(tab_index, tab) {
-        let previous = path_tab_index.insert(key.clone(), owner);
+        let Some(key) = &buffer.path_key else {
+            continue;
+        };
+        let Some(view_id) = tab.first_view_for_buffer(buffer.id) else {
+            continue;
+        };
+        let owner = (buffer.id, tab_index, view_id);
+        let indexed = before.remove_entry(key);
+        same_files &= indexed
+            .as_ref()
+            .is_some_and(|(_, (id, ..))| *id == buffer.id);
+        let key = indexed.map_or_else(|| key.clone(), |(key, _)| key);
+        let previous = path_tab_index.insert(key, owner);
         debug_assert!(
             previous.is_none() || previous == Some(owner),
-            "duplicate CanonicalPathKey indexed for {}",
-            key.as_path().display()
+            "duplicate CanonicalPathKey indexed for buffer {}",
+            buffer.id
         );
     }
-}
-
-fn tab_path_entries(tab_index: usize, tab: &WorkspaceTab) -> Vec<(CanonicalPathKey, PathOwner)> {
-    tab.buffers()
-        .filter_map(|buffer| {
-            let key = buffer.path_key.clone()?;
-            let view_id = tab.first_view_for_buffer(buffer.id)?;
-            Some((key, (buffer.id, tab_index, view_id)))
-        })
-        .collect()
+    same_files
 }
 
 fn reordered_tab_index(tab_index: usize, from_index: usize, to_index: usize) -> usize {

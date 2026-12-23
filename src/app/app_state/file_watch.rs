@@ -23,7 +23,7 @@ impl ScratchpadApp {
 
     fn sync_watched_file_directories(&mut self) {
         let now = Instant::now();
-        let generation = self.tab_manager.path_index_generation;
+        let generation = self.tab_manager.open_files_generation;
         if !self
             .state
             .file_watch

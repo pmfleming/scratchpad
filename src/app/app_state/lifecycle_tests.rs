@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 mod restore;
 mod retained;
+mod streamed;
 
 fn hidden_input() -> egui::RawInput {
     let mut input = egui::RawInput {

@@ -5,7 +5,7 @@ use super::{
 use crate::app::app_state::{PendingBackgroundAction, PendingStartupRestoreAction, frame};
 use crate::app::services::{background_io::BackgroundIoResult, session_manager};
 
-fn deliver(app: &mut ScratchpadApp, result: BackgroundIoResult) {
+pub(super) fn deliver(app: &mut ScratchpadApp, result: BackgroundIoResult) {
     let (tx, rx) = std::sync::mpsc::channel();
     app.state.background_io.rx = rx;
     tx.send(result).unwrap();
@@ -63,15 +63,13 @@ fn closing_or_dropping_before_first_frame_preserves_the_saved_session() {
 
 // Hold the restore deterministically, independently of the worker's speed. Results
 // can be delivered explicitly to exercise the streamed-prefix and failure windows.
-fn hold_restore(app: &mut ScratchpadApp) -> u64 {
+pub(super) fn hold_restore(app: &mut ScratchpadApp) -> u64 {
     let id = app.state.background_io.allocate_background_request_id();
     app.state.background_io.insert_pending_background_action(
         id,
-        PendingBackgroundAction::StartupRestore(PendingStartupRestoreAction {
-            startup_options: StartupOptions::default(),
-            streamed_tab_count: 0,
-            streamed_tab_indices: Vec::new(),
-        }),
+        PendingBackgroundAction::StartupRestore(PendingStartupRestoreAction::new(
+            StartupOptions::default(),
+        )),
     );
     id
 }

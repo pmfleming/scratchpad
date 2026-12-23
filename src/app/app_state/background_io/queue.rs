@@ -304,11 +304,9 @@ impl ScratchpadApp {
         let request_id = self.state.background_io.allocate_background_request_id();
         self.state.background_io.insert_pending_background_action(
             request_id,
-            PendingBackgroundAction::StartupRestore(PendingStartupRestoreAction {
+            PendingBackgroundAction::StartupRestore(PendingStartupRestoreAction::new(
                 startup_options,
-                streamed_tab_count: 0,
-                streamed_tab_indices: Vec::new(),
-            }),
+            )),
         );
 
         let request = BackgroundIoRequest::RestoreSession {

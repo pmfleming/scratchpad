@@ -112,7 +112,7 @@ fn buffer_tab_index_tracks_tab_mutations() {
 
     let restored = tab("restored.txt");
     expected.push(vec![restored.active_buffer().id]);
-    manager.append_restored_tab(restored);
+    assert!(manager.append_restored_tab(&mut super::OpenFileAliases::default(), restored, None));
     assert_eq!(manager.active_tab_index, 0);
     assert_buffer_slots(&manager, &expected);
 

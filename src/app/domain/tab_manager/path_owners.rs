@@ -9,14 +9,15 @@ pub(crate) type PathOwner = (BufferId, usize, ViewId);
 
 /// The files open in tabs, each looked at once for the lookups of one sweep:
 /// one batch of paths to open, or the results applied before the event loop
-/// gets a turn. Not kept longer; see `AliasIndex`.
+/// gets a turn. Not kept longer; see `AliasIndex`. The one exception is a
+/// restore that streams in, which looks at every file again at its end.
 ///
 /// It starts empty and looks at the open files when a path first needs it: a
 /// path spelled as it was opened, or with no file, is answered without.
 #[derive(Default)]
 pub(crate) struct OpenFileAliases {
     index: AliasIndex<BufferId>,
-    /// The `path_index_generation` whose files the index holds.
+    /// The `open_files_generation` whose files the index holds.
     reflects: Option<u64>,
 }
 
@@ -27,15 +28,23 @@ pub(crate) struct ArrivingFiles(Option<Vec<(ObservedPath, BufferId)>>);
 impl OpenFileAliases {
     /// Looks at every open file, unless that was done and none was opened,
     /// closed or renamed since.
-    fn follow(&mut self, tabs: &TabManager) {
-        if self.reflects == Some(tabs.path_index_generation) {
-            return;
+    pub(super) fn follow(&mut self, tabs: &TabManager) -> &mut AliasIndex<BufferId> {
+        if self.reflects != Some(tabs.open_files_generation) {
+            *self = Self::default();
+            for (key, (buffer, ..)) in &tabs.path_tab_index {
+                self.index.insert(ObservedPath::again(key), *buffer);
+            }
+            self.reflects = Some(tabs.open_files_generation);
         }
-        *self = Self::default();
-        for (key, (buffer, ..)) in &tabs.path_tab_index {
-            self.index.insert(ObservedPath::again(key), *buffer);
-        }
-        self.reflects = Some(tabs.path_index_generation);
+        &mut self.index
+    }
+
+    /// Goes on with an index that followed the tabs until one was installed
+    /// and its files added here. If the tabs hold other files than that
+    /// explains, every open file is looked at again when next needed.
+    pub(super) fn adopt(&mut self, tabs: &TabManager) {
+        self.reflects =
+            (self.index.len() == tabs.path_tab_index.len()).then_some(tabs.open_files_generation);
     }
 
     /// Looks at the files `tab` brings, to add them with `installed` once it
@@ -47,7 +56,7 @@ impl OpenFileAliases {
         tab: &WorkspaceTab,
         known: &[ObservedPath],
     ) -> ArrivingFiles {
-        let current = self.reflects == Some(tabs.path_index_generation);
+        let current = self.reflects == Some(tabs.open_files_generation);
         ArrivingFiles(current.then(|| {
             tab.buffers()
                 .filter_map(|buffer| {
@@ -61,8 +70,7 @@ impl OpenFileAliases {
     }
 
     /// Adds the files of the tab just installed, so that the next path of the
-    /// sweep need not look at every open file again. If the tabs hold other
-    /// files than that explains, it does.
+    /// sweep need not look at every open file again.
     pub(crate) fn installed(&mut self, tabs: &TabManager, files: ArrivingFiles) {
         let ArrivingFiles(Some(files)) = files else {
             return;
@@ -70,21 +78,13 @@ impl OpenFileAliases {
         for (path, buffer) in files {
             self.index.insert(path, buffer);
         }
-        self.reflects =
-            (self.index.len() == tabs.path_tab_index.len()).then_some(tabs.path_index_generation);
+        self.adopt(tabs);
     }
 }
 
 impl TabManager {
-    #[must_use]
-    pub(crate) fn find_tab_by_path(&self, candidate: &std::path::Path) -> Option<(usize, ViewId)> {
-        self.path_owner(&CanonicalPathKey::from_path(candidate))
-            .map(|(_, tab, view)| (tab, view))
-    }
-
     /// The owner of one path, looked for on its own.
-    #[must_use]
-    pub(crate) fn path_owner(&self, key: &CanonicalPathKey) -> Option<PathOwner> {
+    pub(super) fn lone_path_owner(&self, key: &CanonicalPathKey) -> Option<PathOwner> {
         self.exact_path_owner(key).or_else(|| {
             let mut aliases = OpenFileAliases::default();
             self.alias_owner(&mut aliases, &ObservedPath::again(key))

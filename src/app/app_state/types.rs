@@ -1,4 +1,4 @@
-use crate::app::domain::{BufferId, DiskFileState, TextFormatMetadata, ViewId};
+use crate::app::domain::{BufferId, DiskFileState, StreamedTabs, TextFormatMetadata, ViewId};
 use crate::app::services::file_controller::OpenBatchSummary;
 use crate::app::startup::StartupOptions;
 use std::path::PathBuf;
@@ -45,8 +45,16 @@ pub(crate) struct PendingOpenHereAction {
 
 pub(crate) struct PendingStartupRestoreAction {
     pub(crate) startup_options: StartupOptions,
-    pub(crate) streamed_tab_count: usize,
-    pub(crate) streamed_tab_indices: Vec<usize>,
+    pub(crate) streamed: StreamedTabs,
+}
+
+impl PendingStartupRestoreAction {
+    pub(crate) fn new(startup_options: StartupOptions) -> Self {
+        Self {
+            startup_options,
+            streamed: StreamedTabs::default(),
+        }
+    }
 }
 
 pub(crate) struct PendingSessionHydrationAction {

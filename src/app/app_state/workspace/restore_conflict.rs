@@ -21,6 +21,30 @@ pub(crate) fn refresh_startup_restore_conflicts(app: &mut ScratchpadApp) {
     }
 }
 
+/// As above for one tab, just restored or loaded: what is known of the files
+/// of others does not change by it.
+pub(crate) fn refresh_restored_tab(app: &mut ScratchpadApp, index: usize) {
+    let affected = |tab: &WorkspaceTab| tab.buffers().any(needs_refresh);
+    if !app.tab_manager.tabs.get(index).is_some_and(affected) {
+        return;
+    }
+    let activity = &mut app.state.persistence.pending_activity;
+    app.tab_manager.change_tab_files(index, |tab| {
+        for buffer in tab.buffers_mut() {
+            refresh_buffer(buffer, activity);
+        }
+    });
+    app.tab_manager.mark_session_dirty();
+}
+
+fn needs_refresh(buffer: &BufferState) -> bool {
+    buffer.pending_disk_observation || is_missing_with_changes(buffer)
+}
+
+fn is_missing_with_changes(buffer: &BufferState) -> bool {
+    buffer.freshness == BufferFreshness::MissingOnDisk && buffer.is_dirty && buffer.path.is_some()
+}
+
 /// Records a pending disk observation as activity and recovers a dirty buffer
 /// whose file is gone as untitled; returns whether either happened.
 fn refresh_buffer(buffer: &mut BufferState, activity: &mut Vec<ActivityEvent>) -> bool {
@@ -33,9 +57,7 @@ fn refresh_buffer(buffer: &mut BufferState, activity: &mut Vec<ActivityEvent>) -
         };
         activity.push(ActivityEvent::new(kind, buffer));
     }
-    let recover = buffer.freshness == BufferFreshness::MissingOnDisk
-        && buffer.is_dirty
-        && buffer.path.is_some();
+    let recover = is_missing_with_changes(buffer);
     if recover {
         buffer.recover_as_untitled("recovered");
     }

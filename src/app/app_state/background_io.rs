@@ -5,7 +5,7 @@ use super::{
 };
 use crate::app::app_state::workspace::restore_conflict as workspace_restore_conflict;
 use crate::app::diagnostics;
-use crate::app::domain::{OpenFileAliases, WorkspaceTab};
+use crate::app::domain::{OpenFileAliases, StreamedTabs, WorkspaceTab};
 use crate::app::services::background_io::{
     BackgroundIoRequest, BackgroundIoResult, BackgroundIoSendError, ColdFileShellResult,
     LoadedPathResult, PathLoadRequest, RestoredTabResult,
@@ -501,34 +501,22 @@ impl ScratchpadApp {
         cold_session_tab: Option<crate::app::services::session_store::ColdSessionTab>,
         tab: WorkspaceTab,
     ) {
-        let first_streamed_tab = {
-            let Some(PendingBackgroundAction::StartupRestore(action)) = self
-                .state
-                .background_io
-                .pending_background_action_mut(request_id)
-            else {
-                return;
-            };
-            let first_streamed_tab = action.streamed_tab_count == 0;
-            action.streamed_tab_count += 1;
-            action.streamed_tab_indices.push(tab_index);
-            first_streamed_tab
+        let Some(PendingBackgroundAction::StartupRestore(action)) = self
+            .state
+            .background_io
+            .pending_background_action_mut(request_id)
+        else {
+            return;
         };
-
-        if first_streamed_tab {
-            self.tab_manager.set_tabs(vec![tab], 0);
-            if let Some(cold_session_tab) = cold_session_tab {
-                self.tab_manager.set_cold_session_tab(0, cold_session_tab);
-            }
-        } else if self.tab_manager.append_restored_tab(tab)
-            && let Some(cold_session_tab) = cold_session_tab
-        {
-            let restored_index = self.tab_manager.tabs.as_slice().len().saturating_sub(1);
-            self.tab_manager
-                .set_cold_session_tab(restored_index, cold_session_tab);
-        }
+        let tab = (tab, cold_session_tab);
+        let tabs = &mut self.tab_manager;
+        let Some(installed) = tabs.install_streamed_tab(&mut action.streamed, tab_index, tab)
+        else {
+            // Its files are open already.
+            return;
+        };
         crate::app::app_state::workspace::ensure_active_tab_slot_selected(self);
-        workspace_restore_conflict::refresh_startup_restore_conflicts(self);
+        workspace_restore_conflict::refresh_restored_tab(self, installed);
         crate::app::app_state::search_runtime::mark_search_dirty(self);
     }
 
@@ -647,8 +635,8 @@ impl ScratchpadApp {
         result: Result<Option<RestoredSession>, String>,
     ) {
         let restored_session = match result {
-            Ok(Some(restored)) if action.streamed_tab_count > 0 => {
-                self.finish_streamed_session_restore(&action.streamed_tab_indices, restored);
+            Ok(Some(restored)) if !action.streamed.is_empty() => {
+                self.finish_streamed_session_restore(&action.streamed, restored);
                 true
             }
             Ok(Some(restored)) => {
@@ -657,6 +645,11 @@ impl ScratchpadApp {
             }
             Ok(None) => false,
             Err(error) => {
+                if !action.streamed.is_empty() {
+                    // The tabs that came through stay, checked like any others.
+                    let tabs = &mut self.tab_manager;
+                    tabs.settle_restored_tabs(&action.streamed, None);
+                }
                 self.state.persistence.session_restore_failed = true;
                 diagnostics::record_background_failure(
                     "session_restore_result",
@@ -683,15 +676,11 @@ impl ScratchpadApp {
     /// restore the saved focus.
     fn finish_streamed_session_restore(
         &mut self,
-        streamed_tab_indices: &[usize],
+        streamed: &StreamedTabs,
         restored: RestoredSession,
     ) {
         self.tab_manager
-            .reorder_tabs_by_original_indices(streamed_tab_indices);
-        if !self.tab_manager.tabs.as_slice().is_empty() {
-            self.tab_manager
-                .set_active_tab_index_clamped(restored.active_tab_index);
-        }
+            .settle_restored_tabs(streamed, Some(restored.active_tab_index));
         session_manager::apply_restored_active_surface(self, restored.active_surface);
         self.tab_manager.evict_inactive_tab_state();
         if let Some(status) = restored.restore_status {
@@ -737,15 +726,23 @@ impl ScratchpadApp {
         &mut self,
         loaded: Vec<(usize, WorkspaceTab, Option<RestoreStatus>)>,
     ) -> bool {
+        let mut documents = Vec::with_capacity(loaded.len());
         let (tabs, statuses): (Vec<_>, Vec<_>) = loaded
             .into_iter()
-            .map(|(index, tab, status)| ((index, tab), status))
+            .map(|(index, tab, status)| {
+                documents.push(tab.active_buffer().id);
+                ((index, tab), status)
+            })
             .unzip();
         let all_kept = self.tab_manager.replace_restored_tabs(tabs);
         for status in statuses.into_iter().flatten() {
             self.apply_session_restore_status(status);
         }
-        workspace_restore_conflict::refresh_startup_restore_conflicts(self);
+        for document in documents {
+            if let Some((index, _)) = self.tab_manager.buffer_location(document) {
+                workspace_restore_conflict::refresh_restored_tab(self, index);
+            }
+        }
         crate::app::app_state::search_runtime::mark_search_dirty(self);
         all_kept
     }
@@ -754,13 +751,14 @@ impl ScratchpadApp {
         &self,
         expected_buffer_ids: &[crate::app::domain::BufferId],
     ) -> Option<usize> {
-        self.tab_manager
-            .cold_session_tabs()
-            .iter()
-            .find_map(|(index, cold_session_tab)| {
-                (cold_session_tab_buffer_ids(cold_session_tab) == expected_buffer_ids)
-                    .then_some(*index)
-            })
+        let unloaded = self.tab_manager.cold_session_tabs();
+        expected_buffer_ids.iter().find_map(|&buffer| {
+            let (index, _) = self.tab_manager.buffer_location(buffer)?;
+            let holds = unloaded.get(&index)?.buffer_ids();
+            holds
+                .eq(expected_buffer_ids.iter().copied())
+                .then_some(index)
+        })
     }
 
     fn apply_session_restore_status(&mut self, status: RestoreStatus) {

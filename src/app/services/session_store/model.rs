@@ -102,7 +102,10 @@ impl SessionTabParts {
 
     /// Keeps a document without its file, as `recovered` now is in the tab.
     pub(crate) fn detach_file(&mut self, recovered: &crate::app::domain::BufferState) {
-        let mut stored = self.buffers.iter_mut();
+        let mut stored = self
+            .buffers
+            .iter_mut()
+            .filter(|stored| stored.path.is_some());
         if let Some(stored) = stored.find(|stored| stored.temp_id == recovered.temp_id) {
             stored.name.clone_from(&recovered.name);
             stored.path = None;
