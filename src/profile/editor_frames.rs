@@ -106,6 +106,16 @@ pub enum EditorFrameFixture {
     IdleMarkdownTabs,
     /// Adjacent grid tables at the caps, store-backed, Markdown on.
     AdjacentTables,
+    /// [`Self::Prose`] with the search panel open and its results listed.
+    SearchResults,
+    /// [`Self::SearchResults`] over a document of 20,000 pieces.
+    SearchResultsFragmented,
+    /// One line of 256 KiB in memory, word wrap off.
+    OneLine,
+    /// One line of 64 MiB opened through the chunk store, word wrap off.
+    OneLineStore,
+    /// [`Self::ManyTabs`] with ten tabs of every name.
+    RepeatedNames,
 }
 
 impl EditorFrameFixture {
@@ -181,6 +191,11 @@ impl EditorFrameFixture {
             Self::ManyTables => "many_tables_5000",
             Self::IdleMarkdownTabs => "idle_markdown_tabs_1000",
             Self::AdjacentTables => "adjacent_tables_40x8",
+            Self::SearchResults => "search_results",
+            Self::SearchResultsFragmented => "search_results_20000_pieces",
+            Self::OneLine => "one_line_256kib",
+            Self::OneLineStore => "one_line_64mib",
+            Self::RepeatedNames => "tabs_10000_repeated_names",
         }
     }
 
@@ -190,6 +205,7 @@ impl EditorFrameFixture {
             Self::StoreLarge
             | Self::MarkdownStore
             | Self::MarkdownStoreOff
+            | Self::OneLineStore
             | Self::AdjacentTables => "store",
             Self::Prose
             | Self::SharedViews
@@ -199,6 +215,10 @@ impl EditorFrameFixture {
             | Self::MarkdownTable(_)
             | Self::MarkdownTableOff(_)
             | Self::ManyTables
+            | Self::SearchResults
+            | Self::SearchResultsFragmented
+            | Self::OneLine
+            | Self::RepeatedNames
             | Self::IdleMarkdownTabs => "owned",
         }
     }
@@ -241,6 +261,9 @@ pub enum EditorFrameInteraction {
     JumpUp,
     /// Ctrl+Z and Ctrl+Y in turn on one typed character (`undo_redo`).
     UndoRedo,
+    /// No input, but the active tab has another name than in the frame
+    /// before.
+    Renamed,
 }
 
 impl EditorFrameInteraction {
@@ -288,6 +311,7 @@ impl EditorFrameInteraction {
             Self::TableJump => "editor_frame_table_jump",
             Self::JumpUp => "editor_frame_jump_up",
             Self::UndoRedo => "editor_frame_undo_redo",
+            Self::Renamed => "editor_frame_renamed",
         }
     }
 }
@@ -313,11 +337,17 @@ impl EditorFrameWorkload {
             | EditorFrameFixture::MarkdownProse
             | EditorFrameFixture::MarkdownProseOff
             | EditorFrameFixture::MarkdownTable(_)
+            | EditorFrameFixture::SearchResults
+            | EditorFrameFixture::SearchResultsFragmented
+            | EditorFrameFixture::OneLine
             | EditorFrameFixture::MarkdownTableOff(_) => (PROSE_BYTES, 1),
             EditorFrameFixture::StoreLarge
             | EditorFrameFixture::MarkdownStore
+            | EditorFrameFixture::OneLineStore
             | EditorFrameFixture::MarkdownStoreOff => (STORE_BYTES, 1),
-            EditorFrameFixture::ManyTabs => (MANY_TABS_BYTES_PER_TAB, MANY_TABS),
+            EditorFrameFixture::ManyTabs | EditorFrameFixture::RepeatedNames => {
+                (MANY_TABS_BYTES_PER_TAB, MANY_TABS)
+            }
             EditorFrameFixture::ManyTables => (many_tables::document_bytes(), 1),
             EditorFrameFixture::AdjacentTables => (adjacent_tables::document_bytes(), 1),
             EditorFrameFixture::IdleMarkdownTabs => (
@@ -403,18 +433,22 @@ impl EditorFrameHarness {
         if workload.interaction == EditorFrameInteraction::UndoRedo {
             undo_redo::prepare(&mut harness.frames);
         }
-        if workload.fixture == EditorFrameFixture::IdleMarkdownTabs {
-            idle_markdown_tabs::wait_until_indexed(&mut harness);
-        }
-        if workload.fixture == EditorFrameFixture::ManyTables {
-            many_tables::prepare(harness.app_mut());
-            harness.warm_up(SETTLE_FRAMES);
-        }
-        if workload.fixture == EditorFrameFixture::AdjacentTables {
-            adjacent_tables::place_caret(harness.app_mut());
-            harness.warm_up(SETTLE_FRAMES);
-        }
+        harness.settle_fixture(workload.fixture);
         harness
+    }
+
+    /// What a fixture needs done in the running app before it is measured.
+    fn settle_fixture(&mut self, fixture: EditorFrameFixture) {
+        match fixture {
+            EditorFrameFixture::IdleMarkdownTabs => idle_markdown_tabs::wait_until_indexed(self),
+            EditorFrameFixture::ManyTables => many_tables::prepare(self.app_mut()),
+            EditorFrameFixture::AdjacentTables => adjacent_tables::place_caret(self.app_mut()),
+            EditorFrameFixture::SearchResults | EditorFrameFixture::SearchResultsFragmented => {
+                listed_search::list_results(self);
+            }
+            _ => return,
+        }
+        self.warm_up(SETTLE_FRAMES);
     }
 
     /// Runs untimed frames until the active document's fence index is
@@ -525,6 +559,7 @@ impl EditorFrameHarness {
                 adjacent_tables::jump_frame(&mut self.frames, step)
             }
             EditorFrameInteraction::JumpUp => jump_up::frame(&mut self.frames, step),
+            EditorFrameInteraction::Renamed => tab_names::renamed_frame(self, step),
             EditorFrameInteraction::UndoRedo => self
                 .frames
                 .run_event_to_tessellation_frame(|frames| undo_redo::input(frames, step)),
@@ -548,7 +583,7 @@ impl EditorFrameHarness {
 fn install_fixture(app: &mut ScratchpadApp, session_root: &Path, workload: &EditorFrameWorkload) {
     let bytes = workload.document_bytes;
     match workload.fixture {
-        EditorFrameFixture::Prose => {
+        EditorFrameFixture::Prose | EditorFrameFixture::SearchResults => {
             install_profile_tab(app, WorkspaceTab::new(prose_buffer(bytes)), |_| ());
         }
         EditorFrameFixture::StoreLarge => {
@@ -587,6 +622,15 @@ fn install_fixture(app: &mut ScratchpadApp, session_root: &Path, workload: &Edit
         EditorFrameFixture::ManyTables => many_tables::install(app),
         EditorFrameFixture::IdleMarkdownTabs => idle_markdown_tabs::install(app),
         EditorFrameFixture::AdjacentTables => adjacent_tables::install(app, session_root),
+        EditorFrameFixture::SearchResultsFragmented => {
+            listed_search::install_fragmented(app, bytes);
+        }
+        EditorFrameFixture::OneLine | EditorFrameFixture::OneLineStore => {
+            one_line::install(app, session_root, bytes);
+        }
+        EditorFrameFixture::RepeatedNames => {
+            tab_names::install_repeated_names(app, workload.tab_count, bytes);
+        }
     }
 }
 
@@ -677,7 +721,10 @@ mod adjacent_tables;
 mod idle_markdown_tabs;
 mod jump_up;
 mod latency;
+mod listed_search;
 mod many_tables;
+mod one_line;
+mod tab_names;
 mod table_commands;
 mod table_input;
 mod tables;

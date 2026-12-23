@@ -462,6 +462,24 @@ Filesystem probes count one per canonicalization and two opens and two stats per
 | `editor_frame_undo_redo/prose` | 13280 | 0.460 | 0.523 | 0.623 | 2.215 |
 | `editor_frame_undo_redo/store_64mib` | 457 | 14.364 | 15.697 | 16.871 | 20.336 |
 
+## Added for items 18, 21 and 22
+
+Taken on 23 December after item 17, two launches, idle frames unless named otherwise. `target/perf-quality-2026-12-22/frames.sh` runs `editor_frames` cases of kept builds in turn.
+
+| case | p50 | p95 | max |
+|---|---:|---:|---:|
+| `search_results` | 0.37 to 0.39 | 0.39 to 0.40 | 0.8 |
+| `search_results_20000_pieces` | 9.5 to 9.6 | 10.5 to 10.6 | 13.8 to 17.6 |
+| `one_line_256kib` | 0.10 | 0.11 | 0.4 |
+| `one_line_64mib` | 3.5 | 3.5 to 3.6 | 4.5 to 5.4 |
+| `one_line_256kib`, typing | 0.21 | 3.4 to 3.5 | 3.7 to 4.6 |
+| `tabs_10000` | 0.40 to 0.42 | 0.49 to 0.51 | 4.4 to 4.6 |
+| `tabs_10000_repeated_names` | 0.50 | 0.58 to 0.59 | 4.4 to 4.5 |
+| `tabs_10000`, just renamed | 0.41 to 0.42 | 0.49 to 0.51 | 4.6 to 5.0 |
+| `tabs_10000_repeated_names`, just renamed | 0.50 | 0.59 to 0.62 | 4.5 |
+
+Found while taking them, and in no item: typing in the 64 MiB line took 13 s per frame once Enter had split it. The editor cuts a window out of a long line only when the slice is that one line (`long_line_viewport_window`); with two lines it lays out all of both. The 3.4 ms of the 256 KiB line are the same.
+
 ## Scenario names
 
 Every scenario the plan names exists under that name. The new ones: `workflow_probe` (`restore_*`, `search_one_huge_target`, `search_late_first_match`, `paste_crlf`), `search_case_insensitive*` in `search_speed`, `editor_frame_jump_up` and `editor_frame_undo_redo` in `editor_frames`, `buffer_undo_redo_latency`, `session_capture_latency` and `type_after_capture_latency` in `promise_latency`, `file_backed_save_costs` in `tests/session_save_profile.rs`, and the ignored lib test `path_work_of_opening_many_files`.

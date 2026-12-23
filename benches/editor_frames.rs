@@ -15,7 +15,9 @@
 //! menu on the tables at the caps, and adjacent tables at the caps, two or
 //! three in a slice (a caret jump into them, scrolling, resizing, idle),
 //! and a jump from far down a document to its top, and undo and redo of one
-//! character.
+//! character, and what a frame does besides drawing the text: a listed
+//! search, a document of one line, and many tabs with repeated names or one
+//! just renamed.
 //! One Criterion iteration is one frame, timed from input construction to tessellation
 //! (`scratchpad::profile::EditorFrameHarness`).
 //!
@@ -331,6 +333,24 @@ fn bench_long_reach(c: &mut Criterion) {
     }
 }
 
+/// What a frame does besides drawing the text: idle frames beside a listed
+/// search, idle and typing frames over a document of one line, and idle
+/// frames over many tabs with unique and with repeated names, the last also
+/// right after a rename.
+fn bench_frame_upkeep(c: &mut Criterion) {
+    use EditorFrameFixture as Fixture;
+    let results = [Fixture::SearchResults, Fixture::SearchResultsFragmented];
+    let one_line = [Fixture::OneLine, Fixture::OneLineStore];
+    let names = [Fixture::ManyTabs, Fixture::RepeatedNames];
+    let idle = results.into_iter().chain(one_line).chain(names);
+    bench_fixtures(c, EditorFrameInteraction::Idle, idle);
+    // Not the 64 MiB line: once Enter has split it, the editor lays out all of
+    // it, which takes seconds a frame.
+    let short_line = std::iter::once(Fixture::OneLine);
+    bench_fixtures(c, EditorFrameInteraction::Typing, short_line);
+    bench_fixtures(c, EditorFrameInteraction::Renamed, names.into_iter());
+}
+
 criterion_group!(
     benches,
     bench_scroll,
@@ -345,6 +365,7 @@ criterion_group!(
     bench_idle_markdown_tabs,
     bench_adjacent_tables,
     bench_long_reach,
+    bench_frame_upkeep,
     write_report
 );
 criterion_main!(benches);

@@ -519,3 +519,34 @@ fn the_frame_a_far_caret_jump_arrives_in_draws_the_text_it_lands_on() {
         }
     }
 }
+
+#[test]
+fn the_upkeep_fixtures_show_what_they_measure() {
+    let results = small(
+        EditorFrameFixture::SearchResultsFragmented,
+        EditorFrameInteraction::Idle,
+    );
+    assert!(results.app().search_match_count() > 10);
+    assert!(results.app().state.search_state.panel.open);
+
+    let mut one_line = small(EditorFrameFixture::OneLine, EditorFrameInteraction::Typing);
+    one_line.warm_up(1);
+    let buffer = active_buffer(one_line.app());
+    assert_eq!(buffer.line_count(), 1);
+    assert!(!buffer.has_visible_control_substitutions());
+
+    let mut renamed = small(
+        EditorFrameFixture::RepeatedNames,
+        EditorFrameInteraction::Renamed,
+    );
+    let shared = |harness: &EditorFrameHarness| {
+        let tabs = harness.app().tab_manager.tabs.as_slice();
+        tabs.iter()
+            .filter(|tab| tab.active_buffer().name == tabs[1].active_buffer().name)
+            .count()
+    };
+    renamed.warm_up(1);
+    assert_eq!(shared(&renamed), 10, "renamed to its own name");
+    renamed.warm_up(1);
+    assert_eq!(shared(&renamed), 9, "renamed to the name of the next ten");
+}
