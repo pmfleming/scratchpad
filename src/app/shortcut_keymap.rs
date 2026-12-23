@@ -3,80 +3,70 @@ use crate::app::services::settings_store::ShortcutSettings;
 use eframe::egui::{self, Key, Modifiers};
 use std::borrow::Cow;
 
-/// Declares every action once: the variant, its persisted key, the default
-/// bindings and, where they differ, the Hyprland ones. The enum, `ALL` and the
-/// definitions come from the same rows in the same order, so an action cannot
-/// exist without a definition and its discriminant is its row.
-macro_rules! shortcut_actions {
-    ($(
-        $action:ident = $config_key:literal: [$(($modifiers:expr, $key:ident)),+]
-            $(, hyprland [$(($hyprland_modifiers:expr, $hyprland_key:ident)),+])?;
-    )+) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-        pub(crate) enum ShortcutAction {
-            $($action,)+
-        }
-
-        impl ShortcutAction {
-            pub(crate) const ALL: [Self; [$(stringify!($action)),+].len()] = [$(Self::$action),+];
-        }
-
-        static DEFINITIONS: [ShortcutDefinition; ShortcutAction::ALL.len()] = [$(
-            ShortcutDefinition::new($config_key, &[$(KeyBinding::new($modifiers, Key::$key)),+])
-                $(.hyprland(&[$(KeyBinding::new($hyprland_modifiers, Key::$hyprland_key)),+]))?,
-        )+];
-    };
-}
-
-shortcut_actions! {
-    OpenUserManual = "open_user_manual": [(NONE, F1)];
-    OpenSearch = "open_search": [(CTRL, F)];
-    OpenReplace = "open_replace": [(CTRL_SHIFT, F)];
-    OpenSettings = "open_settings": [(CTRL, Comma)];
-    CloseSettings = "close_settings": [(NONE, Escape)];
-    CloseSearch = "close_search": [(NONE, Escape)];
-    RenameTab = "rename_tab": [(NONE, F2)];
-    OpenTextHistory = "open_text_history": [(CTRL, H)];
-    OpenEncodingDialog = "open_encoding_dialog": [(CTRL_SHIFT, E)];
-    OpenStatusHistory = "open_status_history": [(CTRL_SHIFT, M)];
-    CopyActivePath = "copy_active_path": [(CTRL_SHIFT, C)];
-    RevealActivePath = "reveal_active_path": [(CTRL_SHIFT, R)];
-    ToggleTabList = "toggle_tab_list": [(CTRL_ALT, B)];
-    ToggleTabListAutoHide = "toggle_tab_list_auto_hide": [(CTRL_SHIFT, B)];
-    ToggleReadingOrder = "toggle_reading_order": [(CTRL_ALT, R)];
-    ToggleControlChars = "toggle_control_chars": [(CTRL_ALT, C)];
-    TraverseRegionForward = "traverse_region_forward": [(NONE, F6)];
-    TraverseRegionBackward = "traverse_region_backward": [(SHIFT, F6)];
-    OpenFileHere = "open_file_here": [(CTRL_SHIFT, O)];
-    NewTab = "new_tab": [(CTRL, N)];
-    OpenFile = "open_file": [(CTRL, O)];
-    SaveFileAs = "save_file_as": [(CTRL_SHIFT, S)];
-    SaveFile = "save_file": [(CTRL, S)];
-    IncreaseFontSize = "increase_font_size": [(CTRL, Equals), (CTRL, Plus)];
-    DecreaseFontSize = "decrease_font_size": [(CTRL, Minus)];
-    ResetZoom = "reset_zoom": [(CTRL, Num0)];
-    ToggleLineNumbers = "toggle_line_numbers": [(CTRL, Num9)];
-    CloseTab = "close_tab": [(CTRL, W)];
-    PromoteTileToTab = "promote_tile_to_tab": [(CTRL, T)];
-    PromoteTabFilesToTabs = "promote_tab_files_to_tabs": [(CTRL_SHIFT, T)];
-    CloseTile = "close_tile": [(CTRL_SHIFT, W)];
-    SplitTile = "split_tile": [(CTRL_ALT, Enter)], hyprland [(ALT, Enter)];
-    SplitUp = "split_up": [(CTRL_SHIFT, ArrowUp)], hyprland [(CTRL_ALT, ArrowUp)];
-    SplitDown = "split_down": [(CTRL_SHIFT, ArrowDown)], hyprland [(CTRL_ALT, ArrowDown)];
-    SplitLeft = "split_left": [(CTRL_SHIFT, ArrowLeft)], hyprland [(CTRL_ALT, ArrowLeft)];
-    SplitRight = "split_right": [(CTRL_SHIFT, ArrowRight)], hyprland [(CTRL_ALT, ArrowRight)];
-    ResizeTileLeft = "resize_tile_left": [(CTRL_ALT, ArrowLeft)], hyprland [(ALT_SHIFT, ArrowLeft)];
-    ResizeTileRight = "resize_tile_right": [(CTRL_ALT, ArrowRight)], hyprland [(ALT_SHIFT, ArrowRight)];
-    ResizeTileUp = "resize_tile_up": [(CTRL_ALT, ArrowUp)], hyprland [(ALT_SHIFT, ArrowUp)];
-    ResizeTileDown = "resize_tile_down": [(CTRL_ALT, ArrowDown)], hyprland [(ALT_SHIFT, ArrowDown)];
-    // Generic tile movement must not consume Ctrl/Alt+Arrow word navigation.
-    MoveTileLeft = "move_tile_left": [(CTRL_ALT_SHIFT, ArrowLeft)], hyprland [(ALT, ArrowLeft)];
-    MoveTileRight = "move_tile_right": [(CTRL_ALT_SHIFT, ArrowRight)], hyprland [(ALT, ArrowRight)];
-    MoveTileUp = "move_tile_up": [(CTRL_ALT_SHIFT, ArrowUp)], hyprland [(ALT, ArrowUp)];
-    MoveTileDown = "move_tile_down": [(CTRL_ALT_SHIFT, ArrowDown)], hyprland [(ALT, ArrowDown)];
+/// Declared in the order of [`DEFINITIONS`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(test, derive(serde::Deserialize))]
+pub(crate) enum ShortcutAction {
+    OpenUserManual,
+    OpenSearch,
+    OpenReplace,
+    OpenSettings,
+    CloseSettings,
+    CloseSearch,
+    RenameTab,
+    OpenTextHistory,
+    OpenEncodingDialog,
+    OpenStatusHistory,
+    CopyActivePath,
+    RevealActivePath,
+    ToggleTabList,
+    ToggleTabListAutoHide,
+    ToggleReadingOrder,
+    ToggleControlChars,
+    TraverseRegionForward,
+    TraverseRegionBackward,
+    OpenFileHere,
+    NewTab,
+    OpenFile,
+    SaveFileAs,
+    SaveFile,
+    IncreaseFontSize,
+    DecreaseFontSize,
+    ResetZoom,
+    ToggleLineNumbers,
+    CloseTab,
+    PromoteTileToTab,
+    PromoteTabFilesToTabs,
+    CloseTile,
+    SplitTile,
+    SplitUp,
+    SplitDown,
+    SplitLeft,
+    SplitRight,
+    ResizeTileLeft,
+    ResizeTileRight,
+    ResizeTileUp,
+    ResizeTileDown,
+    MoveTileLeft,
+    MoveTileRight,
+    MoveTileUp,
+    MoveTileDown,
 }
 
 impl ShortcutAction {
+    /// Every action with a definition. Building it checks that each definition
+    /// stands at its action's index, which is what `definition` relies on.
+    pub(crate) const ALL: [Self; DEFINITIONS.len()] = {
+        let mut all = [Self::OpenUserManual; DEFINITIONS.len()];
+        let mut index = 0;
+        while index < all.len() {
+            all[index] = DEFINITIONS[index].action;
+            assert!(all[index] as usize == index, "a definition is out of order");
+            index += 1;
+        }
+        all
+    };
+
     #[must_use]
     pub(crate) fn config_key(self) -> &'static str {
         self.definition().config_key
@@ -88,14 +78,20 @@ impl ShortcutAction {
 }
 
 struct ShortcutDefinition {
+    action: ShortcutAction,
     config_key: &'static str,
     bindings: &'static [KeyBinding],
     hyprland: &'static [KeyBinding],
 }
 
 impl ShortcutDefinition {
-    const fn new(config_key: &'static str, bindings: &'static [KeyBinding]) -> Self {
+    const fn new(
+        action: ShortcutAction,
+        config_key: &'static str,
+        bindings: &'static [KeyBinding],
+    ) -> Self {
         Self {
+            action,
             config_key,
             bindings,
             hyprland: bindings,
@@ -107,6 +103,248 @@ impl ShortcutDefinition {
         self
     }
 }
+
+/// Each action with its persisted key, its default bindings and, where they
+/// differ, the Hyprland ones.
+const DEFINITIONS: &[ShortcutDefinition] = &[
+    ShortcutDefinition::new(
+        ShortcutAction::OpenUserManual,
+        "open_user_manual",
+        &[KeyBinding::new(NONE, Key::F1)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::OpenSearch,
+        "open_search",
+        &[KeyBinding::new(CTRL, Key::F)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::OpenReplace,
+        "open_replace",
+        &[KeyBinding::new(CTRL_SHIFT, Key::F)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::OpenSettings,
+        "open_settings",
+        &[KeyBinding::new(CTRL, Key::Comma)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::CloseSettings,
+        "close_settings",
+        &[KeyBinding::new(NONE, Key::Escape)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::CloseSearch,
+        "close_search",
+        &[KeyBinding::new(NONE, Key::Escape)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::RenameTab,
+        "rename_tab",
+        &[KeyBinding::new(NONE, Key::F2)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::OpenTextHistory,
+        "open_text_history",
+        &[KeyBinding::new(CTRL, Key::H)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::OpenEncodingDialog,
+        "open_encoding_dialog",
+        &[KeyBinding::new(CTRL_SHIFT, Key::E)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::OpenStatusHistory,
+        "open_status_history",
+        &[KeyBinding::new(CTRL_SHIFT, Key::M)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::CopyActivePath,
+        "copy_active_path",
+        &[KeyBinding::new(CTRL_SHIFT, Key::C)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::RevealActivePath,
+        "reveal_active_path",
+        &[KeyBinding::new(CTRL_SHIFT, Key::R)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::ToggleTabList,
+        "toggle_tab_list",
+        &[KeyBinding::new(CTRL_ALT, Key::B)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::ToggleTabListAutoHide,
+        "toggle_tab_list_auto_hide",
+        &[KeyBinding::new(CTRL_SHIFT, Key::B)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::ToggleReadingOrder,
+        "toggle_reading_order",
+        &[KeyBinding::new(CTRL_ALT, Key::R)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::ToggleControlChars,
+        "toggle_control_chars",
+        &[KeyBinding::new(CTRL_ALT, Key::C)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::TraverseRegionForward,
+        "traverse_region_forward",
+        &[KeyBinding::new(NONE, Key::F6)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::TraverseRegionBackward,
+        "traverse_region_backward",
+        &[KeyBinding::new(SHIFT, Key::F6)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::OpenFileHere,
+        "open_file_here",
+        &[KeyBinding::new(CTRL_SHIFT, Key::O)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::NewTab,
+        "new_tab",
+        &[KeyBinding::new(CTRL, Key::N)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::OpenFile,
+        "open_file",
+        &[KeyBinding::new(CTRL, Key::O)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::SaveFileAs,
+        "save_file_as",
+        &[KeyBinding::new(CTRL_SHIFT, Key::S)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::SaveFile,
+        "save_file",
+        &[KeyBinding::new(CTRL, Key::S)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::IncreaseFontSize,
+        "increase_font_size",
+        &[
+            KeyBinding::new(CTRL, Key::Equals),
+            KeyBinding::new(CTRL, Key::Plus),
+        ],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::DecreaseFontSize,
+        "decrease_font_size",
+        &[KeyBinding::new(CTRL, Key::Minus)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::ResetZoom,
+        "reset_zoom",
+        &[KeyBinding::new(CTRL, Key::Num0)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::ToggleLineNumbers,
+        "toggle_line_numbers",
+        &[KeyBinding::new(CTRL, Key::Num9)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::CloseTab,
+        "close_tab",
+        &[KeyBinding::new(CTRL, Key::W)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::PromoteTileToTab,
+        "promote_tile_to_tab",
+        &[KeyBinding::new(CTRL, Key::T)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::PromoteTabFilesToTabs,
+        "promote_tab_files_to_tabs",
+        &[KeyBinding::new(CTRL_SHIFT, Key::T)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::CloseTile,
+        "close_tile",
+        &[KeyBinding::new(CTRL_SHIFT, Key::W)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::SplitTile,
+        "split_tile",
+        &[KeyBinding::new(CTRL_ALT, Key::Enter)],
+    )
+    .hyprland(&[KeyBinding::new(ALT, Key::Enter)]),
+    ShortcutDefinition::new(
+        ShortcutAction::SplitUp,
+        "split_up",
+        &[KeyBinding::new(CTRL_SHIFT, Key::ArrowUp)],
+    )
+    .hyprland(&[KeyBinding::new(CTRL_ALT, Key::ArrowUp)]),
+    ShortcutDefinition::new(
+        ShortcutAction::SplitDown,
+        "split_down",
+        &[KeyBinding::new(CTRL_SHIFT, Key::ArrowDown)],
+    )
+    .hyprland(&[KeyBinding::new(CTRL_ALT, Key::ArrowDown)]),
+    ShortcutDefinition::new(
+        ShortcutAction::SplitLeft,
+        "split_left",
+        &[KeyBinding::new(CTRL_SHIFT, Key::ArrowLeft)],
+    )
+    .hyprland(&[KeyBinding::new(CTRL_ALT, Key::ArrowLeft)]),
+    ShortcutDefinition::new(
+        ShortcutAction::SplitRight,
+        "split_right",
+        &[KeyBinding::new(CTRL_SHIFT, Key::ArrowRight)],
+    )
+    .hyprland(&[KeyBinding::new(CTRL_ALT, Key::ArrowRight)]),
+    ShortcutDefinition::new(
+        ShortcutAction::ResizeTileLeft,
+        "resize_tile_left",
+        &[KeyBinding::new(CTRL_ALT, Key::ArrowLeft)],
+    )
+    .hyprland(&[KeyBinding::new(ALT_SHIFT, Key::ArrowLeft)]),
+    ShortcutDefinition::new(
+        ShortcutAction::ResizeTileRight,
+        "resize_tile_right",
+        &[KeyBinding::new(CTRL_ALT, Key::ArrowRight)],
+    )
+    .hyprland(&[KeyBinding::new(ALT_SHIFT, Key::ArrowRight)]),
+    ShortcutDefinition::new(
+        ShortcutAction::ResizeTileUp,
+        "resize_tile_up",
+        &[KeyBinding::new(CTRL_ALT, Key::ArrowUp)],
+    )
+    .hyprland(&[KeyBinding::new(ALT_SHIFT, Key::ArrowUp)]),
+    ShortcutDefinition::new(
+        ShortcutAction::ResizeTileDown,
+        "resize_tile_down",
+        &[KeyBinding::new(CTRL_ALT, Key::ArrowDown)],
+    )
+    .hyprland(&[KeyBinding::new(ALT_SHIFT, Key::ArrowDown)]),
+    // Generic tile movement must not consume Ctrl/Alt+Arrow word navigation.
+    ShortcutDefinition::new(
+        ShortcutAction::MoveTileLeft,
+        "move_tile_left",
+        &[KeyBinding::new(CTRL_ALT_SHIFT, Key::ArrowLeft)],
+    )
+    .hyprland(&[KeyBinding::new(ALT, Key::ArrowLeft)]),
+    ShortcutDefinition::new(
+        ShortcutAction::MoveTileRight,
+        "move_tile_right",
+        &[KeyBinding::new(CTRL_ALT_SHIFT, Key::ArrowRight)],
+    )
+    .hyprland(&[KeyBinding::new(ALT, Key::ArrowRight)]),
+    ShortcutDefinition::new(
+        ShortcutAction::MoveTileUp,
+        "move_tile_up",
+        &[KeyBinding::new(CTRL_ALT_SHIFT, Key::ArrowUp)],
+    )
+    .hyprland(&[KeyBinding::new(ALT, Key::ArrowUp)]),
+    ShortcutDefinition::new(
+        ShortcutAction::MoveTileDown,
+        "move_tile_down",
+        &[KeyBinding::new(CTRL_ALT_SHIFT, Key::ArrowDown)],
+    )
+    .hyprland(&[KeyBinding::new(ALT, Key::ArrowDown)]),
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct InvalidShortcutOverride {

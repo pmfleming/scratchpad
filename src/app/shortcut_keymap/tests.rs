@@ -56,6 +56,17 @@ move_tile_right ctrl+alt+shift+right alt+right
 move_tile_up ctrl+alt+shift+up alt+up
 move_tile_down ctrl+alt+shift+down alt+down";
 
+/// The compiler does not notice an action without a definition, which would
+/// fail when first used. Serde names every variant when it refuses one.
+#[test]
+fn every_action_has_a_definition() {
+    let refusal = serde_json::from_str::<ShortcutAction>("\"none\"").unwrap_err();
+    let names = refusal.to_string();
+    let variants: Vec<_> = names.split('`').skip(3).step_by(2).collect();
+    let defined = ShortcutAction::ALL.map(|action| format!("{action:?}"));
+    assert_eq!(variants, defined, "{names}");
+}
+
 #[test]
 fn every_action_keeps_its_persisted_key_and_platform_defaults() {
     assert_eq!(DEFAULTS.lines().count(), ShortcutAction::ALL.len());
