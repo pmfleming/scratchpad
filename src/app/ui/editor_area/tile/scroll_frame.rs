@@ -74,18 +74,89 @@ pub(super) fn publish_scroll_manager_metrics(
     });
 }
 
-pub(super) fn resolved_scroll_offset_for_view(
+/// The offset a view is laid out at. A text anchor needs the rows of the
+/// text it is in; when the text changed since the view was drawn (typing in
+/// another pane of the file), they are not known yet, and the view stays
+/// where it was drawn last, moved by `shift_by_lines_edited_above`.
+pub(super) fn scroll_offset_before_layout(
+    ui: &egui::Ui,
     tab: &WorkspaceTab,
     view_id: ViewId,
+    scroll_id: egui::Id,
     previous_snapshot: Option<&DisplaySnapshot>,
 ) -> egui::Vec2 {
-    tab.layout
-        .view(view_id)
-        .and_then(|view| {
-            tab.buffer_for_view(view_id)
-                .map(|buffer| editor_pixel_offset_resolved(view, buffer, previous_snapshot))
-        })
-        .unwrap_or_default()
+    let (Some(view), Some(buffer)) = (tab.layout.view(view_id), tab.buffer_for_view(view_id))
+    else {
+        return egui::Vec2::ZERO;
+    };
+    let rows_known = view.latest_display_snapshot.is_some() || previous_snapshot.is_some();
+    if !rows_known && view.scroll.anchor().piece_anchor().is_some() {
+        return scrolling::ScrollState::load(ui, scroll_id).offset;
+    }
+    editor_pixel_offset_resolved(view, buffer, previous_snapshot)
+}
+
+/// Moves a view whose text changed since it was drawn by the lines that came
+/// or went above it. It is then laid out from the same line of the text as
+/// before, so its rows come out the same. `drawn` is what it showed.
+pub(super) fn shift_by_lines_edited_above(
+    ui: &egui::Ui,
+    view: &EditorViewState,
+    buffer: &BufferState,
+    scroll_id: egui::Id,
+    drawn: &DisplaySnapshot,
+) {
+    let mut state = scrolling::ScrollState::load(ui, scroll_id);
+    // The anchor is at the start of the top row; the offset may have been
+    // rounded to just above it.
+    let top = state.offset.y / drawn.row_height() + 0.01;
+    let line_drawn = drawn
+        .row_for_document_row(top)
+        .and_then(|row| drawn.logical_line_for(row));
+    let line_now = anchored_line(view, buffer);
+    if let (Some(line_drawn), Some(line_now)) = (line_drawn, line_now) {
+        let moved = (line_now as f32 - line_drawn as f32) * drawn.row_height();
+        state.offset.y = (state.offset.y + moved).max(0.0);
+        // Or the offset is held back by the height of the text before.
+        state.content_size.y = (state.content_size.y + moved).max(0.0);
+        state.store(ui, scroll_id);
+    }
+}
+
+fn anchored_line(view: &EditorViewState, buffer: &BufferState) -> Option<usize> {
+    let tree = buffer.document().piece_tree();
+    let offset = tree.anchor_position(view.scroll.anchor().piece_anchor()?)?;
+    tree.try_line_index_at_offset(offset).ok()
+}
+
+/// After the layout of changed text: when a line near the view now wraps into
+/// more or fewer rows, the anchored text is not at the offset it was
+/// `laid_out_at`. The frame is then laid out again before it is shown.
+pub(super) fn follow_text_moved_by_edit(
+    ui: &egui::Ui,
+    view: &EditorViewState,
+    buffer: &BufferState,
+    scroll_id: egui::Id,
+    laid_out_at: egui::Vec2,
+) {
+    let Some(y) = anchored_text_offset(view, buffer) else {
+        return;
+    };
+    if (y - laid_out_at.y).abs() >= 0.5 {
+        sync_local_scroll_state(ui, scroll_id, egui::vec2(laid_out_at.x, y));
+        ui.ctx().request_discard("text above the view changed");
+        // Passes run out when several panes ask, or rows take more to settle.
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Content y of the view's anchored text, if it was laid out.
+fn anchored_text_offset(view: &EditorViewState, buffer: &BufferState) -> Option<f32> {
+    let snapshot = view.latest_display_snapshot.as_ref()?;
+    let tree = buffer.document().piece_tree();
+    let offset = tree.anchor_position(view.scroll.anchor().piece_anchor()?)?;
+    snapshot.row_for_char_offset(offset as u32)?;
+    Some(view.editor_pixel_offset_resolved(buffer).y)
 }
 
 pub(super) fn drain_pending_scroll_intents(

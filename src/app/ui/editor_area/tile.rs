@@ -5,6 +5,8 @@ mod decisions;
 mod scroll_frame;
 mod scroll_input;
 mod style;
+#[cfg(test)]
+mod two_pane_tests;
 mod wide_canvas;
 #[cfg(test)]
 mod zoom_tests;
@@ -13,9 +15,10 @@ use self::autoscroll::apply_selection_edge_autoscroll_intent;
 use self::chrome::{apply_tile_body_focus, handle_tile_click, paint_tile_border, paint_tile_frame};
 use self::decisions::{context_menu_attach_policy, scrollbar_visibility_for_drag_active};
 use self::scroll_frame::{
-    drain_pending_scroll_intents, editor_scroll_content_size, publish_scroll_manager_metrics,
-    recover_unresolved_piece_anchor, resolved_scroll_offset_for_view, sync_local_scroll_state,
-    sync_programmatic_scroll_offset, virtual_editor_content_height,
+    drain_pending_scroll_intents, editor_scroll_content_size, follow_text_moved_by_edit,
+    publish_scroll_manager_metrics, recover_unresolved_piece_anchor, scroll_offset_before_layout,
+    shift_by_lines_edited_above, sync_local_scroll_state, sync_programmatic_scroll_offset,
+    virtual_editor_content_height,
 };
 use self::scroll_input::{
     local_scroll_source, resolve_editor_scroll_offset_override, scrollbar_policy_from_egui,
@@ -222,7 +225,7 @@ fn render_tile_body_contents(
         };
     };
 
-    let previous_snapshot = take_previous_snapshot(tab, request.view_id);
+    let previous_snapshot = take_previous_snapshot(ui, tab, request.view_id);
     let outcome = show_editor_scroll_area(
         ui,
         tab,
@@ -281,19 +284,25 @@ fn editor_scroll_bar_visibility(ctx: &egui::Context) -> egui::scroll_area::Scrol
     scrollbar_visibility_for_drag_active(tab_drag::is_drag_active_for_context(ctx))
 }
 
-fn take_previous_snapshot(tab: &mut WorkspaceTab, view_id: ViewId) -> Option<DisplaySnapshot> {
-    let current_revision = tab
-        .buffer_for_view(view_id)
-        .map(|buffer| buffer.document_revision());
-    tab.layout.view_mut(view_id).and_then(|view| {
-        if view.latest_display_snapshot_revision == current_revision {
-            view.latest_display_snapshot.take()
-        } else {
-            view.latest_display_snapshot = None;
-            view.latest_display_snapshot_revision = None;
-            None
-        }
-    })
+/// The rows the view showed last. Those of text that was edited since only
+/// say how far the edit moved the view.
+fn take_previous_snapshot(
+    ui: &egui::Ui,
+    tab: &mut WorkspaceTab,
+    view_id: ViewId,
+) -> Option<DisplaySnapshot> {
+    let (buffer, view) = tab.buffer_and_view_mut(view_id)?;
+    let snapshot = view.latest_display_snapshot.take();
+    let current = Some(buffer.document_revision());
+    if view.latest_display_snapshot_revision == current {
+        return snapshot;
+    }
+    view.latest_display_snapshot_revision = None;
+    if let Some(drawn) = snapshot {
+        let scroll_id = editor_scroll_id(view_id);
+        shift_by_lines_edited_above(ui, view, buffer, scroll_id, &drawn);
+    }
+    None
 }
 
 fn editor_scroll_id(view_id: ViewId) -> egui::Id {
@@ -392,8 +401,9 @@ fn prepare_editor_scroll_frame<'a>(
     }
     let layout_requested_scroll_offset =
         layout_resize_scroll_offset(ui, tab, view_id, scroll_id, content_style);
-    let scroll_offset = layout_requested_scroll_offset
-        .unwrap_or_else(|| resolved_scroll_offset_for_view(tab, view_id, previous_snapshot));
+    let scroll_offset = layout_requested_scroll_offset.unwrap_or_else(|| {
+        scroll_offset_before_layout(ui, tab, view_id, scroll_id, previous_snapshot)
+    });
     let edit = &content_style.text_edit;
     let canvas = WrappedCanvas::for_tile(tab, view_id, edit.word_wrap, edit.markdown.is_some());
     let scroll_offset = if canvas.word_wrap && !canvas.scrolls_sideways {
@@ -532,6 +542,8 @@ fn finish_editor_scroll_frame(
                 scrollbar_requested_scroll_offset,
             ) {
                 view.set_editor_pixel_offset_resolved(buffer, offset);
+            } else if frame.previous_snapshot.is_none() {
+                follow_text_moved_by_edit(ui, view, buffer, frame.scroll_id, output.state.offset);
             }
         }
         view.upgrade_scroll_anchor_to_piece(buffer);
