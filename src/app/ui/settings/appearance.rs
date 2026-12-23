@@ -1,6 +1,6 @@
-use super::miniature::miniature_row;
+use super::miniature::{Canvas, miniature_row};
 use super::{
-    ScratchpadApp, SettingsUi, TabListPosition, egui,
+    ScratchpadApp, SettingsUi, TabListPosition, egui, tab_pictures,
     widgets::{dropdown, group_heading, inner_select_row, toggle_select_row},
 };
 use crate::app::{
@@ -62,8 +62,11 @@ fn hide_delay_row(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
     });
 }
 
+const NEW_FILE_ROW: &str = "Place new files";
+
+/// Where the tab of a new or newly opened file goes.
 fn new_tab_placement_row(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
-    let position = app.state.app_settings.tab_list_position();
+    let vertical = app.state.app_settings.tab_list_position().is_vertical();
     let selected = app.state.app_settings.new_tab_placement();
     let choices = [
         (NewTabPlacement::Start, "Start"),
@@ -71,45 +74,12 @@ fn new_tab_placement_row(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
         (NewTabPlacement::BeforeSelection, "Before"),
         (NewTabPlacement::AfterSelection, "After"),
     ];
-    let paint = |painter: &egui::Painter, window, color, placement| {
-        let bar = tab_list_bar(window, position);
-        paint_placement(painter, bar, color, position.is_vertical(), placement);
+    let paint = |painter: &egui::Painter, area, color, placement| {
+        tab_pictures::new_file_place(painter, area, color, vertical, placement);
     };
-    if let Some(placement) = miniature_row(ui, "Place new tabs", selected, &choices, paint) {
+    let clicked = miniature_row(ui, NEW_FILE_ROW, Canvas::Strip, selected, &choices, paint);
+    if let Some(placement) = clicked {
         settings::set_new_tab_placement(app, placement);
-    }
-}
-
-/// Insert a solid tab among three existing tabs. The middle existing tab
-/// is active (outlined), with a short dash for each of its neighbours.
-fn paint_placement(
-    painter: &egui::Painter,
-    bar: egui::Rect,
-    color: egui::Color32,
-    vertical: bool,
-    placement: NewTabPlacement,
-) {
-    let (new, active) = match placement {
-        NewTabPlacement::Start => (0, 2),
-        NewTabPlacement::End => (3, 1),
-        NewTabPlacement::BeforeSelection => (1, 2),
-        NewTabPlacement::AfterSelection => (2, 1),
-    };
-    let (size, step) = if vertical {
-        (egui::vec2(bar.width(), 3.0), egui::vec2(0.0, 4.0))
-    } else {
-        (egui::vec2(4.0, bar.height()), egui::vec2(6.0, 0.0))
-    };
-    let stroke = egui::Stroke::new(1.0, color);
-    for index in 0..4 {
-        let tab = egui::Rect::from_min_size(bar.min + step * index as f32, size);
-        if index == new {
-            painter.rect_filled(tab, 0.0, color);
-        } else if index == active {
-            painter.rect_stroke(tab, 0.0, stroke, egui::StrokeKind::Inside);
-        } else {
-            painter.hline(tab.x_range(), tab.center().y, stroke);
-        }
     }
 }
 
@@ -119,61 +89,31 @@ fn tab_position_row(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
     let paint = |painter: &egui::Painter, window, color, position| {
         painter.rect_filled(tab_list_bar(window, position), 1.0, color);
     };
-    if let Some(position) = miniature_row(ui, "Tabs", selected, &TabListPosition::CHOICES, paint) {
+    if let Some(position) = miniature_row(
+        ui,
+        "Tabs",
+        Canvas::Window,
+        selected,
+        &TabListPosition::CHOICES,
+        paint,
+    ) {
         settings::set_tab_list_position(app, position);
     }
 }
 
-/// Each choice shows the tab list on its current side with a small plus at
-/// its start or end, or none; the captions name the ends of that side.
+/// Each choice shows the tab list with a plus at its start or end, or none;
+/// the captions name the ends of that side.
 fn new_tab_button_row(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
-    let position = app.state.app_settings.tab_list_position();
-    let vertical = position.is_vertical();
+    let vertical = app.state.app_settings.tab_list_position().is_vertical();
     let choices = NewTabButton::ALL.map(|button| (button, button.caption(vertical)));
-    let paint = |painter: &egui::Painter, window, color, button| {
-        let bar = tab_list_bar(window, position);
-        if button == NewTabButton::Hidden {
-            painter.rect_filled(bar, 1.0, color);
-            return;
-        }
-        let (rest, plus) = plus_slot(bar, vertical, button == NewTabButton::Start);
-        painter.rect_filled(rest, 1.0, color);
-        let stroke = egui::Stroke::new(1.0, color);
-        let half = PLUS_SLOT * 0.5 - 0.5;
-        painter.hline((plus.x - half)..=(plus.x + half), plus.y, stroke);
-        painter.vline(plus.x, (plus.y - half)..=(plus.y + half), stroke);
+    let paint = |painter: &egui::Painter, area, color, button| {
+        tab_pictures::new_tab_button(painter, area, color, vertical, button);
     };
     let selected = app.state.app_settings.new_tab_button();
-    if let Some(button) = miniature_row(ui, "New tab button", selected, &choices, paint) {
+    let label = "New tab button";
+    if let Some(button) = miniature_row(ui, label, Canvas::Strip, selected, &choices, paint) {
         settings::set_new_tab_button(app, button);
     }
-}
-
-/// Length of the bar's end that holds the plus.
-const PLUS_SLOT: f32 = 6.0;
-
-/// The bar without its first or last `PLUS_SLOT`, and that slot's centre.
-fn plus_slot(bar: egui::Rect, vertical: bool, start: bool) -> (egui::Rect, egui::Pos2) {
-    let mut rest = bar;
-    let centre = match (vertical, start) {
-        (false, true) => {
-            rest.min.x += PLUS_SLOT;
-            egui::pos2(bar.min.x + PLUS_SLOT * 0.5, bar.center().y)
-        }
-        (false, false) => {
-            rest.max.x -= PLUS_SLOT;
-            egui::pos2(bar.max.x - PLUS_SLOT * 0.5, bar.center().y)
-        }
-        (true, true) => {
-            rest.min.y += PLUS_SLOT;
-            egui::pos2(bar.center().x, bar.min.y + PLUS_SLOT * 0.5)
-        }
-        (true, false) => {
-            rest.max.y -= PLUS_SLOT;
-            egui::pos2(bar.center().x, bar.max.y - PLUS_SLOT * 0.5)
-        }
-    };
-    (rest, centre)
 }
 
 /// The tab list's bar inside the miniature `window`, on `position`'s side.

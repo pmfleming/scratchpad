@@ -297,7 +297,7 @@ fn create_workspace_tab(app: &mut ScratchpadApp, tab: WorkspaceTab, kind: Option
     workspace::request_focus_for_active_view(app);
 }
 
-/// Where a newly opened tab goes, by workspace index, per "Place new tabs".
+/// Where a newly opened tab goes, by workspace index, per "Place new files".
 pub(crate) fn new_tab_insert_index(app: &ScratchpadApp) -> usize {
     match app.state.app_settings.new_tab_placement() {
         NewTabPlacement::Start => 0,

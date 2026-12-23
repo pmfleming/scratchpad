@@ -40,10 +40,10 @@ fn workspace(
 
 /// One painted part of a choice.
 enum Part {
-    /// An opaque fill under a point of the button outside its window.
+    /// An opaque fill under a point of the button outside its picture.
     Fill(egui::Color32),
     Caption(egui::Color32),
-    /// A stroke or fill of the drawing in its window.
+    /// A stroke or fill of its picture.
     Drawing(egui::Color32),
 }
 
@@ -52,7 +52,7 @@ fn part(shape: &egui::Shape, button: egui::Rect, caption: &str) -> Option<Part> 
     let corner = button.left_bottom() + egui::vec2(3.0, -3.0);
     let window = egui::Rect::from_center_size(
         button.center_top() + egui::vec2(0.0, 17.0),
-        egui::vec2(28.0, 20.0),
+        egui::vec2(50.0, 34.0),
     );
     match shape {
         egui::Shape::Rect(rect) if window.contains_rect(rect.rect) => {
@@ -143,7 +143,7 @@ fn every_miniature_choice_reads_against_its_fill() {
     ];
     for (theme, mode, accent) in themes {
         let (_root, mut harness) = workspace(mode, accent, 880.0);
-        let rows = ["Tabs", "New tab button", "Place new tabs"]
+        let rows = ["Tabs", "New tab button", "Place new files"]
             .map(|label| super::measured_rect(&format!("miniatures.{label}")));
         let choices: Vec<_> = harness
             .get_all_by_role(egui::Role::RadioButton)
@@ -170,8 +170,8 @@ fn every_miniature_choice_reads_against_its_fill() {
 fn placement_choices_fit_and_set_where_the_new_tab_opens() {
     for (width, group) in [(360.0, "miniatures"), (200.0, "segments")] {
         let (_root, mut harness) = workspace(AppThemeMode::Dark, None, width);
-        let lane = super::measured_rect("inner_select_row.Place new tabs");
-        let choices = super::measured_rect(&format!("{group}.Place new tabs"));
+        let lane = super::measured_rect("inner_select_row.Place new files");
+        let choices = super::measured_rect(&format!("{group}.Place new files"));
         assert!(lane.contains_rect(choices), "{choices:?} in {lane:?}");
         assert!(choices.right() <= width);
         for (caption, placement) in [

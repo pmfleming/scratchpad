@@ -293,7 +293,7 @@ fn assert_styled_controls(measurements: &[SettingsControlMeasurement], width: f3
         ("dropdown.Size", "Size"),
         ("miniatures.Tabs", "Tabs"),
         ("miniatures.New tab button", "New tab button"),
-        ("miniatures.Place new tabs", "Place new tabs"),
+        ("miniatures.Place new files", "Place new files"),
         ("button.Open file", "Settings file"),
     ] {
         let lane = find(&format!("inner_select_row.{row}"));

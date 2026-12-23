@@ -19,7 +19,7 @@ tooltips reflect the selected platform profile and user overrides:
 - `Ctrl + S`: save the active file.
 - `Ctrl + Shift + S`: save the active file as another path.
 - `Ctrl + F`: search.
-- `Ctrl + H`: search with replace focused.
+- `Ctrl + Shift + F`: search with replace focused.
 - `Ctrl + ,`: open Settings.
 - `F1`: open this manual.
 
@@ -476,7 +476,7 @@ Open search with:
 
 Open search with replace focused using:
 
-- `Ctrl + H`
+- `Ctrl + Shift + F`
 - editor context menu > Replace
 
 Search supports:
@@ -552,10 +552,11 @@ New tab:
 - Settings > Workspace > New tab button puts the button before the tabs, after
   them, or hides it. Its choices are named for the tab list's side: Left and
   Right for a top or bottom list, Top and Bottom for a left or right one.
-- Settings > Workspace > Place new tabs chooses where a new tab opens.
+- Settings > Workspace > Place new files chooses where the tab of a new or
+  opened file goes.
   **Start** and **End** put it at either end of the list. **Before** and
-  **After** put it next to the active tab or selected range. The solid block
-  shows the new tab and the outline marks the active tab. When space is
+  **After** put it next to the active tab or selected range. The arrow
+  points to the new tab and the bar marks the active one. When space is
   tight or the font is large, the choices appear as text only.
 
 Rename:
@@ -595,7 +596,10 @@ Close:
   one tile.
 - Tab close button: close that tab.
 - Tile close button: close that tile.
-- Editor context menu > Close Tile: close the active tile.
+- Editor context menu > Close: close the pane, or the file when it is in the
+  tab's only pane. With several panes the icon tells whether the file closes
+  too: the pane is struck through when its file stays open in another pane, and
+  crossed out when the file closes with it. The tooltip names the file.
 - Window close button: persist settings and session, then close Scratchpad.
 
 Tab context menu groups:
@@ -665,9 +669,9 @@ Right-click the editor for:
 - Unicode
 - Find
 - Replace
-- Split
-- Promote Tile
-- Close Tile
+- Split, with a button for each direction
+- Promote to tab
+- Close
 - Cut
 - Copy
 - Paste
@@ -875,7 +879,7 @@ App shortcuts:
 Search, history, and diagnostics:
 
 - `Ctrl + F`: find.
-- `Ctrl + H`: replace.
+- `Ctrl + Shift + F`: replace.
 - `Ctrl + H`: text history.
 - `Ctrl + Shift + M`: status-message history.
 
@@ -950,7 +954,7 @@ actions listed below; omitted names keep their OS-profile default:
 [shortcuts]
 open_user_manual = "f1"
 open_search = "ctrl+f"
-open_replace = "ctrl+h"
+open_replace = "ctrl+shift+f"
 open_settings = "ctrl+comma"
 close_settings = "escape"
 close_search = "escape"

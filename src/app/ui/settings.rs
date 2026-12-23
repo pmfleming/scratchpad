@@ -14,6 +14,7 @@ mod search;
 mod search_options;
 mod sections;
 mod style;
+mod tab_pictures;
 #[cfg(test)]
 mod tests;
 mod text_formatting;

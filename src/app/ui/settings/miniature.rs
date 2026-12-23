@@ -1,19 +1,29 @@
-//! Rows of choices drawn as small windows, such as where the tab list sits.
+//! Rows of choices drawn as small pictures, such as where the tab list sits.
 use super::{
-    SettingsUi, egui,
+    SettingsUi, egui, tab_pictures,
     widgets::{choice_text_color, inner_select_row, segmented_row},
 };
 
 const CHOICE_SIZE: egui::Vec2 = egui::vec2(62.0, 54.0);
 const CHOICE_GAP: f32 = 4.0;
 
-/// A radio row whose choices each show a small window that `paint` draws
-/// into (the window's rect, the outline colour, the choice). Large UI scales
+/// What the choices of a row are drawn on.
+#[derive(Clone, Copy)]
+pub(super) enum Canvas {
+    /// A small outlined window, for a place in the window.
+    Window,
+    /// A strip without an outline, for a place in the tab list.
+    Strip,
+}
+
+/// A radio row whose choices each show a small picture that `paint` draws
+/// into (the canvas' rect, the drawing's colour, the choice). Large UI scales
 /// and narrow lanes use a segmented row with the same captions. Returns
 /// the choice clicked this frame.
 pub(super) fn miniature_row<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     label: &str,
+    canvas: Canvas,
     selected: T,
     choices: &[(T, &'static str)],
     paint: impl Fn(&egui::Painter, egui::Rect, egui::Color32, T),
@@ -35,10 +45,10 @@ pub(super) fn miniature_row<T: Copy + PartialEq>(
             |ui| {
                 ui.spacing_mut().item_spacing.x = CHOICE_GAP;
                 for &(value, caption) in choices {
-                    let paint = |painter: &egui::Painter, window, color| {
-                        paint(painter, window, color, value);
+                    let paint = |painter: &egui::Painter, area, color| {
+                        paint(painter, area, color, value);
                     };
-                    if choice(ui, caption, value == selected, paint) {
+                    if choice(ui, caption, canvas, value == selected, paint) {
                         clicked = Some(value);
                     }
                 }
@@ -61,6 +71,7 @@ fn choices_rect(lane: egui::Rect, width: f32) -> egui::Rect {
 fn choice(
     ui: &mut egui::Ui,
     caption: &str,
+    canvas: Canvas,
     selected: bool,
     paint: impl FnOnce(&egui::Painter, egui::Rect, egui::Color32),
 ) -> bool {
@@ -68,10 +79,12 @@ fn choice(
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, caption)
     });
-    let window = egui::Rect::from_center_size(
-        response.rect.center_top() + egui::vec2(0.0, 17.0),
-        egui::vec2(28.0, 20.0),
-    );
+    let size = match canvas {
+        Canvas::Window => egui::vec2(28.0, 20.0),
+        Canvas::Strip => tab_pictures::STRIP,
+    };
+    let center = response.rect.center_top() + egui::vec2(0.0, 17.0);
+    let area = egui::Rect::from_center_size(center, size);
     // On the accent fill of the selected choice, the colour the other
     // selected segments use for their text; elsewhere the muted text colour.
     let color = if selected {
@@ -80,13 +93,11 @@ fn choice(
         super::text_muted(ui)
     };
     let painter = ui.painter();
-    painter.rect_stroke(
-        window,
-        3.0,
-        egui::Stroke::new(1.0, color),
-        egui::StrokeKind::Inside,
-    );
-    paint(painter, window, color);
+    if matches!(canvas, Canvas::Window) {
+        let stroke = egui::Stroke::new(1.0, color);
+        painter.rect_stroke(area, 3.0, stroke, egui::StrokeKind::Inside);
+    }
+    paint(painter, area, color);
     painter.text(
         response.rect.center_bottom() - egui::vec2(0.0, 5.0),
         egui::Align2::CENTER_BOTTOM,

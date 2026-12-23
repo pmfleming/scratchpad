@@ -165,7 +165,8 @@ fn matching_rows_are_highlighted_as_wide_as_the_search_field_without_changing_se
             ("unlimited", Some("Search result limit")),
             ("failure", Some("Memory while not saving")),
             ("delay", Some("Hide after")),
-            ("before active", Some("Place new tabs")),
+            ("before active", Some("Place new files")),
+            ("place new tabs", Some("Place new files")),
             ("no-such-setting", None),
             ("", None),
         ] {

@@ -54,8 +54,8 @@ const SETTINGS: &[(&str, &str, &str)] = &[
     ("workspace", "Open files in", "opening new current tab"),
     (
         "workspace",
-        "Place new tabs",
-        "placement start end before after active tab",
+        "Place new files",
+        "place new tabs placement start end before after active tab",
     ),
     ("workspace", "Show recent files", "recent files"),
     (
