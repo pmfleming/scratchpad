@@ -309,6 +309,26 @@ fn assert_spans_match(tree: &PieceTreeLite, text: &str, range: std::ops::Range<u
         assert_eq!(bounded, expected.chars().take(limit).collect::<String>());
         assert_eq!(truncated, expected.chars().count() > limit);
     }
+    // The iterators that read text cut the pieces at the same places.
+    let key = |span: super::PieceTreeSpan<'_>| {
+        (
+            span.char_start,
+            span.char_len,
+            span.byte_span,
+            span.text.to_string(),
+        )
+    };
+    let pinned: Vec<_> = tree.spans_for_range(range.clone()).map(key).collect();
+    let read: Vec<_> = tree
+        .try_spans_for_range(range.clone())
+        .map(|span| key(span.unwrap()))
+        .collect();
+    let resident: Vec<_> = tree
+        .resident_spans(range.clone())
+        .map(|span| key(span.unwrap()))
+        .collect();
+    assert_eq!(read, pinned);
+    assert_eq!(resident, pinned);
     let mut spans = tree.spans_for_range(range);
     for span in spans.by_ref() {
         assert_eq!(span.char_start, offset);
@@ -376,6 +396,54 @@ fn match_char_ranges(text: &str, needle: &str) -> Vec<std::ops::Range<usize>> {
         search_start = start_byte + needle.len();
     }
     ranges
+}
+
+/// Over a chunk that cannot be read, a scan of resident text goes on after it
+/// and a reading scan ends with one error. The spans around it are whole pieces
+/// and parts of pieces, in place.
+#[test]
+fn a_missing_chunk_is_passed_over_or_ends_the_scan() {
+    let text = "aλ\n".repeat(200_000);
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    file.write_all(text.as_bytes()).unwrap();
+    let context = crate::app::services::chunk_store::ImportContext::default();
+    let (mut tree, _) = PieceTreeLite::import_utf8_file(file.path(), 0, &context).unwrap();
+    let range = 1..tree.len_chars() - 1;
+    let whole: Vec<_> = tree
+        .spans_for_range(range.clone())
+        .map(|span| (span.char_start, span.char_len, span.text.to_string()))
+        .collect();
+    assert!(whole.len() >= 3);
+    let middle = whole[..whole.len() / 2]
+        .iter()
+        .map(|(_, _, text)| text.len())
+        .sum::<usize>();
+    tree.lose_original_chunk_for_test(middle + 1);
+
+    let resident: Vec<_> = tree.resident_spans(range.clone()).collect();
+    assert_eq!(resident.len(), whole.len());
+    let mut lost = 0;
+    for (span, whole) in resident.iter().zip(&whole) {
+        match span {
+            Some(span) => assert_eq!(
+                (span.char_start, span.char_len, span.text.as_ref()),
+                (whole.0, whole.1, whole.2.as_str())
+            ),
+            None => lost += 1,
+        }
+    }
+    assert!(lost > 0 && lost < whole.len());
+    assert!(resident[0].is_some() && resident[whole.len() - 1].is_some());
+    let readable = resident.iter().position(Option::is_none).unwrap();
+    assert_eq!(tree.read_fault(), None);
+
+    let mut read = tree.try_spans_for_range(range);
+    assert_eq!(
+        read.by_ref().take(readable).filter(Result::is_ok).count(),
+        readable
+    );
+    assert!(read.next().unwrap().is_err());
+    assert!(read.next().is_none());
 }
 
 #[test]

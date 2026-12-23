@@ -128,61 +128,69 @@ impl PieceTreeLite {
     }
 }
 
+/// A piece that touches the range of a slice, and the part of it inside.
+struct SelectedPiece<'a> {
+    piece: &'a Piece,
+    char_start: usize,
+    local_chars: Range<usize>,
+}
+
+impl<'a> SelectedPiece<'a> {
+    /// The span of the selected part, from `text`, the text of the whole piece.
+    #[inline]
+    fn span(self, mut text: PieceTreeText<'a>) -> PieceTreeSpan<'a> {
+        let Self {
+            piece,
+            char_start,
+            local_chars: Range { start, end },
+        } = self;
+        let whole = start == 0 && end == piece.char_len;
+        let bytes = if whole {
+            0..piece.byte_len
+        } else if piece.is_ascii {
+            start..end
+        } else {
+            byte_range_for_char_range(&text, start, end)
+        };
+        #[cfg(test)]
+        let (start_byte, byte_len) = (piece.start_byte + bytes.start, bytes.len());
+        if !whole {
+            text = text.slice(bytes);
+        }
+        PieceTreeSpan {
+            text,
+            char_start: char_start + start,
+            char_len: end - start,
+            #[cfg(test)]
+            byte_span: ByteSpan {
+                buffer: piece.buffer,
+                start_byte: start_byte as u64,
+                byte_len: byte_len as u64,
+                char_len: (end - start) as u64,
+            },
+        }
+    }
+}
+
 impl<'a> PieceTreeSlice<'a> {
-    fn next_with(
-        &mut self,
-        load: impl Fn(&'a PieceTreeLite, &'a Piece) -> io::Result<PieceTreeText<'a>>,
-    ) -> Option<io::Result<PieceTreeSpan<'a>>> {
+    /// Moves past the next piece that touches the range, whether or not its
+    /// text can then be loaded.
+    #[inline]
+    fn next_piece(&mut self) -> Option<SelectedPiece<'a>> {
         while !self.range_chars.is_empty() && self.current_char < self.range_chars.end {
             let piece = self.pieces.next()?;
-            let piece_start_char = self.current_char;
-            let piece_end_char = piece_start_char + piece.char_len;
-            self.current_char = piece_end_char;
-
-            if piece_end_char <= self.range_chars.start {
-                continue;
+            let char_start = self.current_char;
+            let char_end = char_start + piece.char_len;
+            self.current_char = char_end;
+            if char_end > self.range_chars.start {
+                return Some(SelectedPiece {
+                    piece,
+                    char_start,
+                    local_chars: self.range_chars.start.saturating_sub(char_start)
+                        ..self.range_chars.end.min(char_end) - char_start,
+                });
             }
-
-            let local_start = self.range_chars.start.saturating_sub(piece_start_char);
-            let local_end = (self.range_chars.end.min(piece_end_char)) - piece_start_char;
-            let text = match load(self.tree, piece) {
-                Ok(text) => text,
-                Err(error) => return Some(Err(error)),
-            };
-
-            if local_start == 0 && local_end == piece.char_len {
-                return Some(Ok(PieceTreeSpan {
-                    text,
-                    char_start: piece_start_char,
-                    char_len: piece.char_len,
-                    #[cfg(test)]
-                    byte_span: piece.byte_span(),
-                }));
-            }
-
-            let byte_range = if piece.is_ascii {
-                local_start..local_end
-            } else {
-                byte_range_for_char_range(&text, local_start, local_end)
-            };
-            #[cfg(test)]
-            let start_byte = piece.start_byte + byte_range.start;
-            #[cfg(test)]
-            let byte_len = byte_range.len();
-            return Some(Ok(PieceTreeSpan {
-                text: text.slice(byte_range),
-                char_start: piece_start_char + local_start,
-                char_len: local_end - local_start,
-                #[cfg(test)]
-                byte_span: ByteSpan {
-                    buffer: piece.buffer,
-                    start_byte: start_byte as u64,
-                    byte_len: byte_len as u64,
-                    char_len: (local_end - local_start) as u64,
-                },
-            }));
         }
-
         None
     }
 }
@@ -190,8 +198,9 @@ impl<'a> PieceTreeSlice<'a> {
 impl<'a> Iterator for PieceTreeSlice<'a> {
     type Item = PieceTreeSpan<'a>;
     fn next(&mut self) -> Option<Self::Item> {
-        self.next_with(|tree, piece| Ok(tree.piece_text(piece)))
-            .map(|result| result.expect("infallible pinned loader"))
+        let selected = self.next_piece()?;
+        let text = self.tree.piece_text(selected.piece);
+        Some(selected.span(text))
     }
 }
 
@@ -208,14 +217,15 @@ impl<'a> Iterator for TryPieceTreeSlice<'a> {
         if self.failed {
             return None;
         }
-        let retain = self.retain;
-        let result = self
-            .inner
-            .next_with(|tree, piece| tree.storage.try_text_for_span(piece.byte_span(), retain));
-        if matches!(result, Some(Err(_))) {
-            self.failed = true;
+        let selected = self.inner.next_piece()?;
+        let storage = &self.inner.tree.storage;
+        match storage.try_text_for_span(selected.piece.byte_span(), self.retain) {
+            Ok(text) => Some(Ok(selected.span(text))),
+            Err(error) => {
+                self.failed = true;
+                Some(Err(error))
+            }
         }
-        result
     }
 }
 impl PieceTreeLite {
@@ -235,13 +245,12 @@ impl PieceTreeLite {
     ) -> impl Iterator<Item = Option<PieceTreeSpan<'_>>> {
         let mut spans = self.spans_for_range(range);
         std::iter::from_fn(move || {
-            spans
-                .next_with(|tree, piece| {
-                    tree.storage
-                        .resident_text_for_span(piece.byte_span())
-                        .ok_or_else(not_resident)
-                })
-                .map(Result::ok)
+            let selected = spans.next_piece()?;
+            let text = spans
+                .tree
+                .storage
+                .resident_text_for_span(selected.piece.byte_span());
+            Some(text.map(|text| selected.span(text)))
         })
     }
 
