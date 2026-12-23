@@ -22,6 +22,24 @@ fn failed_rollback_blocks_subsequent_reads_and_writes() {
 }
 
 #[test]
+fn a_panic_with_the_statements_locked_drops_them_and_saving_goes_on() {
+    block_on(async {
+        let (_root, mut db) = database().await;
+        db.persist(request(&[tab("before")]), 1).await.unwrap();
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let statements = db.statements.lock().unwrap();
+            assert!(statements.is_empty(), "injected panic with the lock held");
+        }));
+        assert!(panicked.is_err() && db.statements.is_poisoned());
+        assert!(db.statements().is_empty(), "no old statement is reused");
+        assert!(!db.statements.is_poisoned());
+        db.persist(request(&[tab("after")]), 2).await.unwrap();
+        let texts = texts(&mut db, ReadScope::All).await;
+        assert_eq!(texts.into_values().collect::<Vec<_>>(), ["after"]);
+    });
+}
+
+#[test]
 fn parallel_scan_detects_orphan_chunks_outside_all_content_ranges() {
     block_on(async {
         let (_root, mut db) = database().await;

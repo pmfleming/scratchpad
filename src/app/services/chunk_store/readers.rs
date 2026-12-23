@@ -20,7 +20,7 @@ struct Request {
 struct Reader {
     sender: Mutex<Option<mpsc::SyncSender<Request>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
-    io_path: Mutex<Option<std::path::PathBuf>>,
+    io_path: Option<std::path::PathBuf>,
 }
 impl Reader {
     fn open(path: &Path, name: &str) -> io::Result<Arc<Self>> {
@@ -34,18 +34,18 @@ impl Reader {
                 block_on(run(path, incoming, ready));
             }));
         })?;
-        let reader = Arc::new(Self {
+        let mut reader = Self {
             sender: Mutex::new(Some(sender)),
             thread: Mutex::new(Some(thread)),
-            io_path: Mutex::new(None),
-        });
-        *reader.io_path.lock().unwrap() = opened
+            io_path: None,
+        };
+        reader.io_path = opened
             .recv_timeout(Duration::from_secs(10))
             .map_err(failed)??;
-        Ok(reader)
+        Ok(Arc::new(reader))
     }
     fn physical_read_bytes(&self) -> Option<u64> {
-        let path = self.io_path.lock().ok()?.clone()?;
+        let path = self.io_path.as_ref()?;
         let counters = std::fs::read_to_string(path).ok()?;
         counters
             .lines()
@@ -152,33 +152,6 @@ impl ReadEpoch {
     pub(crate) fn foreground_physical_read_bytes(&self) -> Option<u64> {
         let readers = self.readers.lock().ok()?;
         readers.as_ref()?.foreground.physical_read_bytes()
-    }
-    #[cfg(test)]
-    pub(crate) fn panic_foreground_for_test(&self) {
-        let reader = self
-            .readers
-            .lock()
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .foreground
-            .clone();
-        let (reply, result) = mpsc::sync_channel(1);
-        reader
-            .sender
-            .lock()
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .send(Request {
-                panic: true,
-                id: 0,
-                metadata: Metadata::measure(""),
-                deadline: Instant::now() + Duration::from_secs(1),
-                reply,
-            })
-            .unwrap();
-        assert!(result.recv_timeout(Duration::from_secs(2)).is_err());
     }
     pub(super) fn open(path: &Path, id: u64) -> io::Result<Arc<Self>> {
         let epoch = Arc::new(Self {
@@ -333,14 +306,15 @@ async fn read(
     id: i64,
     metadata: &Metadata,
 ) -> Result<Arc<String>, turso::Error> {
-    if cached.is_none() {
-        *cached = Some(
+    let statement = match cached {
+        Some(statement) => statement,
+        None => cached.insert(
             connection
                 .prepare("SELECT body FROM chunk_bodies WHERE chunk_id=?")
                 .await?,
-        );
-    }
-    let result = query_body(cached.as_mut().unwrap(), id).await;
+        ),
+    };
+    let result = query_body(statement, id).await;
     // Failed queries can retain a cursor or Busy state. Recreate the VM on retry.
     if result.is_err() {
         *cached = None;
@@ -381,4 +355,67 @@ fn verified_text(body: Vec<u8>, metadata: &Metadata) -> Result<String, turso::Er
         ));
     }
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    impl ReadEpoch {
+        pub(crate) fn panic_foreground_for_test(&self) {
+            let foreground = {
+                let readers = self.readers.lock().unwrap();
+                readers.as_ref().unwrap().foreground.clone()
+            };
+            let (reply, result) = mpsc::sync_channel(1);
+            let sender = foreground.sender.lock().unwrap().clone().unwrap();
+            sender
+                .send(Request {
+                    panic: true,
+                    id: 0,
+                    metadata: Metadata::measure(""),
+                    deadline: Instant::now() + Duration::from_secs(1),
+                    reply,
+                })
+                .unwrap();
+            assert!(result.recv_timeout(Duration::from_secs(2)).is_err());
+        }
+    }
+
+    /// The statement is prepared once and kept, and prepared again after a
+    /// query that failed: that one may still hold a cursor.
+    #[test]
+    fn a_failed_query_drops_the_statement_and_the_next_read_prepares_it_again() {
+        let root = tempfile::tempdir().unwrap();
+        block_on(async {
+            let path = root.path().join("chunks.db");
+            let (_database, connection) = open_database(&path).await.unwrap();
+            connection
+                .execute_batch(
+                    "CREATE TABLE chunk_bodies(chunk_id INTEGER, body BLOB); \
+                     INSERT INTO chunk_bodies VALUES(1,x'6f6e65'),(2,x'74776f'),(2,x'74776f');",
+                )
+                .await
+                .unwrap();
+            let one = Metadata::measure("one");
+            let mut statement = None;
+            assert_eq!(
+                *read(&connection, &mut statement, 1, &one).await.unwrap(),
+                "one"
+            );
+            assert!(statement.is_some());
+            // A duplicate row fails with the cursor still open, a missing one
+            // after it is done.
+            for id in [2, 3] {
+                let two = Metadata::measure("two");
+                assert!(read(&connection, &mut statement, id, &two).await.is_err());
+                assert!(statement.is_none(), "{id}");
+                assert_eq!(
+                    *read(&connection, &mut statement, 1, &one).await.unwrap(),
+                    "one"
+                );
+                assert!(statement.is_some(), "{id}");
+            }
+        });
+    }
 }

@@ -293,10 +293,6 @@ impl PieceTreeStorage {
             chunk.text = ChunkText::Missing(chunk.byte_len);
         }
     }
-    #[cfg(test)]
-    pub(super) fn inject_read_failure_for_test(&self) {
-        *self.fault.lock().unwrap() = Some("injected unreadable text".into());
-    }
     pub(super) fn from_original(text: String) -> Self {
         Self {
             // Share the existing allocation; Arc<str> would copy the entire body.
@@ -714,8 +710,14 @@ pub(super) fn add_byte_span(start_byte: usize, byte_len: usize) -> ByteSpan {
 
 #[cfg(test)]
 mod pin_tests {
-    use super::{Arc, ByteSpan, ChunkText, PieceBuffer, PieceSource};
+    use super::{Arc, ByteSpan, ChunkText, PieceBuffer, PieceSource, PieceTreeStorage};
     use crate::app::domain::buffer::PieceTreeLite;
+
+    impl PieceTreeStorage {
+        pub(in crate::app::domain::buffer::piece_tree) fn inject_read_failure_for_test(&self) {
+            *self.fault.lock().unwrap() = Some("injected unreadable text".into());
+        }
+    }
 
     #[test]
     fn boundary_pin_does_not_force_tail_copy_but_real_snapshots_stay_immutable() {

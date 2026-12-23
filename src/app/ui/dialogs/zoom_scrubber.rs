@@ -91,12 +91,13 @@ pub(crate) fn show(ctx: &egui::Context, app: &mut ScratchpadApp) {
         return;
     };
     // A pane switch during a drag must never apply that drag to the new pane.
-    if active_view(app) != Some(view) {
+    let active = active_view(app).filter(|active| *active == view);
+    let tab = active.and_then(|_| app.tab_manager.active_tab());
+    let Some(zoomed) = tab.and_then(|tab| tab.layout.view(view)) else {
         close(ctx, app);
         return;
-    }
-    let tab = app.tab_manager.active_tab().unwrap();
-    let factor = tab.layout.active_view().unwrap().zoom_factor();
+    };
+    let factor = zoomed.zoom_factor();
     let mut change = None;
     let fill = app.state.app_settings.editor_background_color();
     scrubber_chrome::show_card(ctx, fill, "zoom_scrubber_window", "Zoom scrubber", |ui| {

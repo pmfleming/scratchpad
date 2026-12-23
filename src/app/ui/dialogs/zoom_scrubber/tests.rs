@@ -197,3 +197,28 @@ fn status_click_also_opens_zoom_while_history_is_visible() {
     assert!(h.query_by_label("Zoom percentage").is_some());
     assert_eq!(factor(&h), 1.0);
 }
+
+/// A layout whose active view is missing has no zoom to show: the scrubber
+/// closes, and the frame does not panic.
+#[test]
+fn the_scrubber_closes_when_its_view_is_gone() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = test_app(root.path());
+    app.tab_manager.set_tabs(
+        vec![WorkspaceTab::new(BufferState::new(
+            "note.txt".into(),
+            "text".into(),
+            None,
+        ))],
+        0,
+    );
+    open(&mut app);
+    assert!(app.state.dialogs.zoom_scrubber.is_some());
+    app.tab_manager.tabs.as_mut_slice()[0].layout.views.clear();
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        super::show(ui.ctx(), &mut app);
+    });
+    output.textures_delta.clear();
+    assert!(app.state.dialogs.zoom_scrubber.is_none());
+}

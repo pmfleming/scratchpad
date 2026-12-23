@@ -277,12 +277,22 @@ impl Database {
             .next()
             .ok_or_else(|| invalid("session file returned no data"))
     }
+    /// The prepared statements. After a panic with the lock held they are all
+    /// dropped: one may have been left with an open cursor.
+    fn statements(&self) -> std::sync::MutexGuard<'_, HashMap<String, turso::Statement>> {
+        self.statements.lock().unwrap_or_else(|poisoned| {
+            let mut statements = poisoned.into_inner();
+            statements.clear();
+            self.statements.clear_poison();
+            statements
+        })
+    }
     async fn statement(&self, sql: &str) -> io::Result<turso::Statement> {
-        if let Some(statement) = self.statements.lock().unwrap().get(sql).cloned() {
+        if let Some(statement) = self.statements().get(sql).cloned() {
             return Ok(statement);
         }
         let statement = self.conn.prepare(sql).await.map_err(error)?;
-        let mut statements = self.statements.lock().unwrap();
+        let mut statements = self.statements();
         if statements.len() >= 128 {
             statements.clear();
         }
@@ -310,7 +320,7 @@ impl Database {
         if result.is_err() {
             // A decoding failure can leave a cursor before Done. Drop that VM
             // so recovery/rollback does not inherit an active statement.
-            self.statements.lock().unwrap().remove(sql);
+            self.statements().remove(sql);
         }
         result
     }
@@ -351,7 +361,7 @@ impl Database {
         let mut statement = self.statement(sql).await?;
         let result = statement.execute(params).await.map_err(error);
         if result.is_err() {
-            self.statements.lock().unwrap().remove(sql);
+            self.statements().remove(sql);
         }
         result
     }
