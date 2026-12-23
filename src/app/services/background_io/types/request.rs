@@ -1,7 +1,9 @@
 use crate::app::capacity_metrics::BackgroundIoLane;
 use crate::app::domain::markdown::FenceScanJob;
 use crate::app::domain::{DocumentSnapshot, TextFormatMetadata};
-use crate::app::services::session_store::{ColdSessionTab, SessionPersistRequest, SessionStore};
+use crate::app::services::session_store::{
+    ColdSessionTab, ReopenBatch, SessionPersistRequest, SessionStore,
+};
 use std::path::PathBuf;
 
 pub(crate) enum PathLoadRequest {
@@ -27,8 +29,7 @@ pub(crate) enum PathLoadRequest {
     },
     Retained {
         path: PathBuf,
-        session_store: SessionStore,
-        claimed: std::sync::Arc<[crate::app::CanonicalPathKey]>,
+        batch: std::sync::Arc<ReopenBatch>,
     },
     WithEncoding {
         path: PathBuf,

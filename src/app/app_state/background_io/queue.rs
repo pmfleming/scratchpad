@@ -6,6 +6,7 @@ use super::{
     record_background_send_error,
 };
 use crate::app::domain::{DocumentSnapshot, TextFormatMetadata};
+use crate::app::services::session_store::ReopenBatch;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -136,7 +137,7 @@ impl ScratchpadApp {
         if let PendingBackgroundAction::ReloadBuffer(load) = &mut action {
             load.expected_epoch = self.state.persistence.session_store.history_epoch();
         }
-        let leaf = self.path_load_leaf(&action);
+        let leaf = self.path_load_leaf(&action, paths.len());
         let base = self.reload_preparation_base(&action);
         let request_id = self.state.background_io.allocate_background_request_id();
         self.state
@@ -182,7 +183,7 @@ impl ScratchpadApp {
     /// Opens go through retained history while the session store accepts
     /// writes; the buffers already claiming a path (not loading previews) are
     /// collected once and shared by every request of the batch.
-    fn path_load_leaf(&self, action: &PendingBackgroundAction) -> PathLoadLeaf {
+    fn path_load_leaf(&self, action: &PendingBackgroundAction, paths: usize) -> PathLoadLeaf {
         use crate::app::app_state::PendingReloadMode;
         if let PendingBackgroundAction::ReloadBuffer(load) = action {
             let observe = load.mode == PendingReloadMode::ObserveDiskChange;
@@ -206,7 +207,7 @@ impl ScratchpadApp {
         {
             return PathLoadLeaf::Standard;
         }
-        let claimed: Vec<_> = self
+        let claimed = self
             .tab_manager
             .tabs
             .as_slice()
@@ -215,14 +216,11 @@ impl ScratchpadApp {
             .filter(|b| !b.is_loading_preview)
             .filter_map(|b| b.path_key.clone())
             .collect();
-        PathLoadLeaf::Retained {
-            session_store: persistence.session_store.clone(),
-            claimed: if claimed.is_empty() {
-                Arc::default()
-            } else {
-                Arc::from(claimed)
-            },
-        }
+        PathLoadLeaf::Retained(Arc::new(ReopenBatch::new(
+            persistence.session_store.clone(),
+            claimed,
+            paths,
+        )))
     }
 
     pub(crate) fn queue_background_cold_file_shells(
@@ -472,10 +470,7 @@ enum PathLoadLeaf {
         materialize: bool,
         observed_digest: Option<String>,
     },
-    Retained {
-        session_store: crate::app::services::session_store::SessionStore,
-        claimed: Arc<[crate::app::CanonicalPathKey]>,
-    },
+    Retained(Arc<ReopenBatch>),
 }
 
 impl PathLoadLeaf {
@@ -490,13 +485,9 @@ impl PathLoadLeaf {
                 materialize: *materialize,
                 observed_digest: observed_digest.clone(),
             },
-            Self::Retained {
-                session_store,
-                claimed,
-            } => PathLoadRequest::Retained {
+            Self::Retained(batch) => PathLoadRequest::Retained {
                 path,
-                session_store: session_store.clone(),
-                claimed: Arc::clone(claimed),
+                batch: Arc::clone(batch),
             },
         }
     }

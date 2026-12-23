@@ -9,6 +9,9 @@ use crate::app::services::{
 use std::{collections::HashSet, io, sync::Arc};
 use turso::params;
 
+// Cast as in `history.rs`: otherwise loading one document reads every document.
+const FIRST_PIECES: &str = "SELECT document_pieces.id FROM json_each(?) AS requested CROSS JOIN document_pieces ON document_pieces.id=CAST(requested.value AS TEXT) AND document_pieces.part=0";
+
 pub(super) type StoredPieceParts = (i64, Vec<u8>, Vec<blake3::Hash>);
 
 #[derive(Clone)]
@@ -276,7 +279,13 @@ impl Database {
             .collect();
         if !required.is_empty() {
             let encoded = serde_json::to_string(&required).map_err(invalid)?;
-            let present:HashSet<_>=self.query_collect("SELECT id FROM document_pieces WHERE part=0 AND id IN (SELECT value FROM json_each(?))",[encoded.as_str()],|r|r.get::<String>(0).map_err(error)).await?.into_iter().collect();
+            let present: HashSet<_> = self
+                .query_collect(FIRST_PIECES, [encoded.as_str()], |r| {
+                    r.get::<String>(0).map_err(error)
+                })
+                .await?
+                .into_iter()
+                .collect();
             if let Some(id) = required.into_iter().find(|id| !present.contains(*id)) {
                 return Err(damaged(id, "required text manifest is missing"));
             }
@@ -458,6 +467,18 @@ pub(super) fn restore_tree_structure(
     let tree = PieceTreeLite::restore_references(store, blocks, tail, pieces)
         .map_err(|e| damaged(id, e))?;
     Ok(tree)
+}
+
+#[cfg(test)]
+mod plan_tests {
+    #[test]
+    fn the_check_for_stored_text_seeks_the_document_index() {
+        futures_lite::future::block_on(async {
+            use super::super::test_fixture::{assert_queries_seek_indexes, database};
+            let (_root, db) = database().await;
+            assert_queries_seek_indexes(&db, &[("document_pieces", super::FIRST_PIECES)]).await;
+        });
+    }
 }
 
 #[cfg(test)]

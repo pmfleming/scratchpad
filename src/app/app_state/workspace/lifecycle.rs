@@ -204,12 +204,17 @@ pub(crate) fn install_archive_among(
     open_files: &mut OpenFileAliases,
     mut tab: WorkspaceTab,
 ) -> bool {
+    let arriving: HashSet<_> = tab
+        .buffers()
+        .map(|buffer| buffer.temp_id.as_str())
+        .collect();
     let live_documents: HashSet<_> = app
         .tab_manager
         .tabs
         .as_slice()
         .iter()
         .flat_map(WorkspaceTab::buffers)
+        .filter(|live| arriving.contains(live.temp_id.as_str()))
         .map(|live| live.temp_id.clone())
         .collect();
     if tab

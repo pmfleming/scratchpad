@@ -3,7 +3,27 @@ use super::{Database, error};
 use crate::app::services::session_store::model::{
     SessionBuffer, SessionPaneNode, SessionTab, SessionView,
 };
+use crate::app::{CanonicalPathKey, path_identity::encoding};
 use std::io;
+
+/// The path of a stored document as the last save left it.
+#[derive(Clone)]
+pub(in crate::app::services::session_store) struct StoredPath {
+    pub(in crate::app::services::session_store) id: String,
+    pub(in crate::app::services::session_store) path: String,
+    /// Where the path led at that save.
+    pub(in crate::app::services::session_store) key: Option<String>,
+}
+
+impl StoredPath {
+    fn read(row: &turso::Row) -> io::Result<Self> {
+        Ok(Self {
+            id: row.get(0).map_err(error)?,
+            path: row.get(1).map_err(error)?,
+            key: row.get(2).map_err(error)?,
+        })
+    }
+}
 
 impl Database {
     /// Gives released documents without stored text an empty one.
@@ -31,11 +51,51 @@ impl Database {
         self.read_histories(std::slice::from_mut(&mut tab)).await?;
         Ok(tab)
     }
-    pub(in crate::app::services::session_store) async fn load_retained_path(
+    /// The document whose key is where `path_key` leads, with its history.
+    pub(in crate::app::services::session_store) async fn load_retained_key(
         &mut self,
-        path_key: &crate::app::CanonicalPathKey,
+        path_key: &CanonicalPathKey,
     ) -> io::Result<Option<SessionTab>> {
-        let Some(mut tab) = self.retained_tab_by_path(path_key).await? else {
+        self.ensure_healthy()?;
+        // Stored keys are only lookup hints: legacy Windows keys were folded,
+        // and symlinks can change between saves. Verify original paths afresh.
+        let hint = encoding::encode(path_key.as_path());
+        let candidates = self
+            .query_collect(
+                "SELECT id,path,path_key FROM documents WHERE path_key=? ORDER BY rowid DESC",
+                [hint],
+                StoredPath::read,
+            )
+            .await?;
+        let found = candidates.into_iter().find(|stored| {
+            encoding::decode(&stored.path)
+                .is_ok_and(|path| CanonicalPathKey::from_path(&path).matches(path_key))
+        });
+        match found {
+            Some(stored) => self.load_retained_at(&stored).await,
+            None => Ok(None),
+        }
+    }
+
+    /// Every stored path, newest document first.
+    pub(in crate::app::services::session_store) async fn stored_paths(
+        &self,
+    ) -> io::Result<Vec<StoredPath>> {
+        self.ensure_healthy()?;
+        self.query_collect(
+            "SELECT id,path,path_key FROM documents WHERE path IS NOT NULL ORDER BY rowid DESC",
+            (),
+            StoredPath::read,
+        )
+        .await
+    }
+
+    /// The document with its history, or none if it has another path by now.
+    pub(in crate::app::services::session_store) async fn load_retained_at(
+        &mut self,
+        stored: &StoredPath,
+    ) -> io::Result<Option<SessionTab>> {
+        let Some(mut tab) = self.retained_tab_at(stored).await? else {
             return Ok(None);
         };
         self.validate_tab_text(std::slice::from_ref(&tab)).await?;
@@ -43,31 +103,39 @@ impl Database {
         Ok(Some(tab))
     }
 
-    pub(in crate::app::services::session_store) async fn retained_tab_by_path(
+    /// The tab of each document without its text, or none for one that has
+    /// another path by now.
+    pub(in crate::app::services::session_store) async fn retained_tabs_at(
         &self,
-        path_key: &crate::app::CanonicalPathKey,
+        stored: &[StoredPath],
+    ) -> Vec<io::Result<Option<SessionTab>>> {
+        let mut tabs = Vec::with_capacity(stored.len());
+        for stored in stored {
+            tabs.push(self.retained_tab_at(stored).await);
+        }
+        tabs
+    }
+
+    pub(super) async fn retained_tab_at(
+        &self,
+        stored: &StoredPath,
     ) -> io::Result<Option<SessionTab>> {
         self.ensure_healthy()?;
-        // Stored keys are only lookup hints: legacy Windows keys were folded,
-        // and symlinks can change between saves. Verify original paths afresh.
-        let hint = crate::app::path_identity::encoding::encode(path_key.as_path());
-        let candidates = self.query_collect(
-            "SELECT id,path FROM documents WHERE path IS NOT NULL ORDER BY (path_key=?1) DESC,rowid DESC",
-            [hint], |row| Ok((row.get::<String>(0).map_err(error)?, row.get::<String>(1).map_err(error)?))
-        ).await?;
-        let id = candidates.into_iter().find_map(|(id, stored)| {
-            let path = crate::app::path_identity::encoding::decode(&stored).ok()?;
-            crate::app::CanonicalPathKey::from_path(&path)
-                .matches(path_key)
-                .then_some(id)
-        });
-        let Some(id) = id else {
+        let id = stored.id.as_str();
+        let unchanged = self
+            .query_collect(
+                "SELECT 1 FROM documents WHERE id=? AND path=?",
+                [id, stored.path.as_str()],
+                |row| row.get::<i64>(0).map_err(error),
+            )
+            .await?;
+        if unchanged.is_empty() {
             return Ok(None);
-        };
-        if let Some(payload) = self.query_collect("SELECT c.layout_id FROM closed_tabs c JOIN layout_documents r ON c.layout_id=r.layout_id WHERE r.document_id=? ORDER BY c.sequence DESC LIMIT 1", [id.as_str()], |row| super::document_rows::unsigned(row.get(0).map_err(error)?)).await?.pop() {
+        }
+        if let Some(payload) = self.query_collect("SELECT c.layout_id FROM closed_tabs c JOIN layout_documents r ON c.layout_id=r.layout_id WHERE r.document_id=? ORDER BY c.sequence DESC LIMIT 1", [id], |row| super::document_rows::unsigned(row.get(0).map_err(error)?)).await?.pop() {
             return self.read_stored_tab(payload).await.map(Some);
         }
-        Ok(Some(single_tab(self.read_document(&id).await?)))
+        Ok(Some(single_tab(self.read_document(id).await?)))
     }
 
     pub(super) async fn read_document(&self, id: &str) -> io::Result<SessionBuffer> {

@@ -1,14 +1,22 @@
 //! Reopening restores one retained document tree, then reconciles observed disk text.
 use super::{Restorer, SessionStore, model::SessionTab};
 use crate::app::domain::{BufferState, PieceSource, WorkspaceTab};
-use crate::app::path_identity::alias_index::{AliasIndex, ObservedPath};
 use crate::app::services::chunk_store::{ChunkStoreHandle, ImportContext};
 use crate::app::{CanonicalPathKey, services::file_service::FileService};
 use futures_lite::future::block_on;
-use std::{cell::OnceCell, io, path::Path};
+use std::{io, path::Path};
 
+mod batch;
+#[cfg(test)]
+mod batch_tests;
+mod claimed_files;
+mod stored_files;
 #[cfg(test)]
 mod tests;
+pub(crate) use batch::ReopenBatch;
+use claimed_files::ClaimedFiles;
+#[cfg(test)]
+pub(super) use stored_files::StoredFiles;
 
 pub(crate) enum RetainedTarget {
     Archive(String),
@@ -25,46 +33,15 @@ pub(super) fn restore_reopened(
         store,
         ..Default::default()
     };
-    restore_reopened_with_context(tab, claimed, &context)
+    restore_reopened_with_context(tab, &ClaimedFiles::new(claimed), &context)
 }
-/// The files that were open when a document was asked for. Each is looked at
-/// at most once for all documents of a tab.
-struct ClaimedFiles<'a> {
-    keys: &'a [CanonicalPathKey],
-    seen: OnceCell<AliasIndex<()>>,
-}
-
-impl<'a> ClaimedFiles<'a> {
-    fn new(keys: &'a [CanonicalPathKey]) -> Self {
-        Self {
-            keys,
-            seen: OnceCell::new(),
-        }
-    }
-
-    fn has(&self, path: &Path) -> bool {
-        let path = ObservedPath::new(path);
-        if self.keys.contains(path.key()) {
-            return true;
-        }
-        let look_at_all = || {
-            let mut seen = AliasIndex::default();
-            for key in self.keys {
-                seen.insert(ObservedPath::again(key), ());
-            }
-            seen
-        };
-        !path.is_missing() && self.seen.get_or_init(look_at_all).find(&path).is_some()
-    }
-}
-
 /// Display preferences a reopened buffer keeps even when its disk text changed:
 /// show control characters, right-to-left reading order, settings file.
 type Preferences = (bool, bool, bool);
 
 fn restore_reopened_with_context(
     mut tab: SessionTab,
-    claimed: &[CanonicalPathKey],
+    claimed: &ClaimedFiles<'_>,
     context: &ImportContext,
 ) -> io::Result<WorkspaceTab> {
     context.check()?;
@@ -84,7 +61,6 @@ fn restore_reopened_with_context(
         })
         .collect();
     let mut restored = Restorer::restore_tab_with_summary(tab)?.0;
-    let claimed = ClaimedFiles::new(claimed);
     for (id, path, preferences) in paths {
         let Some(buffer) = restored.buffer_by_id_mut(id) else {
             continue;
@@ -199,19 +175,15 @@ impl SessionStore {
         Ok(tab)
     }
 
+    /// The one path as a batch of its own.
+    #[cfg(test)]
     pub(crate) fn cold_tab_for_path(
         &self,
         path: &Path,
     ) -> io::Result<Option<(WorkspaceTab, super::ColdSessionTab)>> {
-        let key = CanonicalPathKey::from_path(path);
-        let tab = self
-            .worker()?
-            .call(move |db| block_on(db.retained_tab_by_path(&key)))?;
-        Ok(tab.map(|tab| {
-            let mut cold = tab.into_parts();
-            cold.reopened = true;
-            (Restorer::cold_tab_shell(&cold), cold)
-        }))
+        ReopenBatch::new(self.clone(), Vec::new(), 1)
+            .cold_tabs(&[path.to_owned()])?
+            .remove(0)
     }
 
     #[cfg(test)]
@@ -220,31 +192,10 @@ impl SessionStore {
         path: &Path,
         claimed: &[CanonicalPathKey],
     ) -> io::Result<Option<WorkspaceTab>> {
-        self.reopen_path_with_context(
-            path,
-            claimed,
-            &ImportContext {
-                store: self.opened_chunk_store(),
-                ..Default::default()
-            },
-        )
-    }
-    pub(crate) fn reopen_path_with_context(
-        &self,
-        path: &Path,
-        claimed: &[CanonicalPathKey],
-        context: &ImportContext,
-    ) -> io::Result<Option<WorkspaceTab>> {
-        let key = CanonicalPathKey::from_path(path);
-        let retained = self
-            .worker()?
-            .call(move |db| block_on(db.load_retained_path(&key)))?;
-        retained
-            .map(|tab| {
-                let mut tab = restore_reopened_with_context(tab, claimed, context)?;
-                self.bind_tab(&mut tab)?;
-                Ok(tab)
-            })
-            .transpose()
+        let context = ImportContext {
+            store: self.opened_chunk_store(),
+            ..Default::default()
+        };
+        ReopenBatch::new(self.clone(), claimed.to_vec(), 1).reopen(path, &context)
     }
 }

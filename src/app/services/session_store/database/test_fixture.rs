@@ -3,7 +3,9 @@ use super::quarantine::damaged;
 use super::{Database, ReadScope, StoredSession, error, invalid};
 use crate::app::domain::{BufferState, CharCursor, CursorRange, WorkspaceTab};
 use crate::app::domain::{PersistedHistoryEntry, TextDocument};
+use crate::app::path_identity::alias_index::ObservedPath;
 use crate::app::services::session_store::model::SessionTab;
+use crate::app::services::session_store::reopen::StoredFiles;
 use crate::app::services::session_store::timeline::TimelineRow;
 use crate::app::services::session_store::{CapturedClosedTab, SessionPersistRequest, SessionStore};
 use futures_lite::future::block_on;
@@ -88,10 +90,12 @@ pub(super) async fn assert_queries_seek_indexes(db: &Database, queries: &[(&str,
         while let Some(row) = rows.next().await.unwrap() {
             details.push(row.get::<String>(3).unwrap());
         }
-        let seeks = format!("SEARCH {table} USING INDEX");
+        let seeks = ["", "COVERING "].map(|kind| format!("SEARCH {table} USING {kind}INDEX"));
         let scans = format!("SCAN {table}");
         assert!(
-            details.iter().any(|line| line.starts_with(&seeks)),
+            details
+                .iter()
+                .any(|line| seeks.iter().any(|seek| line.starts_with(seek))),
             "{details:?}"
         );
         assert!(
@@ -188,6 +192,14 @@ impl SessionStore {
             .call(move |db| block_on(db.integer(&sql)))
             .unwrap()
     }
+    /// Runs of the statements that begin with `prefix` since the last call.
+    pub(crate) fn statement_runs_for_test(&self, prefix: &str) -> usize {
+        let prefix = prefix.to_owned();
+        self.worker()
+            .unwrap()
+            .call(move |_| Ok(super::statement_counts::take().starting(&prefix)))
+            .unwrap()
+    }
     /// Runs SQL on the store's database worker and checkpoints, so the
     /// database file holds the change, as another build would leave it.
     pub(crate) fn exec_and_checkpoint_for_test(&self, sql: &str) {
@@ -230,6 +242,21 @@ impl SessionStore {
         let archive = self.closed_tabs().unwrap().remove(0);
         let tab = self.restore_closed_tab(&archive.token).unwrap();
         tab.active_buffer().text()
+    }
+}
+
+impl Database {
+    /// The tab stored for the file of `key`, found as a batch of opened paths
+    /// finds it.
+    pub(super) async fn retained_tab_by_path(
+        &self,
+        key: &crate::app::CanonicalPathKey,
+    ) -> io::Result<Option<SessionTab>> {
+        let stored = StoredFiles::new(self.stored_paths().await?);
+        match stored.find(&ObservedPath::again(key)) {
+            Some(stored) => self.retained_tab_at(stored).await,
+            None => Ok(None),
+        }
     }
 }
 

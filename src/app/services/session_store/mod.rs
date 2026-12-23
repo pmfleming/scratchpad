@@ -39,7 +39,7 @@ pub use model::{
     ProfiledRestoredSession, RestoreStatus, RestoreStatusLevel, RestoredSession, SESSION_VERSION,
     SessionActiveSurface, SessionPersistProfile, SessionRestoreProfile,
 };
-pub(crate) use reopen::RetainedTarget;
+pub(crate) use reopen::{ReopenBatch, RetainedTarget};
 
 /// One lazy database worker per store; clones share ownership and commit ordering.
 #[derive(Clone)]

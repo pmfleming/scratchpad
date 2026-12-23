@@ -274,6 +274,27 @@ Done early so the lens is a pass or fail signal for everything after it.
 - The test stays, so the gate cannot come back unnoticed.
 
 **15. Reopening files asks the store once per batch** (draft 10, third part). `retained_tab_by_path` (`documents.rs:74-100`) loads every stored row per path, and `stream_cold_file_shells` crosses to the database worker once per path (`path_lane.rs:138-153`). Query `path_key = ?` first (matching keys already sort first, so the winner is unchanged), and add one worker call that takes the whole list of paths for the misses, keeping hint-then-rowid priority and bounding how long the worker is held. Measure distinct and alias-heavy reopens against empty and populated stores.
+**Outcome (item 15).** Done, with the looking moved off the database thread. `reopen/batch.rs` holds `ReopenBatch`, which the requests of one batch share: it reads the list of stored paths with one statement, finds the document of each opened path on the threads that load the files (`reopen/stored_files.rs`), and reads the tabs found by id, 32 per call for a batch of shells and one per call for streamed files. A lone path is asked for by its key first, on the index, so reopening one file does not read the list.
+- The winner is unchanged: a document whose key is where the path leads now, newest first, and then the newest of the others. Each is still compared live. A missing file is found by its own spelling only, as in item 11.
+- Different from the plan: no worker call takes the paths of the batch. Looking at 10,000 stored files takes about 40 ms, and a save would have waited for it. The worker is now held for one plain read of the list and for 32 tabs at a time.
+- The list ages while the batch loads. A document found in it is taken only if it still has that path, or else looked for again in a new list. A document that gets its path during the batch is not found, and the file is opened from disk; the next save then releases that document as a recovered copy, as it does today when a save falls between the lookup and the opening.
+- `ClaimedFiles` (`reopen/claimed_files.rs`) belongs to the batch too, so the open files are looked at once per batch and not once per reopened tab. What it misses because it aged is found when the tab arrives, where `install_archive_among` looks at every path again. That function no longer copies the id of every open document for each arriving tab.
+- Found on the way: checking that a document has stored text read the whole table of pieces for each document (`validate_tab_text`), because the ids of `json_each` were not cast. That was 2 ms per reopened or restored tab at 10,000 documents. It seeks the index now, with a test of the query plan, and it is most of what was left of item 12: the last of 10,000 restored tabs is loaded after 12 s instead of 22 to 23.
+- Counted for 100 paths in `a_batch_looks_at_each_file_once`: one read of the list, one look at each opened, stored and open file, one compare per file found and none for new files.
+- 200 paths, ms, one pass each (`measure_opening_two_hundred_files`, ignored). "Streamed" is the path of fewer than 2,048 files, "beside open" the same with as many open files as there are stored ones:
+
+| stored documents | opened | | before | after |
+|---:|---|---|---:|---:|
+| 0 | new files | streamed / shells | 2.2 / 6.8 | 1.7 / 5.2 |
+| 1,000 | new files | streamed / shells | 2,072 / 2,046 | 6.8 / 8.2 |
+| 10,000 | new files | streamed / shells | 21,080 / 20,970 | 53 / 53 |
+| 10,000 | new files | one path | 109 | 49 |
+| 10,000 | stored files | streamed / beside open / shells | 1,272 / 1,885 / 882 | 21 / 85 / 13 |
+| 10,000 | stored files | one path | 8.5 | 2.2 |
+| 10,000 | hard links of stored files | streamed / beside open / shells | 21,174 / 21,551 / 20,686 | 62 / 123 / 54 |
+
+- Opening files with an empty store, alternating launches: 0.10 s for 1,000 both ways, 0.12 against 0.14 for 2,048, 0.53 against 0.62 to 0.72 for 10,000; the first visible file is level (at 50,000 files both builds read either 0.3 or 0.5 s).
+- Lens: no function over a limit, no clone group, mean module locality 86.207.
 
 **16. First save does not query for rows that cannot exist** (draft 13; up to three commits: read elision, batched inserts, validation reuse).
 - A document is new only if it is in neither `inventory.buffers` nor `inventory.snapshots`. The content tables reference `documents(id)` with cascade and foreign keys on (`database/mod.rs:101-104,202`), so no child row can exist then. A missing first piece alone is not proof (`documents.rs:31-36`).

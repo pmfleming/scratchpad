@@ -66,6 +66,7 @@ mod worker;
 
 use super::model::SessionManifest;
 use super::model::SessionPersistProfile;
+pub(super) use documents::StoredPath;
 pub(super) use read::ReadScope;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};

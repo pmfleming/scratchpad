@@ -9,11 +9,11 @@ use crate::app::services::background_io::types::{
 use crate::app::services::chunk_store::{ChunkStoreHandle, ImportContext};
 use crate::app::services::file_service::{FileContent, FileService};
 use crate::app::services::repaint::WakeSender as Sender;
-use crate::app::services::session_store::{RetainedTarget, SessionStore};
+use crate::app::services::session_store::{ReopenBatch, RetainedTarget, SessionStore};
 use crate::app::{CanonicalPathKey, domain::BufferState};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread;
 
 pub(in crate::app::services::background_io) fn spawn_path_lane(endpoints: LaneEndpoints) {
@@ -117,12 +117,12 @@ fn stream_cold_file_shells(
     store: &SessionStore,
     result_tx: &Sender<BackgroundIoResult>,
 ) -> bool {
+    let batch = Arc::new(ReopenBatch::new(store.clone(), Vec::new(), paths.len()));
     let selected_path = paths.pop();
     if let Some(path) = &selected_path {
         let selected = load_one(PathLoadRequest::Retained {
             path: path.clone(),
-            session_store: store.clone(),
-            claimed: std::sync::Arc::default(),
+            batch: batch.clone(),
         });
         if result_tx
             .send(BackgroundIoResult::PathsLoaded {
@@ -135,9 +135,13 @@ fn stream_cold_file_shells(
             return true;
         }
     }
+    let stored = batch
+        .cold_tabs(&paths)
+        .unwrap_or_else(|error| failed_for_all(&paths, &error));
     let shells = paths
         .into_iter()
-        .map(|path| match store.cold_tab_for_path(&path) {
+        .zip(stored)
+        .map(|(path, stored)| match stored {
             Ok(Some(result)) => ColdFileShellResult {
                 path,
                 result: Ok(result),
@@ -156,6 +160,12 @@ fn stream_cold_file_shells(
             selected_path,
         })
         .is_err()
+}
+
+/// A store that cannot be asked fails for every path.
+fn failed_for_all<T>(paths: &[PathBuf], error: &io::Error) -> Vec<io::Result<T>> {
+    let failed = |_| Err(io::Error::new(error.kind(), error.to_string()));
+    paths.iter().map(failed).collect()
 }
 
 // Open multiple files concurrently to exploit SSD throughput while keeping
@@ -303,15 +313,11 @@ fn load_one_with_context(request: PathLoadRequest, mut context: ImportContext) -
             materialize,
             observed_digest,
         } => load_observed(path, materialize, observed_digest.as_deref(), &context),
-        PathLoadRequest::Retained {
-            path,
-            session_store,
-            claimed,
-        } => {
+        PathLoadRequest::Retained { path, batch } => {
             if context.store.is_none() {
-                context.store = available_chunk_store(&session_store);
+                context.store = available_chunk_store(batch.store());
             }
-            load_retained(path, &session_store, &claimed, &context)
+            load_retained(path, &batch, &context)
         }
         PathLoadRequest::Standard(path) => load_path_result(path, |path| {
             FileService::read_file_with_context(path, &context)
@@ -358,13 +364,8 @@ fn bind_loaded_to_store(loaded: &mut LoadedPathResult, store: &ChunkStoreHandle)
 
 /// Reopens retained session state for `path`, falling back to the disk file
 /// when nothing is retained or the session store cannot be written.
-fn load_retained(
-    path: PathBuf,
-    session_store: &SessionStore,
-    claimed: &[CanonicalPathKey],
-    context: &ImportContext,
-) -> LoadedPathResult {
-    match session_store.reopen_path_with_context(&path, claimed, context) {
+fn load_retained(path: PathBuf, batch: &ReopenBatch, context: &ImportContext) -> LoadedPathResult {
+    match batch.reopen(&path, context) {
         Ok(Some(tab)) => LoadedPathResult {
             missing: false,
             path,
@@ -372,7 +373,7 @@ fn load_retained(
             result: Ok(tab.active_buffer().clone()),
             retained_tab: Some(tab),
         },
-        Err(error) if !session_store.writes_blocked() => LoadedPathResult::failed(path, &error),
+        Err(error) if !batch.store().writes_blocked() => LoadedPathResult::failed(path, &error),
         Ok(None) | Err(_) => load_path_result(path, |path| {
             FileService::read_file_with_context(path, context)
         }),
@@ -463,6 +464,8 @@ fn load_observed(
     }
 }
 
+#[cfg(test)]
+mod retained_tests;
 #[cfg(test)]
 mod tests {
     use super::{
