@@ -137,7 +137,10 @@ static SCALAR_COUNTERS: &[&AtomicU64] = &[
 
 pub fn reset_capacity_metrics() {
     #[cfg(test)]
-    test_support::check_test_may_read_counters();
+    {
+        test_support::check_test_holds_lock();
+        test_support::check_test_may_read_counters();
+    }
     SCALAR_COUNTERS.iter().copied().for_each(reset_counter);
     background_io::reset();
     frame::reset();

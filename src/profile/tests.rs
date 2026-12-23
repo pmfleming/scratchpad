@@ -81,6 +81,7 @@ fn text_workloads_report_the_sizes_they_touch() {
             .map(|k| bytes_after(k) + lines_after(k) + 1)
             .sum::<usize>()
     );
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     assert!(run_ui_render_frame_profile(1024, 2) > 0);
 }
 

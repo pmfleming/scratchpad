@@ -69,15 +69,17 @@ pub(super) fn check_test_may_read_counters() {
 
 /// Markdown work recorded on a test's own thread (libtest names it after
 /// the test's path) must come from a test that holds the lock, or a
-/// Markdown-off zero-work assertion running in parallel could see it.
+/// Markdown-off zero-work assertion running in parallel could see it. So must
+/// a reset, which would take a reading test's counts away.
 /// Threads a test or the app spawns are not named so and are not checked.
 pub(super) fn check_test_holds_lock() {
     let thread = std::thread::current();
     let test_thread = thread.name().is_some_and(|name| name.contains("::"));
     assert!(
         !test_thread || HOLDS_METRICS_LOCK.get(),
-        "{:?} records Markdown work without holding CAPACITY_METRICS_TEST_LOCK \
-         (take capacity_metrics::markdown_work_guard())",
+        "{:?} records Markdown work, or resets the counters, without holding \
+         CAPACITY_METRICS_TEST_LOCK (take capacity_metrics::markdown_work_guard() \
+         or metrics_test_guard())",
         thread.name()
     );
 }
