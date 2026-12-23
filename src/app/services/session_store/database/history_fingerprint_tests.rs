@@ -156,3 +156,36 @@ fn shared_history_fingerprints_track_appends_and_undo_positions() {
         );
     });
 }
+
+/// History rows hold a source as serde names it, and are read back that way.
+#[test]
+fn a_source_is_stored_under_the_name_it_is_read_by() {
+    use super::document_rows::{enum_name, parse_enum};
+    use crate::app::domain::buffer::PieceSource;
+    for source in [
+        PieceSource::Load,
+        PieceSource::Edit,
+        PieceSource::Paste,
+        PieceSource::Cut,
+        PieceSource::SearchReplace,
+        PieceSource::External,
+    ] {
+        assert_eq!(enum_name(source).unwrap(), source.as_str());
+        assert_eq!(
+            parse_enum::<PieceSource>(source.as_str().to_owned()).unwrap(),
+            source
+        );
+    }
+}
+
+/// Exported histories carry this number, so it must stay the same for a text.
+#[test]
+fn a_short_digest_is_the_first_eight_bytes_in_little_endian_order() {
+    let digest = blake3::hash(b"undo");
+    let bytes = &digest.as_bytes()[..8];
+    let expected = bytes
+        .iter()
+        .rev()
+        .fold(0u64, |number, byte| (number << 8) | u64::from(*byte));
+    assert_eq!(crate::app::domain::buffer::short_digest(&digest), expected);
+}

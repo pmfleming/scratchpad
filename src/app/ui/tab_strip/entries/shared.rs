@@ -173,13 +173,13 @@ fn render_tab_slot_cell(
     context: &SlotCellContext<'_>,
     outcome: &mut TabStripOutcome,
 ) -> TabCellOutcome {
-    if workspace_tab_for_slot(app, slot_index).is_some() {
-        let presentation = crate::app::ui::tab_strip::tab_cell::tab_presentation(
+    if workspace_tab_for_slot(app, slot_index).is_some()
+        && let Some(presentation) = crate::app::ui::tab_strip::tab_cell::tab_presentation(
             app,
             slot_index,
             context.duplicate_name_counts,
         )
-        .expect("workspace tab slots have a presentation");
+    {
         let is_active = !context.showing_settings && context.active_slot_index == slot_index;
         let is_selected = workspace::tab_slot_selected(app, slot_index);
         let label_color = presentation.label_color(ui, &app.state.app_settings);

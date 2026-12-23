@@ -126,6 +126,13 @@ Done early so the lens is a pass or fail signal for everything after it.
 
 **8. `expect` at or under the limit** (draft 26). Stored count 19 against 10. Remove at least nine: `tab_transfer.rs:33,197` and `slice.rs:167` (gone with items 1 and 4), `domain/buffer/history.rs:201` and `history_ops/persistence/export.rs:42` (`first_chunk::<8>()` or a pattern), `session_store/database/history.rs:64` (a `const fn as_str` in place of `serde_json` per history entry), `tab_strip/entries/shared.rs:182`, `tab_strip/tab_cell.rs:208`, and `src/profile.rs:140,145` (the policy excludes `src/profile/**`, which does not match that file; fix the two lines, not the policy). Leave the two in `crates/windows_file_watch/src/lib.rs`, and leave `text_cache.rs:70` and `storage.rs:494-495`, which guard hot read paths.
 
+**Outcome (item 8).** Done; the count is 16 to 9 against a limit of 10. Items 1 and 4 had taken three of the sites named here, so seven were removed: the two digests (one helper, `short_digest`, with a pattern that cannot fail), the history source, the tab presentation, the rename draft (a cell without a draft is drawn as a button) and the two in `src/profile.rs`.
+- `PieceSource::as_str` replaces `serde_json` for both the fingerprint and the stored row of a history entry. Stored values are the same; a test compares every source with serde's name for it.
+- `as_str` formed a new clone pair with `VerticalAction::id_key`. That one is gone: the button's key is the action itself.
+- Left, nine: two in the Windows watcher, `text_cache.rs:70`, three in `storage.rs`, `document.rs:341`, `state/preparation.rs:216`, `search_state/helpers.rs:112`. **There is room for one more.**
+- Two alternating passes of saving, restoring and capturing 10,000 tabs, and one of scroll and typing frames, are level.
+- `tab_strip_frame_rendering` at 10,000 tabs reads either about 1.40 s or about 1.47 s, depending on whether the compiler inlines the loop over all tabs in `activity::record_installed`, which the probe's set-up runs once per tab. Builds of items 0, 4, 5 and 8 are in the slow state, 1, 2, 3, 6 and 7 in the fast one. Compare instruction counts by function before reading anything into that probe.
+
 **8a. Only if step 0 shows the gate counts them:** split the inline-test functions that are over a limit. One commit per module group.
 
 ## Stage 3. Many Files and session restore

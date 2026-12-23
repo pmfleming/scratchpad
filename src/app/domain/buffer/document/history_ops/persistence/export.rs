@@ -1,6 +1,6 @@
 //! Recovery JSON escapes at most one chunk at a time, including large history entries.
 use super::{HistorySnapshot, TextDocument, persist_cursor_range};
-use crate::app::domain::buffer::{ByteSpan, PieceHistoryEdit, PieceHistoryEntry};
+use crate::app::domain::buffer::{ByteSpan, PieceHistoryEdit, PieceHistoryEntry, short_digest};
 use std::io::{self, Write};
 impl TextDocument {
     pub(crate) fn write_recovery_history(&self, writer: &mut impl Write) -> io::Result<()> {
@@ -36,11 +36,7 @@ impl HistorySnapshot {
             }
             self.write_edit_json(writer, edit, &mut hasher)?;
         }
-        let fingerprint = u64::from_le_bytes(
-            hasher.finalize().as_bytes()[..8]
-                .try_into()
-                .expect("eight digest bytes"),
-        );
+        let fingerprint = short_digest(&hasher.finalize());
         write!(writer, "],\"fingerprint\":{fingerprint}}}")
     }
     fn write_edit_json(

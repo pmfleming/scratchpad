@@ -180,7 +180,7 @@ impl VerticalActionButton {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Hash)]
 enum VerticalAction {
     OpenFile,
     SaveFile,
@@ -188,19 +188,6 @@ enum VerticalAction {
     Minimize,
     ToggleMaximize,
     CloseWindow,
-}
-
-impl VerticalAction {
-    fn id_key(self) -> &'static str {
-        match self {
-            Self::OpenFile => "vertical_primary_open_file",
-            Self::SaveFile => "vertical_primary_save_file",
-            Self::Search => "vertical_primary_search",
-            Self::Minimize => "vertical_caption_minimize",
-            Self::ToggleMaximize => "vertical_caption_maximize",
-            Self::CloseWindow => "vertical_caption_close",
-        }
-    }
 }
 
 fn handle_vertical_action(ctx: &egui::Context, app: &mut ScratchpadApp, action: VerticalAction) {
@@ -259,24 +246,18 @@ fn render_button_group(
     button_size: egui::Vec2,
 ) {
     for button in buttons {
+        let key = ("vertical_action", button.action);
         let response = if matches!(button.action, VerticalAction::CloseWindow) {
             crate::app::ui::close_button::CloseButton::new(&button.tooltip)
                 .size(button_size)
-                .show(ui, button.action.id_key())
+                .show(ui, key)
         } else {
             let colors = PhosphorButtonColors::new(
                 egui::Color32::TRANSPARENT,
                 action_hover_bg(ui),
                 text_primary(ui),
             );
-            phosphor_button_with_colors(
-                ui,
-                button.action.id_key(),
-                button.icon,
-                button_size,
-                colors,
-                &button.tooltip,
-            )
+            phosphor_button_with_colors(ui, key, button.icon, button_size, colors, &button.tooltip)
         };
         if response.clicked() {
             handle_vertical_action(ui.ctx(), app, button.action);

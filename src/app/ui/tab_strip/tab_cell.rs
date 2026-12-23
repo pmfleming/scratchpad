@@ -203,19 +203,18 @@ fn render_tab_rename_cell(
     props: TabCellProps<'_>,
 ) -> TabCellOutcome {
     let request_focus = workspace::take_tab_rename_focus_request_for_slot(app, index);
-    let (rect, response) = {
-        let draft = workspace::tab_rename_draft_mut(app)
-            .expect("rename draft should exist for matching tab slot");
-        tab_rename_editor_sized(
-            ui,
-            ("tab_strip.slot", index),
-            draft,
-            TabRenameEditorOptions::new(props.is_active, props.is_selected, props.width)
-                .with_focus_request(request_focus)
-                .with_label_font_id(props.label_font_id.clone())
-                .with_row_height(props.row_height),
-        )
+    let Some(draft) = workspace::tab_rename_draft_mut(app) else {
+        return render_tab_button_cell(ui, app, index, props);
     };
+    let (rect, response) = tab_rename_editor_sized(
+        ui,
+        ("tab_strip.slot", index),
+        draft,
+        TabRenameEditorOptions::new(props.is_active, props.is_selected, props.width)
+            .with_focus_request(request_focus)
+            .with_label_font_id(props.label_font_id.clone())
+            .with_row_height(props.row_height),
+    );
 
     if props.is_active && props.pending_scroll_to_active {
         response.scroll_to_me(Some(egui::Align::Center));

@@ -195,11 +195,13 @@ pub(crate) fn fingerprint_parts(parts: impl IntoIterator<Item = impl AsRef<str>>
         hasher.update(part.as_ref().as_bytes());
         hasher.update(&[255]);
     }
-    u64::from_le_bytes(
-        hasher.finalize().as_bytes()[..8]
-            .try_into()
-            .expect("eight digest bytes"),
-    )
+    short_digest(&hasher.finalize())
+}
+
+/// The first eight bytes of `digest`, as a number.
+pub(crate) fn short_digest(digest: &blake3::Hash) -> u64 {
+    let [a, b, c, d, e, f, g, h, ..] = *digest.as_bytes();
+    u64::from_le_bytes([a, b, c, d, e, f, g, h])
 }
 
 // =============================================================================
@@ -308,6 +310,21 @@ pub enum PieceSource {
     Cut,
     SearchReplace,
     External,
+}
+
+impl PieceSource {
+    /// The name serde gives it, which is how sessions store it.
+    #[must_use]
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Load => "load",
+            Self::Edit => "edit",
+            Self::Paste => "paste",
+            Self::Cut => "cut",
+            Self::SearchReplace => "search_replace",
+            Self::External => "external",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

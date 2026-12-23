@@ -59,11 +59,7 @@ fn hash_scalars(hash: &mut blake3::Hasher, entry: &PieceHistoryEntry) {
             u64::from(entry.flags.replayable),
         ],
     );
-    hash.update(
-        super::document_rows::enum_name(entry.source)
-            .expect("source is a unit enum")
-            .as_bytes(),
-    );
+    hash.update(entry.source.as_str().as_bytes());
     hash.update(&(entry.summary.len() as u64).to_le_bytes());
     hash.update(entry.summary.as_bytes());
 }
@@ -730,7 +726,7 @@ impl PreparedHistoryEntry {
             signed(e.parent_id)?,
             signed(e.edited_at)?,
             signed(e.global_seq)?,
-            super::document_rows::enum_name(e.source)?,
+            e.source.as_str(),
             e.summary.as_str(),
             i64::from(e.flags.replayable),
             signed(bytes)?,

@@ -35,7 +35,7 @@ pub(crate) use history::{
     ByteSpan, HistoryPreview, PieceHistoryEdit, PieceHistoryEdits, PieceHistoryEntry,
     PieceHistoryFlags, TEXT_HISTORY_COALESCE_WINDOW, TextDocumentOperationRecord,
     TextHistoryApplyError, fingerprint_parts, next_text_history_global_seq,
-    register_text_history_global_seq,
+    register_text_history_global_seq, short_digest,
 };
 pub use history::{
     OperationRecord, PersistedHistoryEdit, PersistedHistoryEntry, PieceSource,

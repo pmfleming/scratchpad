@@ -157,15 +157,14 @@ pub fn run_many_file_first_visible_profile(paths: Vec<PathBuf>) -> ManyFileFirst
     app.set_session_persist_on_drop(false);
 
     let requested_file_count = paths.len();
-    let expected_path = paths
-        .last()
-        .expect("nonempty first-visible workload")
-        .clone();
+    assert!(!paths.is_empty(), "nonempty first-visible workload");
+    let expected_path = paths[requested_file_count - 1].clone();
     let ctx = egui::Context::default();
     prepare_context_before_first_frame(&mut app, &ctx);
+    // `None`, which no loaded buffer matches, when the fixture is not there.
     let expected_bytes = std::fs::metadata(&expected_path)
-        .expect("inspect selected many-file fixture before timing")
-        .len() as usize;
+        .ok()
+        .map(|file| file.len() as usize);
     let start = Instant::now();
     crate::app::services::file_controller::FileController::open_paths_async(&mut app, paths);
     workflows::render_opened_file(&mut app, &ctx, &expected_path);
@@ -176,7 +175,8 @@ pub fn run_many_file_first_visible_profile(paths: Vec<PathBuf>) -> ManyFileFirst
         .map(|tab| tab.active_buffer().document().piece_tree().len_bytes())
         .unwrap_or_default();
     assert_eq!(
-        active_buffer_bytes, expected_bytes,
+        Some(active_buffer_bytes),
+        expected_bytes,
         "selected fixture must be loaded before first-visible timing is accepted"
     );
     assert!(
