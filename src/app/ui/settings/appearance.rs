@@ -11,13 +11,6 @@ use crate::app::{
 const DELAYS: [f32; 13] = [
     0.1, 0.3, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0,
 ];
-const POSITIONS: [TabListPosition; 4] = [
-    TabListPosition::Top,
-    TabListPosition::Bottom,
-    TabListPosition::Left,
-    TabListPosition::Right,
-];
-
 pub(super) fn render_workspace(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
     tab_position_row(ui, app);
     new_tab_button_row(ui, app);
@@ -123,11 +116,10 @@ fn paint_placement(
 /// Each choice shows a small window with the tab list drawn on its side.
 fn tab_position_row(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
     let selected = app.state.app_settings.tab_list_position();
-    let choices = POSITIONS.map(|position| (position, position.label()));
     let paint = |painter: &egui::Painter, window, color, position| {
         painter.rect_filled(tab_list_bar(window, position), 1.0, color);
     };
-    if let Some(position) = miniature_row(ui, "Tabs", selected, &choices, paint) {
+    if let Some(position) = miniature_row(ui, "Tabs", selected, &TabListPosition::CHOICES, paint) {
         settings::set_tab_list_position(app, position);
     }
 }

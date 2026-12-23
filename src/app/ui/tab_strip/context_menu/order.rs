@@ -8,8 +8,17 @@ use egui_phosphor::{PUSH_PIN, TABS};
 use super::menu_ui::{
     CARET_WIDTH, ICON_CHOICE_BUTTON_SIZE, ORDER_SUBMENU_WIDTH, ROW_HEIGHT, SUBMENU_WIDTH, WIDTH,
     menu_button, order_direction_button, primary_menu_button, selectable_menu_button,
-    submenu_button, submenu_button_sized, tab_list_position_icon, tab_order_mode_label,
+    submenu_button, submenu_button_sized, tab_list_position_icon,
 };
+
+/// The tab orders in the submenu, with their labels.
+const TAB_ORDER_CHOICES: [(TabOrderMode, &str); 5] = [
+    (TabOrderMode::Custom, "Custom"),
+    (TabOrderMode::FileName, "Name"),
+    (TabOrderMode::FileSize, "Size"),
+    (TabOrderMode::FileAge, "Saved"),
+    (TabOrderMode::RecentEdit, "Edited"),
+];
 
 /// "Tab list" with a Pinned │ Auto-hide switch; the caret picks its position.
 /// Returns the auto-hide setting the user chose.
@@ -71,20 +80,9 @@ fn render_tab_order_caret(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
     submenu_button_sized(ui, "tab_context.order_caret", ORDER_SUBMENU_WIDTH, |ui| {
         render_tab_order_direction_controls(ui, app);
         ui.separator();
-        for mode in [
-            TabOrderMode::Custom,
-            TabOrderMode::FileName,
-            TabOrderMode::FileSize,
-            TabOrderMode::FileAge,
-            TabOrderMode::RecentEdit,
-        ] {
+        for (mode, label) in TAB_ORDER_CHOICES {
             let selected = app.state.app_settings.tab_order_mode() == mode;
-            if selectable_menu_button(
-                ui,
-                ORDER_SUBMENU_WIDTH,
-                tab_order_mode_label(mode),
-                selected,
-            ) {
+            if selectable_menu_button(ui, ORDER_SUBMENU_WIDTH, label, selected) {
                 app.set_tab_order_mode(mode);
                 ui.close();
             }
@@ -109,16 +107,11 @@ fn render_tab_order_direction_controls(ui: &mut egui::Ui, app: &mut ScratchpadAp
 
 fn render_tab_list_submenu(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
     submenu_button(ui, "tab_context.tab_list_caret", |ui| {
-        for position in [
-            TabListPosition::Top,
-            TabListPosition::Bottom,
-            TabListPosition::Left,
-            TabListPosition::Right,
-        ] {
+        for (position, label) in TabListPosition::CHOICES {
             if menu_button(
                 ui,
                 SUBMENU_WIDTH,
-                position.label(),
+                label,
                 Some(tab_list_position_icon(position)),
                 true,
             ) {

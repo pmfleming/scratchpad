@@ -1,5 +1,5 @@
 use crate::app::chrome::{MenuRow, menu_row_button, with_flat_row_visuals};
-use crate::app::services::settings_store::{TabListPosition, TabOrderDirection, TabOrderMode};
+use crate::app::services::settings_store::{TabListPosition, TabOrderDirection};
 use crate::app::shortcut_keymap::ShortcutAction;
 use crate::app::shortcut_tooltips;
 use crate::app::theme;
@@ -248,16 +248,6 @@ pub(super) fn close_direction_icon(position: TabListPosition) -> &'static str {
         ARROW_DOWN
     } else {
         ARROW_RIGHT
-    }
-}
-
-pub(super) fn tab_order_mode_label(mode: TabOrderMode) -> &'static str {
-    match mode {
-        TabOrderMode::Custom => "Custom",
-        TabOrderMode::FileName => "Name",
-        TabOrderMode::FileSize => "Size",
-        TabOrderMode::FileAge => "Saved",
-        TabOrderMode::RecentEdit => "Editted",
     }
 }
 

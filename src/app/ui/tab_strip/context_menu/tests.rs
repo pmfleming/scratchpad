@@ -1,9 +1,10 @@
 use super::attach_tab_context_menu;
 use crate::app::app_state::{
     ScratchpadApp,
-    test_support::{test_app, ui_harness},
+    test_support::{Painted, test_app, ui_harness},
 };
 use crate::app::domain::{BufferState, PendingAction, WorkspaceTab};
+use crate::app::services::settings_store::{TabListPosition, TabOrderMode};
 use eframe::egui;
 use egui_kittest::{Harness, kittest::Queryable};
 
@@ -71,5 +72,61 @@ fn the_submenu_arrows_line_up() {
                 "{scale}: arrows at {arrows:?}"
             );
         }
+    }
+}
+
+/// The middle of the text the menu shows as `label`.
+fn shown_at(harness: &Harness<'_, ScratchpadApp>, label: &str) -> egui::Pos2 {
+    let painted = Painted::of(&harness.output().shapes);
+    let text = painted.text(label).expect(label);
+    text.visual_bounding_rect().center()
+}
+
+/// Opens the submenu of the row labelled `row` and clicks where it shows
+/// `label`; the app after that.
+fn choose(root: &std::path::Path, row: &str, label: &str) -> Harness<'static, ScratchpadApp> {
+    let mut harness = menu_harness(root);
+    let middle = shown_at(&harness, row).y;
+    harness
+        .query_all_by_label(egui_phosphor::CARET_RIGHT)
+        .find(|arrow| arrow.rect().y_range().contains(middle))
+        .unwrap()
+        .click();
+    harness.run_steps(3);
+    let pos = shown_at(&harness, label);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerMoved(pos));
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(2);
+    }
+    harness
+}
+
+#[test]
+fn the_order_and_position_submenus_apply_what_their_labels_say() {
+    let root = tempfile::tempdir().unwrap();
+    for (label, mode) in [
+        ("Name", TabOrderMode::FileName),
+        ("Size", TabOrderMode::FileSize),
+        ("Saved", TabOrderMode::FileAge),
+        ("Edited", TabOrderMode::RecentEdit),
+    ] {
+        let harness = choose(root.path(), "Order tabs", label);
+        let settings = &harness.state().state.app_settings;
+        assert_eq!(settings.tab_order_mode(), mode, "{label}");
+    }
+    for (label, position) in [
+        ("Bottom", TabListPosition::Bottom),
+        ("Left", TabListPosition::Left),
+        ("Right", TabListPosition::Right),
+    ] {
+        let harness = choose(root.path(), "Tab list", label);
+        let settings = &harness.state().state.app_settings;
+        assert_eq!(settings.tab_list_position(), position, "{label}");
     }
 }

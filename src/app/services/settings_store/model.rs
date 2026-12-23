@@ -157,19 +157,17 @@ pub enum TabListPosition {
 }
 
 impl TabListPosition {
+    /// The sides in the order they are offered, with their labels.
+    pub(crate) const CHOICES: [(Self, &'static str); 4] = [
+        (Self::Top, "Top"),
+        (Self::Bottom, "Bottom"),
+        (Self::Left, "Left"),
+        (Self::Right, "Right"),
+    ];
+
     #[must_use]
     pub(crate) fn is_vertical(self) -> bool {
         matches!(self, Self::Left | Self::Right)
-    }
-
-    #[must_use]
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Top => "Top",
-            Self::Bottom => "Bottom",
-            Self::Left => "Left",
-            Self::Right => "Right",
-        }
     }
 }
 
