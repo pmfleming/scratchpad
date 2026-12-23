@@ -303,20 +303,8 @@ fn randomized_edits_match_string_model() {
     }
 }
 
-fn assert_spans_match(tree: &PieceTreeLite, text: &str, range: std::ops::Range<usize>) {
-    let len = text.chars().count();
-    let start = range.start.min(range.end).min(len);
-    let end = range.start.max(range.end).min(len);
-    let expected: String = text.chars().skip(start).take(end - start).collect();
-    assert_eq!(tree.extract_range(range.clone()), expected);
-    let mut actual = String::new();
-    let mut offset = start;
-    for limit in [0, 1, 2, expected.chars().count(), len + 1] {
-        let (bounded, truncated) = tree.extract_range_bounded(range.clone(), limit);
-        assert_eq!(bounded, expected.chars().take(limit).collect::<String>());
-        assert_eq!(truncated, expected.chars().count() > limit);
-    }
-    // The iterators that read text cut the pieces at the same places.
+/// The iterators that read text cut the pieces at the same places.
+fn assert_iterators_agree(tree: &PieceTreeLite, range: &std::ops::Range<usize>) {
     let key = |span: super::PieceTreeSpan<'_>| {
         (
             span.char_start,
@@ -336,6 +324,22 @@ fn assert_spans_match(tree: &PieceTreeLite, text: &str, range: std::ops::Range<u
         .collect();
     assert_eq!(read, pinned);
     assert_eq!(resident, pinned);
+}
+
+fn assert_spans_match(tree: &PieceTreeLite, text: &str, range: std::ops::Range<usize>) {
+    let len = text.chars().count();
+    let start = range.start.min(range.end).min(len);
+    let end = range.start.max(range.end).min(len);
+    let expected: String = text.chars().skip(start).take(end - start).collect();
+    assert_eq!(tree.extract_range(range.clone()), expected);
+    let mut actual = String::new();
+    let mut offset = start;
+    for limit in [0, 1, 2, expected.chars().count(), len + 1] {
+        let (bounded, truncated) = tree.extract_range_bounded(range.clone(), limit);
+        assert_eq!(bounded, expected.chars().take(limit).collect::<String>());
+        assert_eq!(truncated, expected.chars().count() > limit);
+    }
+    assert_iterators_agree(tree, &range);
     let mut spans = tree.spans_for_range(range);
     for span in spans.by_ref() {
         assert_eq!(span.char_start, offset);
@@ -351,10 +355,13 @@ fn assert_spans_match(tree: &PieceTreeLite, text: &str, range: std::ops::Range<u
     assert!(spans.next().is_none());
     assert_eq!(offset, end);
     assert_eq!(actual, expected);
-    // Byte spans deliberately allow ranges within a UTF-8 code point.
-    let bytes = text.as_bytes();
-    let start = start.min(bytes.len());
-    let end = end.min(bytes.len());
+    assert_byte_spans_match(tree, text.as_bytes(), start..end);
+}
+
+/// Byte spans deliberately allow ranges within a UTF-8 code point.
+fn assert_byte_spans_match(tree: &PieceTreeLite, bytes: &[u8], range: std::ops::Range<usize>) {
+    let start = range.start.min(bytes.len());
+    let end = range.end.min(bytes.len());
     let mut byte_spans = tree.byte_spans(start..end);
     let actual: Vec<_> = byte_spans
         .by_ref()
