@@ -3,7 +3,8 @@ use crate::app::app_state::RECENTLY_CLOSED_FILE_LIMIT;
 use crate::app::app_state::settings_controller;
 use crate::app::app_state::workspace;
 use crate::app::diagnostics;
-use crate::app::domain::{BufferId, ViewId, WorkspaceTab};
+use crate::app::domain::{BufferId, OpenFileAliases, ViewId, WorkspaceTab};
+use crate::app::path_identity::alias_index::ObservedPath;
 use crate::app::services::file_controller::FileController;
 use crate::app::services::session_store::activity::ActivityKind;
 use crate::app::services::settings_store::{FileOpenDisposition, NewTabPlacement};
@@ -192,7 +193,17 @@ pub(crate) fn reopen_archived_tab(app: &mut ScratchpadApp, token: &str) {
     );
 }
 
-pub(crate) fn install_archive(app: &mut ScratchpadApp, mut tab: WorkspaceTab) -> bool {
+pub(crate) fn install_archive(app: &mut ScratchpadApp, tab: WorkspaceTab) -> bool {
+    install_archive_among(app, &mut OpenFileAliases::default(), tab)
+}
+
+/// Opens a tab restored from the store, for a sweep that opens many. False
+/// when all its documents are open already.
+pub(crate) fn install_archive_among(
+    app: &mut ScratchpadApp,
+    open_files: &mut OpenFileAliases,
+    mut tab: WorkspaceTab,
+) -> bool {
     let live_documents: HashSet<_> = app
         .tab_manager
         .tabs
@@ -220,12 +231,18 @@ pub(crate) fn install_archive(app: &mut ScratchpadApp, mut tab: WorkspaceTab) ->
     for view in shared_views {
         tab.close_view(view);
     }
+    let mut files = Vec::new();
     for buffer in tab.buffers_mut() {
-        // A restored split must not steal a path from an already-open tab.
-        if buffer
-            .path
-            .as_ref()
-            .is_some_and(|path| app.tab_manager.find_tab_by_path(path).is_some())
+        let Some(path) = buffer.path_key.as_ref().map(ObservedPath::again) else {
+            continue;
+        };
+        // A restored split must not steal a path from an already-open tab, nor
+        // have one file in two of its documents.
+        let open = app.tab_manager.path_owner_among(open_files, &path);
+        if open.is_some()
+            || files
+                .iter()
+                .any(|file: &ObservedPath| file.key().matches(path.key()))
         {
             if let Some(document) = buffer.pending_reopen_original.take() {
                 *buffer.document_mut() = *document;
@@ -233,9 +250,13 @@ pub(crate) fn install_archive(app: &mut ScratchpadApp, mut tab: WorkspaceTab) ->
                 buffer.refresh_text_metadata();
             }
             buffer.recover_as_untitled("recovered");
+        } else {
+            files.push(path);
         }
     }
+    let files = open_files.arriving(&app.tab_manager, &tab, &files);
     create_workspace_tab(app, tab, Some(ActivityKind::Opened));
+    open_files.installed(&app.tab_manager, files);
     true
 }
 

@@ -1,10 +1,14 @@
 use crate::app::CanonicalPathKey;
 use crate::app::domain::{BufferId, BufferState, ViewId, WorkspaceTab};
+use crate::app::path_identity::alias_index::AliasIndex;
 use crate::app::services::session_store::ColdSessionTab;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
+mod path_owners;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use path_owners::{OpenFileAliases, PathOwner};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DisplayTabSlot {
@@ -33,7 +37,7 @@ pub struct TabManager {
     pub(crate) path_index_generation: u64,
     inactive_cleanup_key: Option<(u64, usize)>,
     pub(crate) buffer_tab_index: HashMap<BufferId, usize>,
-    pub(crate) path_tab_index: HashMap<CanonicalPathKey, (BufferId, usize, ViewId)>,
+    pub(crate) path_tab_index: HashMap<CanonicalPathKey, PathOwner>,
     pub(crate) cold_session_tabs: HashMap<usize, ColdSessionTab>,
 }
 
@@ -289,17 +293,6 @@ impl TabManager {
         self.rebuild_buffer_tab_index();
     }
 
-    #[must_use]
-    pub(crate) fn find_tab_by_path(&self, candidate: &std::path::Path) -> Option<(usize, ViewId)> {
-        let key = CanonicalPathKey::from_path(candidate);
-        self.find_tab_by_path_key(&key)
-    }
-
-    #[must_use]
-    pub(crate) fn find_tab_by_path_key(&self, key: &CanonicalPathKey) -> Option<(usize, ViewId)> {
-        self.path_owner(key).map(|(_, tab, view)| (tab, view))
-    }
-
     /// The position of the tab that holds `buffer_id`: through the index, or by
     /// a search when the index is behind (`tabs` can change without it). No two
     /// tabs hold the same id: new ids are counted on from the highest one
@@ -442,29 +435,8 @@ impl TabManager {
         self.buffer_tab_index.get(&buffer_id).copied()
     }
 
-    #[must_use]
-    pub(crate) fn path_owner(&self, key: &CanonicalPathKey) -> Option<(BufferId, usize, ViewId)> {
-        let confirms = |owner: &(BufferId, usize, ViewId)| {
-            self.tabs
-                .get(owner.1)
-                .and_then(|tab| tab.buffer_by_id(owner.0))
-                .and_then(|buffer| buffer.path_key.as_ref())
-                .is_some_and(|stored| stored.matches(key))
-        };
-        self.path_tab_index
-            .get(key)
-            .filter(|owner| confirms(owner))
-            .copied()
-            .or_else(|| {
-                self.path_tab_index
-                    .values()
-                    .find(|owner| confirms(owner))
-                    .copied()
-            })
-    }
-
     pub(crate) fn dedupe_duplicate_path_owners(&mut self) {
-        let mut seen = HashSet::<CanonicalPathKey>::new();
+        let mut seen = AliasIndex::default();
         let mut deduped_tabs = Vec::with_capacity(self.tabs.len());
         let old_tabs = std::mem::take(&mut self.tabs);
 
@@ -486,7 +458,7 @@ impl TabManager {
 /// Forgets the buffers and file paths `tab` owns.
 fn unindex_tab(
     buffer_tab_index: &mut HashMap<BufferId, usize>,
-    path_tab_index: &mut HashMap<CanonicalPathKey, (BufferId, usize, ViewId)>,
+    path_tab_index: &mut HashMap<CanonicalPathKey, PathOwner>,
     tab: &WorkspaceTab,
 ) {
     for buffer in tab.buffers() {
@@ -500,7 +472,7 @@ fn unindex_tab(
 /// Records the buffers and file paths `tab` owns at `tab_index`.
 fn index_tab(
     buffer_tab_index: &mut HashMap<BufferId, usize>,
-    path_tab_index: &mut HashMap<CanonicalPathKey, (BufferId, usize, ViewId)>,
+    path_tab_index: &mut HashMap<CanonicalPathKey, PathOwner>,
     tab_index: usize,
     tab: &WorkspaceTab,
 ) {
@@ -517,10 +489,7 @@ fn index_tab(
     }
 }
 
-fn tab_path_entries(
-    tab_index: usize,
-    tab: &WorkspaceTab,
-) -> Vec<(CanonicalPathKey, (BufferId, usize, ViewId))> {
+fn tab_path_entries(tab_index: usize, tab: &WorkspaceTab) -> Vec<(CanonicalPathKey, PathOwner)> {
     tab.buffers()
         .filter_map(|buffer| {
             let key = buffer.path_key.clone()?;

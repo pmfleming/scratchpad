@@ -4,7 +4,7 @@
 use super::{FileController, LoadedPathResult, OpenBatchSummary, ScratchpadApp};
 use crate::app::app_state::PendingOpenTabsAction;
 use crate::app::app_state::test_support::{loaded_buffer, test_app_with_tabs, write_file};
-use crate::app::domain::WorkspaceTab;
+use crate::app::domain::{OpenFileAliases, WorkspaceTab};
 use crate::app::path_identity::probe_counts::{self, PathProbes};
 use crate::app::services::background_io::ColdFileShellResult;
 use std::path::{Path, PathBuf};
@@ -17,11 +17,12 @@ fn files(root: &Path, count: usize) -> Vec<PathBuf> {
 
 /// Reserves `paths` for opening, as every open does first.
 fn reserve(app: &mut ScratchpadApp, paths: &[PathBuf]) {
-    for path in paths {
-        assert!(app.tab_manager.find_tab_by_path(path).is_none());
-        assert!(FileController::reserve_pending_open_path(app, path));
-    }
+    let batch = FileController::prepare_open_batch(app, paths.to_vec(), |_, _, _| (), || ());
+    assert_eq!(batch.pending_paths, paths);
 }
+
+/// Results applied before the event loop gets a turn.
+const RESULTS_PER_TURN: usize = 64;
 
 /// The path work of delivering each file as its own streamed result.
 fn streamed_open(app: &mut ScratchpadApp, paths: &[PathBuf]) -> PathProbes {
@@ -38,8 +39,12 @@ fn streamed_open(app: &mut ScratchpadApp, paths: &[PathBuf]) -> PathProbes {
     let _ = probe_counts::take();
     reserve(app, paths);
     let mut summary = OpenBatchSummary::default();
-    for result in results {
-        FileController::process_open_tab_result(app, &mut summary, result);
+    let mut results = results.into_iter().peekable();
+    while results.peek().is_some() {
+        let mut open_files = OpenFileAliases::default();
+        for result in results.by_ref().take(RESULTS_PER_TURN) {
+            FileController::process_open_tab_result(app, &mut open_files, &mut summary, result);
+        }
     }
     assert_eq!(summary.opened_count, paths.len());
     probe_counts::take()
@@ -78,12 +83,16 @@ fn distinct_open(count: usize, open: Open) -> PathProbes {
     probes
 }
 
+/// Each file is compared with nothing but the settings file; what is left of
+/// the square is one look at every open file per turn of the event loop.
 #[test]
-fn both_open_paths_report_their_path_work() {
+fn opening_distinct_files_looks_at_each_a_fixed_number_of_times() {
+    const FILES: usize = 200;
     for (name, open) in OPENS {
-        let probes = distinct_open(4, open);
-        assert!(probes.compared > 0, "{name}: {probes:?}");
-        assert!(probes.filesystem() > probes.compared, "{name}: {probes:?}");
+        let probes = distinct_open(FILES, open);
+        assert!(probes.compared <= FILES, "{name}: {probes:?}");
+        let looks = 4 * FILES..=16 * FILES;
+        assert!(looks.contains(&probes.filesystem()), "{name}: {probes:?}");
     }
 }
 

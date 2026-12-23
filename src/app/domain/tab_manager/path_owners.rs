@@ -1,0 +1,129 @@
+//! Which open tab owns a file, whatever name of the file is asked for.
+use super::{TabManager, WorkspaceTab};
+use crate::app::CanonicalPathKey;
+use crate::app::domain::{BufferId, ViewId};
+use crate::app::path_identity::alias_index::{AliasIndex, ObservedPath};
+
+/// The buffer that has a file open, its tab and the first view of it there.
+pub(crate) type PathOwner = (BufferId, usize, ViewId);
+
+/// The files open in tabs, each looked at once for the lookups of one sweep:
+/// one batch of paths to open, or the results applied before the event loop
+/// gets a turn. Not kept longer; see `AliasIndex`.
+///
+/// It starts empty and looks at the open files when a path first needs it: a
+/// path spelled as it was opened, or with no file, is answered without.
+#[derive(Default)]
+pub(crate) struct OpenFileAliases {
+    index: AliasIndex<BufferId>,
+    /// The `path_index_generation` whose files the index holds.
+    reflects: Option<u64>,
+}
+
+/// The files of a tab about to be installed, unless they were not worth
+/// looking at because the index has to be made again anyway.
+pub(crate) struct ArrivingFiles(Option<Vec<(ObservedPath, BufferId)>>);
+
+impl OpenFileAliases {
+    /// Looks at every open file, unless that was done and none was opened,
+    /// closed or renamed since.
+    fn follow(&mut self, tabs: &TabManager) {
+        if self.reflects == Some(tabs.path_index_generation) {
+            return;
+        }
+        *self = Self::default();
+        for (key, (buffer, ..)) in &tabs.path_tab_index {
+            self.index.insert(ObservedPath::again(key), *buffer);
+        }
+        self.reflects = Some(tabs.path_index_generation);
+    }
+
+    /// Looks at the files `tab` brings, to add them with `installed` once it
+    /// is in the strip. Those in `known` are not looked at again.
+    #[must_use]
+    pub(crate) fn arriving(
+        &self,
+        tabs: &TabManager,
+        tab: &WorkspaceTab,
+        known: &[ObservedPath],
+    ) -> ArrivingFiles {
+        let current = self.reflects == Some(tabs.path_index_generation);
+        ArrivingFiles(current.then(|| {
+            tab.buffers()
+                .filter_map(|buffer| {
+                    let key = buffer.path_key.as_ref()?;
+                    let known = known.iter().find(|path| path.key() == key);
+                    let path = known.map_or_else(|| ObservedPath::again(key), ObservedPath::clone);
+                    Some((path, buffer.id))
+                })
+                .collect()
+        }))
+    }
+
+    /// Adds the files of the tab just installed, so that the next path of the
+    /// sweep need not look at every open file again. If the tabs hold other
+    /// files than that explains, it does.
+    pub(crate) fn installed(&mut self, tabs: &TabManager, files: ArrivingFiles) {
+        let ArrivingFiles(Some(files)) = files else {
+            return;
+        };
+        for (path, buffer) in files {
+            self.index.insert(path, buffer);
+        }
+        self.reflects =
+            (self.index.len() == tabs.path_tab_index.len()).then_some(tabs.path_index_generation);
+    }
+}
+
+impl TabManager {
+    #[must_use]
+    pub(crate) fn find_tab_by_path(&self, candidate: &std::path::Path) -> Option<(usize, ViewId)> {
+        self.path_owner(&CanonicalPathKey::from_path(candidate))
+            .map(|(_, tab, view)| (tab, view))
+    }
+
+    /// The owner of one path, looked for on its own.
+    #[must_use]
+    pub(crate) fn path_owner(&self, key: &CanonicalPathKey) -> Option<PathOwner> {
+        self.exact_path_owner(key).or_else(|| {
+            let mut aliases = OpenFileAliases::default();
+            self.alias_owner(&mut aliases, &ObservedPath::again(key))
+        })
+    }
+
+    /// The owner of `path`, for a sweep that asks for many.
+    #[must_use]
+    pub(crate) fn path_owner_among(
+        &self,
+        aliases: &mut OpenFileAliases,
+        path: &ObservedPath,
+    ) -> Option<PathOwner> {
+        self.exact_path_owner(path.key())
+            .or_else(|| self.alias_owner(aliases, path))
+    }
+
+    fn exact_path_owner(&self, key: &CanonicalPathKey) -> Option<PathOwner> {
+        let owner = *self.path_tab_index.get(key)?;
+        self.confirms_path_owner(owner, key).then_some(owner)
+    }
+
+    fn alias_owner(&self, aliases: &mut OpenFileAliases, path: &ObservedPath) -> Option<PathOwner> {
+        if path.is_missing() {
+            return None;
+        }
+        aliases.follow(self);
+        aliases.index.candidates(path).find_map(|(key, buffer)| {
+            let owner = *self.path_tab_index.get(key)?;
+            (owner.0 == *buffer && self.confirms_path_owner(owner, path.key())).then_some(owner)
+        })
+    }
+
+    /// Whether the buffer indexed as `owner` has the file of `key` open now.
+    fn confirms_path_owner(&self, (buffer, tab, _): PathOwner, key: &CanonicalPathKey) -> bool {
+        self.tabs
+            .get(tab)
+            .and_then(|tab| tab.buffer_by_id(buffer))
+            .and_then(|buffer| buffer.path_key.as_ref())
+            .is_some_and(|stored| stored.matches(key))
+    }
+}

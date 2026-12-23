@@ -6,7 +6,9 @@ use super::{
 use crate::app::app_state::PendingOpenTabsAction;
 use crate::app::app_state::test_support;
 use crate::app::app_state::test_support::buffer_mut as active_mut;
-use crate::app::domain::{BufferState, TabManager, TextFormatMetadata, WorkspaceTab};
+use crate::app::domain::{
+    BufferState, OpenFileAliases, TabManager, TextFormatMetadata, WorkspaceTab,
+};
 use crate::app::services::session_store::SessionStore;
 
 fn test_app() -> ScratchpadApp {
@@ -194,17 +196,14 @@ fn partial_open_tabs_result_keeps_action_until_terminal_result() {
         }),
     );
 
-    app.apply_paths_loaded_result(
-        3,
-        vec![LoadedPathResult {
-            missing: false,
-            retained_tab: None,
-            path,
-            disk_state: None,
-            result: Ok(buffer),
-        }],
-        true,
-    );
+    let loaded = LoadedPathResult {
+        missing: false,
+        retained_tab: None,
+        path,
+        disk_state: None,
+        result: Ok(buffer),
+    };
+    app.apply_paths_loaded_result(3, (vec![loaded], true), &mut OpenFileAliases::default());
 
     assert!(pending(&app, 3));
     assert_eq!(app.tab_manager.tabs.as_slice().len(), 2);
@@ -293,7 +292,7 @@ fn unknown_background_result_is_ignored() {
     let mut app = test_app();
     let original_tabs = app.tab_manager.tabs.as_slice().len();
 
-    app.apply_paths_loaded_result(999, Vec::new(), false);
+    app.apply_paths_loaded_result(999, (Vec::new(), false), &mut OpenFileAliases::default());
     app.apply_session_persisted_result(999, Err("ignored".to_owned()));
 
     assert_eq!(app.tab_manager.tabs.as_slice().len(), original_tabs);

@@ -325,3 +325,95 @@ fn buffers_are_found_by_id_while_the_index_is_behind() {
     manager.tabs.push(unseen);
     assert_eq!(find(&mut manager, unseen_id), Some(1));
 }
+
+/// `path_owner` and the lookups of a sweep agree, for every name.
+fn owner_of(
+    manager: &TabManager,
+    open_files: &mut super::OpenFileAliases,
+    path: &std::path::Path,
+) -> Option<usize> {
+    use crate::app::path_identity::alias_index::ObservedPath;
+    let found = manager.path_owner_among(open_files, &ObservedPath::new(path));
+    let alone = manager.find_tab_by_path(path);
+    assert_eq!(found.map(|(_, tab, view)| (tab, view)), alone, "{path:?}");
+    let owner = found.map(|(buffer, tab, _)| (manager.tabs[tab].buffer_by_id(buffer), tab));
+    owner.map(|(buffer, tab)| {
+        assert!(buffer.is_some(), "{path:?}");
+        tab
+    })
+}
+
+/// Files opened, closed and moved to other tabs while a sweep runs are found
+/// by their other names, although the open files were looked at only once.
+#[test]
+fn a_sweep_follows_the_tabs_it_opens_and_closes() {
+    use super::OpenFileAliases;
+    use crate::app::path_identity::alias_index::ObservedPath;
+    use crate::app::path_identity::probe_counts;
+    let root = tempfile::tempdir().unwrap();
+    let names = ["a", "b", "c", "d"].map(|name| {
+        let path = write_file(root.path(), name, name);
+        let link = root.path().join(format!("{name}_link"));
+        std::fs::hard_link(&path, &link).unwrap();
+        (path, link)
+    });
+    let mut manager = TabManager::new();
+    manager.set_tabs(vec![disk_tab(&names[0].0, "a"), tab("other")], 0);
+    let mut open_files = OpenFileAliases::default();
+    assert_eq!(owner_of(&manager, &mut open_files, &names[0].1), Some(0));
+    for (index, (path, link)) in names.iter().enumerate().skip(1) {
+        assert_eq!(owner_of(&manager, &mut open_files, link), None);
+        let opened = disk_tab(path, "text");
+        let _ = probe_counts::take();
+        let files = open_files.arriving(&manager, &opened, &[ObservedPath::new(path)]);
+        manager.insert_tab(0, opened);
+        open_files.installed(&manager, files);
+        assert_eq!(probe_counts::take().observed, 1, "only the new file");
+        assert_eq!(owner_of(&manager, &mut open_files, link), Some(0));
+        assert_eq!(
+            owner_of(&manager, &mut open_files, &names[0].1),
+            Some(index)
+        );
+    }
+    // Tabs are d, c, b, a, other. Without notice of the change, the next
+    // lookup looks at every open file again.
+    manager.close_tab_internal(1);
+    assert_eq!(owner_of(&manager, &mut open_files, &names[2].1), None);
+    assert_eq!(owner_of(&manager, &mut open_files, &names[1].1), Some(1));
+    assert!(manager.reorder_tab(0, 2));
+    assert_eq!(owner_of(&manager, &mut open_files, &names[3].1), Some(2));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_retargeted_parent_directory_changes_the_owner() {
+    use super::OpenFileAliases;
+    let root = tempfile::tempdir().unwrap();
+    let [a, b] = ["a", "b"].map(|name| {
+        let directory = root.path().join(name);
+        std::fs::create_dir(&directory).unwrap();
+        write_file(&directory, "file", name)
+    });
+    let current = root.path().join("current");
+    std::os::unix::fs::symlink(root.path().join("a"), &current).unwrap();
+    let mut manager = TabManager::new();
+    manager.set_tabs(vec![tab("other"), disk_tab(&current.join("file"), "a")], 0);
+    assert_eq!(
+        owner_of(&manager, &mut OpenFileAliases::default(), &a),
+        Some(1)
+    );
+    assert_eq!(
+        owner_of(&manager, &mut OpenFileAliases::default(), &b),
+        None
+    );
+    std::fs::remove_file(&current).unwrap();
+    std::os::unix::fs::symlink(root.path().join("b"), &current).unwrap();
+    assert_eq!(
+        owner_of(&manager, &mut OpenFileAliases::default(), &a),
+        None
+    );
+    assert_eq!(
+        owner_of(&manager, &mut OpenFileAliases::default(), &b),
+        Some(1)
+    );
+}

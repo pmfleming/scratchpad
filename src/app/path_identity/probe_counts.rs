@@ -12,19 +12,21 @@ pub(crate) struct PathProbes {
     pub(crate) canonicalized: usize,
     /// Identity checks: each opens and stats both files.
     pub(crate) identities: usize,
+    /// Files looked at once for an `AliasIndex`: a stat each.
+    pub(crate) observed: usize,
 }
 
 impl PathProbes {
-    /// Filesystem observations made: one per canonicalization, and two opens
-    /// and two stats per identity check.
+    /// Filesystem observations made: one per canonicalization and look, and
+    /// two opens and two stats per identity check.
     pub(crate) fn filesystem(self) -> usize {
-        self.canonicalized + 4 * self.identities
+        self.canonicalized + self.observed + 4 * self.identities
     }
 }
 
 thread_local! {
     static PROBES: Cell<PathProbes> = const {
-        Cell::new(PathProbes { compared: 0, canonicalized: 0, identities: 0 })
+        Cell::new(PathProbes { compared: 0, canonicalized: 0, identities: 0, observed: 0 })
     };
 }
 

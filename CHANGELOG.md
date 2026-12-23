@@ -29,6 +29,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Changed
 
+- Opening many files at once no longer freezes the window: 2,048 files open in 0.1 s instead of 39 s, and 10,000 in about 0.6 s, where they did not finish in five minutes.
 - Searching a large file is about two to seven times faster when its text is not all ASCII: 1 GiB takes 0.11 s instead of 0.86 s the first time and 0.29 s after that.
 - Settings > Workspace > Place new tabs now shows four previews labelled Start, End, Before and After. Each shows the new tab as a solid block and the active tab as an outline on the current side of the window.
 - **Session format change.** Sessions are saved in format 14 (recovery export version 11), which adds the Markdown switch. The first start after upgrading shows the incompatible-session warning; **Start new session** moves the old session to a backup in temporary storage, so tabs with unsaved text from the old session do not come back. Saved files and settings are not affected. Save or export unsaved tabs before upgrading.

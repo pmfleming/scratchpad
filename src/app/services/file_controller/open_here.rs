@@ -5,7 +5,7 @@ use crate::app::app_state::{
 };
 use crate::app::commands::{AppCommand, WorkspaceCommand};
 use crate::app::diagnostics;
-use crate::app::domain::{SplitAxis, ViewId, WorkspaceTab};
+use crate::app::domain::{OpenFileAliases, PathOwner, SplitAxis, ViewId, WorkspaceTab};
 use crate::app::services::background_io::LoadedPathResult;
 use std::path::{Path, PathBuf};
 
@@ -104,16 +104,21 @@ impl FileController {
     ) -> Vec<OpenHerePathOutcome> {
         let mut pending_files = Vec::new();
         let mut outcomes = Vec::new();
+        let mut open_files = OpenFileAliases::default();
 
         for loaded in loaded_paths {
-            let key = Self::release_pending_open_path(app, &loaded.path);
-            if let Some(open_at) = app.tab_manager.find_tab_by_path_key(&key) {
-                outcomes.push(Self::resolve_open_here_path(app, &loaded.path, open_at));
+            let path = Self::release_pending_open_path(app, &loaded.path);
+            if let Some(owner) = app.tab_manager.path_owner_among(&mut open_files, &path) {
+                outcomes.push(Self::resolve_open_here_path(app, &loaded.path, owner));
                 continue;
             }
 
             if let Some(tab) = loaded.retained_tab {
-                let opened = crate::app::app_state::workspace::lifecycle::install_archive(app, tab);
+                let opened = crate::app::app_state::workspace::lifecycle::install_archive_among(
+                    app,
+                    &mut open_files,
+                    tab,
+                );
                 outcomes.push(if opened {
                     OpenHerePathOutcome::Opened {
                         artifact_warning: None,
@@ -164,12 +169,12 @@ impl FileController {
         app.tab_manager.mark_session_dirty();
     }
 
-    /// Brings a file that is open already, at `open_at`, into the active tab,
-    /// or shows it when it is there.
+    /// Brings a file that is open already into the active tab, or shows it when
+    /// it is there.
     fn resolve_open_here_path(
         app: &mut ScratchpadApp,
         path: &Path,
-        (index, view_id): (usize, ViewId),
+        (_, index, view_id): PathOwner,
     ) -> OpenHerePathOutcome {
         if index != app.tab_manager.active_tab_index {
             return Self::migrate_open_here_path(app, path, index);

@@ -19,7 +19,7 @@ pub use selection::{CharCursor, CursorRange};
 pub(crate) use tab::TabAttentionState;
 pub use tab::WorkspaceTab;
 pub use tab_manager::TabManager;
-pub(crate) use tab_manager::{DisplayTabSlot, PendingAction};
+pub(crate) use tab_manager::{DisplayTabSlot, OpenFileAliases, PathOwner, PendingAction};
 pub(crate) use view::{
     CaretAnimationState, CodeBandRows, FontsEpoch, LineNumberGalleys, MarkdownStyle,
     ParagraphGalleys,

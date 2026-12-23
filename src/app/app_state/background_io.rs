@@ -5,7 +5,7 @@ use super::{
 };
 use crate::app::app_state::workspace::restore_conflict as workspace_restore_conflict;
 use crate::app::diagnostics;
-use crate::app::domain::WorkspaceTab;
+use crate::app::domain::{OpenFileAliases, WorkspaceTab};
 use crate::app::services::background_io::{
     BackgroundIoRequest, BackgroundIoResult, BackgroundIoSendError, ColdFileShellResult,
     LoadedPathResult, PathLoadRequest, RestoredTabResult,
@@ -137,11 +137,17 @@ impl ScratchpadApp {
 
     /// Returns true when another batch may be queued.
     pub(crate) fn drain_background_io_results(&mut self) -> bool {
+        // One look at the open files serves every file this batch opens.
+        let mut open_files = OpenFileAliases::default();
         for _ in 0..64 {
             let Ok(result) = self.state.background_io.rx.try_recv() else {
                 return false;
             };
-            self.apply_background_io_result(result);
+            if matches!(result, BackgroundIoResult::PathSaved { .. }) {
+                // A save puts a new file in the place of the open one.
+                open_files = OpenFileAliases::default();
+            }
+            self.apply_background_io_result_among(result, &mut open_files);
         }
         // Continue a burst next frame so input gets a turn between batches.
         self.state.background_io.tx.notify_repaint();
@@ -218,7 +224,17 @@ impl ScratchpadApp {
         }
     }
 
+    /// Applies a result that arrived on its own.
     pub(super) fn apply_background_io_result(&mut self, result: BackgroundIoResult) {
+        self.apply_background_io_result_among(result, &mut OpenFileAliases::default());
+    }
+
+    /// Applies one of the results of a turn, which share `open_files`.
+    fn apply_background_io_result_among(
+        &mut self,
+        result: BackgroundIoResult,
+        open_files: &mut OpenFileAliases,
+    ) {
         match result {
             BackgroundIoResult::TextPrepared {
                 request_id,
@@ -232,7 +248,7 @@ impl ScratchpadApp {
                 request_id,
                 results,
                 is_partial,
-            } => self.apply_paths_loaded_result(request_id, results, is_partial),
+            } => self.apply_paths_loaded_result(request_id, (results, is_partial), open_files),
             BackgroundIoResult::ColdFileShellsBuilt {
                 request_id,
                 shells,
@@ -354,14 +370,14 @@ impl ScratchpadApp {
     fn apply_paths_loaded_result(
         &mut self,
         request_id: u64,
-        results: Vec<LoadedPathResult>,
-        is_partial: bool,
+        (results, is_partial): (Vec<LoadedPathResult>, bool),
+        open_files: &mut OpenFileAliases,
     ) {
         for result in &results {
             self.state.background_io.prune_path_imports(&result.path);
         }
         if is_partial {
-            self.apply_partial_paths_loaded_result(request_id, results);
+            self.apply_partial_paths_loaded_result(request_id, results, open_files);
             return;
         }
 
@@ -371,7 +387,7 @@ impl ScratchpadApp {
             .remove_pending_background_action(request_id)
         {
             Some(PendingBackgroundAction::OpenTabs(action)) => {
-                FileController::apply_async_open_tabs_result(self, action, results);
+                FileController::apply_async_open_tabs_result(self, open_files, action, results);
             }
             Some(PendingBackgroundAction::OpenHere(action)) => {
                 FileController::apply_async_open_here_result(self, action, results);
@@ -420,6 +436,7 @@ impl ScratchpadApp {
         &mut self,
         request_id: u64,
         results: Vec<LoadedPathResult>,
+        open_files: &mut OpenFileAliases,
     ) {
         let Some(PendingBackgroundAction::OpenTabs(action)) = self
             .state
@@ -431,7 +448,7 @@ impl ScratchpadApp {
 
         let mut summary = std::mem::take(&mut action.accumulator);
         for loaded in results {
-            FileController::process_open_tab_result(self, &mut summary, loaded);
+            FileController::process_open_tab_result(self, open_files, &mut summary, loaded);
         }
         if let Some(PendingBackgroundAction::OpenTabs(action)) = self
             .state

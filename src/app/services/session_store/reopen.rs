@@ -1,10 +1,11 @@
 //! Reopening restores one retained document tree, then reconciles observed disk text.
 use super::{Restorer, SessionStore, model::SessionTab};
 use crate::app::domain::{BufferState, PieceSource, WorkspaceTab};
+use crate::app::path_identity::alias_index::{AliasIndex, ObservedPath};
 use crate::app::services::chunk_store::{ChunkStoreHandle, ImportContext};
 use crate::app::{CanonicalPathKey, services::file_service::FileService};
 use futures_lite::future::block_on;
-use std::{io, path::Path};
+use std::{cell::OnceCell, io, path::Path};
 
 #[cfg(test)]
 mod tests;
@@ -26,6 +27,37 @@ pub(super) fn restore_reopened(
     };
     restore_reopened_with_context(tab, claimed, &context)
 }
+/// The files that were open when a document was asked for. Each is looked at
+/// at most once for all documents of a tab.
+struct ClaimedFiles<'a> {
+    keys: &'a [CanonicalPathKey],
+    seen: OnceCell<AliasIndex<()>>,
+}
+
+impl<'a> ClaimedFiles<'a> {
+    fn new(keys: &'a [CanonicalPathKey]) -> Self {
+        Self {
+            keys,
+            seen: OnceCell::new(),
+        }
+    }
+
+    fn has(&self, path: &Path) -> bool {
+        let path = ObservedPath::new(path);
+        if self.keys.contains(path.key()) {
+            return true;
+        }
+        let look_at_all = || {
+            let mut seen = AliasIndex::default();
+            for key in self.keys {
+                seen.insert(ObservedPath::again(key), ());
+            }
+            seen
+        };
+        !path.is_missing() && self.seen.get_or_init(look_at_all).find(&path).is_some()
+    }
+}
+
 /// Display preferences a reopened buffer keeps even when its disk text changed:
 /// show control characters, right-to-left reading order, settings file.
 type Preferences = (bool, bool, bool);
@@ -52,12 +84,12 @@ fn restore_reopened_with_context(
         })
         .collect();
     let mut restored = Restorer::restore_tab_with_summary(tab)?.0;
+    let claimed = ClaimedFiles::new(claimed);
     for (id, path, preferences) in paths {
         let Some(buffer) = restored.buffer_by_id_mut(id) else {
             continue;
         };
-        let key = CanonicalPathKey::from_path(&path);
-        if claimed.iter().any(|claimed| claimed.matches(&key)) {
+        if claimed.has(&path) {
             buffer.recover_as_untitled("recovered");
             continue;
         }

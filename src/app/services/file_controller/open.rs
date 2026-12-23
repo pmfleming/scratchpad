@@ -1,13 +1,15 @@
 use super::FileController;
 use super::support::LoadedFile;
-use crate::app::CanonicalPathKey;
 use crate::app::app_state::{
     PendingBackgroundAction, PendingOpenTabsAction, ScratchpadApp, StatusDomain, StatusSeverity,
     workspace,
 };
 use crate::app::commands::{AppCommand, WorkspaceCommand};
 use crate::app::diagnostics;
-use crate::app::domain::{BufferId, BufferState, ViewId, WorkspaceTab};
+use crate::app::domain::{
+    BufferId, BufferState, OpenFileAliases, PathOwner, TabManager, WorkspaceTab,
+};
+use crate::app::path_identity::alias_index::{AliasIndex, ObservedPath};
 use crate::app::services::background_io::{ColdFileShellResult, LoadedPathResult};
 use crate::app::services::file_service::FileService;
 use crate::app::services::session_store::activity::{self, ActivityKind};
@@ -47,7 +49,27 @@ pub(crate) struct OpenBatchSummary {
 struct ColdShellBatch {
     tabs: Vec<(WorkspaceTab, ColdSessionTab)>,
     known_documents: std::collections::HashSet<String>,
-    queued_paths: Vec<CanonicalPathKey>,
+    open_files: OpenFileAliases,
+    /// The files of `tabs`, which are not in the strip yet.
+    queued_files: AliasIndex<()>,
+}
+
+impl ColdShellBatch {
+    fn new(open: &TabManager, shells: usize) -> Self {
+        let open_buffers = open.tabs.iter().flat_map(WorkspaceTab::buffers);
+        Self {
+            tabs: Vec::with_capacity(shells),
+            known_documents: open_buffers.map(|buffer| buffer.temp_id.clone()).collect(),
+            open_files: OpenFileAliases::default(),
+            queued_files: AliasIndex::default(),
+        }
+    }
+
+    /// Whether a tab that is open, or waiting in this batch, has the file.
+    fn has_file(&mut self, open: &TabManager, path: &ObservedPath) -> bool {
+        self.queued_files.find(path).is_some()
+            || open.path_owner_among(&mut self.open_files, path).is_some()
+    }
 }
 
 impl OpenBatchSummary {
@@ -196,8 +218,8 @@ impl FileController {
         let batch = Self::prepare_open_batch(
             app,
             paths,
-            |app, path, open_at| {
-                Self::activate_open_path(app, path, open_at);
+            |app, path, owner| {
+                Self::activate_open_path(app, path, owner);
                 OpenPathOutcome::AlreadyOpen
             },
             || OpenPathOutcome::AlreadyOpen,
@@ -237,6 +259,7 @@ impl FileController {
     }
 
     fn stage_large_file_previews(app: &mut ScratchpadApp, paths: &[PathBuf]) {
+        let mut staged = false;
         for path in paths {
             let Ok(disk_state) = FileService::read_disk_state(path) else {
                 continue;
@@ -263,17 +286,9 @@ impl FileController {
             buffer.mark_as_loading_preview();
             Self::mark_settings_buffer(app, &mut buffer);
             crate::app::app_state::workspace_controller::append_tab(app, WorkspaceTab::new(buffer));
+            staged = true;
         }
-        if paths.iter().any(|path| {
-            app.tab_manager
-                .find_tab_by_path(path)
-                .and_then(|(index, view_id)| {
-                    app.tab_manager.tabs.as_slice()[index]
-                        .buffer_for_view(view_id)
-                        .map(|buffer| buffer.is_loading_preview)
-                })
-                .unwrap_or(false)
-        }) {
+        if staged {
             Self::activate_workspace_after_staged_open(app);
             app.state.status.set_info_status_in_domain(
                 StatusDomain::File,
@@ -305,21 +320,10 @@ impl FileController {
         selected_path: Option<&Path>,
     ) {
         let mut summary = action.accumulator;
-        let mut batch = ColdShellBatch {
-            tabs: Vec::with_capacity(shells.len()),
-            known_documents: app
-                .tab_manager
-                .tabs
-                .as_slice()
-                .iter()
-                .flat_map(|tab| tab.buffers())
-                .map(|buffer| buffer.temp_id.clone())
-                .collect(),
-            queued_paths: Vec::new(),
-        };
+        let mut batch = ColdShellBatch::new(&app.tab_manager, shells.len());
         for shell in shells {
-            let key = Self::release_pending_open_path(app, &shell.path);
-            Self::accept_cold_file_shell(app, &mut batch, &mut summary, (key, shell));
+            let path = Self::release_pending_open_path(app, &shell.path);
+            Self::accept_cold_file_shell(app, &mut batch, &mut summary, (path, shell));
         }
         Self::install_cold_file_tabs(app, batch.tabs, selected_path);
         app.apply_current_tab_ordering();
@@ -330,14 +334,9 @@ impl FileController {
         app: &mut ScratchpadApp,
         batch: &mut ColdShellBatch,
         summary: &mut OpenBatchSummary,
-        (path_key, shell): (CanonicalPathKey, ColdFileShellResult),
+        (path, shell): (ObservedPath, ColdFileShellResult),
     ) {
-        if batch
-            .queued_paths
-            .iter()
-            .any(|queued| queued.matches(&path_key))
-            || app.tab_manager.path_owner(&path_key).is_some()
-        {
+        if batch.has_file(&app.tab_manager, &path) {
             summary.record_outcome(OpenPathOutcome::AlreadyOpen);
             return;
         }
@@ -368,13 +367,10 @@ impl FileController {
             }
             return;
         }
-        Self::recover_claimed_cold_paths(app, &mut tab, &mut cold_tab);
+        Self::claim_cold_files(app, batch, &path, (&mut tab, &mut cold_tab));
         batch
             .known_documents
             .extend(tab.buffers().map(|buffer| buffer.temp_id.clone()));
-        batch
-            .queued_paths
-            .extend(tab.buffers().filter_map(|buffer| buffer.path_key.clone()));
         batch.tabs.push((tab, cold_tab));
         summary.record_outcome(OpenPathOutcome::Opened {
             artifact_warning: None,
@@ -424,31 +420,23 @@ impl FileController {
         summary.record_outcome(OpenPathOutcome::Failed);
     }
 
-    fn recover_claimed_cold_paths(
+    /// Claims the files of a shell for its tab. One that a tab has already is
+    /// left to that tab, and its document here kept as a recovered copy.
+    fn claim_cold_files(
         app: &ScratchpadApp,
-        tab: &mut WorkspaceTab,
-        cold: &mut ColdSessionTab,
+        batch: &mut ColdShellBatch,
+        opened: &ObservedPath,
+        (tab, cold): (&mut WorkspaceTab, &mut ColdSessionTab),
     ) {
         for buffer in tab.buffers_mut() {
-            if buffer
-                .path_key
-                .as_ref()
-                .is_some_and(|key| app.tab_manager.path_owner(key).is_some())
-            {
+            let Some(path) = buffer.path_key.as_ref().map(|key| opened.or_again(key)) else {
+                continue;
+            };
+            if batch.has_file(&app.tab_manager, &path) {
                 buffer.recover_as_untitled("recovered");
-                if let Some(metadata) = cold
-                    .buffers
-                    .iter_mut()
-                    .find(|metadata| metadata.temp_id == buffer.temp_id)
-                {
-                    metadata.name.clone_from(&buffer.name);
-                    metadata.path = None;
-                    metadata.is_dirty = true;
-                    metadata.is_settings_file = false;
-                    metadata.disk_modified_millis = None;
-                    metadata.disk_len = None;
-                    metadata.disk_content_digest = None;
-                }
+                cold.detach_file(buffer);
+            } else {
+                batch.queued_files.insert(path, ());
             }
         }
     }
@@ -476,18 +464,19 @@ impl FileController {
 
     /// Shows the tab that has `path` open; false when none has.
     pub(super) fn activate_existing_path(app: &mut ScratchpadApp, path: &Path) -> bool {
-        let Some(open_at) = app.tab_manager.find_tab_by_path(path) else {
+        let key = crate::app::CanonicalPathKey::from_path(path);
+        let Some(owner) = app.tab_manager.path_owner(&key) else {
             return false;
         };
-        Self::activate_open_path(app, path, open_at);
+        Self::activate_open_path(app, path, owner);
         true
     }
 
-    /// Shows the tab and view that have `path` open.
+    /// Shows the tab and view of `path`'s owner.
     pub(super) fn activate_open_path(
         app: &mut ScratchpadApp,
         path: &Path,
-        (index, view_id): (usize, ViewId),
+        (_, index, view_id): PathOwner,
     ) {
         crate::app::commands::handle_command(
             app,
@@ -519,12 +508,13 @@ impl FileController {
 
     pub(crate) fn apply_async_open_tabs_result(
         app: &mut ScratchpadApp,
+        open_files: &mut OpenFileAliases,
         action: PendingOpenTabsAction,
         results: Vec<LoadedPathResult>,
     ) {
         let mut summary = action.accumulator;
         for loaded in results {
-            Self::process_open_tab_result(app, &mut summary, loaded);
+            Self::process_open_tab_result(app, open_files, &mut summary, loaded);
         }
 
         Self::finalize_open_tabs(
@@ -538,28 +528,28 @@ impl FileController {
     /// Streaming entry point: consume one `LoadedPathResult` from a partial
     /// `PathsLoaded` message. Borrows the accumulator on the action so the
     /// caller can keep the action in `pending_background_actions` for further
-    /// partials.
+    /// partials. `open_files` serves all results applied in one turn.
     pub(crate) fn process_open_tab_result(
         app: &mut ScratchpadApp,
+        open_files: &mut OpenFileAliases,
         summary: &mut OpenBatchSummary,
         loaded: LoadedPathResult,
     ) {
         if app.state.cancelled_loading_previews.remove(&loaded.path) {
             return;
         }
-        let key = Self::release_pending_open_path(app, &loaded.path);
-        let open_at = app.tab_manager.find_tab_by_path_key(&key);
-        let preview = open_at.and_then(|(index, view)| {
-            app.tab_manager.tabs.as_slice()[index]
-                .buffer_for_view(view)
-                .filter(|buffer| buffer.is_loading_preview)
-                .map(|buffer| (index, buffer.id))
+        let path = Self::release_pending_open_path(app, &loaded.path);
+        let owner = app.tab_manager.path_owner_among(open_files, &path);
+        let preview = owner.filter(|&(buffer, index, _)| {
+            let tab = &app.tab_manager.tabs[index];
+            tab.buffer_by_id(buffer)
+                .is_some_and(|buffer| buffer.is_loading_preview)
         });
         if let Some(tab) = loaded.retained_tab {
-            if let Some((index, _)) = preview {
+            if let Some((_, index, _)) = preview {
                 app.tab_manager.close_tab_internal(index);
             }
-            let opened = crate::app::app_state::workspace::lifecycle::install_archive(app, tab);
+            let opened = workspace::lifecycle::install_archive_among(app, open_files, tab);
             summary.record_outcome(if opened {
                 OpenPathOutcome::Opened {
                     artifact_warning: None,
@@ -569,47 +559,46 @@ impl FileController {
             });
             return;
         }
-        if let Some((index, buffer_id)) = preview {
+        if let Some((buffer_id, index, _)) = preview {
             Self::replace_staged_large_file_preview(app, summary, index, buffer_id, loaded);
             return;
         }
-        if let Some(open_at) = open_at {
-            Self::activate_open_path(app, &loaded.path, open_at);
+        if let Some(owner) = owner {
+            Self::activate_open_path(app, &loaded.path, owner);
             summary.record_outcome(OpenPathOutcome::AlreadyOpen);
             return;
         }
-
         match loaded.result {
-            Ok(buffer) => {
-                let deferred_refresh = Self::deferred_buffer_refresh(&buffer);
-                let LoadedFile {
-                    artifact_warning,
-                    mut buffer,
-                    ..
-                } = LoadedFile::from_buffer(buffer);
-                debug_assert!(
-                    buffer
-                        .path_key
-                        .as_ref()
-                        .and_then(|key| app.tab_manager.path_owner(key))
-                        .is_none(),
-                    "loaded file collided with existing path owner"
-                );
-                Self::mark_settings_buffer(app, &mut buffer);
-                crate::app::app_state::workspace_controller::append_tab(
-                    app,
-                    WorkspaceTab::new(buffer),
-                );
-                crate::app::app_state::workspace::ensure_active_tab_slot_selected(app);
-                Self::queue_deferred_buffer_refreshes(app, deferred_refresh);
-                crate::app::app_state::search_runtime::mark_search_dirty(app);
-                workspace::request_focus_for_active_view(app);
-                summary.record_outcome(OpenPathOutcome::Opened { artifact_warning });
-            }
+            Ok(buffer) => Self::install_loaded_file(app, open_files, summary, (&path, buffer)),
             Err(error) => {
                 Self::record_open_failure(app, summary, "open_file", &loaded.path, &error);
             }
         }
+    }
+
+    /// Opens a loaded file that no tab has open in a new tab.
+    fn install_loaded_file(
+        app: &mut ScratchpadApp,
+        open_files: &mut OpenFileAliases,
+        summary: &mut OpenBatchSummary,
+        (path, buffer): (&ObservedPath, BufferState),
+    ) {
+        let deferred_refresh = Self::deferred_buffer_refresh(&buffer);
+        let LoadedFile {
+            artifact_warning,
+            mut buffer,
+            ..
+        } = LoadedFile::from_buffer(buffer);
+        Self::mark_settings_buffer(app, &mut buffer);
+        let tab = WorkspaceTab::new(buffer);
+        let files = open_files.arriving(&app.tab_manager, &tab, std::slice::from_ref(path));
+        crate::app::app_state::workspace_controller::append_tab(app, tab);
+        open_files.installed(&app.tab_manager, files);
+        crate::app::app_state::workspace::ensure_active_tab_slot_selected(app);
+        Self::queue_deferred_buffer_refreshes(app, deferred_refresh);
+        crate::app::app_state::search_runtime::mark_search_dirty(app);
+        workspace::request_focus_for_active_view(app);
+        summary.record_outcome(OpenPathOutcome::Opened { artifact_warning });
     }
 
     fn replace_staged_large_file_preview(

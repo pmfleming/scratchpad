@@ -119,6 +119,7 @@ fn path_work_is_counted_per_comparison() {
         compared: 1,
         canonicalized: 2,
         identities: 1,
+        observed: 0,
     };
     assert_eq!(take(), counted);
     assert_eq!(counted.filesystem(), 6);

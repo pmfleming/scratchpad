@@ -100,6 +100,20 @@ impl SessionTabParts {
         self.shell.root_pane = SessionPaneNode::from(tab.layout.root_pane());
     }
 
+    /// Keeps a document without its file, as `recovered` now is in the tab.
+    pub(crate) fn detach_file(&mut self, recovered: &crate::app::domain::BufferState) {
+        let mut stored = self.buffers.iter_mut();
+        if let Some(stored) = stored.find(|stored| stored.temp_id == recovered.temp_id) {
+            stored.name.clone_from(&recovered.name);
+            stored.path = None;
+            stored.is_dirty = true;
+            stored.is_settings_file = false;
+            stored.disk_modified_millis = None;
+            stored.disk_len = None;
+            stored.disk_content_digest = None;
+        }
+    }
+
     pub(crate) fn buffer_ids(&self) -> impl Iterator<Item = u64> + '_ {
         self.buffers.iter().map(|buffer| buffer.id)
     }

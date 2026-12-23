@@ -258,7 +258,8 @@ fn open_results_preserve_identity_release_reservations_and_handle_failures() {
             path: path.clone(),
         };
         let mut summary = OpenBatchSummary::default();
-        FileController::process_open_tab_result(&mut app, &mut summary, result);
+        let mut open_files = crate::app::domain::OpenFileAliases::default();
+        FileController::process_open_tab_result(&mut app, &mut open_files, &mut summary, result);
         let found = (
             summary.opened_count,
             summary.duplicate_count,
@@ -326,4 +327,77 @@ fn unavailable_store_opens_single_files_and_large_batches_from_disk() {
             assert!(app.state.pending_open_file_paths.is_empty());
         }
     }
+}
+
+/// A stored split can bring a file along that nobody asked for. In a batch of
+/// unloaded tabs it is left to the tab that has it, waiting in the same batch
+/// or open, under whatever name, and the split keeps its text without a file.
+#[test]
+fn a_cold_split_does_not_bring_a_second_owner_of_a_file_in_its_batch() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = files(root.path(), "file", 4, |i| format!("text {i}"));
+    let [open_link, queued_link] = [("open", 0), ("queued", 1)].map(|(name, of)| {
+        let link = root.path().join(name);
+        std::fs::hard_link(&paths[of], &link).unwrap();
+        link
+    });
+    let open = WorkspaceTab::new(loaded_buffer(&paths[0]));
+    let mut app = test_app_with_tabs(root.path(), vec![open]);
+    let store = app.state.persistence.session_store.clone();
+    let shell = |path: &Path, tab: WorkspaceTab| super::ColdFileShellResult {
+        path: path.to_owned(),
+        result: Ok(store.cold_tab_from_imported(&tab)),
+    };
+    let split = |asked: &Path, brought: &Path| {
+        let (tab, _) = split_tab(loaded_buffer(asked), loaded_buffer(brought));
+        shell(asked, tab)
+    };
+    let shells = vec![
+        shell(&paths[1], WorkspaceTab::new(loaded_buffer(&paths[1]))),
+        split(&paths[2], &queued_link),
+        split(&paths[3], &open_link),
+    ];
+    let action = crate::app::app_state::PendingOpenTabsAction {
+        accumulator: OpenBatchSummary::default(),
+    };
+    FileController::apply_async_cold_file_shells_result(&mut app, action, shells, None);
+    assert_eq!(app.tab_manager.tabs.len(), 4);
+    for path in &paths {
+        assert_eq!(open_path_count(&app, path), 1, "{path:?}");
+    }
+    for (tab, text) in [(2, "text 1"), (3, "text 0")] {
+        let unloaded = &app.tab_manager.cold_session_tabs()[&tab];
+        let detached: Vec<_> = unloaded
+            .buffers
+            .iter()
+            .filter(|buffer| buffer.path.is_none())
+            .map(|buffer| buffer.temp_id.clone())
+            .collect();
+        assert_eq!(detached.len(), 1);
+        assert!(app.hydrate_tab_if_needed(tab));
+        let mut buffers = app.tab_manager.tabs[tab].buffers();
+        let kept = buffers
+            .find(|buffer| buffer.temp_id == detached[0])
+            .unwrap();
+        assert_eq!(kept.text(), text);
+        assert!(kept.path.is_none() && kept.is_dirty);
+    }
+}
+
+/// A stored split whose two files have since become one keeps both texts and
+/// one owner of the file.
+#[test]
+fn an_archive_with_one_file_under_two_names_gets_one_owner() {
+    let root = tempfile::tempdir().unwrap();
+    let path = write_file(root.path(), "a", "first");
+    let link = root.path().join("b");
+    std::fs::hard_link(&path, &link).unwrap();
+    let (archive, _) = split_tab(disk_buffer(&path, "first"), disk_buffer(&link, "second"));
+    let mut app = untitled_app(root.path());
+    assert!(crate::app::app_state::workspace::lifecycle::install_archive(&mut app, archive));
+    assert_eq!(open_path_count(&app, &path), 1);
+    let tab = app.tab_manager.active_tab().unwrap();
+    let mut texts: Vec<_> = tab.buffers().map(BufferState::text).collect();
+    texts.sort();
+    assert_eq!(texts, ["first", "second"]);
 }

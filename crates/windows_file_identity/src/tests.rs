@@ -1,4 +1,4 @@
-use super::same_file;
+use super::{file_id, same_file};
 use std::{fs, io};
 
 #[test]
@@ -20,9 +20,11 @@ fn hard_link_identity_is_rechecked_after_replacement() {
     fs::write(&original, "original").unwrap();
     fs::hard_link(&original, &alias).unwrap();
     assert!(same_file(&original, &alias).unwrap());
+    assert_eq!(file_id(&original).unwrap(), file_id(&alias).unwrap());
     fs::remove_file(&original).unwrap();
     fs::write(&original, "replacement").unwrap();
     assert!(!same_file(&original, &alias).unwrap());
+    assert_ne!(file_id(&original).unwrap(), file_id(&alias).unwrap());
 }
 
 #[test]
@@ -50,4 +52,8 @@ fn inaccessible_identity_is_an_error_not_a_match() {
         );
     }
     assert!(same_file(&existing, &root.path().join("invalid\0name")).is_err());
+    assert_eq!(
+        file_id(&missing).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
 }

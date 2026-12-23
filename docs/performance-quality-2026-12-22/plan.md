@@ -172,6 +172,28 @@ Done early so the lens is a pass or fail signal for everything after it.
 - Expect a partial result: the last audit before the regression measured about 1.0 s for the lazy-open probe against a 180 ms budget (`docs/lens-worklist.md:442`). This item should return to about that.
 - Verify: the step 0 counters show O(K) compares and probes for 200 distinct files on both open paths (the test threshold is 4, so drive `process_open_tab_result` directly or make the threshold injectable); the existing hard-link, replacement and symlink tests unchanged; the step 0 rename-then-hard-link test; parent directory retargeted; missing spellings; failed probes; split reopen. `many_file_first_visible_ceiling`, `many_file_background_hydration_ceiling`, `many_file_lazy_open_tracking` at 1,000, 2,048 and 10,000 files.
 
+**Outcome (item 11).** Done. `path_identity/alias_index.rs` holds `ObservedPath` (one resolution and one identifier read) and `AliasIndex`; `tab_manager/path_owners.rs` holds the path lookups of the tab manager and `OpenFileAliases`, the index of the open files for one sweep. It is a local of `drain_background_io_results`, `prepare_open_batch`, the shell batch and the "open here" delivery, handed down as a parameter, so nothing can keep it. The full dedupe pass and a reopened tab's check against claimed paths use an `AliasIndex` of their own. `OpenFileAliases` starts empty and looks at the open files on the first path that needs it.
+- One pass each, the 2,048 and 10,000 probes with three repeats inside it:
+
+| | before | after |
+|---|---:|---:|
+| compares, 1,000 files streamed / cold shells | 1,499,500 / 999,000 | 1,000 / 0 |
+| filesystem probes, same | 9.0 / 6.0 million | 25,360 / 4,000 |
+| `many_file_first_visible_ceiling`, 2,048 / 10,000 files | 19.0 s / none in 300 s | 16 to 19 ms / 57 to 92 ms |
+| `many_file_background_hydration_ceiling`, 2,048 / 10,000 | 39 s / none in 300 s | 99 to 117 ms / 0.56 to 0.58 s |
+| `many_file_lazy_open_tracking`, 1,000 / 2,048 / 10,000 | 14.3 s / 38.7 s / none in 600 s | 0.10 / 0.15 / 0.61 s |
+| restore of 200 file tabs, UI thread | 45 to 47 s | 0.24 s |
+
+- Better than the expected 1.0 s: the lazy-open probe is inside its 180 ms budget, and 50,000 files hydrate in 2.9 s. The compares left are one per file against the settings file. What is left of the square is one look at every open file per 64 streamed results.
+- Different from the plan: a path that is missing is an answer, not a failed probe. Nothing can match it but its own spelling, so it is not compared with every other path; otherwise a session whose drive is gone would have stayed quadratic. Every other failure (no permission, an I/O error) falls back to comparing with all, and a filesystem without identifiers is matched by place, as before. Save As to a new name now looks at no open file at all.
+- Different: a saved file ends the index of a turn, because a save puts a new file in the place of the open one.
+- Found on the way: a stored split in a batch of cold shells was checked against the open tabs but not against the shells accepted before it, so two of them could own one file under two names. It is checked against both, and an archive with one file under two names is reduced to one owner. Tested in `a_cold_split_does_not_bring_a_second_owner_of_a_file_in_its_batch`.
+- Tests: other names, missing spellings, stale candidates, failed looks on either side, a path without an absolute form; files opened, closed and moved during a sweep, with a count that only the new file is looked at; a retargeted parent directory; 200 files on both open paths with the counts. The hard-link, replacement, symlink and restored-alias tests pass unchanged, and so does the rename-then-hard-link test of item 0. `process_open_tab_result` takes the index as a parameter now, and its test passes one.
+- Windows: `file_id` beside `same_file` in the crate, which still confirms every match. Both targets pass `check-targets.sh --require-all` with a MinGW on the path, and the crate's tests type-check; none ran.
+- With 10,000 untitled tabs, two alternating passes against item 9: split, combine, reorder, restore and frames level; the tab strip probe 1.39 and 1.40 to 1.47 and 1.47 s, its other known state (item 8).
+- Reviewed files: `path_identity.rs`, `platform/file_identity.rs` changed; their record is stale. Lens: **no clone group left** in the project, no function over a limit, mean module locality 86.191.
+- For item 15: `ClaimedFiles` in `reopen.rs` looks at every open file once per reopened tab, on the loading threads. That is linear per file, so reopening many retained files beside many open ones is still a square there, a third of what it was.
+
 **12. Install a restored or hydrated tab without reworking the whole set** (draft 11).
 - Today each streamed tab (`background_io.rs:480-516`) and each hydrated tab (`:722-738`) runs the full dedupe, rebuilds both indexes and walks every buffer in `refresh_startup_restore_conflicts`.
 - `append_restored_tab`: push, check only the incoming tab against the restore's index, index only that tab. Keep today's rule: an exact spelling already seen is a duplicate, an alias is detached as a recovered copy. `path_owner` answers a different question; do not reuse it unchanged.

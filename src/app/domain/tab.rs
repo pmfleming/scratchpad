@@ -1,5 +1,5 @@
-use crate::app::CanonicalPathKey;
 use crate::app::domain::{BufferId, BufferState, EditorViewState, PaneNode, ViewId, tab_support};
+use crate::app::path_identity::alias_index::{AliasIndex, ObservedPath};
 use std::collections::HashSet;
 
 mod layout;
@@ -168,31 +168,31 @@ impl WorkspaceTab {
         self.buffers.prune_to_buffer_ids(&referenced_buffer_ids);
     }
 
+    /// Removes the buffers whose exact path is in `seen`, and adds the paths
+    /// of the others. False when nothing would be left to show.
     pub(crate) fn remove_duplicate_path_buffers(
         &mut self,
-        seen: &mut HashSet<CanonicalPathKey>,
+        seen: &mut AliasIndex<BufferId>,
     ) -> bool {
-        // An old session may already contain two hard-link or symlink aliases
-        // with independently edited text. Detach the later alias as a recovered
-        // copy instead of discarding it or leaving two writable file owners.
-        let mut exact_seen = seen.clone();
+        let mut duplicate_buffer_ids = HashSet::new();
         for buffer in self.buffers_mut() {
-            let Some(key) = buffer.path_key.clone() else {
+            let Some(key) = &buffer.path_key else {
                 continue;
             };
-            if !exact_seen.contains(&key) && exact_seen.iter().any(|other| other.matches(&key)) {
+            if seen.get(key).is_some() {
+                duplicate_buffer_ids.insert(buffer.id);
+                continue;
+            }
+            let path = ObservedPath::again(key);
+            if seen.find(&path).is_some() {
+                // An old session may already contain two hard-link or symlink aliases
+                // with independently edited text. Detach the later alias as a recovered
+                // copy instead of discarding it or leaving two writable file owners.
                 buffer.recover_as_untitled("recovered");
             } else {
-                exact_seen.insert(key);
+                seen.insert(path, buffer.id);
             }
         }
-        let duplicate_buffer_ids = self
-            .buffers()
-            .filter_map(|buffer| {
-                let key = buffer.path_key.as_ref()?;
-                (!seen.insert(key.clone())).then_some(buffer.id)
-            })
-            .collect::<HashSet<_>>();
 
         if duplicate_buffer_ids.is_empty() {
             return true;

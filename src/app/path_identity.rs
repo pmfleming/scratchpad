@@ -1,4 +1,5 @@
 //! Native pathname ownership and short-lived observations of physical identity.
+pub(crate) mod alias_index;
 pub(crate) mod encoding;
 #[cfg(test)]
 pub(crate) mod probe_counts;
