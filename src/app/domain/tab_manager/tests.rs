@@ -242,3 +242,50 @@ fn tabs_views_and_buffers_are_no_larger_than_measured() {
         assert!(size <= limit, "{label}: {size} bytes, at most {limit}");
     }
 }
+
+/// Taking tabs out and putting tabs in leaves the indexes as a full rebuild
+/// would make them, and each unloaded content with its own tab.
+#[test]
+fn moved_tabs_keep_their_index_entries_and_unloaded_content() {
+    use crate::app::services::session_store::cold_tab_from_workspace_tab;
+    let root = tempfile::tempdir().unwrap();
+    let tabs: Vec<_> = (0..7)
+        .map(|i| disk_tab(&write_file(root.path(), &format!("{i}"), "text"), "text"))
+        .collect();
+    let names = |manager: &TabManager| -> Vec<(String, Option<String>)> {
+        let tabs = manager.tabs.iter().enumerate();
+        tabs.map(|(index, tab)| {
+            let unloaded = manager.cold_session_tabs().get(&index);
+            (
+                tab.active_buffer().name.clone(),
+                unloaded.map(|cold| cold.buffers[0].name.clone()),
+            )
+        })
+        .collect()
+    };
+    let assert_indexed = |manager: &TabManager| {
+        let mut rebuilt = manager.clone();
+        rebuilt.rebuild_buffer_tab_index();
+        assert_eq!(manager.buffer_tab_index, rebuilt.buffer_tab_index);
+        assert_eq!(manager.path_tab_index, rebuilt.path_tab_index);
+        for (name, unloaded) in names(manager) {
+            let expected = (name.parse::<u8>().unwrap() >= 2).then_some(name);
+            assert_eq!(unloaded, expected);
+        }
+    };
+    let mut manager = TabManager::new();
+    manager.set_tabs(tabs, 0);
+    for index in 2..7 {
+        let cold = cold_tab_from_workspace_tab(&manager.tabs[index]);
+        manager.set_cold_session_tab(index, cold);
+    }
+    for (leaving, to) in [(&[0][..], 6), (&[1, 3, 6], 0), (&[0, 1, 2], 2), (&[], 3)] {
+        let moved = manager.remove_tabs(leaving);
+        assert_eq!(moved.len(), leaving.len());
+        assert_eq!(manager.tabs.len(), 7 - leaving.len());
+        assert_indexed(&manager);
+        manager.insert_tabs(to, moved);
+        assert_eq!(manager.tabs.len(), 7);
+        assert_indexed(&manager);
+    }
+}

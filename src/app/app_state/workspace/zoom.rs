@@ -83,7 +83,7 @@ mod tests {
             app.tab_manager.cold_session_tabs()[&0].shell.views[0].zoom_factor,
             1.5
         );
-        app.tab_manager.replace_restored_tab(0, hydration);
+        app.tab_manager.replace_restored_tabs(vec![(0, hydration)]);
         assert_eq!(
             app.tab_manager
                 .active_tab()

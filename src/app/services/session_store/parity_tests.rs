@@ -72,6 +72,7 @@ fn combined_tabs_preserve_format_flags_views_and_active_surface() {
     let other = WorkspaceTab::new(BufferState::new("other".into(), "second".into(), None));
     let active = tab
         .combine_with_tab(other, SplitAxis::Vertical, false, 0.4)
+        .ok()
         .unwrap();
     let request = SessionPersistRequest::capture_with_cold_tabs(
         &[tab],

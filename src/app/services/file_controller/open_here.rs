@@ -322,6 +322,10 @@ impl FileController {
         anchor_view_id: Option<ViewId>,
         pending_workspace: WorkspaceTab,
     ) -> bool {
+        // An unloaded tab is saved from the store, without what joined it here.
+        if !app.load_tabs(&[app.tab_manager.active_tab_index]) {
+            return false;
+        }
         let opened = if let Some(tab) = app.tab_manager.active_tab_mut() {
             if let Some(anchor_view_id) = anchor_view_id
                 && !tab.activate_view(anchor_view_id)
@@ -329,7 +333,7 @@ impl FileController {
                 return false;
             }
             tab.combine_with_tab(pending_workspace, SplitAxis::Vertical, false, 0.5)
-                .is_some()
+                .is_ok()
         } else {
             false
         };

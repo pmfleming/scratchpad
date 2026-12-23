@@ -86,6 +86,7 @@ fn combining_tabs_merges_buffers_and_focuses_source_workspace() {
 
     let active = target
         .combine_with_tab(source, SplitAxis::Vertical, false, 0.5)
+        .ok()
         .unwrap();
 
     assert_eq!(active, source_active);

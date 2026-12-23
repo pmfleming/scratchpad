@@ -50,7 +50,7 @@ impl ScratchpadApp {
             self.tab_manager.cold_session_tabs().contains_key(index) && holds_target(&tabs[*index])
         });
         if let Some(index) = cold_index {
-            self.install_hydrated_tab(index, *tab, restore_status);
+            self.install_hydrated_tabs(vec![(index, *tab, restore_status)]);
         } else if !tabs.iter().any(holds_target) {
             crate::app::app_state::workspace::lifecycle::install_archive(self, *tab);
         }
@@ -532,7 +532,7 @@ impl ScratchpadApp {
         if let Some(current_tab_index) =
             self.find_cold_session_tab_index(&action.expected_buffer_ids)
         {
-            self.install_hydrated_tab(current_tab_index, *tab, restore_status);
+            self.install_hydrated_tabs(vec![(current_tab_index, *tab, restore_status)]);
         }
         if action.progressive {
             self.queue_next_progressive_session_hydration();
@@ -700,41 +700,45 @@ impl ScratchpadApp {
     }
 
     pub(crate) fn hydrate_tab_if_needed(&mut self, index: usize) -> bool {
-        let Some(cold_tab) = self.tab_manager.cold_session_tabs().get(&index).cloned() else {
-            return false;
-        };
-
-        let result = self
-            .state
-            .persistence
-            .session_store
-            .restore_cold_session_tab(cold_tab);
-        let (restored_tab, restore_status) = match result {
-            Ok(hydrated) => hydrated,
-            Err(error) => {
-                self.state.status.report_session_restore_failed(error);
-                return false;
-            }
-        };
-        self.install_hydrated_tab(index, restored_tab, restore_status)
+        self.tab_manager.cold_session_tabs().contains_key(&index) && self.load_tabs(&[index])
     }
 
-    fn install_hydrated_tab(
-        &mut self,
-        index: usize,
-        tab: WorkspaceTab,
-        restore_status: Option<RestoreStatus>,
-    ) -> bool {
-        if !self.tab_manager.replace_restored_tab(index, tab) {
-            return false;
+    /// Loads those of the tabs at `indices` whose content is still only in the
+    /// store. If one cannot be read, that is reported, none is installed and
+    /// this returns false.
+    pub(crate) fn load_tabs(&mut self, indices: &[usize]) -> bool {
+        let mut loaded = Vec::new();
+        for &index in indices {
+            let Some(unloaded) = self.tab_manager.cold_session_tabs().get(&index) else {
+                continue;
+            };
+            let store = &self.state.persistence.session_store;
+            match store.restore_cold_session_tab(unloaded.clone()) {
+                Ok((tab, status)) => loaded.push((index, tab, status)),
+                Err(error) => {
+                    self.state.status.report_session_restore_failed(error);
+                    return false;
+                }
+            }
         }
-        self.tab_manager.take_cold_session_tab(index);
-        if let Some(status) = restore_status {
+        loaded.is_empty() || self.install_hydrated_tabs(loaded)
+    }
+
+    fn install_hydrated_tabs(
+        &mut self,
+        loaded: Vec<(usize, WorkspaceTab, Option<RestoreStatus>)>,
+    ) -> bool {
+        let (tabs, statuses): (Vec<_>, Vec<_>) = loaded
+            .into_iter()
+            .map(|(index, tab, status)| ((index, tab), status))
+            .unzip();
+        let all_kept = self.tab_manager.replace_restored_tabs(tabs);
+        for status in statuses.into_iter().flatten() {
             self.apply_session_restore_status(status);
         }
         workspace_restore_conflict::refresh_startup_restore_conflicts(self);
         crate::app::app_state::search_runtime::mark_search_dirty(self);
-        true
+        all_kept
     }
 
     fn find_cold_session_tab_index(

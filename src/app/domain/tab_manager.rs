@@ -19,6 +19,10 @@ pub(crate) enum PendingAction {
     SaveConflict { tab_index: usize, view_id: ViewId },
 }
 
+/// A tab on its way out of or into the strip, with the content still only in
+/// the store when it has not been loaded.
+pub(crate) type MovedTab = (WorkspaceTab, Option<ColdSessionTab>);
+
 #[derive(Clone)]
 pub struct TabManager {
     pub tabs: Vec<WorkspaceTab>,
@@ -127,12 +131,13 @@ impl TabManager {
 
     pub(crate) fn insert_tab(&mut self, index: usize, tab: WorkspaceTab) {
         let index = index.min(self.tabs.len());
+        // Not through `insert_tabs`: with its temporary lists allocated between
+        // the tabs, a workspace opened one tab at a time drew its tab list 60 %
+        // slower (10,000 tabs, `tab_strip_frame_rendering`).
+        self.remap_tab_indices(|tab| if tab < index { tab } else { tab + 1 });
         self.tabs.insert(index, tab);
-        self.active_tab_index = index;
-        self.shift_buffer_tab_indices(index, 1);
-        self.shift_path_tab_indices(index, 1);
-        self.shift_cold_tab_indices(index, 1);
         self.index_tab_buffers(index);
+        self.active_tab_index = index;
         self.pending_scroll_to_active = true;
         self.mark_session_dirty();
     }
@@ -143,12 +148,7 @@ impl TabManager {
     }
 
     pub(crate) fn close_tab_internal(&mut self, index: usize) {
-        let removed = self.tabs.remove(index);
-        self.remove_tab_buffers(&removed);
-        self.cold_session_tabs.remove(&index);
-        self.shift_buffer_tab_indices(index, -1);
-        self.shift_path_tab_indices(index, -1);
-        self.shift_cold_tab_indices(index, -1);
+        self.remove_tabs(&[index]);
 
         if self.active_tab_index > index {
             self.active_tab_index -= 1;
@@ -157,6 +157,68 @@ impl TabManager {
         self.active_tab_index = self.active_tab_index.min(self.tabs.len().saturating_sub(1));
         self.pending_scroll_to_active = true;
         self.mark_session_dirty();
+    }
+
+    /// Takes out the tabs at `indices` (ascending, each once), each with its
+    /// unloaded content, and moves the others up in every index. One pass
+    /// however many leave; the active index is the caller's to set.
+    pub(crate) fn remove_tabs(&mut self, indices: &[usize]) -> Vec<MovedTab> {
+        let Some(&first) = indices.first() else {
+            return Vec::new();
+        };
+        self.path_index_generation = next_path_index_generation();
+        let mut position = first;
+        let leaving = self.tabs.extract_if(first.., |_| {
+            position += 1;
+            indices.binary_search(&(position - 1)).is_ok()
+        });
+        let mut removed = Vec::with_capacity(indices.len());
+        for (index, tab) in indices.iter().zip(leaving) {
+            unindex_tab(&mut self.buffer_tab_index, &mut self.path_tab_index, &tab);
+            removed.push((tab, self.cold_session_tabs.remove(index)));
+        }
+        self.remap_tab_indices(|index| index - indices.partition_point(|&left| left < index));
+        removed
+    }
+
+    /// Puts `tabs` in at `index` in order, with their unloaded content, and
+    /// moves the tabs after them down in every index.
+    pub(crate) fn insert_tabs(&mut self, index: usize, tabs: Vec<MovedTab>) {
+        let count = tabs.len();
+        if count == 0 {
+            return;
+        }
+        self.remap_tab_indices(|tab| if tab < index { tab } else { tab + count });
+        let (tabs, unloaded): (Vec<_>, Vec<_>) = tabs.into_iter().unzip();
+        self.tabs.splice(index..index, tabs);
+        for (tab_index, unloaded) in (index..).zip(unloaded) {
+            if let Some(unloaded) = unloaded {
+                self.cold_session_tabs.insert(tab_index, unloaded);
+            }
+            self.index_tab_buffers(tab_index);
+        }
+    }
+
+    /// Indexes the tab at `index` again after files or views joined it.
+    pub(crate) fn reindex_tab(&mut self, index: usize) {
+        if let Some(tab) = self.tabs.get(index) {
+            unindex_tab(&mut self.buffer_tab_index, &mut self.path_tab_index, tab);
+        }
+        self.index_tab_buffers(index);
+    }
+
+    /// Moves every indexed tab position, unloaded content included.
+    fn remap_tab_indices(&mut self, moved: impl Fn(usize) -> usize) {
+        for tab_index in self.buffer_tab_index.values_mut() {
+            *tab_index = moved(*tab_index);
+        }
+        for (_, tab_index, _) in self.path_tab_index.values_mut() {
+            *tab_index = moved(*tab_index);
+        }
+        self.cold_session_tabs = std::mem::take(&mut self.cold_session_tabs)
+            .into_iter()
+            .map(|(tab_index, tab)| (moved(tab_index), tab))
+            .collect();
     }
 
     pub fn reorder_tab(&mut self, from_index: usize, to_index: usize) -> bool {
@@ -283,21 +345,26 @@ impl TabManager {
         &self.cold_session_tabs
     }
 
-    pub(crate) fn replace_restored_tab(&mut self, index: usize, mut tab: WorkspaceTab) -> bool {
-        let Some(slot) = self.tabs.get_mut(index) else {
-            return false;
-        };
-        // A background load may have started before the user adjusted zoom.
-        for view in tab.layout.views_mut() {
-            if let Some(current) = slot.layout.view(view.id) {
-                view.set_zoom_factor(current.zoom_factor());
+    /// Puts each loaded tab in the place of its unloaded shell. False when a
+    /// tab turned out to be open already and left the strip.
+    pub(crate) fn replace_restored_tabs(&mut self, loaded: Vec<(usize, WorkspaceTab)>) -> bool {
+        let count = self.tabs.len();
+        for (index, mut tab) in loaded {
+            let Some(slot) = self.tabs.get_mut(index) else {
+                continue;
+            };
+            // A background load may have started before the user adjusted zoom.
+            for view in tab.layout.views_mut() {
+                if let Some(current) = slot.layout.view(view.id) {
+                    view.set_zoom_factor(current.zoom_factor());
+                }
             }
+            *slot = tab;
+            self.cold_session_tabs.remove(&index);
         }
-        let removed = std::mem::replace(slot, tab);
-        self.remove_tab_buffers(&removed);
         self.dedupe_duplicate_path_owners();
         self.rebuild_buffer_tab_index();
-        index < self.tabs.len()
+        self.tabs.len() == count
     }
 
     pub(crate) fn rebuild_buffer_tab_index(&mut self) {
@@ -326,42 +393,12 @@ impl TabManager {
         }
     }
 
-    fn remove_tab_buffers(&mut self, tab: &WorkspaceTab) {
-        self.path_index_generation = next_path_index_generation();
-        for buffer in tab.buffers() {
-            self.buffer_tab_index.remove(&buffer.id);
-            if let Some(key) = buffer.path_key.as_ref() {
-                self.path_tab_index.remove(key);
-            }
-        }
-    }
-
-    fn shift_buffer_tab_indices(&mut self, start_index: usize, delta: isize) {
-        for tab_index in self.buffer_tab_index.values_mut() {
-            *tab_index = shifted_tab_index(*tab_index, start_index.., delta);
-        }
-    }
-
-    fn shift_path_tab_indices(&mut self, start_index: usize, delta: isize) {
-        for (_, tab_index, _) in self.path_tab_index.values_mut() {
-            *tab_index = shifted_tab_index(*tab_index, start_index.., delta);
-        }
-    }
-
     fn remap_tab_indices_after_reorder(&mut self, from_index: usize, to_index: usize) {
         for tab_index in self.buffer_tab_index.values_mut() {
             *tab_index = reordered_tab_index(*tab_index, from_index, to_index);
         }
         for (_, tab_index, _) in self.path_tab_index.values_mut() {
             *tab_index = reordered_tab_index(*tab_index, from_index, to_index);
-        }
-    }
-
-    fn shift_cold_tab_indices(&mut self, start_index: usize, delta: isize) {
-        let old = std::mem::take(&mut self.cold_session_tabs);
-        for (tab_index, cold_tab) in old {
-            let next_index = shifted_tab_index(tab_index, start_index.., delta);
-            self.cold_session_tabs.insert(next_index, cold_tab);
         }
     }
 
@@ -416,6 +453,20 @@ impl TabManager {
 
         self.tabs = deduped_tabs;
         self.active_tab_index = self.active_tab_index.min(self.tabs.len().saturating_sub(1));
+    }
+}
+
+/// Forgets the buffers and file paths `tab` owns.
+fn unindex_tab(
+    buffer_tab_index: &mut HashMap<BufferId, usize>,
+    path_tab_index: &mut HashMap<CanonicalPathKey, (BufferId, usize, ViewId)>,
+    tab: &WorkspaceTab,
+) {
+    for buffer in tab.buffers() {
+        buffer_tab_index.remove(&buffer.id);
+        if let Some(key) = buffer.path_key.as_ref() {
+            path_tab_index.remove(key);
+        }
     }
 }
 
@@ -616,7 +667,7 @@ mod inactive_cleanup_tests {
             .unwrap()
             .search_highlights
             .ranges = std::iter::once(0..1).collect::<Vec<_>>();
-        assert!(manager.replace_restored_tab(0, restored));
+        assert!(manager.replace_restored_tabs(vec![(0, restored)]));
         manager.evict_inactive_tab_state();
         assert!(
             manager.tabs[0]

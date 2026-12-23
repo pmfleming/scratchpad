@@ -171,13 +171,27 @@ impl WorkspaceTab {
         Some(new_view_id)
     }
 
+    /// Whether the active view is in the layout, which is where a tab combined
+    /// with this one is placed.
+    pub(crate) fn has_place_beside_active_view(&self) -> bool {
+        self.layout
+            .root_pane
+            .contains_view(self.layout.active_view_id())
+    }
+
+    /// Moves the files and views of `source` beside the active view and
+    /// returns the view that is active then. With no place for them in the
+    /// layout nothing changes and `source` is handed back.
     pub fn combine_with_tab(
         &mut self,
         source: WorkspaceTab,
         axis: SplitAxis,
         new_view_first: bool,
         ratio: f32,
-    ) -> Option<ViewId> {
+    ) -> Result<ViewId, Box<WorkspaceTab>> {
+        if !self.has_place_beside_active_view() {
+            return Err(Box::new(source));
+        }
         let target_view_id = self.layout.active_view_id();
         let WorkspaceTab {
             buffers, layout, ..
@@ -185,15 +199,14 @@ impl WorkspaceTab {
         let (buffer, extra_buffers) = buffers.into_parts();
         let (views, root_pane, active_view_id) = layout.into_parts();
 
-        if !self.layout.root_pane.split_view_with_node(
+        let placed = self.layout.root_pane.split_view_with_node(
             target_view_id,
             axis,
             root_pane,
             new_view_first,
             ratio,
-        ) {
-            return None;
-        }
+        );
+        debug_assert!(placed, "the active view is in the layout");
 
         self.push_buffer_if_missing(buffer);
         for extra_buffer in extra_buffers {
@@ -202,7 +215,7 @@ impl WorkspaceTab {
         self.layout.views.extend(views);
         self.layout.active_view_id = active_view_id;
         self.sync_active_buffer_to_active_view();
-        Some(active_view_id)
+        Ok(active_view_id)
     }
 
     pub fn rebalance_views_equally(&mut self) -> bool {
