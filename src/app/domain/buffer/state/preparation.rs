@@ -1,11 +1,11 @@
 //! Bulk text is normalized, edited, measured, and sealed on the path lane.
 use super::{BufferState, TextDocument, TextFormatMetadata};
 use crate::app::capacity_metrics::{PreparationPhase, record_preparation};
+use crate::app::domain::CursorRange;
 use crate::app::domain::buffer::{
     BufferTextMetadata, DocumentSnapshot, HistoryToken, PieceSource, metadata_after_replacements,
     normalize_inserted_text_line_endings, try_analyze_piece_tree_text,
 };
-use crate::app::domain::{CharCursor, CursorRange};
 use std::{
     io,
     ops::Range,
@@ -90,12 +90,6 @@ impl PrepareTextRequest {
         let inspection = Instant::now();
         let metadata = self.measure(replacement_base, edit.changes_document)?;
         record_preparation(PreparationPhase::Inspect, inspection.elapsed());
-        let changes = edit.changes.unwrap_or_else(|| {
-            self.replacements
-                .iter()
-                .map(|(range, text)| (range.clone(), text.chars().count()))
-                .collect()
-        });
         let prepared = PreparedText {
             base: self.base,
             changes_document: edit.changes_document,
@@ -106,7 +100,7 @@ impl PrepareTextRequest {
             selection: edit.selection,
             origin_view: self.origin_view,
             previous: self.previous,
-            changes,
+            changes: edit.changes,
         };
         record_preparation(PreparationPhase::Total, total.elapsed());
         Ok(prepared)
@@ -115,14 +109,15 @@ impl PrepareTextRequest {
     /// table cell: to one line, pipes escaped), keeping already-conforming
     /// strings untouched.
     fn normalize_replacements(&mut self) {
+        // Nothing looks at the line endings again, so they are made to be those
+        // of the document, which the format is the source of.
+        let line_ending = self.document.preferred_line_ending();
+        debug_assert_eq!(line_ending, self.format.preferred_line_ending_style());
         for (_, text) in &mut self.replacements {
             let normalized = if self.cell_text {
                 crate::app::domain::markdown::cell_text(text)
             } else {
-                normalize_inserted_text_line_endings(
-                    text,
-                    self.format.preferred_line_ending_style(),
-                )
+                normalize_inserted_text_line_endings(text, line_ending)
             };
             if matches!(normalized, std::borrow::Cow::Owned(_)) {
                 *text = normalized.into_owned();
@@ -141,30 +136,31 @@ impl PrepareTextRequest {
             return Ok(AppliedEdit {
                 selection,
                 changes_document,
-                changes: Some(changes),
+                changes,
             });
         }
-        let selection = if let Some(target) = self.history_target {
-            self.document.navigate_history(target).map_err(|cause| {
-                io::Error::other(format!("Could not prepare history: {cause:?}"))
-            })?
-        } else {
-            self.apply_replacements()?
+        let Some(target) = self.history_target else {
+            return self.apply_replacements();
         };
+        let selection = self
+            .document
+            .navigate_history(target)
+            .map_err(|cause| io::Error::other(format!("Could not prepare history: {cause:?}")))?;
         Ok(AppliedEdit {
             selection,
             changes_document: true,
-            changes: None,
+            changes: Vec::new(),
         })
     }
-    fn apply_replacements(&mut self) -> io::Result<CursorRange> {
-        let next = self.next.unwrap_or_else(|| {
-            let (range, text) = &self.replacements[0];
-            CursorRange::one(CharCursor::new(range.start + text.chars().count()))
-        });
+    fn apply_replacements(&mut self) -> io::Result<AppliedEdit> {
         self.document.set_bulk_intake(true);
-        self.document
-            .replace_char_ranges_with_source(&self.replacements, self.previous, next, self.source)
+        let applied = self
+            .document
+            .replace_with_prepared_text(
+                &self.replacements,
+                (self.previous, self.next),
+                self.source,
+            )
             .map_err(|cause| {
                 if cause == crate::app::domain::buffer::TextReplacementError::BulkRefused {
                     return io::Error::other("Memory limit reached. Large paste or replacement refused; current text was kept.");
@@ -176,7 +172,12 @@ impl PrepareTextRequest {
                         .unwrap_or_else(|| format!("Could not prepare text: {cause:?}")),
                 )
             })?;
-        Ok(next)
+        let ranges = self.replacements.iter().map(|(range, _)| range.clone());
+        Ok(AppliedEdit {
+            selection: applied.selection,
+            changes_document: true,
+            changes: ranges.zip(applied.inserted_chars).collect(),
+        })
     }
     /// Ends bulk intake and rejects text the store refused or could not read.
     fn finish_intake(&mut self, adds_text: bool) -> io::Result<()> {
@@ -227,8 +228,8 @@ impl PrepareTextRequest {
 struct AppliedEdit {
     selection: CursorRange,
     changes_document: bool,
-    /// Change ranges reported by a transform; replacements derive their own.
-    changes: Option<Vec<(Range<usize>, usize)>>,
+    /// The ranges replaced and the characters now in each.
+    changes: Vec<(Range<usize>, usize)>,
 }
 impl BufferState {
     pub(crate) fn queue_edit_transform(
@@ -501,10 +502,12 @@ impl PreparedText {
 #[cfg(test)]
 mod tests {
     use super::{
-        BufferState, CharCursor, CursorRange, PieceSource, TextDocument,
-        normalize_inserted_text_line_endings, try_analyze_piece_tree_text,
+        BufferState, CursorRange, PieceSource, TextDocument, normalize_inserted_text_line_endings,
+        try_analyze_piece_tree_text,
     };
+    use crate::app::domain::{CharCursor, WorkspaceTab};
     use crate::app::services::session_store::SessionStore;
+    use std::ops::Range;
     #[test]
     fn preparation_inspects_owned_input_without_reading_newly_sealed_bodies() {
         let root = tempfile::tempdir().unwrap();
@@ -603,6 +606,82 @@ mod tests {
         assert_eq!(restored.extract_text(), "base");
         restored.redo_last_operation().unwrap();
         assert_eq!(restored.extract_text(), format!("{expected}base"));
+    }
+    /// `base` after `replacements`, with `ending` for every line ending in
+    /// them, and the ranges replaced with the characters now in each.
+    fn replaced(
+        base: &str,
+        replacements: &[(Range<usize>, String)],
+        ending: &str,
+    ) -> (String, Vec<(Range<usize>, usize)>) {
+        let mut text: Vec<char> = base.chars().collect();
+        let mut inserted = Vec::new();
+        for (range, new) in replacements {
+            let new = new.replace("\r\n", "\n").replace('\n', ending);
+            inserted.push((range.clone(), new.chars().count()));
+            text.splice(range.clone(), new.chars());
+        }
+        (text.into_iter().collect(), inserted)
+    }
+
+    fn assert_reopens(store: &SessionStore, buffer: BufferState, expected: &str, label: &str) {
+        store
+            .persist(&[WorkspaceTab::new(buffer)], 0, 16.0, false)
+            .unwrap();
+        let mut restored = store.load().unwrap().unwrap().tabs;
+        let buffer = restored[0].active_buffer_mut();
+        assert!(buffer.text() == expected, "reopened: {label}");
+        buffer.document.undo_last_operation().unwrap();
+        buffer.document.redo_last_operation().unwrap();
+        assert!(buffer.text() == expected, "reopened, redone: {label}");
+    }
+
+    /// The text is given the line endings of the document once, and what was
+    /// inserted is counted while it goes in: caret, moved positions and
+    /// history have to agree with the text, whatever its line endings were.
+    #[test]
+    fn pasted_text_takes_the_line_endings_of_the_document_and_is_counted_once() {
+        let line = |ending: &str| format!("\u{3bb}\u{1f980} \u{e9}a{ending}");
+        for (document, pasted) in [
+            ("\n", "\r\n"),
+            ("\r\n", "\n"),
+            ("\r\n", "\r\n"),
+            ("\n", "\n"),
+        ] {
+            // Long texts are referred to by the history, short ones copied.
+            for (lines, given_next) in [(60_000, false), (60_000, true), (3, false), (3, true)] {
+                let label = format!("{pasted:?} into {document:?}, {lines} lines, {given_next}");
+                let root = tempfile::tempdir().unwrap();
+                let store = SessionStore::new(root.path().into());
+                let handle = store.chunk_store_handle().unwrap();
+                let base = format!("one{document}\u{3bb}two{document}three{document}");
+                let mut buffer = BufferState::new("paste".into(), base.clone(), None);
+                buffer.document.bind_store(handle.clone()).unwrap();
+                // From the end to the start, and one of them deletes only.
+                let replacements = vec![
+                    (8..10, format!("{}end", line(pasted).repeat(lines))),
+                    (5..6, String::new()),
+                    (0..1, line(pasted).repeat(2)),
+                ];
+                let (expected, inserted) = replaced(&base, &replacements, document);
+                let next = given_next.then(|| CursorRange::one(CharCursor::new(2)));
+                let caret = if given_next { 2 } else { 8 + inserted[0].1 };
+                let previous = CursorRange::one(CharCursor::new(4));
+                let source = PieceSource::Paste;
+                assert!(buffer.queue_text_preparation(replacements, previous, next, source, None));
+                let request = buffer.take_text_preparation().unwrap();
+                let prepared = request.prepare_with_store(Some(handle)).unwrap();
+                assert_eq!(prepared.selection.primary.index, caret, "{label}");
+                assert_eq!(prepared.changes, inserted, "{label}");
+                assert!(buffer.install_prepared_text(prepared).is_ok());
+                assert!(buffer.text() == expected, "{label}");
+                let undone = buffer.document.undo_last_operation().unwrap();
+                assert_eq!((buffer.text(), undone), (base, previous), "{label}");
+                let redone = buffer.document.redo_last_operation().unwrap();
+                assert_eq!(redone.primary.index, caret, "{label}");
+                assert_reopens(&store, buffer, &expected, &label);
+            }
+        }
     }
     #[test]
     fn unbound_sealed_text_and_divergent_clones_remain_readable() {

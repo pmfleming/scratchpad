@@ -354,6 +354,10 @@ impl TextDocument {
 
     // --- Native editor direct mutation API ---
 
+    pub(crate) fn preferred_line_ending(&self) -> LineEndingStyle {
+        self.content.preferred_line_ending
+    }
+
     #[must_use]
     pub(crate) fn preferred_line_ending_str(&self) -> &str {
         self.content.preferred_line_ending.as_str()

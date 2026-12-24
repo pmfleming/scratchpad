@@ -154,13 +154,14 @@ const ADD_TAIL_BYTES: usize = 256 * 1024;
 pub(super) struct AddTextSpan {
     pub(super) start_byte: usize,
     pub(super) byte_len: usize,
-    char_len: usize,
 }
 
 impl AddTextSpan {
-    pub(super) fn byte_span(self) -> ByteSpan {
+    /// The span as history refers to it; `char_len` is that of its text,
+    /// which appending does not count.
+    pub(super) fn byte_span(self, char_len: usize) -> ByteSpan {
         let mut span = add_byte_span(self.start_byte, self.byte_len);
-        span.char_len = self.char_len as u64;
+        span.char_len = char_len as u64;
         span
     }
 }
@@ -599,7 +600,6 @@ impl AddTextStorage {
         let span = AddTextSpan {
             start_byte: self.len(),
             byte_len: text.len(),
-            char_len: text.chars().count(),
         };
         let mut remaining = text;
         while !remaining.is_empty() {

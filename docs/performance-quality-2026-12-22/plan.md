@@ -554,6 +554,25 @@ Done early so the lens is a pass or fail signal for everything after it.
 - Not doing: "allocate full chunks directly" (`String::new()` does not allocate and the next `push_str` reserves once), and an ASCII test before counting a whole paste (it adds a pass when the text is not ASCII). Use the ASCII shortcut only where `is_ascii` is already computed (`chunk_store/mod.rs:45-54`, `readers.rs:374-377`).
 - Verify by wall clock: `production_paste` (248 ms against a 150 ms gate today), `paste_size_ceiling`, `paste_stress_latency`, allocation bytes, peak RSS; tests for CRLF into LF and LF into CRLF, multibyte seams, descending edits, undo and reopen.
 
+**Outcome (item 29).** Done, all of it; each part takes a pass over the whole text away. The premise is weaker than written: at 128 MiB `production_paste` published in 94 to 126 ms before this item, inside its gate of 150.
+- `TextDocument::replace_with_prepared_text` takes text whose line endings are already right and gives back how many characters each replacement inserted, as the pieces counted them. The caret, the moved positions of other views and the history use that; the caret is still known before the history entry is made. The buffer that added text goes into no longer counts it; history text, which needs the count, counts for itself.
+- The one normalisation uses the line ending of the document, which decided the result before, because it was the last of the two. That it is the one of the format is a debug assertion, which no test trips. Every other caller of `replace_char_ranges_with_source` normalises as before.
+- 128 MiB pasted through the app, alternating launches against item 28. Both builds run in one of two states, told apart by their peak memory of about 305 and 370 MiB, so the states are given apart. Twelve launches after a first set of five for LF, three for CR LF:
+
+| | before | after |
+|---|---:|---:|
+| LF document, published, 370 MiB | 115 to 126 ms | 95 to 104 ms |
+| LF document, published, 305 MiB | 94 ms | 74 to 78 ms |
+| CR LF document, published | 284 to 294 ms | 196 to 206 ms |
+| CR LF document, peak memory | 431 MiB | 303 MiB |
+
+- `paste_size_ceiling`, five launches of three repeats: 8 MiB 13 to 23 ms before and 12 to 19 after, 64 MiB 40 to 71 and 31 to 57, 128 MiB 73 to 124 and 56 to 105. Allocated bytes of the LF paste are level at 842 MiB. The longest frame is level at 5 to 6 ms.
+- **One bench reads higher and is not this code.** `paste_metadata_phase` 162 to 165 ms before and 175 to 177 after, and `paste_stress_latency`, which contains it, 185 to 188 and 195 to 197. It reads the finished text, runs the same source and the same 3.366 billion instructions in both builds, and over ten kept builds of this plan it reads anything from 155 to 175 ms. The inspection inside a real paste is level (13 ms, CR LF 51 to 55 and 54 to 55). `paste_insert_phase` 23 ms before, 20.5 after. Typing, scroll and undo frames are level.
+- **A paste in the first moment after a session capture** (item 24) costs nothing more. A bulk paste always works on a copy of the document on another thread, which copies the piece tree whether a save shares it or not. In a throwaway test with 128 MiB into the document of 20,000 pieces, five rounds after the first: prepared in 45 to 50 ms with the tree free and 48 to 51 with the capture held (69 to 73 and 70 to 72 before this item); in the window queueing takes 2 µs and installing 1.3 ms with the tree free, where the old tree is dropped, and 0.005 with it held.
+- Tests: text with LF and CR LF into documents with either, long and short, several replacements from the end to the start with one that only deletes, characters of two to four bytes, with a caret given and without: the text, the caret, the counts, undo, redo, and the same after saving and reopening.
+- Lens: no function over a limit, no clone group, `unwrap` 0, `expect` 9, `panic` 0. Mean module locality 86.024 to 85.994, from one more dependency each in the document's replace files.
+- **End of stage 6 against `2e077c15`,** one launch each: one huge file among small ones 5,497 to 17 ms, 10,000 files with a late first match 155 to 12.5 ms, scroll, typing, undo and idle frames on `prose`, `store_64mib`, `tabs_10000` and the results list level. The search of 1 GiB took 106 to 122 ms in every launch of the stage; the launch of 2.4 to 2.8 s seen in item 7 did not come back.
+
 ## Stage 7. Housekeeping
 
 **30. Prune dead entries from the chunk store's restored map** (draft 27). `Core.restored` (`chunk_store/mod.rs:107,561-594`) holds a `Weak<Chunk>` per restored chunk and is never pruned; each dead entry also pins the chunk's allocation. Retain live entries once per idle sweep, **after** `live_row_ids` has dropped the `handles` lock (`:635`): `restored()` locks `restored` then `handles`, so pruning inside the `handles` section inverts the order and can deadlock. Shrink the map when it is mostly empty. Extend `reference_tests.rs:279` with many distinct rows, live reuse and map capacity.

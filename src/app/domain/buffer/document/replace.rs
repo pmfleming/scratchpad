@@ -13,11 +13,29 @@ use super::{
     CursorRange, LineEndingStyle, PieceSource, TextDocument, TextDocumentEditOperation,
     TextDocumentOperationRecord, TextReplacementError, TextReplacements,
 };
+use crate::app::domain::CharCursor;
 use crate::app::domain::buffer::{TextPin, normalize_inserted_text_line_endings};
 use std::borrow::Cow;
 use std::io;
 use std::ops::Range;
 use std::sync::Arc;
+
+/// What a set of replacements did.
+pub(crate) struct AppliedReplacements {
+    pub(crate) selection: CursorRange,
+    /// The characters each replacement inserted, in the order given.
+    pub(crate) inserted_chars: Vec<usize>,
+}
+
+/// The caret behind the first of the inserted texts.
+pub(super) fn cursor_after(
+    replacements: TextReplacements<'_>,
+    inserted_chars: &[usize],
+) -> CursorRange {
+    let start = replacements.first().map_or(0, |(range, _)| range.start);
+    let inserted = inserted_chars.first().copied().unwrap_or_default();
+    CursorRange::one(CharCursor::new(start + inserted))
+}
 
 impl TextDocument {
     /// Inserted line endings become `line_ending`, or stay as given with
@@ -33,20 +51,15 @@ impl TextDocument {
             return Ok(());
         }
 
-        validate_replacements(replacements, self.content.piece_tree.len_chars())?;
-        if self.piece_tree().read_fault().is_some() {
-            return Err(TextReplacementError::StorageUnreadable);
-        }
+        self.check_replaceable(replacements)?;
         if is_bulk(replacements) {
             if line_ending.is_none() {
                 return Err(TextReplacementError::BulkRefused);
             }
-            return self.replace_references(
-                replacements,
-                previous_selection,
-                next_selection,
-                source,
-            );
+            let selections = (previous_selection, Some(next_selection));
+            return self
+                .replace_references(replacements, selections, source, line_ending)
+                .map(|_| ());
         }
         let pin = self
             .pin_ranges(replacements.iter().map(|(range, _)| range.clone()))
@@ -65,6 +78,42 @@ impl TextDocument {
             operation_record.edits.push(edit);
         }
         self.record_applied_operation(operation_record, source);
+        Ok(())
+    }
+
+    /// Replacements of any size whose text already has the line endings of
+    /// the document. Without `next` the caret goes behind the first of the
+    /// inserted texts, which only this has counted.
+    pub(crate) fn replace_with_prepared_text(
+        &mut self,
+        replacements: TextReplacements<'_>,
+        (previous, next): (CursorRange, Option<CursorRange>),
+        source: PieceSource,
+    ) -> Result<AppliedReplacements, TextReplacementError> {
+        if is_bulk(replacements) {
+            self.check_replaceable(replacements)?;
+            return self.replace_references(replacements, (previous, next), source, None);
+        }
+        let inserted_chars: Vec<usize> = replacements
+            .iter()
+            .map(|(_, text)| text.chars().count())
+            .collect();
+        let selection = next.unwrap_or_else(|| cursor_after(replacements, &inserted_chars));
+        self.replace_char_ranges(replacements, (previous, selection), source, None)?;
+        Ok(AppliedReplacements {
+            selection,
+            inserted_chars,
+        })
+    }
+
+    fn check_replaceable(
+        &self,
+        replacements: TextReplacements<'_>,
+    ) -> Result<(), TextReplacementError> {
+        validate_replacements(replacements, self.content.piece_tree.len_chars())?;
+        if self.piece_tree().read_fault().is_some() {
+            return Err(TextReplacementError::StorageUnreadable);
+        }
         Ok(())
     }
 

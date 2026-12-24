@@ -1,9 +1,11 @@
 //! Bulk edits retain references and small labels; deleted text is never flattened.
 use super::super::{ByteSpan, PieceHistoryEdits, normalize_inserted_text_line_endings};
+use super::replace::{AppliedReplacements, cursor_after};
 use super::{
-    CursorRange, PieceHistoryEdit, PieceSource, TextDocument, TextDocumentEditOperation,
-    TextDocumentOperationRecord, TextReplacementError, TextReplacements,
+    CursorRange, LineEndingStyle, PieceHistoryEdit, PieceSource, TextDocument,
+    TextDocumentEditOperation, TextDocumentOperationRecord, TextReplacementError, TextReplacements,
 };
+use std::borrow::Cow;
 use std::ops::Range;
 impl TextDocument {
     pub(crate) fn replace_document_references(
@@ -58,13 +60,16 @@ impl TextDocument {
         )
     }
 
+    /// As one undo operation from `previous` to `next`, or to the end of the
+    /// first of the inserted texts. Their line endings become `line_ending`,
+    /// or are already right with `None`.
     pub(super) fn replace_references(
         &mut self,
         replacements: TextReplacements<'_>,
-        previous: CursorRange,
-        next: CursorRange,
+        (previous, next): (CursorRange, Option<CursorRange>),
         source: PieceSource,
-    ) -> Result<(), TextReplacementError> {
+        line_ending: Option<LineEndingStyle>,
+    ) -> Result<AppliedReplacements, TextReplacementError> {
         let original = self.content.clone();
         // One edit for the delta, from the first range to the last (they come
         // in descending order): the text after the last is left as it was.
@@ -73,15 +78,24 @@ impl TextDocument {
         let after = self.piece_tree().len_chars() - covered.end;
         let lines = self.save_delta_probe(&covered, (false, false));
         let mut previews = Vec::new();
+        let mut inserted_chars = Vec::with_capacity(replacements.len());
         let mut edits = PieceHistoryEdits::new();
         let result = replacements.iter().try_for_each(|(range, text)| {
-            previews.push(self.replace_reference_range(range.clone(), text, source, &mut edits)?);
+            let text = match line_ending {
+                Some(style) => normalize_inserted_text_line_endings(text, style),
+                None => Cow::Borrowed(text.as_str()),
+            };
+            let (preview, chars) =
+                self.replace_reference_range(range.clone(), &text, source, &mut edits)?;
+            previews.push(preview);
+            inserted_chars.push(chars);
             Ok(())
         });
-        if result.is_err() {
+        if let Err(cause) = result {
             self.content = original;
-            return result;
+            return Err(cause);
         }
+        let next = next.unwrap_or_else(|| cursor_after(replacements, &inserted_chars));
         if let Some(lines) = lines {
             let inserted = self.piece_tree().len_chars() - after - covered.start;
             self.record_save_delta(lines, covered.start, (None, inserted));
@@ -97,33 +111,35 @@ impl TextDocument {
             );
             self.append_reference_entry(edits, previous, next, source, summary);
         }
-        Ok(())
+        Ok(AppliedReplacements {
+            selection: next,
+            inserted_chars,
+        })
     }
     /// Replaces one range, recording its removed and inserted spans in `edits`
-    /// and returning the short preview shown in history summaries.
+    /// and returning the short preview shown in history summaries, and how many
+    /// characters were inserted. The pieces count them; `text` can be very long.
     fn replace_reference_range(
         &mut self,
         range: Range<usize>,
         text: &str,
         source: PieceSource,
         edits: &mut PieceHistoryEdits,
-    ) -> Result<TextDocumentEditOperation, TextReplacementError> {
+    ) -> Result<(TextDocumentEditOperation, usize), TextReplacementError> {
         let deleted = self
             .piece_tree()
             .reference_spans(range.clone())
             .map_err(unreadable)?;
         let deleted_text = self.reference_preview(&range)?;
-        let normalized =
-            normalize_inserted_text_line_endings(text, self.content.preferred_line_ending);
-        let count = normalized.chars().count();
         let _pin = self
             .piece_tree()
             .pin_edit_boundaries(range.clone())
             .map_err(unreadable)?;
         self.fence_log_before_edit();
         self.piece_tree_mut().remove_char_range(range.clone());
-        self.piece_tree_mut()
-            .insert_with_source(range.start, &normalized, source);
+        let count = self
+            .piece_tree_mut()
+            .insert_with_source(range.start, text, source);
         // A bulk edit: its text is not classified, the lines are rescanned.
         self.record_fence_rescan_from(range.start);
         if self.piece_tree().intake_error().is_some() {
@@ -138,12 +154,13 @@ impl TextDocument {
             .map_err(unreadable)?;
         let inserted = super::super::piece_tree::coalesce_spans(inserted);
         push_reference_edits(edits, range.start as u64, deleted, inserted);
-        Ok(TextDocumentEditOperation {
+        let preview = TextDocumentEditOperation {
             start_char: range.start,
             deleted_text,
-            inserted_text: normalized.chars().take(PREVIEW_CHARS).collect(),
+            inserted_text: text.chars().take(PREVIEW_CHARS).collect(),
             deleted_spans: Vec::new(),
-        })
+        };
+        Ok((preview, count))
     }
 
     /// The first characters of `range`, read without flattening the rest.
