@@ -9,7 +9,7 @@ use crate::app::diagnostics;
 use crate::app::domain::{OpenFileAliases, StreamedTabs, WorkspaceTab};
 use crate::app::services::background_io::{
     BackgroundIoRequest, BackgroundIoResult, BackgroundIoSendError, ColdFileShellResult,
-    LoadedPathResult, PathLoadRequest, RestoredTabResult,
+    LoadedPathResult, OutstandingFenceBatch, PathLoadRequest, RestoredTabResult,
 };
 use crate::app::services::file_controller::FileController;
 use crate::app::services::session_manager;
@@ -203,6 +203,7 @@ impl ScratchpadApp {
     fn background_io_idle(&self) -> bool {
         !self.state.background_io.has_pending_background_actions()
             && !self.state.background_io.preparations_pending
+            && self.state.background_io.saved_text_checks.is_empty()
             && !self.state.persistence.close_in_flight
             && self.state.persistence.close_queue.is_empty()
     }
@@ -263,9 +264,9 @@ impl ScratchpadApp {
                 request_id,
                 path,
                 disk_state,
-                digest,
+                saved,
                 result,
-            } => self.apply_path_saved_result(request_id, path, disk_state, digest, result),
+            } => self.apply_path_saved_result(request_id, path, disk_state, saved, result),
             BackgroundIoResult::SessionRestored { request_id, result } => {
                 self.apply_session_restored_result(request_id, result);
             }
@@ -328,16 +329,26 @@ impl ScratchpadApp {
                 disk_digest,
                 result,
             } => self.apply_lines_compared(buffer_id, revision, (reloaded, disk_digest), result),
+            BackgroundIoResult::SavedTextCompared { buffer_id, same } => {
+                self.apply_saved_text_compared(buffer_id, same);
+            }
             BackgroundIoResult::MarkdownFencesScanned {
                 buffer_id,
                 batch,
                 outstanding,
-            } => {
-                self.apply_markdown_fence_batch(buffer_id, *batch);
-                // The lane may step its scans again once enough are applied.
-                drop(outstanding);
-            }
+            } => self.apply_scanned_fences(buffer_id, *batch, outstanding),
         }
+    }
+
+    fn apply_scanned_fences(
+        &mut self,
+        buffer_id: u64,
+        batch: crate::app::domain::markdown::FenceScanBatch,
+        outstanding: OutstandingFenceBatch,
+    ) {
+        self.apply_markdown_fence_batch(buffer_id, batch);
+        // The lane may step its scans again once enough are applied.
+        drop(outstanding);
     }
 
     fn apply_cold_file_shells_built_result(
@@ -424,7 +435,7 @@ impl ScratchpadApp {
         request_id: u64,
         path: PathBuf,
         disk_state: Option<crate::app::domain::DiskFileState>,
-        digest: Option<String>,
+        saved: Option<crate::app::domain::buffer::SavedText>,
         result: Result<(), String>,
     ) {
         let Some(PendingBackgroundAction::SavePath(action)) =
@@ -432,7 +443,7 @@ impl ScratchpadApp {
         else {
             return;
         };
-        FileController::apply_async_save_result(self, action, path, disk_state, digest, result);
+        FileController::apply_async_save_result(self, action, path, disk_state, saved, result);
     }
 
     fn apply_partial_paths_loaded_result(

@@ -440,8 +440,8 @@ impl BufferState {
             self.format.clone(),
         );
         self.active_selection = None;
-        self.is_dirty = true;
         self.note_text_history_event(event);
+        self.decide_dirty_after_change();
         Ok(selection)
     }
 }

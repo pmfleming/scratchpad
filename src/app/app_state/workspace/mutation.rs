@@ -58,6 +58,7 @@ pub(crate) fn finalize_active_buffer_text_mutation(
         .buffer
         .refresh_text_metadata_after_operation(latest_edit.as_ref());
     tab.buffers.buffer.mark_dirty_after_local_edit();
+    let buffer_id = tab.buffers.buffer.id;
     let text_metadata_refresh = pending_text_metadata_refresh(&tab.buffers.buffer);
     let warning_message = tab
         .buffers
@@ -68,6 +69,7 @@ pub(crate) fn finalize_active_buffer_text_mutation(
     let _ = tab;
 
     queue_text_metadata_refresh(app, text_metadata_refresh);
+    app.check_saved_text(buffer_id);
 
     if let Some(message) = warning_message {
         app.state
@@ -117,13 +119,10 @@ pub(crate) fn navigate_text_history(
             );
             return false;
         };
-        // Tool navigation updates an already visible scrubber. Automatic
-        // opening belongs to editor undo/redo, not rail hover.
-        buffer.note_text_history_event(TextHistoryEvent::Navigate);
-        buffer.mark_dirty_after_local_edit();
         (selection, pending_text_metadata_refresh(buffer))
     };
     queue_text_metadata_refresh(app, text_metadata_refresh);
+    app.check_saved_text(buffer_id);
 
     if follow_focus {
         restore_text_history_selection(app, tab_index, buffer_id, selection);

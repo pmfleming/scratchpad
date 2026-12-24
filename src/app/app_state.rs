@@ -26,6 +26,7 @@ pub(crate) mod markdown_fences;
 pub(crate) mod note_titles;
 mod runtime_state;
 pub(crate) mod save_deltas;
+pub(crate) mod saved_text_checks;
 pub(crate) mod search_state;
 pub(crate) mod settings_state;
 mod startup_state;

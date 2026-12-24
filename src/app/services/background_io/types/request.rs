@@ -132,6 +132,14 @@ pub(crate) enum BackgroundIoRequest {
         snapshot: DocumentSnapshot,
         baseline: LineBaseline,
     },
+    /// Whether a document holds the text with `saved_digest`.
+    CompareSavedText {
+        buffer_id: u64,
+        snapshot: DocumentSnapshot,
+        saved_digest: String,
+        /// Set by the UI thread once the answer is of no use any more.
+        superseded: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    },
     /// Runs in bounded steps between the lane's other requests until it
     /// ends or is cancelled through its index; see `FenceScanJob`.
     ScanMarkdownFences {
@@ -155,6 +163,7 @@ impl BackgroundIoRequest {
             Self::RefreshEncodingCompliance { .. } => "refresh_encoding_compliance",
             Self::ScanMarkdownFences { .. } => "scan_markdown_fences",
             Self::CompareLines { .. } => "compare_lines",
+            Self::CompareSavedText { .. } => "compare_saved_text",
         }
     }
 
@@ -171,6 +180,7 @@ impl BackgroundIoRequest {
             Self::RefreshTextMetadata { .. }
             | Self::RefreshEncodingCompliance { .. }
             | Self::ScanMarkdownFences { .. }
+            | Self::CompareSavedText { .. }
             | Self::CompareLines { .. } => BackgroundIoLane::Analysis,
         }
     }

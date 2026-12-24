@@ -82,8 +82,8 @@ fn completed_own_save_uses_written_snapshot_even_when_local_work_continues() {
     wait_for_background_io(&mut f.app);
     let b = f.buffer();
     assert_eq!(
-        b.disk_content_digest,
-        Some(blake3::hash(b"ours").to_hex().to_string())
+        b.saved_digest(),
+        Some(blake3::hash(b"ours").to_hex().as_str())
     );
     assert!(b.is_dirty);
     observe(&mut f);

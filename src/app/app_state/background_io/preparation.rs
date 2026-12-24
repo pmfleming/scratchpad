@@ -98,6 +98,7 @@ impl ScratchpadApp {
                 view.request_cursor_reveal(CursorRevealMode::KeepVisible);
             }
         }
+        self.check_saved_text(buffer_id);
         self.tab_manager.mark_session_dirty();
         crate::app::app_state::search_runtime::mark_search_dirty(self);
         self.note_settings_toml_edit(index);

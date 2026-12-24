@@ -171,11 +171,11 @@ impl Job {
         if buffer.freshness != BufferFreshness::AutoReloaded {
             self.reloaded = None;
         }
-        let disk_changed = self.freshness != buffer.freshness
-            || self.digest.as_deref() != buffer.disk_content_digest.as_deref();
+        let disk_changed =
+            self.freshness != buffer.freshness || self.digest.as_deref() != buffer.saved_digest();
         if disk_changed {
             self.freshness = buffer.freshness;
-            self.digest.clone_from(&buffer.disk_content_digest);
+            self.digest = buffer.saved_digest().map(str::to_owned);
             self.failed = None;
         }
         disk_changed && buffer.is_dirty
@@ -188,7 +188,7 @@ fn expected_digest(buffer: &BufferState) -> Option<&str> {
         BufferFreshness::ConflictOnDisk | BufferFreshness::StaleOnDisk => {
             buffer.observed_disk_digest.as_deref()
         }
-        _ => buffer.disk_content_digest.as_deref(),
+        _ => buffer.saved_digest(),
     }
 }
 

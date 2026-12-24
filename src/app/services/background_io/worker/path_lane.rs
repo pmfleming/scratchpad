@@ -1,6 +1,6 @@
 use super::{LaneEndpoints, LaneOutcome, spawn_lane};
 use crate::app::capacity_metrics::BackgroundIoLane;
-use crate::app::domain::buffer::PrepareTextRequest;
+use crate::app::domain::buffer::{PrepareTextRequest, SavedText};
 use crate::app::domain::{DocumentSnapshot, PieceSource, TextFormatMetadata, WorkspaceTab};
 use crate::app::services::background_io::types::{
     BackgroundIoRequest, BackgroundIoResult, ColdFileShellResult, LoadedPathResult,
@@ -424,10 +424,8 @@ fn save_path(
     snapshot: DocumentSnapshot,
     format: TextFormatMetadata,
 ) -> BackgroundIoResult {
-    let digest = snapshot
-        .try_content_digest()
-        .map_err(|error| error.to_string());
-    let result = digest.as_ref().map_err(Clone::clone).and_then(|_| {
+    let saved = SavedText::of(&snapshot).map_err(|error| error.to_string());
+    let result = saved.as_ref().map_err(Clone::clone).and_then(|_| {
         FileService::write_snapshot_with_format(&path, &snapshot, &format)
             .map_err(|error| error.to_string())
     });
@@ -435,12 +433,12 @@ fn save_path(
         .as_ref()
         .ok()
         .and_then(|()| FileService::read_disk_state(&path).ok());
-    let digest = if result.is_ok() { digest.ok() } else { None };
+    let saved = if result.is_ok() { saved.ok() } else { None };
     BackgroundIoResult::PathSaved {
         request_id,
         path,
         disk_state,
-        digest,
+        saved,
         result,
     }
 }

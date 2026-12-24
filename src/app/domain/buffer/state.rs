@@ -18,7 +18,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod markdown;
 mod metadata;
 mod preparation;
+mod saved_text;
 pub(crate) use preparation::{BULK_TEXT_BYTES, PrepareTextRequest, PreparedText};
+pub(crate) use saved_text::SavedText;
 #[cfg(test)]
 mod tests;
 
@@ -99,8 +101,7 @@ pub struct BufferState {
     pub(crate) artifact_summary: TextArtifactSummary,
     pub(crate) format: TextFormatMetadata,
     pub(crate) disk_state: Option<DiskFileState>,
-    /// Digest of decoded text at the last successful disk synchronization.
-    pub(crate) disk_content_digest: Option<String>,
+    saved_text: Option<Box<SavedText>>,
     /// Last disk version actually read; differs from the saved baseline during a conflict.
     pub(crate) observed_disk_digest: Option<String>,
     pub(crate) observed_disk_missing: bool,
@@ -390,9 +391,8 @@ impl BufferState {
 
     pub(crate) fn replace_from_loaded_buffer(&mut self, loaded: BufferState) -> bool {
         let source = if self
-            .disk_content_digest
-            .as_ref()
-            .zip(loaded.disk_content_digest.as_ref())
+            .saved_digest()
+            .zip(loaded.saved_digest())
             .is_some_and(|(saved, digest)| saved != digest)
         {
             super::PieceSource::External
@@ -460,7 +460,7 @@ impl BufferState {
     pub(crate) fn recover_as_untitled(&mut self, label: &str) {
         self.set_path(None);
         self.disk_state = None;
-        self.disk_content_digest = None;
+        self.set_saved_text(None);
         self.freshness = BufferFreshness::InSync;
         self.is_settings_file = false;
         self.is_dirty = true;
@@ -627,7 +627,7 @@ impl BufferState {
             artifact_summary: text_metadata.artifact_summary,
             format: state.format,
             disk_state: state.disk_state,
-            disk_content_digest: None,
+            saved_text: None,
             observed_disk_digest: None,
             observed_disk_missing: false,
             pending_disk_observation: false,
@@ -682,26 +682,133 @@ pub enum BufferFreshness {
     MissingOnDisk,
 }
 
+/// Whether the document differs from its file: the text last synchronised with
+/// disk, and the comparison an undo, a redo or a history jump asks for.
 impl BufferState {
+    /// Digest of the text the document was last synchronised with on disk.
+    pub(crate) fn saved_digest(&self) -> Option<&str> {
+        self.saved_text.as_deref().map(SavedText::digest)
+    }
+
+    /// Every change of the saved text goes through here.
+    pub(crate) fn set_saved_text(&mut self, saved: Option<SavedText>) {
+        self.saved_text = saved.map(Box::new);
+    }
+
+    /// `saved` is what the file holds now, as last written or read.
+    pub(crate) fn synchronise_with(&mut self, saved: Option<SavedText>) {
+        self.observed_disk_digest = saved.as_ref().map(|saved| saved.digest.clone());
+        self.observed_disk_missing = false;
+        self.set_saved_text(saved);
+    }
+
+    /// The digest kept with a restored document. Without unsaved edits its
+    /// text is the saved one, so the length is known as well.
+    pub(crate) fn restore_saved_digest(&mut self, digest: Option<String>) {
+        let bytes = (!self.is_dirty).then(|| self.document.piece_tree().len_bytes());
+        self.set_saved_text(digest.map(|digest| SavedText::new(digest, bytes)));
+    }
+
     pub fn sync_to_disk_state(&mut self, disk_state: Option<DiskFileState>) {
         self.document.seal_history_group();
         if !self.is_dirty {
-            let digest = if disk_state.is_some() {
-                match self.document().try_content_digest() {
-                    Ok(digest) => Some(digest),
-                    Err(_) => return,
-                }
-            } else {
-                None
+            let saved = disk_state
+                .is_some()
+                .then(|| SavedText::of(&self.document.snapshot()))
+                .transpose();
+            let Ok(saved) = saved else {
+                return;
             };
-            self.disk_content_digest = digest;
-            self.observed_disk_digest
-                .clone_from(&self.disk_content_digest);
-            self.observed_disk_missing = false;
+            self.synchronise_with(saved);
         }
         self.set_disk_state(disk_state, BufferFreshness::InSync);
     }
 
+    /// A save has written `saved`, the text the document had at `revision`.
+    /// The document may have been edited since, or undone or redone, which
+    /// held it against the text saved before.
+    pub(crate) fn finish_save(
+        &mut self,
+        saved: Option<SavedText>,
+        revision: super::DocumentRevision,
+    ) {
+        self.synchronise_with(saved);
+        if self.document.revision_key() == revision {
+            self.is_dirty = false;
+        } else {
+            self.compare_with_saved_text();
+        }
+    }
+
+    pub(crate) fn mark_dirty_after_local_edit(&mut self) {
+        self.decide_dirty_after_change();
+        if self.freshness == BufferFreshness::AutoReloaded {
+            self.freshness = BufferFreshness::InSync;
+        }
+    }
+
+    /// An edit makes the document differ from its file. A step in the history
+    /// can bring the saved text back.
+    fn decide_dirty_after_change(&mut self) {
+        let navigating = self
+            .refresh
+            .pending_text_history_event
+            .as_ref()
+            .is_some_and(|(token, event)| {
+                *token == self.document.history_token()
+                    && matches!(event, TextHistoryEvent::Replay | TextHistoryEvent::Navigate)
+            });
+        if navigating {
+            self.compare_with_saved_text();
+            return;
+        }
+        self.is_dirty = true;
+        if let Some(saved) = &mut self.saved_text {
+            saved.comparison_due = false;
+        }
+    }
+
+    /// Settles whether the document differs from the saved text. A text of the
+    /// same length that is too long to read here is left to the comparison
+    /// that [`Self::saved_text_to_compare`] asks for.
+    fn compare_with_saved_text(&mut self) {
+        let bytes = self.document.piece_tree().len_bytes();
+        let Some(saved) = self.saved_text.as_deref_mut() else {
+            self.is_dirty = self.path.is_some() || bytes != 0;
+            return;
+        };
+        let possible = saved.bytes.is_none_or(|saved| saved == bytes);
+        saved.comparison_due = possible && bytes >= BULK_TEXT_BYTES;
+        self.is_dirty = true;
+        if possible && !saved.comparison_due {
+            let same = self.document.try_content_digest();
+            let same = same.is_ok_and(|digest| digest == saved.digest);
+            self.finish_saved_text_comparison(same);
+        }
+    }
+
+    /// The digest the document's text has to be compared with in the
+    /// background, if that is still to be done.
+    pub(crate) fn saved_text_to_compare(&self) -> Option<&str> {
+        let saved = self.saved_text.as_deref()?;
+        saved.comparison_due.then_some(saved.digest())
+    }
+
+    /// The answer of a comparison of the text the document has now with the
+    /// saved text it has now.
+    pub(crate) fn finish_saved_text_comparison(&mut self, same: bool) {
+        let Some(saved) = &mut self.saved_text else {
+            return;
+        };
+        saved.comparison_due = false;
+        self.is_dirty = !same;
+        if same {
+            saved.bytes = Some(self.document.piece_tree().len_bytes());
+        }
+    }
+}
+
+impl BufferState {
     pub(crate) fn mark_stale_on_disk(&mut self, disk_state: Option<DiskFileState>) {
         self.set_disk_state(disk_state, BufferFreshness::StaleOnDisk);
     }
@@ -712,32 +819,6 @@ impl BufferState {
 
     pub(crate) fn mark_missing_on_disk(&mut self) {
         self.freshness = BufferFreshness::MissingOnDisk;
-    }
-
-    pub(crate) fn mark_dirty_after_local_edit(&mut self) {
-        let navigating = self
-            .refresh
-            .pending_text_history_event
-            .as_ref()
-            .is_some_and(|(token, event)| {
-                *token == self.document.history_token()
-                    && matches!(event, TextHistoryEvent::Replay | TextHistoryEvent::Navigate)
-            });
-        self.is_dirty = if navigating {
-            self.disk_content_digest.as_ref().map_or(
-                self.path.is_some() || self.document.piece_tree().len_chars() != 0,
-                |saved| {
-                    self.document
-                        .try_content_digest()
-                        .map_or(true, |current| *saved != current)
-                },
-            )
-        } else {
-            true
-        };
-        if self.freshness == BufferFreshness::AutoReloaded {
-            self.freshness = BufferFreshness::InSync;
-        }
     }
 
     #[must_use]

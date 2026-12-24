@@ -1,5 +1,5 @@
 use crate::app::diagnostics;
-use crate::app::domain::buffer::BufferTextMetadata;
+use crate::app::domain::buffer::{BufferTextMetadata, SavedText};
 use crate::app::domain::{
     BufferState, DiskFileState, DocumentSnapshot, EncodingSource, TextDocument, TextFormatMetadata,
 };
@@ -264,6 +264,7 @@ impl FileService {
             metadata_exact,
             ..
         } = file_content;
+        let bytes = document.piece_tree().len_bytes();
         let mut buffer = BufferState::with_document_text_metadata_refresh_state(
             name,
             document,
@@ -273,8 +274,7 @@ impl FileService {
             !metadata_exact,
         );
         buffer.disk_state = disk_state;
-        buffer.disk_content_digest.clone_from(&digest);
-        buffer.observed_disk_digest = digest;
+        buffer.synchronise_with(digest.map(|digest| SavedText::new(digest, Some(bytes))));
         buffer
     }
 

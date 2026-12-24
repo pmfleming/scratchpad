@@ -103,7 +103,7 @@ fn recently_closed_menu_has_single_action_rows_and_reopens_retained_and_disk_ent
         assert_eq!(recovered.name, "note.txt (recovered)");
         assert!(recovered.path.is_none() && recovered.path_key.is_none());
         assert!(!recovered.is_settings_file);
-        assert!(recovered.disk_state.is_none() && recovered.disk_content_digest.is_none());
+        assert!(recovered.disk_state.is_none() && recovered.saved_digest().is_none());
         crate::app::services::session_manager::persist_session_now(app).unwrap();
         let archives = app.state.persistence.session_store.closed_tabs().unwrap();
         assert!(archives.is_empty());

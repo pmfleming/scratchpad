@@ -28,6 +28,7 @@ pub(crate) struct BackgroundIoState {
     pub(crate) markdown_fences: super::markdown_fences::MarkdownFenceIndexes,
     /// Empty unless unsaved changes are shown.
     pub(crate) save_deltas: super::save_deltas::SaveDeltaJobs,
+    pub(crate) saved_text_checks: super::saved_text_checks::SavedTextChecks,
 }
 
 impl BackgroundIoState {
@@ -42,6 +43,7 @@ impl BackgroundIoState {
             pending_background_actions: HashMap::new(),
             markdown_fences: super::markdown_fences::MarkdownFenceIndexes::default(),
             save_deltas: super::save_deltas::SaveDeltaJobs::default(),
+            saved_text_checks: HashMap::new(),
         }
     }
 

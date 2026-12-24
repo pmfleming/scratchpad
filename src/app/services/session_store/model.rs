@@ -201,7 +201,7 @@ impl SessionBuffer {
                 .as_ref()
                 .and_then(|state| state.modified_millis),
             disk_len: buffer.disk_state.as_ref().map(|state| state.len),
-            disk_content_digest: buffer.disk_content_digest.clone(),
+            disk_content_digest: buffer.saved_digest().map(str::to_owned),
             observed_disk_digest: buffer.observed_disk_digest.clone(),
             observed_disk_missing: buffer.observed_disk_missing,
             pending_disk_observation: false,

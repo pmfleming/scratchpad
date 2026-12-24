@@ -1,4 +1,4 @@
-use crate::app::domain::buffer::BufferLength;
+use crate::app::domain::buffer::{BufferLength, SavedText};
 use crate::app::domain::{
     BufferState, DiskFileState, TextArtifactSummary, TextFormatMetadata, WorkspaceTab,
 };
@@ -38,7 +38,8 @@ pub(crate) enum BackgroundIoResult {
         request_id: u64,
         path: PathBuf,
         disk_state: Option<DiskFileState>,
-        digest: Option<String>,
+        /// The text written, when it was.
+        saved: Option<SavedText>,
         result: Result<(), String>,
     },
     SessionRestored {
@@ -89,6 +90,9 @@ pub(crate) enum BackgroundIoResult {
         disk_digest: Option<String>,
         result: Result<Vec<crate::app::domain::buffer::LineRun>, String>,
     },
+    /// Whether a `CompareSavedText` found the saved text; `None` when it was
+    /// stopped. A text that cannot be read is not the saved one.
+    SavedTextCompared { buffer_id: u64, same: Option<bool> },
     /// Progress of a `ScanMarkdownFences` job; several per job.
     MarkdownFencesScanned {
         buffer_id: u64,

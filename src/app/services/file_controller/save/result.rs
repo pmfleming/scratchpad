@@ -2,7 +2,7 @@ use super::FileController;
 use crate::app::CanonicalPathKey;
 use crate::app::app_state::{PendingSavePathAction, ScratchpadApp};
 use crate::app::diagnostics;
-use crate::app::domain::DiskFileState;
+use crate::app::domain::{DiskFileState, buffer::SavedText};
 use std::path::{Path, PathBuf};
 
 impl FileController {
@@ -11,7 +11,7 @@ impl FileController {
         index: usize,
         path: PathBuf,
         disk_state: Option<DiskFileState>,
-        digest: Option<String>,
+        saved: Option<SavedText>,
         action: PendingSavePathAction,
     ) {
         let settings_path = crate::app::app_state::settings_state::settings_path(app).to_path_buf();
@@ -33,14 +33,9 @@ impl FileController {
             if action.update_buffer_path {
                 Self::assign_saved_path(buffer, &path);
             }
-            if buffer.document().revision_key() == action.saved_revision {
-                buffer.is_dirty = false;
-            }
+            buffer.finish_save(saved, action.saved_revision);
             buffer.document_mut().seal_history_group();
             buffer.disk_state = disk_state;
-            buffer.disk_content_digest.clone_from(&digest);
-            buffer.observed_disk_digest = digest;
-            buffer.observed_disk_missing = false;
             buffer.freshness = crate::app::domain::BufferFreshness::InSync;
             buffer.is_settings_file = buffer
                 .path
@@ -56,6 +51,7 @@ impl FileController {
             action.update_buffer_path,
         );
         crate::app::app_state::workspace::clear_status_message(app);
+        app.check_saved_text(action.buffer_id);
         app.tab_manager.mark_session_dirty();
         app.apply_current_tab_ordering();
         crate::app::app_state::workspace::request_session_persist(app);
@@ -66,7 +62,7 @@ impl FileController {
         action: PendingSavePathAction,
         path: PathBuf,
         disk_state: Option<DiskFileState>,
-        digest: Option<String>,
+        saved: Option<SavedText>,
         result: Result<(), String>,
     ) {
         if !crate::app::paths_match(&path, &action.expected_path) {
@@ -85,7 +81,7 @@ impl FileController {
 
         match result {
             Ok(()) => {
-                Self::finalize_save(app, index, path, disk_state, digest, action);
+                Self::finalize_save(app, index, path, disk_state, saved, action);
             }
             Err(error) => {
                 diagnostics::record_background_failure(

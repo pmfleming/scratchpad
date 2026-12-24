@@ -271,7 +271,30 @@ fn handle_analysis_request(request: BackgroundIoRequest) -> LaneOutcome {
                 result,
             })
         }
+        BackgroundIoRequest::CompareSavedText {
+            buffer_id,
+            snapshot,
+            saved_digest,
+            superseded,
+        } => LaneOutcome::result(BackgroundIoResult::SavedTextCompared {
+            buffer_id,
+            same: holds_saved_text(&snapshot, &saved_digest, &superseded),
+        }),
         _ => LaneOutcome::Skip,
+    }
+}
+
+/// Whether the snapshot has the digest; `None` as soon as `superseded` is
+/// set. A text that cannot be read is not the saved one.
+fn holds_saved_text(
+    snapshot: &DocumentSnapshot,
+    saved_digest: &str,
+    superseded: &AtomicBool,
+) -> Option<bool> {
+    let read = snapshot.try_content_digest_while(|| !superseded.load(Ordering::Acquire));
+    match read {
+        Ok(digest) => digest.map(|digest| digest == saved_digest),
+        Err(_) => Some(false),
     }
 }
 

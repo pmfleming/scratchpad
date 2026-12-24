@@ -26,7 +26,7 @@ impl HistoryReplayFixture {
         let store = SessionStore::new(root.path().join("session"));
         let mut buffer = store_backed_buffer(&store, &path);
         assert!(
-            buffer.disk_content_digest.is_some(),
+            buffer.saved_digest().is_some(),
             "replaying compares the text with the file it was opened from"
         );
         type_in_buffer(&mut buffer, "x");
@@ -43,7 +43,10 @@ impl HistoryReplayFixture {
             .undo_last_text_operation()
             .expect("an edit to undo");
         self.finish_replay();
-        assert!(!self.buffer.is_dirty, "the undone text is the saved text");
+        assert!(
+            !self.buffer.is_dirty || self.buffer.saved_text_to_compare().is_some(),
+            "the undone text is the saved text, or waits to be compared with it"
+        );
     }
 
     /// Makes the edit again.
@@ -53,7 +56,7 @@ impl HistoryReplayFixture {
             .expect("an edit to redo");
         self.finish_replay();
         assert!(
-            self.buffer.is_dirty,
+            self.buffer.is_dirty && self.buffer.saved_text_to_compare().is_none(),
             "the edited text is not the saved text"
         );
     }

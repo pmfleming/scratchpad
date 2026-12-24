@@ -70,6 +70,7 @@ pub(super) fn update_logic(app: &mut ScratchpadApp, ctx: &egui::Context) {
     app.maintain_markdown_fence_indexes();
     super::note_titles::maintain(app, ctx);
     app.maintain_save_deltas(ctx);
+    app.maintain_saved_text_checks();
     crate::app::services::session_manager::poll_close_intents(app);
     if app.state.window.exit_after_input && !pending_accepted_input(app) {
         app.state.window.exit_after_input = false;

@@ -165,7 +165,7 @@ impl FileController {
             );
         } else if buffer.freshness == BufferFreshness::MissingOnDisk {
             // The file reappeared without changing since it was last observed.
-            buffer.freshness = if buffer.disk_content_digest == buffer.observed_disk_digest {
+            buffer.freshness = if buffer.saved_digest() == buffer.observed_disk_digest.as_deref() {
                 BufferFreshness::InSync
             } else {
                 BufferFreshness::ConflictOnDisk

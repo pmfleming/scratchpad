@@ -4,8 +4,8 @@ use crate::app::services::background_io::{
 
 /// The result applied in place of a request that could not be queued, so its
 /// pending action still completes. Session-tab hydration runs synchronously
-/// instead of failing. `PrepareText`, `ScanMarkdownFences` and `CompareLines` have no
-/// fallback result: their callers retry or cancel directly.
+/// instead of failing. `PrepareText`, `ScanMarkdownFences`, `CompareLines` and
+/// `CompareSavedText` have no fallback result: their callers retry or cancel directly.
 pub(super) fn unavailable_result(request: BackgroundIoRequest) -> Option<BackgroundIoResult> {
     fn unavailable<T>(service: &str) -> Result<T, String> {
         Err(format!("Background {service} unavailable."))
@@ -13,6 +13,7 @@ pub(super) fn unavailable_result(request: BackgroundIoRequest) -> Option<Backgro
     Some(match request {
         BackgroundIoRequest::PrepareText { .. }
         | BackgroundIoRequest::ScanMarkdownFences { .. }
+        | BackgroundIoRequest::CompareSavedText { .. }
         | BackgroundIoRequest::CompareLines { .. } => return None,
         BackgroundIoRequest::ReopenRetained { request_id, .. } => {
             BackgroundIoResult::RetainedReopened {
@@ -44,7 +45,7 @@ pub(super) fn unavailable_result(request: BackgroundIoRequest) -> Option<Backgro
             request_id,
             path,
             disk_state: None,
-            digest: None,
+            saved: None,
             result: unavailable("file saver"),
         },
         BackgroundIoRequest::RestoreSession { request_id, .. } => {

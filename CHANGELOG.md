@@ -42,6 +42,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 - Jumping far in a document (Ctrl+Home, Ctrl+End, Page Down, a search result) shows the text it lands on at once, without an empty frame in between, and jumping up no longer lays out everything on the way: 0.4 ms instead of 79 in a 64 MiB file.
 - The window no longer slows down while search results are listed for a heavily edited document: a frame took 9.5 ms and takes 0.3.
 - With very many tabs open, every frame is about twice as fast: 0.2 ms instead of 0.4 to 0.5 at 10,000 tabs, because the names that several tabs share are worked out only when a tab or a name changes.
+- Undo and redo no longer read a whole large file each time: at 64 MiB a frame took 13 ms and takes 0.5. In a file of 256 KiB or more that is undone to its saved text, the mark for unsaved changes goes a moment later than before.
 - A file that is one very long line no longer slows every frame down: at 64 MiB a frame took 3.5 ms and takes 0.1. A line whose text cannot be read no longer ends the program from the status bar.
 - Typing in a UTF-8 or UTF-16 document no longer reads all of it in the background to look for characters the encoding cannot hold: these encodings can hold every character. An unreadable document is no longer read again every frame for that.
 - Searching a large file is about two to seven times faster when its text is not all ASCII: 1 GiB takes 0.11 s instead of 0.86 s the first time and 0.29 s after that.
@@ -135,6 +136,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- Undoing an edit while the file is being saved no longer marks the tab as saved when the file on disk has the edit and the tab has not.
 - `error.log` no longer grows without limit. Past 4 MiB it is cut to its last 1 MiB, which also shrinks a log that is too long already, and a message that keeps coming back is written the first, 10th, 100th, 1,000th time and so on.
 - A full disk no longer ends session saving until the next start. Saving needs no room in the system's temporary folder any more, and a disk that is full, over its quota or read-only is tried again every five seconds, so saving goes on by itself once there is room. Damaged session data still stops saving, to protect it, and then Scratchpad no longer tries again.
 - In the search window, the Alt shortcuts (Alt+1 to 5, Alt+R, C, W and P) no longer also type their letter or digit into the field.

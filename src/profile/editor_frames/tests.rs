@@ -457,13 +457,15 @@ fn undo_and_redo_frames_replay_one_character_of_the_open_file() {
     );
     let state = |harness: &EditorFrameHarness| {
         let buffer = active_buffer(harness.app());
-        (buffer.document().piece_tree().len_chars(), buffer.is_dirty)
+        let compared = buffer.saved_text_to_compare().is_none();
+        let len = buffer.document().piece_tree().len_chars();
+        (len, buffer.is_dirty && compared)
     };
     let (edited, dirty) = state(&harness);
     assert!(dirty, "the typed character differs from the file");
     for _ in 0..2 {
         let _ = harness.run_frame();
-        assert_eq!(state(&harness), (edited - 1, false), "undone to the file");
+        assert_eq!(state(&harness), (edited - 1, false), "may be the file");
         let _ = harness.run_frame();
         assert_eq!(state(&harness), (edited, true), "typed again");
     }

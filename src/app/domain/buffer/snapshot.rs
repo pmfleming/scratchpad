@@ -92,11 +92,24 @@ impl DocumentSnapshot {
     }
 
     pub(crate) fn try_content_digest(&self) -> std::io::Result<String> {
+        // It is wanted to the end, so there always is one.
+        let digest = self.try_content_digest_while(|| true)?;
+        Ok(digest.unwrap_or_default())
+    }
+
+    /// The digest, or nothing once `wanted` says no before one of the spans.
+    pub(crate) fn try_content_digest_while(
+        &self,
+        wanted: impl Fn() -> bool,
+    ) -> std::io::Result<Option<String>> {
         let mut hash = blake3::Hasher::new();
         for span in self.piece_tree.try_spans_for_range(0..self.len_chars()) {
+            if !wanted() {
+                return Ok(None);
+            }
             hash.update(span?.text.as_bytes());
         }
-        Ok(hash.finalize().to_hex().to_string())
+        Ok(Some(hash.finalize().to_hex().to_string()))
     }
 
     #[must_use]

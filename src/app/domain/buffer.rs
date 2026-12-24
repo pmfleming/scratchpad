@@ -12,8 +12,8 @@ mod snapshot;
 mod state;
 pub(crate) mod title;
 pub(crate) use state::{
-    BULK_TEXT_BYTES, PrepareTextRequest, PreparedText, StorageAttention, TextHistoryEvent,
-    register_existing_buffer_id,
+    BULK_TEXT_BYTES, PrepareTextRequest, PreparedText, SavedText, StorageAttention,
+    TextHistoryEvent, register_existing_buffer_id,
 };
 
 pub(crate) use analysis::{

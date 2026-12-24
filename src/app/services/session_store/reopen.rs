@@ -104,7 +104,7 @@ fn reconcile_disk_text(
     let baseline = buffer
         .observed_disk_digest
         .as_deref()
-        .or(buffer.disk_content_digest.as_deref());
+        .or(buffer.saved_digest());
     let changed = match baseline {
         Some(baseline) => digest != baseline,
         None => digest != buffer.document().try_content_digest()?,

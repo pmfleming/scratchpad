@@ -234,8 +234,8 @@ fn tabs_views_and_buffers_are_no_larger_than_measured() {
     for (label, size, limit) in [
         ("EditorViewState", size_of::<EditorViewState>(), 712),
         ("LayoutCache", size_of::<LayoutCache>(), 40),
-        ("WorkspaceTab", size_of::<WorkspaceTab>(), 936),
-        ("BufferState", size_of::<BufferState>(), 848),
+        ("WorkspaceTab", size_of::<WorkspaceTab>(), 920),
+        ("BufferState", size_of::<BufferState>(), 832),
         ("TextDocument", size_of::<TextDocument>(), 264),
         ("PaneNode", size_of::<PaneNode>(), 24),
     ] {

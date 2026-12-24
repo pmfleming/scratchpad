@@ -1,5 +1,5 @@
 use super::{FileContent, FileService};
-use crate::app::domain::{BufferState, DiskFileState};
+use crate::app::domain::{BufferState, DiskFileState, buffer::SavedText};
 use crate::app::services::chunk_store::ImportContext;
 use std::{
     io::{self, Read},
@@ -41,8 +41,7 @@ impl FileService {
             // Transport only: callers apply its observation metadata and never
             // adopt its empty document. No original/add chunks are imported.
             let mut buffer = Self::build_cold_file_shell(path, Some(state));
-            buffer.disk_content_digest = Some(digest.clone());
-            buffer.observed_disk_digest = Some(digest);
+            buffer.synchronise_with(Some(SavedText::new(digest, None)));
             return Ok(buffer);
         }
         let observed = Self::read_observed_file_with_context(path, context)?;
