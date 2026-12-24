@@ -5,8 +5,8 @@
 //! pressed meanwhile act on what is drawn.
 use super::super::layout::{COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in_frame};
 use super::support::{Ed, cells, line_start};
-use crate::app::capacity_metrics::capacity_metrics_snapshot;
 use crate::app::capacity_metrics::metrics_test_guard;
+use crate::app::capacity_metrics::{capacity_metrics_snapshot, layout_cache_misses_here};
 use crate::app::domain::markdown::MAX_TABLE_CELLS;
 use eframe::egui;
 use std::fmt::Write as _;
@@ -64,6 +64,7 @@ struct Step {
 fn step(ed: &mut Ed, events: Vec<egui::Event>) -> Step {
     let number = ed.ctx.cumulative_frame_nr();
     let before = capacity_metrics_snapshot();
+    let misses = layout_cache_misses_here();
     let frame = ed.frame(events);
     let after = capacity_metrics_snapshot();
     let drawn = ed.view.drawn_grids.as_ref().map(|(_, parts)| parts);
@@ -71,7 +72,7 @@ fn step(ed: &mut Ed, events: Vec<egui::Event>) -> Step {
         cold_cells: cold_cells_in_frame(&ed.ctx, number),
         measured: after.markdown_cell_width_measurement_count
             - before.markdown_cell_width_measurement_count,
-        misses: after.layout_cache_miss_count - before.layout_cache_miss_count,
+        misses: layout_cache_misses_here() - misses,
         grids: drawn.map_or_else(Vec::new, |parts| {
             parts.tables.iter().map(|table| table.first_line).collect()
         }),

@@ -17,7 +17,9 @@ mod tests;
 #[cfg(test)]
 pub(crate) use markdown::record_markdown_parse;
 #[cfg(test)]
-pub(crate) use test_support::{MetricsTestGuard, markdown_work_guard, metrics_test_guard};
+pub(crate) use test_support::{
+    MetricsTestGuard, layout_cache_misses_here, markdown_work_guard, metrics_test_guard,
+};
 
 pub(crate) use background_io::{
     BackgroundIoLane, record_background_io_lane, record_background_io_queue_depth,
@@ -267,6 +269,8 @@ pub(crate) fn record_layout_cache_hit() {
 
 pub(crate) fn record_layout_cache_miss() {
     LAYOUT_CACHE_MISS_COUNT.fetch_add(1, Ordering::Relaxed);
+    #[cfg(test)]
+    test_support::count_layout_cache_miss();
 }
 
 fn reset_counter(counter: &AtomicU64) {

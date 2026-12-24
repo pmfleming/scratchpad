@@ -83,3 +83,18 @@ pub(super) fn check_test_holds_lock() {
         thread.name()
     );
 }
+
+thread_local! {
+    static LAYOUT_CACHE_MISSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+pub(super) fn count_layout_cache_miss() {
+    LAYOUT_CACHE_MISSES.set(LAYOUT_CACHE_MISSES.get() + 1);
+}
+
+/// Editor layouts made on this thread so far. The global counter has those of
+/// every test that draws an editor at the same time: plain text is drawn
+/// without a guard.
+pub(crate) fn layout_cache_misses_here() -> u64 {
+    LAYOUT_CACHE_MISSES.get()
+}

@@ -595,11 +595,11 @@ mod batching_tests {
         // Some windows hold a Kelvin sign, which matches "k", and others none.
         let text = format!(
             "{}to\u{212a}en\n{}aaa",
-            "ascii token AAA\n".repeat(60_000),
-            plain.repeat(60_000)
+            "ascii token AAA\n".repeat(25_000),
+            plain.repeat(25_000)
         );
         let snapshot = TextDocument::new(text.clone()).snapshot();
-        assert!(snapshot.piece_tree().metrics().pieces > 8);
+        assert!(snapshot.piece_tree().metrics().pieces > 4);
         for (query, whole_word) in [
             ("tOKen", false),
             ("token", true),

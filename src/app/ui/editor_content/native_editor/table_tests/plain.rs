@@ -3,7 +3,7 @@
 //! and warmed slices built as the main path builds them.
 use super::geometry::TABLE;
 use super::support::{Ed, metrics_guard};
-use crate::app::capacity_metrics::capacity_metrics_snapshot;
+use crate::app::capacity_metrics::{capacity_metrics_snapshot, layout_cache_misses_here};
 use crate::app::domain::{
     EditorViewState, SearchReplacementPreview, SearchReplacementPreviewEntry,
 };
@@ -169,10 +169,10 @@ fn slices_with_tables_are_laid_out_when_shown_not_warmed() {
     let row = ed.ctx.fonts_mut(|fonts| fonts.row_height(&ed.font));
     let visible = (ed.viewport.y / row).ceil() as usize;
     ed.top_line = 151 + visible;
-    let misses = capacity_metrics_snapshot().layout_cache_miss_count;
+    let misses = layout_cache_misses_here();
     let shown = ed.frame(Vec::new());
     assert!(
-        capacity_metrics_snapshot().layout_cache_miss_count > misses,
+        layout_cache_misses_here() > misses,
         "laid out when shown, not warmed"
     );
     assert!(ed.parts().is_some_and(|parts| !parts.tables.is_empty()));

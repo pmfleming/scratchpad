@@ -143,11 +143,11 @@ fn a_table_laid_out_under_memory_pressure_becomes_a_grid_once_memory_is_freed() 
         ed.view.drawn_grids.is_none(),
         "plain while the budget is spent"
     );
-    let misses = crate::app::capacity_metrics::capacity_metrics_snapshot().layout_cache_miss_count;
+    let misses = crate::app::capacity_metrics::layout_cache_misses_here();
     for _ in 0..5 {
         let _ = ed.frame(Vec::new());
     }
-    let after = crate::app::capacity_metrics::capacity_metrics_snapshot().layout_cache_miss_count;
+    let after = crate::app::capacity_metrics::layout_cache_misses_here();
     assert_eq!(
         after, misses,
         "not laid out again while the budget is spent"
