@@ -434,7 +434,10 @@ fn append_owned_matches(
 
 #[cfg(test)]
 mod batching_tests {
-    use super::{DocumentChunk, SearchStop, process_chunks_concurrent, search_target_ranges};
+    use super::{
+        DocumentChunk, SearchStop, process_chunks_concurrent, search_target_prefix,
+        search_target_ranges,
+    };
     use crate::app::services::search::{self, SearchMode, SearchProgram};
     use std::io;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -577,6 +580,56 @@ mod batching_tests {
             generation.store(2, Ordering::Relaxed);
             let replaced = search_target_ranges(&snapshot, None, &program, 1, &generation, 4);
             assert_eq!(replaced, Err(SearchStop::Cancelled));
+        }
+    }
+
+    /// Without match-case the matcher takes the short or the long way for each
+    /// window by itself, and the search of the closed documents goes through
+    /// `search_target_prefix`: every way finds the matches of the whole text.
+    #[test]
+    fn windows_without_match_case_find_what_the_whole_text_holds() {
+        use crate::app::domain::TextDocument;
+        use crate::app::services::search::SearchOptions;
+        let plain =
+            "Token aaa caf\u{e9} \u{41f}\u{440}\u{438}\u{432}\u{435}\u{442} \u{6771}\u{4eac}\n";
+        // Some windows hold a Kelvin sign, which matches "k", and others none.
+        let text = format!(
+            "{}to\u{212a}en\n{}aaa",
+            "ascii token AAA\n".repeat(60_000),
+            plain.repeat(60_000)
+        );
+        let snapshot = TextDocument::new(text.clone()).snapshot();
+        assert!(snapshot.piece_tree().metrics().pieces > 8);
+        for (query, whole_word) in [
+            ("tOKen", false),
+            ("token", true),
+            ("aa", false),
+            ("caf", true),
+            ("\u{43f}\u{420}\u{418}", false),
+            ("\u{6771}\u{4eac}", true),
+        ] {
+            let options = SearchOptions {
+                whole_word,
+                ..SearchOptions::default()
+            };
+            let program = SearchProgram::compile(query, options).unwrap();
+            let expected = search::search_program(&text, &program).matches;
+            let generation = AtomicU64::new(1);
+            for workers in [1, 4] {
+                let found =
+                    search_target_ranges(&snapshot, None, &program, 1, &generation, workers);
+                assert!(found.unwrap() == expected, "{query}, {workers} workers");
+            }
+            // A list of matches leaves out those that overlap the one before.
+            let mut listed: Vec<std::ops::Range<usize>> = Vec::new();
+            for range in expected {
+                if listed.last().is_none_or(|last| last.end <= range.start) {
+                    listed.push(range);
+                }
+            }
+            let prefix =
+                search_target_prefix(&snapshot, None, &program, 1, &generation, usize::MAX);
+            assert!(prefix.unwrap() == listed, "{query}, listed");
         }
     }
 }

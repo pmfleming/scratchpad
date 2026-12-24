@@ -486,6 +486,26 @@ Done early so the lens is a pass or fail signal for everything after it.
 - General path: lowercase the query once, keep today's window of exactly as many characters as the query (so "i" plus a combining dot does not start matching "İ"), per-character lowercase, no whole-string conversion.
 - Differential tests against the old matcher: U+212A as text and as query, İ, ß, Σ and ς, "aa" in "éaaa", whole word beside accented letters, CJK, emoji, result limits, cancellation.
 
+**Outcome (item 26).** Done. An ASCII query goes over the bytes with the matcher ASCII text already had (`find_ascii_case_insensitive_matches`, which now takes the whole-word check and the counting of characters as a parameter); only a window that holds a Kelvin sign, for a query with a "k", and a query that is not ASCII take the general way, which compares character by character without a map of the text.
+- `search_speed`, 1 MiB, five alternating launches against `2e077c15`:
+
+| without match-case | before | after |
+|---|---:|---:|
+| ASCII query, ASCII text | 181 to 188 µs | 176 to 182 µs |
+| ASCII query, mostly ASCII | 24.3 to 24.6 ms | 0.32 to 0.33 ms |
+| ASCII query, other scripts | 21.9 to 22.2 ms | 0.19 ms |
+| Cyrillic query, ASCII text | 35.9 to 36.4 ms | 1.75 ms |
+| Cyrillic query, mostly ASCII | 35.9 to 36.1 ms | 1.97 to 1.98 ms |
+| Cyrillic query, other scripts | 27.1 to 27.2 ms | 6.9 to 7.0 ms |
+
+- Through the app, three alternating launches: one file of 256 MiB beside 15 small ones 5.4 to 5.5 s before and 0.024 s after (0.032 in one launch), 10,000 files whose first 1,250 have no match 154 to 162 ms before and 16 to 17 after, the first result 123 to 132 ms before and 9.6 to 9.9 after.
+- **Different from the plan: the search with match-case was touched too.** Its source was unchanged at first, but the compiler no longer built it into its callers and it got slower, by 3 % in a text with a match on every line and by a third for file names. The functions concerned are now marked for it, and the finder of the query is made once for a search instead of once for each text. File names, 10,000: 452 to 466 µs before and 242 to 253 after when all match, 427 to 428 and 181 to 183 when none does. The other cases with match-case are level; 1 MiB with 20,000 matches reads 144 to 148 µs before and 148 to 149 after. `search_file_size_ceiling` and `search_target_count_ceiling` are level.
+- **Search of closed documents.** It uses this matcher, through `search_target_prefix`, on one thread of its own. `closed_search_timing` over 4,096 documents, 512 MiB, three alternating launches: with ASCII text 0.70 to 0.74 s before and 0.69 to 0.79 after, with an accent on every 16th line 12.7 to 13.2 s before and 0.66 to 0.72 after. `build_a_closed_store` can make such a store now.
+- The panic on overlapping matches the plan expected could not happen in the old code: what `byte_range` was given never overlapped. The new caller moves its cursor to the start of a match only.
+- An empty query finds nothing. It used to match at every character of a text that is not ASCII and to panic in one that is; the app never asks for one.
+- Tests: the old matcher, kept in the tests, against both ways, over the cases above and 20,000 random texts of letters with a special case, each with whole words, every kind of limit; that no other character has an ASCII letter as its lower case; cancellation; and through the windows of a document of several chunks, for one and four threads and for the list of the closed documents, against the matches in the whole text.
+- Lens: no function over a limit, no clone group. Mean module locality 86.029, as before.
+
 **27. Search workers claim targets as they free up** (draft 18, first part). `process_search_targets_parallel` (`worker/processing.rs:166-226`) cuts targets into one contiguous block per worker, so everything the user sees first comes from one worker. Keep the targets in one slice and let each worker claim the next index from an atomic counter, borrowing the target. Ordering, limits, cancellation and the bounded reorder backlog unchanged. Put the claim loop in its own function. Measure this alone: `search_speed` all-tabs, `search_target_count_ceiling`, `profile_search_all_tabs`, and the two step 0 search fixtures; record first rendered result, finish, thread count, RSS, cancellation and limit parity.
 
 **28. One huge target among small ones uses the idle workers** (draft 18, second part; conditional). A target of at least four fragments is searched with full intra-document parallelism, one such cohort at a time, guarded with `try_lock`: if the lock is taken, that target runs on one thread, so a second huge file never blocks a worker or delays cancellation. One reviewer warns this can oversubscribe cores and slow medium files. Merge only if the skewed fixture improves and the uniform sets do not regress; otherwise drop and record.

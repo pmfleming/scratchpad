@@ -1,6 +1,7 @@
 mod matchers;
 
 use matchers::{collect_regex_matches, plain_text_matches};
+use memchr::memmem;
 use regex::RegexBuilder;
 use regex_syntax::parse;
 use std::ops::Range;
@@ -57,6 +58,8 @@ pub struct SearchProgram {
     query: String,
     options: SearchOptions,
     regex: Option<regex::Regex>,
+    /// Finds the query as typed: for plain text with match-case only.
+    finder: Option<memmem::Finder<'static>>,
     max_match_chars: usize,
     result_budget: Option<std::sync::Arc<SearchResultBudget>>,
 }
@@ -145,10 +148,12 @@ impl SearchProgram {
                 )
             })?,
         };
+        let exact = options.mode == SearchMode::PlainText && options.match_case;
         Ok(Self {
             query: query.to_owned(),
             options,
             regex,
+            finder: exact.then(|| memmem::Finder::new(query).into_owned()),
             max_match_chars: max_match_chars.max(1),
             result_budget: None,
         })
@@ -220,7 +225,7 @@ pub fn search_program(text: &str, program: &SearchProgram) -> SearchOutcome {
 pub(crate) fn first_match(text: &str, program: &SearchProgram) -> Option<Range<usize>> {
     let mut go_on = || true;
     let matches = match &program.regex {
-        None => plain_text_matches(text, &program.query, program.options, 0, &mut go_on),
+        None => plain_text_matches(text, program, 0, &mut go_on),
         Some(regex) => {
             collect_regex_matches(text, regex, program.options.whole_word, 0, &mut go_on)
         }
@@ -252,14 +257,8 @@ where
     let limit = program.result_limit().saturating_add(overlap_chars);
     let mut should_continue = || !program.result_limit_exceeded() && should_continue();
     let outcome = match program.options.mode {
-        SearchMode::PlainText => plain_text_matches(
-            text,
-            program.query(),
-            program.options,
-            limit,
-            &mut should_continue,
-        )
-        .map(SearchOutcome::with_matches),
+        SearchMode::PlainText => plain_text_matches(text, program, limit, &mut should_continue)
+            .map(SearchOutcome::with_matches),
         SearchMode::Regex => program.regex.as_ref().and_then(|regex| {
             collect_regex_matches(
                 text,

@@ -5,6 +5,9 @@
 //!   cargo test --release --lib build_a_closed_store -- --ignored --nocapture
 //! CLOSED_STORE=<that directory> \
 //!   cargo test --release --lib closed_search_timing -- --ignored --nocapture
+//!
+//! With CLOSED_ACCENTS set, the first of them gives every 16th line a word
+//! that is not ASCII.
 use super::worker::{ClosedRequest, run};
 use crate::app::app_state::test_support::note;
 use crate::app::domain::WorkspaceTab;
@@ -37,14 +40,25 @@ fn words(bytes: usize, seed: u64) -> String {
     text
 }
 
+fn with_accents(text: &str) -> String {
+    let lines = text.split_inclusive('\n').enumerate();
+    lines
+        .flat_map(|(index, line)| [if index % 16 == 0 { "caf\u{e9} " } else { "" }, line])
+        .collect()
+}
+
 #[test]
 #[ignore = "manual performance measurement"]
 fn build_a_closed_store() {
     let count: usize = setting("CLOSED_DOCUMENTS").parse().unwrap();
     let bytes: usize = setting("CLOSED_BYTES").parse().unwrap();
+    let accents = std::env::var_os("CLOSED_ACCENTS").is_some();
     let tabs: Vec<_> = (0..count)
         .map(|index| {
             let mut text = words(bytes, index as u64 + 1);
+            if accents {
+                text = with_accents(&text);
+            }
             // One in a thousand has the word searched for below.
             if index % 1_000 == 999 {
                 text.push_str("\nZanzibar 42");
