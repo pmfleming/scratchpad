@@ -64,6 +64,33 @@ fn zoom_status_opens_scrubber_tracks_the_active_pane_and_is_hidden_in_settings()
 }
 
 #[test]
+fn a_disk_that_does_not_answer_is_shown_until_a_while_after_it_does() {
+    let root = tempfile::tempdir().unwrap();
+    let app = test_app(root.path());
+    let session = app.state.persistence.session_store.clone();
+    let store = session.chunk_store_handle().unwrap();
+    let chunk = store.seal(std::sync::Arc::new("stored text".into()), 1);
+    session.flush_text_chunks().unwrap();
+    store.set_limits(0, 0);
+    let mut harness = ui_harness(egui::vec2(1600.0, 300.0), app, super::show_status_bar);
+    let disk = store.disk_answers_for_test();
+    let silent = disk.write().unwrap();
+    std::thread::scope(|scope| {
+        let reading = scope.spawn(|| chunk.load(false, true).is_ok());
+        while harness.query_by_label("Waiting for the disk…").is_none() {
+            assert!(!reading.is_finished());
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            harness.run_steps(1);
+        }
+        drop(silent);
+        assert!(reading.join().unwrap());
+    });
+    harness.run_steps(1);
+    assert!(harness.query_by_label("Waiting for the disk…").is_none());
+    assert!(harness.query_by_label_contains(" s for the disk").is_some());
+}
+
+#[test]
 fn status_prefers_live_cursor_over_pending_cursor() {
     let mut view = EditorViewState::new(1);
     view.cursor_range = Some(CursorRange::two(0, 8));

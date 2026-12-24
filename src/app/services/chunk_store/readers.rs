@@ -1,47 +1,60 @@
 //! Dedicated bounded readers. A panic disconnects replies instead of unwinding a caller.
+use super::disk_waits::{DiskWaits, OutstandingRead, SHOWN_AFTER};
 use super::{ChunkReference, Metadata, failed};
 use futures_lite::future::block_on;
 use std::{
     io,
     path::Path,
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 struct Request {
     #[cfg(test)]
     panic: bool,
+    #[cfg(test)]
+    answers: Arc<std::sync::RwLock<()>>,
     metadata: Metadata,
     id: i64,
-    deadline: Instant,
+    /// Until the request is answered or dropped with its reader.
+    outstanding: OutstandingRead,
     reply: mpsc::SyncSender<io::Result<Arc<String>>>,
 }
 struct Reader {
-    sender: Mutex<Option<mpsc::SyncSender<Request>>>,
+    /// Whoever sends a request waits for its answer, so there are never more
+    /// of them than threads.
+    sender: Mutex<Option<mpsc::Sender<Request>>>,
+    /// Requests that are still queued then are not read any more.
+    closing: Arc<AtomicBool>,
     thread: Mutex<Option<JoinHandle<()>>>,
     io_path: Option<std::path::PathBuf>,
 }
 impl Reader {
     fn open(path: &Path, name: &str) -> io::Result<Arc<Self>> {
-        let (sender, incoming) = mpsc::sync_channel::<Request>(2);
+        let (sender, incoming) = mpsc::channel::<Request>();
         let (ready, opened) = mpsc::sync_channel(1);
         let path = path.to_owned();
+        let closing = Arc::new(AtomicBool::new(false));
+        let stop = closing.clone();
         let thread = thread::Builder::new().name(name.into()).spawn(move || {
             // Includes connection/stat refresh and every query. A panic disconnects
             // each request's private reply rather than crossing the service boundary.
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                block_on(run(path, incoming, ready));
+                block_on(run(path, incoming, ready, &stop));
             }));
         })?;
         let mut reader = Self {
             sender: Mutex::new(Some(sender)),
+            closing,
             thread: Mutex::new(Some(thread)),
             io_path: None,
         };
-        reader.io_path = opened
-            .recv_timeout(Duration::from_secs(10))
-            .map_err(failed)??;
+        reader.io_path = opened.recv().map_err(failed)??;
         Ok(Arc::new(reader))
     }
     fn physical_read_bytes(&self) -> Option<u64> {
@@ -51,60 +64,46 @@ impl Reader {
             .lines()
             .find_map(|line| line.strip_prefix("read_bytes: ")?.trim().parse().ok())
     }
-    fn load(&self, reference: &ChunkReference, background: bool) -> io::Result<Arc<String>> {
-        let deadline = Instant::now()
-            + if background {
-                Duration::from_secs(5)
-            } else {
-                Duration::from_millis(250)
-            };
+    /// Waits for as long as the disk takes: only an answer says whether the
+    /// text can be read.
+    fn load(&self, reference: &ChunkReference, waits: &DiskWaits) -> io::Result<Arc<String>> {
         let sender = self
             .sender
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
             .ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "chunk reader is closed"))?;
-        let (reply, result) = mpsc::sync_channel(1);
-        let mut request = Request {
-            #[cfg(test)]
-            panic: false,
-            metadata: reference.metadata.clone(),
-            id: reference.id,
-            deadline,
-            reply,
+        let gone = || {
+            io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "chunk reader stopped or panicked",
+            )
         };
-        loop {
-            match sender.try_send(request) {
-                Ok(()) => break,
-                Err(mpsc::TrySendError::Disconnected(_)) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::BrokenPipe,
-                        "chunk reader stopped or panicked",
-                    ));
-                }
-                Err(mpsc::TrySendError::Full(queued)) => request = queued,
+        let (reply, result) = mpsc::sync_channel(1);
+        sender
+            .send(Request {
+                #[cfg(test)]
+                panic: false,
+                #[cfg(test)]
+                answers: waits.answers.clone(),
+                metadata: reference.metadata.clone(),
+                id: reference.id,
+                outstanding: waits.begin(),
+                reply,
+            })
+            .map_err(|_| gone())?;
+        drop(sender);
+        match result.recv_timeout(SHOWN_AFTER) {
+            Ok(result) => result,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                waits.announce();
+                result.recv().map_err(|_| gone())?
             }
-            if Instant::now() >= deadline {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "chunk reader queue deadline exceeded",
-                ));
-            }
-            thread::sleep(Duration::from_millis(1));
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(gone()),
         }
-        result
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .map_err(|cause| match cause {
-                mpsc::RecvTimeoutError::Timeout => {
-                    io::Error::new(io::ErrorKind::TimedOut, "chunk read deadline exceeded")
-                }
-                mpsc::RecvTimeoutError::Disconnected => io::Error::new(
-                    io::ErrorKind::BrokenPipe,
-                    "chunk reader stopped or panicked",
-                ),
-            })?
     }
     fn close(&self) {
+        self.closing.store(true, Ordering::Release);
         self.sender
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -134,6 +133,7 @@ pub(crate) struct ReadEpoch {
     reads: std::sync::atomic::AtomicU64,
     readers: Mutex<Option<Readers>>,
     path: Mutex<Option<std::path::PathBuf>>,
+    waits: DiskWaits,
 }
 impl std::fmt::Debug for ReadEpoch {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -143,6 +143,9 @@ impl std::fmt::Debug for ReadEpoch {
     }
 }
 impl ReadEpoch {
+    pub(super) fn waits(&self) -> &DiskWaits {
+        &self.waits
+    }
     /// Number of body-read requests; metadata reconstruction does not increment it.
     pub(crate) fn read_count(&self) -> u64 {
         self.reads.load(std::sync::atomic::Ordering::Relaxed)
@@ -159,6 +162,7 @@ impl ReadEpoch {
             reads: std::sync::atomic::AtomicU64::new(0),
             readers: Mutex::new(None),
             path: Mutex::new(None),
+            waits: DiskWaits::default(),
         });
         epoch.reopen(path)?;
         Ok(epoch)
@@ -169,6 +173,7 @@ impl ReadEpoch {
             reads: std::sync::atomic::AtomicU64::new(0),
             readers: Mutex::new(None),
             path: Mutex::new(None),
+            waits: DiskWaits::default(),
         })
     }
     pub(crate) fn ensure_open(&self) -> io::Result<()> {
@@ -237,13 +242,14 @@ impl ReadEpoch {
                 readers.foreground.clone()
             }
         };
-        reader.load(reference, background)
+        reader.load(reference, &self.waits)
     }
 }
 async fn run(
     path: std::path::PathBuf,
     incoming: mpsc::Receiver<Request>,
     ready: mpsc::SyncSender<io::Result<Option<std::path::PathBuf>>>,
+    closing: &AtomicBool,
 ) {
     let (_database, connection) = match open_database(&path).await {
         Ok(pair) => {
@@ -259,18 +265,20 @@ async fn run(
     while let Ok(request) = incoming.recv() {
         #[cfg(test)]
         assert!(!request.panic, "injected chunk reader engine panic");
+        #[cfg(test)]
+        drop(request.answers.read());
         let result = loop {
-            if Instant::now() >= request.deadline {
-                break Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "chunk read deadline exceeded",
-                ));
+            if closing.load(Ordering::Acquire) {
+                let cause = "chunk reader is closed";
+                break Err(io::Error::new(io::ErrorKind::BrokenPipe, cause));
             }
             match read(&connection, &mut statement, request.id, &request.metadata).await {
                 Err(turso::Error::Busy(_)) => thread::sleep(Duration::from_millis(1)),
                 result => break result.map_err(failed),
             }
         };
+        // Whoever gets the answer finds the wait over.
+        drop(request.outstanding);
         let _ = request.reply.send(result);
     }
 }
@@ -372,9 +380,10 @@ mod tests {
             sender
                 .send(Request {
                     panic: true,
+                    answers: Arc::default(),
                     id: 0,
                     metadata: Metadata::measure(""),
-                    deadline: Instant::now() + Duration::from_secs(1),
+                    outstanding: self.waits.begin(),
                     reply,
                 })
                 .unwrap();

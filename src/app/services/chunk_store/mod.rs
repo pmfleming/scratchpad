@@ -5,6 +5,8 @@ mod budget;
 mod cache;
 pub(crate) use budget::{FailureRamBudget, total_memory};
 use cache::Cache;
+mod disk_waits;
+pub(crate) use disk_waits::DiskWait;
 mod headroom;
 pub(crate) use headroom::AdmissionObservation;
 mod import;
@@ -20,7 +22,7 @@ use std::{
         Arc, Condvar, Mutex, Weak,
         atomic::{AtomicU64, AtomicUsize, Ordering},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 /// Minimum healthy bulk threshold; memory headroom can raise it. Typing never waits.
@@ -189,6 +191,19 @@ impl ChunkStoreHandle {
     /// The epoch used to interpret committed row references from this store.
     pub(crate) fn epoch(&self) -> Arc<ReadEpoch> {
         self.0.epoch.clone()
+    }
+    /// Reads of this store wake the window of `ctx` when it has to show them.
+    pub(crate) fn bind_repaint(&self, ctx: &eframe::egui::Context) {
+        self.0.epoch.waits().bind_repaint(ctx);
+    }
+    /// Lets a test keep the disk from answering.
+    #[cfg(test)]
+    pub(crate) fn disk_answers_for_test(&self) -> Arc<std::sync::RwLock<()>> {
+        self.0.epoch.waits().answers.clone()
+    }
+    /// The read the disk has kept somebody waiting for, now or just before.
+    pub(crate) fn disk_wait(&self) -> Option<DiskWait> {
+        self.0.epoch.waits().now()
     }
     pub(crate) fn set_waker(&self, wake: Waker) {
         *self
@@ -806,7 +821,7 @@ impl Chunk {
         retain: bool,
         note: impl FnOnce(&Self, &io::Error),
     ) -> io::Result<Arc<String>> {
-        let reference = match self.claim_load(background, retain)? {
+        let reference = match self.claim_load(retain) {
             LoadClaim::Ready(body) => return Ok(body),
             LoadClaim::Read(reference) => reference,
         };
@@ -821,34 +836,20 @@ impl Chunk {
         result
     }
     /// Returns a pending or still-resident body, or claims the one read of this
-    /// chunk. Concurrent loaders wait for the claimed read until the deadline.
-    fn claim_load(&self, background: bool, retain: bool) -> io::Result<LoadClaim> {
-        let deadline = Instant::now()
-            + if background {
-                Duration::from_secs(5)
-            } else {
-                Duration::from_millis(250)
-            };
+    /// chunk. Concurrent loaders wait for the claimed read.
+    fn claim_load(&self, retain: bool) -> LoadClaim {
         let mut state = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         loop {
             if let Some(claim) = self.try_claim(&mut state, retain) {
-                return Ok(claim);
-            }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "coalesced chunk read deadline exceeded",
-                ));
+                return claim;
             }
             state = self
                 .changed
-                .wait_timeout(state, remaining)
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .0;
+                .wait(state)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
     }
     /// The body if it is pending or still resident, else the read claim if

@@ -118,11 +118,12 @@ impl ScratchpadApp {
         self.state.background_io.tx.bind_repaint(ctx);
         self.queue_restored_source_checks();
         self.drain_background_io_results();
-        if let Some(store) = self.state.persistence.session_store.opened_chunk_store()
-            && self.state.background_io.bound_store_epoch != Some(store.epoch().id)
-        {
-            self.apply_history_budget_to_open_buffers();
-            self.state.background_io.bound_store_epoch = Some(store.epoch().id);
+        if let Some(store) = self.state.persistence.session_store.opened_chunk_store() {
+            store.bind_repaint(ctx);
+            if self.state.background_io.bound_store_epoch != Some(store.epoch().id) {
+                self.apply_history_budget_to_open_buffers();
+                self.state.background_io.bound_store_epoch = Some(store.epoch().id);
+            }
         }
         self.queue_text_preparations_if_needed();
 

@@ -1,24 +1,25 @@
-//! What a stored text block that cannot be read does to its document.
+//! What a stored text block that cannot be read, or takes long to read, does to
+//! its document.
 use super::Database;
 use super::test_fixture::{database, exec, insert, request, scalar, tab};
 use crate::app::domain::buffer::{PieceSource, PieceTreeLite};
 use crate::app::domain::{BufferState, WorkspaceTab};
-use crate::app::services::chunk_store::ChunkStoreHandle;
+use crate::app::services::chunk_store::{ChunkStoreHandle, DiskWait};
 use futures_lite::future::block_on;
 use std::time::{Duration, Instant};
 
 /// Characters in the second stored block; the damaged one is the first.
 const SECOND_BLOCK: std::ops::Range<usize> = 300_000..300_100;
 
-/// A document written in this session and saved with it, whose first stored
-/// block is damaged. None of its stored text is in memory.
-struct Damaged {
+/// A document written in this session and saved with it. None of its stored
+/// text is in memory.
+struct Stored {
     _root: tempfile::TempDir,
     db: Database,
     store: ChunkStoreHandle,
     tabs: Vec<WorkspaceTab>,
 }
-impl Damaged {
+impl Stored {
     async fn new() -> Self {
         let (root, mut db) = database().await;
         let store = db.chunk_store().unwrap();
@@ -33,19 +34,24 @@ impl Damaged {
         let (memory, share) = (16 * 1024 * 1024, 4 * 1024 * 1024);
         store.set_limits(0, 0);
         store.set_limits(memory, share);
-        let first = "SELECT chunk_id FROM document_text WHERE buffer=1 AND position=0";
         assert_eq!(scalar(&db, "SELECT count(*) FROM document_text").await, 2);
-        exec(
-            &db,
-            &format!("UPDATE chunk_bodies SET body=x'00' WHERE chunk_id=({first})"),
-        )
-        .await;
         Self {
             _root: root,
             db,
             store,
             tabs,
         }
+    }
+    /// The same, with its first stored block damaged.
+    async fn damaged() -> Self {
+        let stored = Self::new().await;
+        let first = "SELECT chunk_id FROM document_text WHERE buffer=1 AND position=0";
+        exec(
+            &stored.db,
+            &format!("UPDATE chunk_bodies SET body=x'00' WHERE chunk_id=({first})"),
+        )
+        .await;
+        stored
     }
     fn buffer(&self) -> &BufferState {
         self.tabs[0].active_buffer()
@@ -82,7 +88,7 @@ impl Damaged {
 #[test]
 fn a_failed_read_ahead_leaves_the_document_editable_until_its_text_is_needed() {
     block_on(async {
-        let damaged = Damaged::new().await;
+        let damaged = Stored::damaged().await;
         for mut tree in damaged.written_and_restored().await {
             let reads = damaged.store.epoch().read_count();
             damaged.read_ahead(&tree);
@@ -102,7 +108,7 @@ fn a_failed_read_ahead_leaves_the_document_editable_until_its_text_is_needed() {
 #[test]
 fn a_restored_document_notices_history_it_cannot_read_and_counts_its_cached_text() {
     block_on(async {
-        let damaged = Damaged::new().await;
+        let damaged = Stored::damaged().await;
         for mut tree in damaged.written_and_restored().await {
             assert_eq!(tree.chunk_cache_bytes().0, 0);
             drop(tree.pin_range(SECOND_BLOCK).unwrap());
@@ -113,5 +119,72 @@ fn a_restored_document_notices_history_it_cannot_read_and_counts_its_cached_text
             let end = tree.len_chars();
             assert_eq!(tree.insert_with_source(end, "more", PieceSource::Edit), 0);
         }
+    });
+}
+
+/// Waits until the store says it is waiting for the disk.
+fn wait_until_shown(store: &ChunkStoreHandle) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while store.disk_wait() != Some(DiskWait::Waiting) {
+        assert!(Instant::now() < deadline, "the wait is not shown");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn text_the_disk_takes_long_to_read_is_waited_for_and_shown_as_a_wait() {
+    block_on(async {
+        let stored = Stored::new().await;
+        let store = &stored.store;
+        let disk = store.disk_answers_for_test();
+        for tree in stored.written_and_restored().await {
+            for read_ahead_first in [false, true] {
+                store.set_limits(0, 0);
+                store.set_limits(16 * 1024 * 1024, 4 * 1024 * 1024);
+                let silent = disk.write().unwrap();
+                if read_ahead_first {
+                    tree.prefetch_range(0..100);
+                }
+                std::thread::scope(|scope| {
+                    let shown = scope.spawn(|| tree.pin_range(0..100).is_ok());
+                    // A scan reads with the other reader.
+                    let scanned = scope.spawn(|| {
+                        let mut spans = tree.try_spans_for_range(SECOND_BLOCK);
+                        spans.all(|span| span.is_ok())
+                    });
+                    wait_until_shown(store);
+                    assert!(!shown.is_finished() && !scanned.is_finished());
+                    drop(silent);
+                    assert!(shown.join().unwrap() && scanned.join().unwrap());
+                });
+                assert_eq!(tree.read_fault(), None);
+                assert!(matches!(store.disk_wait(), Some(DiskWait::Over { .. })));
+            }
+        }
+    });
+}
+
+#[test]
+fn closing_the_readers_does_not_read_what_is_still_queued() {
+    block_on(async {
+        let stored = Stored::new().await;
+        let tree = stored.buffer().document().piece_tree();
+        stored.store.set_bulk_stopped(true);
+        let disk = stored.store.disk_answers_for_test();
+        let silent = disk.write().unwrap();
+        std::thread::scope(|scope| {
+            let reads = [0..100, SECOND_BLOCK].map(|range| {
+                scope.spawn(move || tree.pin_range(range).map(|_| ()).map_err(|e| e.kind()))
+            });
+            wait_until_shown(&stored.store);
+            let closing = scope.spawn(|| stored.store.close_readers());
+            std::thread::sleep(Duration::from_millis(20));
+            drop(silent);
+            closing.join().unwrap();
+            for read in reads {
+                assert_eq!(read.join().unwrap(), Err(std::io::ErrorKind::Interrupted));
+            }
+        });
+        assert_eq!(tree.read_fault(), None);
     });
 }

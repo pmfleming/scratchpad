@@ -6,6 +6,7 @@ use crate::app::theme::text_primary;
 use crate::app::ui::widget_ids;
 use eframe::egui;
 
+mod disk_wait;
 mod model;
 
 use model::{
@@ -60,6 +61,7 @@ fn render_status_contents(ui: &mut egui::Ui, app: &ScratchpadApp, actions: &mut 
     } else {
         show_status_history_button(ui, app, actions);
         show_storage_health(ui, app, actions);
+        disk_wait::show(ui, app);
     }
 }
 
@@ -71,6 +73,7 @@ fn render_active_status(
 ) {
     show_status_history_button(ui, app, actions);
     show_storage_health(ui, app, actions);
+    disk_wait::show(ui, app);
     ui.separator();
 
     let path_min_width = status_path_min_width(ui, app);
@@ -95,6 +98,7 @@ fn render_settings_status(
 ) {
     show_status_history_button(ui, app, actions);
     show_storage_health(ui, app, actions);
+    disk_wait::show(ui, app);
     ui.separator();
     ui.label("Settings");
     ui.separator();
