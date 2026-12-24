@@ -495,7 +495,9 @@ fn a_close_keeps_input_waiting_for_its_view_to_replay() {
     app.tab_manager.active_tab_mut().unwrap().layout.views_mut()[0]
         .deferred_editor_events
         .push(eframe::egui::Event::Text("kept".into()));
-    assert!(crate::app::services::session_manager::persist_tab_close(&mut app, 0).is_err());
+    let closes = crate::app::services::session_manager::plan_tab_closes(&mut app, &[0]);
+    assert_eq!(closes.refused.len(), 1);
+    assert!(closes.now.is_empty() && closes.after_commit.is_empty());
     assert_eq!(app.tab_manager.tabs.len(), 1);
     let view = &app.tab_manager.active_tab().unwrap().layout.views()[0];
     assert_eq!(view.deferred_editor_events.len(), 1);

@@ -286,7 +286,7 @@ mod lifecycle {
         };
         let (a, b, untitled) = (view(&app, 0), view(&app, 1), view(&app, 2));
         mark_dirty(&mut app, 1);
-        lifecycle::close_tab_internal(&mut app, 2);
+        lifecycle::close_tabs_internal(&mut app, &[2]);
         lifecycle::save_views(&mut app, vec![a, untitled, b]);
         assert_eq!(status(&app), Some("Saving 1 file."));
         wait_for_background_io(&mut app);

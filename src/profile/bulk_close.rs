@@ -61,14 +61,17 @@ impl Frames {
     }
 }
 
-fn started_app(root: &Path) -> ScratchpadApp {
+/// An app started on the session of `root`, and how long that took.
+fn started_app(root: &Path) -> (ScratchpadApp, Duration) {
+    let started = Instant::now();
     let mut app = ScratchpadApp::with_stores_and_startup(
         SessionStore::new(root.join("session")),
         SettingsStore::new(root.join("settings")),
         StartupOptions::default(),
     );
+    let took = started.elapsed();
     app.set_session_persist_on_drop(false);
-    app
+    (app, took)
 }
 
 fn search_is_settled(app: &ScratchpadApp) -> bool {
@@ -97,13 +100,12 @@ pub fn run_bulk_close_profile(
 ) -> Value {
     let root = tempfile::tempdir().expect("bulk close root");
     let mut report = {
-        let mut app = started_app(root.path());
+        let (mut app, _) = started_app(root.path());
         let tabs = restorable_tabs(&root.path().join("files"), count, tabs);
         close_others(&mut app, tabs, searching, limit)
     };
-    let started = Instant::now();
-    let app = started_app(root.path());
-    report["restart_ns"] = json!(started.elapsed().as_nanos());
+    let (app, restart) = started_app(root.path());
+    report["restart_ns"] = json!(restart.as_nanos());
     report["restored_tabs"] = json!(app.tab_manager.tabs.len());
     let store = &app.state.persistence.session_store;
     let closed = store.closed_tabs().map_or(0, |closed| closed.len());

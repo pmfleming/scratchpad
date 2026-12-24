@@ -439,22 +439,6 @@ fn a_version_13_session_with_unsaved_text_is_moved_to_backup_unmodified() {
     std::fs::remove_dir_all(backup).unwrap();
 }
 
-/// Keeps the thread that writes the store busy until the sender is dropped.
-fn hold_writer(store: &SessionStore) -> std::sync::mpsc::Sender<()> {
-    let (release, released) = std::sync::mpsc::channel::<()>();
-    let (started, held) = std::sync::mpsc::channel();
-    let store = store.clone();
-    std::thread::spawn(move || {
-        store.worker()?.call(move |_| {
-            started.send(()).map_err(std::io::Error::other)?;
-            let _ = released.recv();
-            Ok(())
-        })
-    });
-    held.recv().unwrap();
-    release
-}
-
 #[test]
 fn a_waiting_save_leaves_the_shown_document_to_the_user_and_stores_what_it_captured() {
     use crate::app::domain::{CharCursor, CursorRange};
@@ -478,7 +462,7 @@ fn a_waiting_save_leaves_the_shown_document_to_the_user_and_stores_what_it_captu
         buffer.document().shares_piece_tree()
     };
     let captured = type_at_start(&mut app);
-    let release = hold_writer(&store);
+    let release = store.hold_writer_for_test();
     session_manager::request_session_persist(&mut app);
     let deadline = Instant::now() + std::time::Duration::from_secs(20);
     while shared(&app) && Instant::now() < deadline {

@@ -4,7 +4,7 @@ use super::{
 };
 use crate::app::domain::DocumentSnapshot;
 use crate::app::domain::buffer::HistorySnapshot;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_CAPTURE: AtomicU64 = AtomicU64::new(1);
@@ -151,25 +151,25 @@ impl SessionPersistRequest {
                 cold.retain_workspace_layout(&closed);
                 cold
             });
-            self.add_close(CapturedClosedTab::capture(&closed, cold.as_ref()));
+            self.add_closes(vec![CapturedClosedTab::capture(&closed, cold.as_ref())]);
         }
         true
     }
 
-    pub(crate) fn close_tab(&mut self, index: usize, closed: CapturedClosedTab) {
-        self.tabs.remove(index);
-        self.active_tab_index = self
-            .active_tab_index
-            .saturating_sub(usize::from(index < self.active_tab_index))
-            .min(self.tabs.len().saturating_sub(1));
-        self.add_close(closed);
+    /// Adds the tabs this request closes, in the order they close.
+    pub(crate) fn add_closes(&mut self, mut closing: Vec<CapturedClosedTab>) {
+        for closed in &mut closing {
+            self.removed_documents
+                .append(&mut closed.discarded_documents);
+        }
+        let discarded: HashSet<_> = self.removed_documents.iter().cloned().collect();
+        for closed in closing {
+            self.add_close(closed, &discarded);
+        }
     }
 
-    fn add_close(&mut self, mut closed: CapturedClosedTab) {
+    fn add_close(&mut self, mut closed: CapturedClosedTab, discarded: &HashSet<String>) {
         use super::activity::{ActivityEvent, ActivityKind};
-        self.removed_documents
-            .append(&mut closed.discarded_documents);
-        let discarded: std::collections::HashSet<_> = self.removed_documents.iter().collect();
         closed
             .tab
             .session_tab
@@ -182,7 +182,7 @@ impl SessionPersistRequest {
         if closed.tab.session_tab.buffers.is_empty() {
             return;
         }
-        let buffer_ids: std::collections::HashSet<_> = closed
+        let buffer_ids: HashSet<_> = closed
             .tab
             .session_tab
             .buffers
@@ -194,8 +194,7 @@ impl SessionPersistRequest {
             .session_tab
             .views
             .retain(|v| buffer_ids.contains(&v.buffer_id));
-        let views: std::collections::HashSet<_> =
-            closed.tab.session_tab.views.iter().map(|v| v.id).collect();
+        let views: HashSet<_> = closed.tab.session_tab.views.iter().map(|v| v.id).collect();
         let mut pane = crate::app::domain::PaneNode::from(closed.tab.session_tab.root_pane.clone());
         pane.retain_views(&views);
         closed.tab.session_tab.root_pane = SessionPaneNode::from(&pane);
@@ -236,14 +235,42 @@ impl SessionPersistRequest {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn capture_with_cold_tabs(
         tabs: &[WorkspaceTab],
-        cold_tabs: &std::collections::HashMap<usize, ColdSessionTab>,
+        cold_tabs: &HashMap<usize, ColdSessionTab>,
         active_tab_index: usize,
         active_surface: SessionActiveSurface,
         _font_size: f32,
         _word_wrap: bool,
     ) -> Self {
+        Self::capture_without(tabs, cold_tabs, active_tab_index, active_surface, &[])
+    }
+
+    /// Captures the tabs but for those at `leaving`. The active index counts
+    /// without them.
+    pub(crate) fn capture_without(
+        tabs: &[WorkspaceTab],
+        cold_tabs: &HashMap<usize, ColdSessionTab>,
+        active_tab_index: usize,
+        active_surface: SessionActiveSurface,
+        leaving: &[usize],
+    ) -> Self {
+        let mut leaving = leaving.to_vec();
+        leaving.sort_unstable();
+        // By runs of tabs that stay: each has a known length, so what is
+        // captured is written in place and not moved again.
+        let mut captured = Vec::with_capacity(tabs.len() - leaving.len());
+        let mut start = 0;
+        for end in leaving.into_iter().chain([tabs.len()]) {
+            captured.extend((start..end).map(|index| {
+                cold_tabs.get(&index).cloned().map_or_else(
+                    || CapturedSessionTab::capture(&tabs[index]),
+                    CapturedSessionTab::capture_cold,
+                )
+            }));
+            start = end + 1;
+        }
         Self {
             activity: Vec::new(),
             forgotten: Vec::new(),
@@ -252,16 +279,7 @@ impl SessionPersistRequest {
             active_surface,
             closed_tabs: Vec::new(),
             removed_documents: Vec::new(),
-            tabs: tabs
-                .iter()
-                .enumerate()
-                .map(|(index, tab)| {
-                    cold_tabs.get(&index).cloned().map_or_else(
-                        || CapturedSessionTab::capture(tab),
-                        CapturedSessionTab::capture_cold,
-                    )
-                })
-                .collect(),
+            tabs: captured,
         }
     }
 }

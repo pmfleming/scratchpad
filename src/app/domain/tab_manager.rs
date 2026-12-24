@@ -52,6 +52,13 @@ impl Default for TabManager {
     }
 }
 
+/// The place of the active tab once those at `closed` are gone and `left` tabs
+/// are there: its own, or that of the next one left, or the last.
+pub(crate) fn active_tab_after_close(active: usize, closed: &[usize], left: usize) -> usize {
+    let before = closed.iter().filter(|&&index| index < active).count();
+    (active - before).min(left.saturating_sub(1))
+}
+
 impl TabManager {
     #[must_use]
     pub fn new() -> Self {
@@ -150,13 +157,17 @@ impl TabManager {
     }
 
     pub(crate) fn close_tab_internal(&mut self, index: usize) {
-        self.remove_tabs(&[index]);
+        self.close_tabs(&[index]);
+    }
 
-        if self.active_tab_index > index {
-            self.active_tab_index -= 1;
-        }
-
-        self.active_tab_index = self.active_tab_index.min(self.tabs.len().saturating_sub(1));
+    /// Closes the tabs at `indices`, each once, in one pass. The next tab that
+    /// is left becomes active when the active one closes.
+    pub(crate) fn close_tabs(&mut self, indices: &[usize]) {
+        let mut ascending = indices.to_vec();
+        ascending.sort_unstable();
+        self.remove_tabs(&ascending);
+        self.active_tab_index =
+            active_tab_after_close(self.active_tab_index, indices, self.tabs.len());
         self.pending_scroll_to_active = true;
         self.mark_session_dirty();
     }

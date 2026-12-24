@@ -1,6 +1,6 @@
 use crate::app::app_state::workspace::restore_conflict;
 use crate::app::app_state::{AppSurface, ScratchpadApp, StatusDomain, StatusSeverity};
-use crate::app::domain::{BufferState, PaneNode, ViewId, WorkspaceTab, buffer::HistoryToken};
+use crate::app::domain::active_tab_after_close;
 use crate::app::services::session_store::{
     CapturedClosedTab, RestoreStatusLevel, RestoredSession, SessionActiveSurface,
     SessionPersistRequest, SessionStore,
@@ -11,7 +11,12 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
+mod closing;
 mod storage_health;
+pub(crate) use closing::{
+    CloseAfterPersist, CloseBatch, close_in_memory, commit_closes, finish_close,
+    persist_view_close, plan_tab_closes, poll_close_intents,
+};
 pub(crate) use storage_health::{StorageStatus, note_file_refusal, poll_storage_health};
 
 /// A save that failed is tried again after this long, such as when there may
@@ -48,7 +53,7 @@ pub(crate) fn maybe_persist_session(app: &mut ScratchpadApp, ctx: &egui::Context
         return;
     }
 
-    let request = capture_session(app);
+    let request = capture_session(app, &[]);
     app.tab_manager.clear_session_dirty();
     app.queue_background_session_persist(request);
 }
@@ -76,7 +81,7 @@ pub(crate) fn persist_session_now(app: &mut ScratchpadApp) -> io::Result<()> {
     if app.startup_restore_pending() || app.state.persistence.session_restore_failed {
         return Ok(());
     }
-    let request = capture_session(app);
+    let request = capture_session(app, &[]);
     let acknowledgement = request.acknowledgement();
     app.state
         .persistence
@@ -101,64 +106,8 @@ pub(crate) fn request_session_persist(app: &mut ScratchpadApp) {
     {
         return;
     }
-    let request = capture_session(app);
+    let request = capture_session(app, &[]);
     app.queue_background_session_persist(request);
-}
-
-/// Commit the closed archive and the remaining workspace before the UI removes
-/// the tab. A failed transaction leaves the live tab and its latest edits intact.
-pub(crate) fn persist_tab_close(app: &mut ScratchpadApp, index: usize) -> io::Result<()> {
-    crate::app::app_state::note_titles::settle(app);
-    let Some(tab) = app.tab_manager.tabs.as_slice().get(index) else {
-        return close_without_tab(app, index);
-    };
-    let queued = tab
-        .layout
-        .views()
-        .iter()
-        .find(|v| !v.deferred_editor_events.is_empty())
-        .map(|v| v.id);
-    if let Some(view) = queued {
-        return Err(focus_queued_input(app, index, view, "tab"));
-    }
-    if tab.buffers().any(BufferState::is_preparing_text) {
-        return Err(io::Error::other(
-            "Text is still loading; the tab was kept open.",
-        ));
-    }
-    if tab.buffers().all(|buffer| buffer.is_loading_preview) {
-        return Ok(());
-    }
-    close_without_tab(app, index)
-}
-/// The persistence-dependent part of a tab close, which also applies to an
-/// index that is no longer open.
-fn close_without_tab(app: &mut ScratchpadApp, index: usize) -> io::Result<()> {
-    if persistence_unavailable(app) {
-        retain_ram_close(app, index, None);
-        return Ok(());
-    }
-    if app.startup_restore_pending() {
-        return Err(io::Error::other(
-            "session is still restoring; tab was kept open",
-        ));
-    }
-    enqueue(app, index, None)
-}
-
-/// Moves focus to a view whose queued input must be applied before it closes.
-fn focus_queued_input(
-    app: &mut ScratchpadApp,
-    index: usize,
-    view: ViewId,
-    closing: &str,
-) -> io::Error {
-    app.tab_manager.set_active_tab_index_clamped(index);
-    app.tab_manager.tabs.as_mut_slice()[index].activate_view(view);
-    crate::app::app_state::workspace::request_focus_for_view(app, view);
-    io::Error::other(format!(
-        "Still applying your input; the {closing} was kept open."
-    ))
 }
 
 /// A failed restore or permanently unavailable store must not trap the user.
@@ -168,14 +117,17 @@ fn persistence_unavailable(app: &ScratchpadApp) -> bool {
         || app.state.persistence.session_store.writes_blocked()
 }
 
-fn capture_session(app: &ScratchpadApp) -> SessionPersistRequest {
-    let mut request = SessionPersistRequest::capture_with_cold_tabs(
-        app.tab_manager.tabs.as_slice(),
-        app.tab_manager.cold_session_tabs(),
-        app.tab_manager.active_tab_index,
+/// The session as it is once the tabs at `closing` have closed, in this order.
+fn capture_session(app: &ScratchpadApp, closing: &[usize]) -> SessionPersistRequest {
+    let tabs = app.tab_manager.tabs.as_slice();
+    let unloaded = app.tab_manager.cold_session_tabs();
+    let left = tabs.len() - closing.len();
+    let mut request = SessionPersistRequest::capture_without(
+        tabs,
+        unloaded,
+        active_tab_after_close(app.tab_manager.active_tab_index, closing, left),
         session_active_surface(app),
-        app.state.app_settings.font_size(),
-        app.state.app_settings.word_wrap(),
+        closing,
     );
     request
         .closed_tabs
@@ -190,6 +142,12 @@ fn capture_session(app: &ScratchpadApp) -> SessionPersistRequest {
         .iter()
         .map(|(id, epoch)| (id.clone(), *epoch))
         .collect();
+    let closing = closing.iter();
+    request.add_closes(
+        closing
+            .map(|index| CapturedClosedTab::capture(&tabs[*index], unloaded.get(index)))
+            .collect(),
+    );
     request
 }
 
@@ -210,6 +168,8 @@ pub(crate) fn acknowledge_capture(
         }
     }
     let sequences: std::collections::HashSet<_> = ack.activity_sequences.iter().copied().collect();
+    let tokens: std::collections::HashSet<_> =
+        ack.closed_tokens.iter().map(String::as_str).collect();
     app.state
         .persistence
         .pending_activity
@@ -217,7 +177,7 @@ pub(crate) fn acknowledge_capture(
     app.state
         .persistence
         .pending_closed_tabs
-        .retain(|closed| !ack.closed_tokens.contains(&closed.token));
+        .retain(|closed| !tokens.contains(closed.token.as_str()));
     app.state
         .persistence
         .pending_history_forgets
@@ -226,39 +186,6 @@ pub(crate) fn acknowledge_capture(
                 .iter()
                 .any(|(saved_id, saved_epoch)| saved_id == id && saved_epoch == epoch)
         });
-}
-
-/// Retain a final view's document and the remaining layout in the same commit.
-pub(crate) fn persist_view_close(app: &mut ScratchpadApp, view: ViewId) -> io::Result<()> {
-    crate::app::app_state::note_titles::settle(app);
-    let tabs = app.tab_manager.tabs.as_slice();
-    let queued = tabs.iter().position(|t| {
-        t.layout
-            .view(view)
-            .is_some_and(|v| !v.deferred_editor_events.is_empty())
-    });
-    if let Some(index) = queued {
-        return Err(focus_queued_input(app, index, view, "view"));
-    }
-    let mut buffers = tabs.iter().filter_map(|t| t.buffer_for_view(view));
-    if buffers.clone().any(BufferState::is_preparing_text) {
-        return Err(io::Error::other(
-            "Text is still loading; the view was kept open.",
-        ));
-    }
-    if buffers.any(|buffer| buffer.is_loading_preview) {
-        return Ok(());
-    }
-    if persistence_unavailable(app) {
-        retain_ram_close(app, app.tab_manager.active_tab_index, Some(view));
-        return Ok(());
-    }
-    if app.startup_restore_pending() {
-        return Err(io::Error::other(
-            "session is still restoring; view was kept open",
-        ));
-    }
-    enqueue(app, app.tab_manager.active_tab_index, Some(view))
 }
 
 pub(crate) fn restore_session_state(app: &mut ScratchpadApp) -> Option<()> {
@@ -343,101 +270,6 @@ pub(crate) fn apply_restored_active_surface(
     );
 }
 
-#[derive(Clone)]
-pub(crate) struct CloseAfterPersist {
-    layout: u64,
-    view: Option<ViewId>,
-    root: PaneNode,
-    revisions: Vec<(String, HistoryToken)>,
-}
-impl CloseAfterPersist {
-    fn capture(tab: &WorkspaceTab, view: Option<ViewId>) -> Self {
-        Self {
-            layout: tab.layout_id,
-            view,
-            root: tab.layout.root_pane.clone(),
-            revisions: tab
-                .buffers()
-                .map(|b| (b.temp_id.clone(), b.document().history_token()))
-                .collect(),
-        }
-    }
-    fn position_in(&self, tabs: &[WorkspaceTab]) -> Option<usize> {
-        tabs.iter().position(|tab| tab.layout_id == self.layout)
-    }
-    fn matches(&self, tab: &WorkspaceTab) -> bool {
-        self.root == tab.layout.root_pane
-            && self.revisions.len() == tab.buffers().count()
-            && tab.buffers().all(|buffer| {
-                !buffer.is_preparing_text()
-                    && self.revisions.iter().any(|(id, revision)| {
-                        *id == buffer.temp_id && *revision == buffer.document().history_token()
-                    })
-            })
-            && tab
-                .layout
-                .views()
-                .iter()
-                .all(|v| v.deferred_editor_events.is_empty())
-    }
-}
-
-pub(crate) fn poll_close_intents(app: &mut ScratchpadApp) {
-    if app.state.persistence.close_in_flight || app.state.background_io.has_pending_persist() {
-        return;
-    }
-    let Some(target) = app.state.persistence.close_queue.pop_front() else {
-        return;
-    };
-    let Some(index) = target.position_in(app.tab_manager.tabs.as_slice()) else {
-        return;
-    };
-    if !target.matches(&app.tab_manager.tabs.as_slice()[index]) {
-        app.tab_manager.mark_session_dirty();
-        return;
-    }
-    let mut request = capture_session(app);
-    if let Some(view) = target.view {
-        if !request.close_view(app.tab_manager.tabs.as_slice(), index, view) {
-            return;
-        }
-    } else {
-        let tab = &app.tab_manager.tabs.as_slice()[index];
-        request.close_tab(
-            index,
-            CapturedClosedTab::capture(tab, app.tab_manager.cold_session_tabs().get(&index)),
-        );
-    }
-    app.state.persistence.close_in_flight = true;
-    app.queue_background_session_close(request, target);
-}
-
-pub(crate) fn finish_close(app: &mut ScratchpadApp, target: CloseAfterPersist) {
-    let Some(index) = target.position_in(app.tab_manager.tabs.as_slice()) else {
-        return;
-    };
-    if !target.matches(&app.tab_manager.tabs.as_slice()[index]) {
-        app.tab_manager.mark_session_dirty();
-        return;
-    }
-    if let Some(view) = target.view {
-        crate::app::commands::workspace::perform_close_view_committed(app, view);
-    } else {
-        crate::app::app_state::workspace::lifecycle::close_tab_internal(app, index);
-    }
-}
-
-pub(crate) fn finish_unavailable_close(app: &mut ScratchpadApp, target: CloseAfterPersist) {
-    let Some(index) = target.position_in(app.tab_manager.tabs.as_slice()) else {
-        return;
-    };
-    if !target.matches(&app.tab_manager.tabs.as_slice()[index]) {
-        return;
-    }
-    retain_ram_close(app, index, target.view);
-    finish_close(app, target);
-}
-
 pub(crate) struct PendingSessionReset {
     receiver: Receiver<(SessionStore, Result<PathBuf, String>)>,
     acknowledgement: crate::app::services::session_store::SessionCaptureAck,
@@ -485,7 +317,7 @@ fn reset_must_wait(app: &ScratchpadApp) -> bool {
 
 fn spawn_session_reset(app: &mut ScratchpadApp, ctx: &egui::Context) {
     app.state.persistence.session_store.set_bulk_stopped(true);
-    let request = capture_session(app);
+    let request = capture_session(app, &[]);
     let acknowledgement = request.acknowledgement();
     let mut store = app.state.persistence.session_store.clone();
     let (sender, receiver) = mpsc::channel();
@@ -555,102 +387,4 @@ fn report_reset_failure(app: &mut ScratchpadApp, error: String) {
         error,
     );
     app.state.dialogs.status_history.open();
-}
-
-// Close intents keep their live tab until a background commit acknowledges the same revision.
-fn enqueue(app: &mut ScratchpadApp, index: usize, view: Option<ViewId>) -> std::io::Result<()> {
-    let tab = app
-        .tab_manager
-        .tabs
-        .as_slice()
-        .get(index)
-        .ok_or_else(|| std::io::Error::other("tab is no longer open"))?;
-    let target = CloseAfterPersist::capture(tab, view);
-    if !app
-        .state
-        .persistence
-        .close_queue
-        .iter()
-        .any(|other| other.layout == target.layout && other.view == target.view)
-    {
-        app.state.persistence.close_queue.push_back(target);
-    }
-    poll_close_intents(app);
-    Err(std::io::Error::new(
-        std::io::ErrorKind::WouldBlock,
-        "Close is waiting for its session commit",
-    ))
-}
-fn retain_ram_close(app: &mut ScratchpadApp, index: usize, view: Option<ViewId>) {
-    let Some(tab) = app.tab_manager.tabs.as_slice().get(index) else {
-        return;
-    };
-    if let Some(view) = view {
-        if tab.is_last_view_for_buffer(view) != Some(true) {
-            return;
-        }
-        if let Some(buffer) = tab.buffer_for_view(view) {
-            app.state
-                .persistence
-                .pending_closed_tabs
-                .push(CapturedClosedTab::capture(
-                    &WorkspaceTab::new(buffer.clone()),
-                    None,
-                ));
-        }
-    } else {
-        app.state
-            .persistence
-            .pending_closed_tabs
-            .push(CapturedClosedTab::capture(
-                tab,
-                app.tab_manager.cold_session_tabs().get(&index),
-            ));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::app::app_state::{test_support, workspace::lifecycle};
-    use crate::app::domain::WorkspaceTab;
-    #[test]
-    fn close_during_a_writer_pause_keeps_a_newer_edit_and_a_later_close_commits_it() {
-        let root = tempfile::tempdir().unwrap();
-        let mut app = test_support::test_app(root.path());
-        app.tab_manager.set_tabs(
-            vec![WorkspaceTab::new(crate::app::domain::BufferState::new(
-                "close".into(),
-                "accepted".into(),
-                None,
-            ))],
-            0,
-        );
-        crate::app::services::session_manager::persist_session_now(&mut app).unwrap();
-        let store = app.state.persistence.session_store.clone();
-        let pause = store
-            .profile_pause_writer(std::time::Duration::from_millis(200))
-            .unwrap();
-        lifecycle::perform_close_tab(&mut app, 0);
-        assert_eq!(app.tab_manager.tabs.len(), 1);
-        app.tab_manager
-            .active_tab_mut()
-            .unwrap()
-            .active_buffer_mut()
-            .replace_text("newer accepted text".into());
-        test_support::wait_for_background_io(&mut app);
-        pause.join().unwrap().unwrap();
-        assert_eq!(app.tab_manager.tabs.len(), 1);
-        assert_eq!(
-            app.tab_manager.active_tab().unwrap().active_buffer().text(),
-            "newer accepted text"
-        );
-        lifecycle::perform_close_tab(&mut app, 0);
-        test_support::wait_for_background_io(&mut app);
-        assert!(
-            app.tab_manager.tabs.is_empty(),
-            "{:?}",
-            app.state.status.current
-        );
-        assert_eq!(store.newest_closed_text(), "newer accepted text");
-    }
 }

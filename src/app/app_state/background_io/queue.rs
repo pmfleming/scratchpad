@@ -331,8 +331,26 @@ impl ScratchpadApp {
         self.send_background_request(request);
     }
 
+    /// A tab that is loaded while its close is being saved looks changed, and
+    /// would stay open. So loading waits for closes.
+    pub(crate) fn hydration_waits_for_closes(&mut self) -> bool {
+        let persistence = &self.state.persistence;
+        let closing = persistence.close_in_flight || !persistence.close_queue.is_empty();
+        self.state.background_io.hydration_waits |= closing;
+        closing
+    }
+
+    /// Goes on with loading the tabs after the closes it waited for.
+    pub(crate) fn resume_progressive_session_hydration(&mut self) {
+        if std::mem::take(&mut self.state.background_io.hydration_waits) {
+            self.queue_next_progressive_session_hydration();
+        }
+    }
+
     pub(crate) fn queue_next_progressive_session_hydration(&mut self) {
-        if self.state.background_io.has_pending_session_hydration() {
+        if self.state.background_io.has_pending_session_hydration()
+            || self.hydration_waits_for_closes()
+        {
             return;
         }
 
@@ -381,14 +399,14 @@ impl ScratchpadApp {
     pub(crate) fn queue_background_session_close(
         &mut self,
         request: SessionPersistRequest,
-        close: crate::app::services::session_manager::CloseAfterPersist,
+        close: crate::app::services::session_manager::CloseBatch,
     ) {
         self.queue_session_persist_with_close(request, Some(close));
     }
     fn queue_session_persist_with_close(
         &mut self,
         request: SessionPersistRequest,
-        close: Option<crate::app::services::session_manager::CloseAfterPersist>,
+        close: Option<crate::app::services::session_manager::CloseBatch>,
     ) {
         let request_id = self.state.background_io.allocate_background_request_id();
         self.state.background_io.insert_pending_background_action(

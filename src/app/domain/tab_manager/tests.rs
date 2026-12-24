@@ -290,6 +290,55 @@ fn moved_tabs_keep_their_index_entries_and_unloaded_content() {
     }
 }
 
+/// Closing many tabs at once ends where closing them one after another did,
+/// in whatever order: the same tabs, active tab, indexes and unloaded content.
+#[test]
+fn closing_tabs_together_is_closing_them_one_by_one() {
+    use crate::app::services::session_store::cold_tab_from_workspace_tab;
+    const TABS: usize = 6;
+    let names = |manager: &TabManager| -> Vec<String> {
+        let tabs = manager.tabs.iter();
+        tabs.map(|tab| tab.active_buffer().name.clone()).collect()
+    };
+    let mut full = TabManager::for_test_tabs((0..TABS).map(|i| tab(&i.to_string())).collect());
+    for index in [1, 3, 4] {
+        let unloaded = cold_tab_from_workspace_tab(&full.tabs[index]);
+        full.set_cold_session_tab(index, unloaded);
+    }
+    let mut random = crate::app::app_state::test_support::Lcg(25);
+    for chosen in 0..1_usize << TABS {
+        let mut closing: Vec<_> = (0..TABS).filter(|index| chosen >> index & 1 == 1).collect();
+        for at in (1..closing.len()).rev() {
+            closing.swap(at, random.below(at + 1));
+        }
+        for active in 0..TABS {
+            let mut together = full.clone();
+            together.active_tab_index = active;
+            let mut left = names(&full);
+            let mut expected = active;
+            for name in closing.iter().map(ToString::to_string) {
+                let index = left.iter().position(|other| *other == name).unwrap();
+                left.remove(index);
+                expected -= usize::from(expected > index);
+                expected = expected.min(left.len().saturating_sub(1));
+            }
+            together.close_tabs(&closing);
+            let case = format!("{closing:?} of {TABS}, {active} active");
+            assert_eq!(names(&together), left, "{case}");
+            assert_eq!(together.active_tab_index, expected, "{case}");
+            let mut rebuilt = together.clone();
+            rebuilt.rebuild_buffer_tab_index();
+            assert_eq!(together.buffer_tab_index, rebuilt.buffer_tab_index);
+            for (index, name) in left.iter().enumerate() {
+                let unloaded = together.cold_session_tabs().get(&index);
+                let unloaded = unloaded.map(|unloaded| unloaded.buffers[0].name.as_str());
+                let expected = ["1", "3", "4"].contains(&name.as_str());
+                assert_eq!(unloaded, expected.then_some(name.as_str()), "{case}");
+            }
+        }
+    }
+}
+
 /// Lookups by id trust the index only as far as the tab it names, so they are
 /// right while `tabs` has changed without it, and a closed buffer is not found.
 #[test]

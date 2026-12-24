@@ -74,6 +74,8 @@ impl Prepared {
         old_closed: Vec<super::closed::ClosedRow>,
     ) -> io::Result<Self> {
         drop_loading_previews(&mut request);
+        // Many blank notes can go in one save.
+        let removed: HashSet<_> = request.removed_documents.iter().cloned().collect();
         let mut prepared = Self {
             state: state_row(&request)?,
             removed_documents: request.removed_documents,
@@ -83,34 +85,35 @@ impl Prepared {
         };
         prepared
             .activity
-            .retain(|event| !prepared.removed_documents.contains(&event.document));
+            .retain(|event| !removed.contains(&event.document));
         let live = prepared.register_live(request.tabs)?;
-        prepared.retain_old_closed(&old_closed, &request.closed_tabs, &live);
+        if !live.is_disjoint(&removed) {
+            return Err(invalid("cannot remove open document"));
+        }
+        prepared.retain_old_closed(&old_closed, &request.closed_tabs, |id| {
+            live.contains(id) || removed.contains(id)
+        });
         prepared.add_new_closed(request.closed_tabs, &live)?;
         prepared.closed_changed = prepared.closed != old_closed;
         prepared.old_closed = old_closed;
         Ok(prepared)
     }
     /// Registers every live tab's buffers and layout, returning the live
-    /// document IDs. A live document can never also be removed.
+    /// document IDs.
     fn register_live(&mut self, tabs: Vec<CapturedSessionTab>) -> io::Result<HashSet<String>> {
         for tab in tabs {
             let (payload, _) = self.push_tab(tab)?;
             self.tabs.push(payload);
         }
-        let live: HashSet<_> = self.buffers.keys().cloned().collect();
-        if live.iter().any(|id| self.removed_documents.contains(id)) {
-            return Err(invalid("cannot remove open document"));
-        }
-        Ok(live)
+        Ok(self.buffers.keys().cloned().collect())
     }
-    /// Keeps the committed archives that this request neither replaces, closes
-    /// again, nor consumes through a live or removed document.
+    /// Keeps the committed archives that this request neither replaces nor
+    /// closes again, and of which no document `goes_on` as live or is removed.
     fn retain_old_closed(
         &mut self,
         old_closed: &[super::closed::ClosedRow],
         closing: &[CapturedClosedTab],
-        live: &HashSet<String>,
+        goes_on: impl Fn(&str) -> bool,
     ) {
         let pending: HashSet<_> = closing.iter().map(|c| c.token.as_str()).collect();
         let closing_layouts: HashSet<_> = closing
@@ -120,7 +123,7 @@ impl Prepared {
         for old in old_closed {
             if !pending.contains(old.token.as_str())
                 && !closing_layouts.contains(&old.layout.id)
-                && !self.consumes(old, live)
+                && !old.tab.buffers.iter().any(|b| goes_on(&b.temp_id))
             {
                 self.closed.push(super::closed::ClosedRow {
                     token: old.token.clone(),
@@ -130,13 +133,6 @@ impl Prepared {
                 });
             }
         }
-    }
-    /// Whether a live or removed document consumes this committed archive.
-    fn consumes(&self, old: &super::closed::ClosedRow, live: &HashSet<String>) -> bool {
-        old.tab
-            .buffers
-            .iter()
-            .any(|b| live.contains(&b.temp_id) || self.removed_documents.contains(&b.temp_id))
     }
     /// Archives this request's closes, except those whose documents are still live.
     fn add_new_closed(

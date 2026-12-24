@@ -175,8 +175,8 @@ mod tests {
             WorkspaceTab::new(BufferState::new("closed".into(), "λ\0🦀\r\n".into(), None)),
         ];
         session.persist(&tabs, 0, 14., false).unwrap();
-        let mut request = SessionPersistRequest::capture(&tabs, 0, 14., false);
-        request.close_tab(1, CapturedClosedTab::capture(&tabs[1], None));
+        let mut request = SessionPersistRequest::capture(&tabs[..1], 0, 14., false);
+        request.add_closes(vec![CapturedClosedTab::capture(&tabs[1], None)]);
         session.persist_request(request).unwrap();
         let destination = root.path().join("export");
         session.export_recovery(&destination).unwrap();

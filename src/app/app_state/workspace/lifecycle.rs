@@ -170,16 +170,20 @@ pub(crate) fn perform_close_tab(app: &mut ScratchpadApp, index: usize) {
 }
 
 pub(crate) fn perform_close_tab_no_persist(app: &mut ScratchpadApp, index: usize) {
-    if index >= app.tab_manager.tabs.len() {
-        return;
+    perform_close_tabs(app, vec![index]);
+}
+
+/// Closes the tabs at `indices`, each once, in this order. Those with
+/// something to keep leave together, once one commit has stored them all.
+pub(crate) fn perform_close_tabs(app: &mut ScratchpadApp, mut indices: Vec<usize>) {
+    use crate::app::services::session_manager::{commit_closes, plan_tab_closes};
+    indices.retain(|&index| index < app.tab_manager.tabs.len());
+    let closes = plan_tab_closes(app, &indices);
+    for reason in closes.refused {
+        app.state.status.report_session_save_failed(reason);
     }
-    if let Err(error) = crate::app::services::session_manager::persist_tab_close(app, index) {
-        if error.kind() != std::io::ErrorKind::WouldBlock {
-            app.state.status.report_session_save_failed(error);
-        }
-        return;
-    }
-    close_tab_internal(app, index);
+    close_tabs_internal(app, &closes.now);
+    commit_closes(app, closes.after_commit);
 }
 
 pub(crate) fn reopen_archived_tab(app: &mut ScratchpadApp, token: &str) {
@@ -334,16 +338,24 @@ fn selected_workspace_tab_range(app: &ScratchpadApp) -> (usize, usize) {
     }
 }
 
-pub(crate) fn close_tab_internal(app: &mut ScratchpadApp, index: usize) {
-    let buffers: Vec<_> = app.tab_manager.tabs.as_slice()[index]
-        .buffers()
-        .map(|b| b.id)
-        .collect();
+/// Takes the tabs at `indices` out of the window, as if closed one after the
+/// other in this order.
+pub(crate) fn close_tabs_internal(app: &mut ScratchpadApp, indices: &[usize]) {
+    if indices.is_empty() {
+        return;
+    }
+    let closing = || {
+        let tabs = app.tab_manager.tabs.as_slice();
+        indices.iter().flat_map(|&index| tabs[index].buffers())
+    };
+    let buffers: Vec<_> = closing().map(|buffer| buffer.id).collect();
+    let closed_file_paths = closing().filter_map(|buffer| buffer.path.clone()).collect();
     cancel_loading_previews(app, &buffers);
-    let closed_file_paths = tab_file_paths(app, index);
-    let settings_refresh = app.settings_toml_refresh_on_tab_close(index);
+    let mut refreshes = indices.iter();
+    let settings_refresh =
+        refreshes.find_map(|&index| app.settings_toml_refresh_on_tab_close(index));
     crate::app::app_state::frame::begin_layout_transition(app);
-    app.tab_manager.close_tab_internal(index);
+    app.tab_manager.close_tabs(indices);
     record_recently_closed_file_paths(app, closed_file_paths);
     crate::app::app_state::workspace::ensure_active_tab_slot_selected(app);
     crate::app::app_state::search_runtime::mark_search_dirty(app);
@@ -351,6 +363,8 @@ pub(crate) fn close_tab_internal(app: &mut ScratchpadApp, index: usize) {
     app.apply_settings_toml_refresh(settings_refresh);
 }
 
+/// Lists `paths` as closed in this order. Only the last few of many are looked
+/// at: each is compared with every listed file through the file system.
 pub(crate) fn record_recently_closed_file_paths(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
     if !app.state.app_settings.recent_files_enabled() {
         return;
@@ -361,7 +375,15 @@ pub(crate) fn record_recently_closed_file_paths(app: &mut ScratchpadApp, paths: 
         .unwrap_or_default()
         .as_secs()
         .min(i64::MAX as u64) as i64;
-    for path in paths {
+    let mut seen = HashSet::new();
+    let mut last: Vec<_> = paths
+        .into_iter()
+        .rev()
+        .filter(|path| seen.insert(path.clone()))
+        .take(RECENTLY_CLOSED_FILE_LIMIT)
+        .collect();
+    last.reverse();
+    for path in last {
         app.state
             .recently_closed_files
             .retain(|existing| !crate::app::paths_match(&existing.path, &path));
@@ -406,18 +428,6 @@ pub(crate) fn cancel_loading_previews(app: &mut ScratchpadApp, buffers: &[Buffer
             app.state.pending_open_file_paths.remove(&key);
         }
     }
-}
-
-fn tab_file_paths(app: &ScratchpadApp, index: usize) -> Vec<PathBuf> {
-    app.tab_manager
-        .tabs
-        .as_slice()
-        .get(index)
-        .map_or_default(|tab| {
-            tab.buffers()
-                .filter_map(|buffer| buffer.path.clone())
-                .collect()
-        })
 }
 
 fn save_all_targets(app: &ScratchpadApp) -> Vec<(usize, ViewId)> {

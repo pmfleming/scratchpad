@@ -20,6 +20,8 @@ pub(crate) struct BackgroundIoState {
     pub(crate) path_imports: HashMap<PathBuf, Vec<Weak<AtomicBool>>>,
     pub(crate) bound_store_epoch: Option<u64>,
     pub(crate) preparations_pending: bool,
+    /// Loading the tabs one after another stopped for tabs that close.
+    pub(crate) hydration_waits: bool,
     pub(crate) tx: BackgroundIoDispatcher,
     pub(crate) rx: Receiver<BackgroundIoResult>,
     pub(crate) next_request_id: u64,
@@ -37,6 +39,7 @@ impl BackgroundIoState {
             path_imports: HashMap::new(),
             bound_store_epoch: None,
             preparations_pending: false,
+            hydration_waits: false,
             tx,
             rx,
             next_request_id: 1,

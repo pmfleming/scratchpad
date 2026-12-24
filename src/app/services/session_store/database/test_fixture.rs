@@ -193,6 +193,33 @@ impl SessionStore {
         };
         self.worker().unwrap().call(block).unwrap();
     }
+    /// `tab` as a restore shows it before its text is loaded, and what it is
+    /// loaded from.
+    pub(crate) fn unloaded_for_test(
+        tab: &WorkspaceTab,
+    ) -> (
+        WorkspaceTab,
+        crate::app::services::session_store::ColdSessionTab,
+    ) {
+        use crate::app::services::session_store::{Restorer, cold_tab_from_workspace_tab};
+        let unloaded = cold_tab_from_workspace_tab(tab);
+        (Restorer::cold_tab_shell(&unloaded), unloaded)
+    }
+    /// Keeps the thread that writes the store busy until the sender is dropped.
+    pub(crate) fn hold_writer_for_test(&self) -> std::sync::mpsc::Sender<()> {
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let (started, held) = std::sync::mpsc::channel();
+        let store = self.clone();
+        std::thread::spawn(move || {
+            store.worker()?.call(move |_| {
+                started.send(()).map_err(io::Error::other)?;
+                let _ = released.recv();
+                Ok(())
+            })
+        });
+        held.recv().unwrap();
+        release
+    }
     pub(crate) fn integer_for_test(&self, sql: &str) -> i64 {
         let sql = sql.to_owned();
         self.worker()

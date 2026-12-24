@@ -61,12 +61,11 @@ fn close_display_slots(
     workspace_indices.sort_unstable();
     workspace_indices.dedup();
 
-    let mut closed_count = 0usize;
-    for index in workspace_indices.into_iter().rev() {
-        if index < app.tab_manager.tabs.as_slice().len() {
-            crate::app::app_state::workspace_controller::perform_close_tab_no_persist(app, index);
-            closed_count += 1;
-        }
+    workspace_indices.reverse();
+
+    let closes_tabs = !workspace_indices.is_empty();
+    if closes_tabs {
+        crate::app::app_state::workspace_controller::perform_close_tabs(app, workspace_indices);
     }
 
     if close_settings {
@@ -76,7 +75,7 @@ fn close_display_slots(
         );
     }
 
-    if closed_count > 0 || close_settings {
+    if closes_tabs || close_settings {
         app.tab_manager.mark_session_dirty();
     }
 

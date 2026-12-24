@@ -545,6 +545,9 @@ impl ScratchpadApp {
         else {
             return;
         };
+        if action.progressive && self.hydration_waits_for_closes() {
+            return;
+        }
         let Some((tab, restore_status)) = self.restored_tab_or_report(result) else {
             return;
         };
@@ -573,7 +576,7 @@ impl ScratchpadApp {
                 self.state.persistence.last_session_persist = Instant::now();
                 self.state.persistence.save_failed_at = None;
                 if let Some(close) = action.close {
-                    session_manager::finish_close(self, close);
+                    session_manager::finish_close(self, &close);
                 }
                 session_manager::poll_close_intents(self);
             }
@@ -581,7 +584,7 @@ impl ScratchpadApp {
                 let blocked = self.state.persistence.session_store.writes_blocked();
                 self.state.persistence.save_failed_at = Some(Instant::now());
                 if blocked && let Some(close) = action.close {
-                    session_manager::finish_unavailable_close(self, close);
+                    session_manager::close_in_memory(self, close);
                 }
                 session_manager::poll_close_intents(self);
                 diagnostics::record_background_failure(

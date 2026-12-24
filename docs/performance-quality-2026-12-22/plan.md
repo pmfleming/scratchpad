@@ -454,6 +454,29 @@ Done early so the lens is a pass or fail signal for everything after it.
 - Keep the revision checks before and after commit: a tab edited meanwhile stays open. A failed commit keeps the whole batch open.
 - Verify by closing 9,999 of 10,000 untitled and of 10,000 file-backed tabs in the app, reporting UI time, database time, commit count and tab visits, then reopening; tests for an edit during the commit, a failed commit, a mixed tab and view queue, Close All, and the paused-writer test.
 
+**Outcome (item 25).** Done. `session_manager/closing.rs` holds the closing of tabs and views, split from `session_manager.rs`. The tab menu hands all its tabs over at once (`perform_close_tabs`), the queue gives out the tabs up to the next view as one batch, and a batch is one capture, one commit and one removal: `SessionPersistRequest::capture_without` and `add_closes`, `TabManager::close_tabs` over `remove_tabs` of item 1. A single tab goes the same way. A closing tab is captured once, as closed, and not as an open one first.
+- Close Others in the new probe `close_others_*` (`workflow_probe`), ms. The parent once per row, this build two to five launches; the machine was not quiet in all of them:
+
+| tabs | | until the last is gone, before | after | UI thread before | after | longest frame before | after | store before | after | commits before | after |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | untitled | 25,200 | 30 to 82 | 4,250 | 8 to 40 | 40 | 4 to 22 | 20,600 | 22 to 61 | 999 | 1 |
+| 1,000 | files | 28,600 | 42 to 54 | 4,500 | 10 to 30 | 30 | 5 to 16 | 23,900 | 32 to 37 | 999 | 1 |
+| 10,000 | untitled | 1,513 closed in 900 s | 290 to 370 | 45,000 in that time | 49 to 94 | 1,300 | 25 to 47 | | 237 to 298 | 1,513 | 1 |
+| 10,000 | files | not run | 355 to 377, once 1,114 | | 70 to 101, once 219 | | 34 to 52, once 112 | | 286 to 306, once 969 | | 1 |
+
+- Counted in `many_tabs_close_with_one_commit_in_the_order_given`: 59 of 60 tabs make one commit and 120 tab visits, one look at each tab before the commit and one after it.
+- In the app on a hidden screen, with 10,000 untitled notes that were still being loaded and with 10,000 files: Close others leaves one tab within half a second of the click. After a restart the one tab is there, and closed documents reopen with their text.
+- **Search of closed documents.** It is not run by closing: only a new query runs it. After the close a query looks through 9,999 documents in 0.43 s after its pause of 0.3 s, without a frame over 0.1 ms, and the close takes no longer with a query beside it. A query typed while the tabs are closing excludes them, as they were open when it was asked, and stays without them until the query changes. That was so before, for each tab; it is not changed here.
+- **Loading waits for closes.** A tab of a restored session that is loaded while its close is being saved looks edited and stayed open. With one commit for thousands of tabs that window is long enough to hit many of them, so loading stops for closes and goes on after them. Without it `unloaded_tabs_close_and_stay_with_their_own_text` keeps a tab.
+- **Failed saves.** A failed commit keeps the whole batch open and is told once, where each tab was tried and told on its own. The timed save waits its five seconds after it; closing again is tried at once, being asked for. A store that takes nothing more is not asked: what is still queued is kept in memory and closes.
+- Removed documents are looked up in sets, in the capture and in the store: they were lists, compared with every activity, open document and closed tab, which many blank notes would have made quadratic. The acknowledged closes likewise.
+- Closing one of 10,000 tabs, four alternating launches: 9.7 to 10.1 ms for the click before and 10.0 to 10.6 after, with the capture in it at 8.8 before and 8.3 after in a build that times it; 7.6 to 8.2 ms for the frame that removes the tab in both; a plain save 10.1 to 10.8 in both. The first version collected the captured tabs through a filter, which moved the growing list and made every session save 0.5 ms slower and the click 1.6; it captures by runs of tabs now.
+- `session_persist_latency`, `warm_save_costs_at_ten_thousand_tabs`, tab opening up to 20,000 tabs, tab reorder, and scroll and typing frames at 10,000 tabs: level.
+- Different from the plan: no layout-id map, but the sorted ids of the batch, since a batch is mostly one tab.
+- Tests: an edit while the batch is committed and while it waits, a failed commit and the close after it, a store that stops taking anything with closes queued, tabs and a view and tabs again in the queue with one tab asked for twice, Close All with blank notes and with input on its way, unloaded tabs between kept ones while tabs are being loaded, and closing every subset of six tabs in a random order against closing them one by one. The paused-writer test is unchanged.
+- **End of stage 5 against `0a5d89ce`,** one launch each: undo and redo at 64 MiB 13.2 to 0.55 ms a frame; scroll and typing frames on `prose`, `store_64mib` and `tabs_10000` level.
+- Lens: no function over a limit, no clone group, `unwrap` 0, `expect` 9, `panic` 0. Mean module locality 86.102 to 86.029, of which the new probe is 0.05; `session_manager.rs` alone went from 17.5 to 40.
+
 ## Stage 6. Search and paste
 
 **26. Unicode case-insensitive search without a per-window character map** (draft 17). With match-case off (the default) and any non-ASCII text or query, `find_matches_unicode_case_insensitive_impl` (`services/search/matchers.rs:232-276`) allocates a `usize` per character and re-lowercases candidate and query at every position. The 254 ms against 137 ms figure quoted in round 1 does not belong to this path (that probe runs with match-case on); the step 0 bench is the first measurement.
