@@ -230,6 +230,29 @@ fn lookups_and_spans_cross_leaves_nodes_and_sampled_unicode_lines() {
     }
 }
 
+#[test]
+fn lines_of_every_length_are_found_in_ascii_and_mixed_text() {
+    // Short lines are walked and long ones are found by their breaks; the
+    // lengths lie on both sides of where that changes, in one piece and across.
+    let lengths = [0, 1, 7, 15, 16, 17, 0, 0, 40, 300, 1_500, 2];
+    for (letter, ending) in [("a", "\n"), ("é", "\n"), ("a", "\r\n"), ("a界", "\n")] {
+        for cycles in [1, 7] {
+            for lengths in [&lengths[..], &lengths[..6], &lengths[8..11]] {
+                let line = |&length: &usize| letter.repeat(length) + ending;
+                let mut text = lengths.iter().map(line).collect::<String>().repeat(cycles);
+                let mut tree = PieceTreeLite::from_string(text.clone());
+                assert_line_lookup_matches(&tree, &text);
+                for (at, inserted) in [(0, "\n"), (30, "long enough for a line\nβ"), (90, "x")] {
+                    let at = at.min(tree.len_chars());
+                    tree.insert_with_source(at, inserted, PieceSource::Edit);
+                    insert_string_at_char(&mut text, at, inserted);
+                }
+                assert_line_lookup_matches(&tree, &text);
+            }
+        }
+    }
+}
+
 fn assert_line_lookup_matches(tree: &PieceTreeLite, text: &str) {
     let mut start = 0;
     let mut last = (0, 0);

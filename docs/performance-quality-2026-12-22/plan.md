@@ -599,6 +599,28 @@ Done early so the lens is a pass or fail signal for everything after it.
 
 **31. Newline scan in line lookup uses memchr on ASCII pieces** (draft 23, optional part). `scan_piece_for_line_lookup` (`support/lookup.rs:119-137`) walks one character at a time; with long lines the 64-newline samples do not help and one lookup can walk 256 KiB. Its own commit with its own measurement, on a new fixture with 8 KiB lines, ASCII and mixed. Check `docs/fredbuf-performance-experiments.md:134` first. Drop if it does not measure faster.
 
+**Outcome (item 31).** Kept, for text with other characters too. `docs/fredbuf-performance-experiments.md:134` had not tried it: that experiment built the index of every 64th line start, and rejected only building it at once. Nothing there searches the rest of the way by line breaks.
+- `find_line_between_newlines` finds the line breaks in the bytes and then counts the characters before the line and in it: their number of bytes in an ASCII piece, a count of the characters in any other. The plan had ASCII pieces only, but the count is fast enough to be worth it in both.
+- **Short lines are still walked character by character,** where a piece has fewer than 16 characters per line. Looking for each break costs more than the walk there: without this bound the lookups among lines of one letter, the existing bench, took 158 to 160 µs instead of 84 to 88. The two are equal at about 8 characters.
+- 1,024 lookups in 4 MiB, on the new bench `long_line_lookup_latency` (in a commit before this one) and the existing ones, three alternating launches; the lengths between with a throwaway bench, two launches:
+
+| | before | after |
+|---|---:|---:|
+| lines of 8 KiB, ASCII | 86.0 to 86.2 ms | 1.32 to 1.36 ms |
+| lines of 8 KiB, mixed | 89.5 to 90.4 ms | 5.24 to 5.28 ms |
+| lines of 16 characters, ASCII | 0.39 ms | 0.16 ms |
+| lines of 64 characters, ASCII | 1.35 ms | 0.21 to 0.22 ms |
+| lines of 64 bytes in Chinese | 0.92 to 0.94 ms | 0.28 ms |
+| `dense_line_lookup_latency`, lines of one letter | 89.9 to 90.3 µs | 91.0 to 91.3 µs |
+| `reverse_character_walk_latency` | 48.9 µs | 48.8 to 49.3 µs |
+
+- The new way is a function of its own that is never built into its caller. Built into it, it made the dense case 5 % slower (94.6 to 98.3 µs against 89.3 to 92.8 in four launches); apart, that is 91.0 to 92.8 µs.
+- `viewport_extraction_latency` 1 to 3 % faster, `scroll_stress_latency`, scroll, typing and jump frames on `prose`, `store_64mib`, `shared_views_5`, `tabs_10000` and one long line level or up to 5 % faster, two alternating launches. With the text of `prose` in lines of 8 KiB, a throwaway fixture, frames take 7 to 11 % less: scroll 244 to 227 µs, typing 280 to 249.
+- **One case reads higher and is not this code.** `editor_frame_undo_redo/prose` 354 to 358 µs before and 395 to 403 after, `store_64mib` 483 to 486 and 531 to 535. `0a5d89ce` and item 29 read 404 to 419 too. All of the difference is in the function that builds the index of line starts, which is unchanged and runs 3.9 million instructions a frame in every build: it is fast where the linker puts it at one alignment (item 30) and slow at another (item 29 and this one have the same). A whole frame runs 2.7 % fewer instructions than before.
+- `line_index_at_offset`, the way back from a character to its line, walks the same way and is not changed.
+- Tests: lines of 0 to 1,500 characters on both sides of the bound, with ASCII, accented and mixed letters and either line ending, in few and many repeats, before and after edits that cut a line, against the lines of the text as a string.
+- Lens: no function over a limit, no clone group. Mean module locality 85.982, as before.
+
 ## Below the cut line
 
 Only after everything above is merged and clean.

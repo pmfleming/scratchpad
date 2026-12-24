@@ -2,6 +2,10 @@ use super::super::{
     LINE_SAMPLE_STRIDE, LeafAddress, Piece, PieceTreeLeaf, PieceTreeLite, PieceTreeMetrics,
 };
 
+/// Characters per line from which finding the line breaks first is faster than
+/// walking the text. It loses where there are fewer than about eight.
+const LONG_LINE_CHARS: usize = 16;
+
 pub(in crate::app::domain::buffer::piece_tree) fn line_lookup_in_leaves(
     tree: &PieceTreeLite,
     address: LeafAddress,
@@ -79,10 +83,14 @@ fn scan_leaf_for_line_lookup(
 
         let piece_text = tree.piece_text(piece);
         let byte_start = apply_piece_line_sample(tree, piece, &piece_text, safe_line, cursor);
-        if let Some(line_info) =
-            scan_piece_for_line_lookup(&piece_text[byte_start..], safe_line, cursor)
-        {
-            return Some(line_info);
+        let text = &piece_text[byte_start..];
+        let found = if piece.char_len < LONG_LINE_CHARS * piece.newline_count {
+            scan_piece_for_line_lookup(text, safe_line, cursor)
+        } else {
+            find_line_between_newlines(text, piece.is_ascii, safe_line, cursor)
+        };
+        if found.is_some() {
+            return found;
         }
     }
     None
@@ -132,4 +140,41 @@ fn scan_piece_for_line_lookup(
         cursor.current_char += 1;
     }
     None
+}
+
+/// The same as `scan_piece_for_line_lookup`, for longer lines: looks for the
+/// line breaks in the bytes, then counts the characters up to the line and in it.
+/// Its own function, so that the walk over short lines stays as fast as alone.
+#[inline(never)]
+fn find_line_between_newlines(
+    piece_text: &str,
+    is_ascii: bool,
+    safe_line: usize,
+    cursor: &mut LineLookupCursor,
+) -> Option<(usize, usize)> {
+    let count = |text: &str| {
+        if is_ascii {
+            text.len()
+        } else {
+            text.chars().count()
+        }
+    };
+    let mut newlines = memchr::memchr_iter(b'\n', piece_text.as_bytes());
+    let mut start = 0;
+    while cursor.current_line < safe_line
+        && let Some(newline) = newlines.next()
+    {
+        cursor.current_line += 1;
+        start = newline + 1;
+    }
+    if start > 0 {
+        cursor.current_char += count(&piece_text[..start]);
+        cursor.line_start = cursor.current_char;
+        cursor.current_len = 0;
+    }
+    let end = newlines.next();
+    let in_line = count(&piece_text[start..end.unwrap_or(piece_text.len())]);
+    cursor.current_len += in_line;
+    cursor.current_char += in_line;
+    end.map(|_| cursor.line_info())
 }
