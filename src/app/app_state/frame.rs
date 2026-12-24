@@ -11,7 +11,42 @@ use crate::app::shortcuts;
 use crate::app::ui::{callout, dialogs, editor_area, settings, status_bar, tab_strip, transition};
 use eframe::egui;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How long after a close request another one counts as a new decision, and
+/// not as the second click of a double click.
+const CLOSE_AGAIN_AFTER: Duration = Duration::from_millis(500);
+
+/// What closing the window does about files that are still being saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SavesBeforeExit {
+    /// The window is not closing, or not waiting for saves.
+    #[default]
+    None,
+    /// Closing waits for them since then.
+    Finishing(Instant),
+    /// Closing was asked for again: it no longer waits.
+    Skipped,
+}
+
+impl SavesBeforeExit {
+    /// A save needs an answer from the user: the window does not close by itself.
+    pub(crate) fn stay_open(&mut self) {
+        *self = Self::None;
+    }
+
+    pub(crate) fn is_finishing(self) -> bool {
+        matches!(self, Self::Finishing(_))
+    }
+
+    fn close_requested_again(&mut self) {
+        if let Self::Finishing(since) = *self
+            && since.elapsed() >= CLOSE_AGAIN_AFTER
+        {
+            *self = Self::Skipped;
+        }
+    }
+}
 
 /// Opens on the file's encoding. Reopen is the default unless the file cannot be reopened.
 pub(crate) fn open_encoding_dialog(app: &mut ScratchpadApp) {
@@ -72,9 +107,9 @@ pub(super) fn update_logic(app: &mut ScratchpadApp, ctx: &egui::Context) {
     app.maintain_save_deltas(ctx);
     app.maintain_saved_text_checks();
     crate::app::services::session_manager::poll_close_intents(app);
-    if app.state.window.exit_after_input && !pending_accepted_input(app) {
+    if exit_can_go_on(app) {
         app.state.window.exit_after_input = false;
-        request_exit(app, ctx);
+        exit_when_settled(app, ctx);
         if app.state.window.close_in_progress {
             return;
         }
@@ -283,7 +318,30 @@ fn pending_accepted_input(app: &ScratchpadApp) -> bool {
                     .any(|view| !view.deferred_editor_events.is_empty())
         })
 }
+
+/// Whether a close that waited for typed text or for file saves goes on now.
+fn exit_can_go_on(app: &mut ScratchpadApp) -> bool {
+    let window = &mut app.state.window;
+    let mut goes_on = window.exit_after_input;
+    if window.saves_before_exit.is_finishing() && app.state.background_io.pending_file_saves() == 0
+    {
+        // A save that met a changed file asks what to do with it.
+        let asks = crate::app::app_state::workspace::pending_action(app).is_some();
+        app.state.window.saves_before_exit.stay_open();
+        goes_on |= !asks;
+    }
+    goes_on && !pending_accepted_input(app)
+}
+
+/// Closes the window once typed text is applied and files are saved. Asking
+/// again while files are being saved closes without waiting for them: their
+/// text is kept in the session either way.
 pub(crate) fn request_exit(app: &mut ScratchpadApp, ctx: &egui::Context) {
+    app.state.window.saves_before_exit.close_requested_again();
+    exit_when_settled(app, ctx);
+}
+
+fn exit_when_settled(app: &mut ScratchpadApp, ctx: &egui::Context) {
     if app.state.persistence.session_reset.is_some() {
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         return;
@@ -298,6 +356,18 @@ pub(crate) fn request_exit(app: &mut ScratchpadApp, ctx: &egui::Context) {
         ctx.request_repaint();
         return;
     }
+    if app.state.window.saves_before_exit != SavesBeforeExit::Skipped
+        && app.state.background_io.pending_file_saves() > 0
+    {
+        if !app.state.window.saves_before_exit.is_finishing() {
+            app.state.window.saves_before_exit = SavesBeforeExit::Finishing(Instant::now());
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        ctx.request_repaint();
+        return;
+    }
+    // A close that fails below starts over.
+    app.state.window.saves_before_exit = SavesBeforeExit::None;
     app.state.persistence.session_store.set_bulk_stopped(true);
     app.record_window_state(ctx);
     if !persist_settings_with_error_status(app) {

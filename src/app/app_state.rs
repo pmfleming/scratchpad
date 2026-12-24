@@ -133,6 +133,7 @@ pub(crate) struct AppPersistenceState {
 pub(crate) struct WindowRuntimeState {
     pub(crate) close_in_progress: bool,
     pub(crate) exit_after_input: bool,
+    pub(crate) saves_before_exit: frame::SavesBeforeExit,
     pub(crate) empty_workspace_exit_attempted: bool,
     pub(crate) lifecycle: window_lifecycle::WindowLifecycle,
     // Include lifecycle work in frame timings after splitting logic from UI.

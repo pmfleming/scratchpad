@@ -102,6 +102,7 @@ impl FileController {
                     ],
                 );
                 app.state.status.report_save_failed(error);
+                app.state.window.saves_before_exit.stay_open();
             }
         }
     }

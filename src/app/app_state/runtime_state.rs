@@ -107,6 +107,19 @@ impl BackgroundIoState {
         })
     }
 
+    /// Files that are being saved, or will be once they are checked.
+    pub(crate) fn pending_file_saves(&self) -> usize {
+        let saves = |action: &&PendingBackgroundAction| match action {
+            PendingBackgroundAction::SavePath(_) => true,
+            PendingBackgroundAction::ReloadBuffer(check) => check.resume_save.is_some(),
+            _ => false,
+        };
+        self.pending_background_actions
+            .values()
+            .filter(saves)
+            .count()
+    }
+
     pub(crate) fn has_pending_reload_for_buffer(&self, buffer_id: BufferId) -> bool {
         self.any_pending(|action| {
             matches!(action, PendingBackgroundAction::ReloadBuffer(reload)

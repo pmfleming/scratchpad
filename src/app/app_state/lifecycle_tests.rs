@@ -10,6 +10,7 @@ use crate::app::startup::StartupOptions;
 use eframe::{App, egui};
 use std::time::{Duration, Instant};
 
+mod exit_saves;
 mod restore;
 mod retained;
 mod streamed;

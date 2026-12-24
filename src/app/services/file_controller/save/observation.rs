@@ -33,6 +33,7 @@ impl FileController {
                 StatusDomain::File,
                 format!("Save of {name} did not complete because its disk check failed or was superseded. Review the file and save again."),
             );
+            app.state.window.saves_before_exit.stay_open();
         }
     }
 

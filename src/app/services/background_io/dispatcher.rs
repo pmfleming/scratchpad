@@ -100,6 +100,16 @@ impl BackgroundIoDispatcher {
         analysis_rx
     }
 
+    /// Detaches the path lane: later requests queue for the test, which hands
+    /// them to the lane by sending them on.
+    #[cfg(test)]
+    pub(crate) fn hold_path_lane_for_test(
+        &mut self,
+    ) -> (Receiver<BackgroundIoRequest>, Sender<BackgroundIoRequest>) {
+        let (path_tx, held) = mpsc::channel();
+        (held, std::mem::replace(&mut self.path_tx, path_tx))
+    }
+
     pub(crate) fn bind_repaint(&self, ctx: &eframe::egui::Context) {
         self.repaint.bind(ctx);
     }
