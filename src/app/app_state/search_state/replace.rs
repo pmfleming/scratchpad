@@ -113,7 +113,12 @@ pub(crate) fn expand_for_buffer_in_range(
     // on either side. That character preserves word and line assertions.
     let start = range.start.saturating_sub(1).max(domain.start);
     let end = range.end.saturating_add(2).min(domain.end);
-    let context = tree.extract_range(start..end);
+    let read = |range| {
+        tree.try_extract_range(range).map_err(|error| {
+            SearchError::UnreadableText(format!("Could not read {}: {error}", buffer.name))
+        })
+    };
+    let context = read(start..end)?;
     let byte_start = context
         .chars()
         .take(range.start - start)
@@ -128,10 +133,7 @@ pub(crate) fn expand_for_buffer_in_range(
     let expanded =
         program.expand_replacement_at(&context, byte_start..byte_start + byte_len, replacement)?;
     let expanded = if preserve {
-        crate::app::services::search::preserve_replacement_case(
-            &tree.extract_range(range.clone()),
-            &expanded,
-        )
+        crate::app::services::search::preserve_replacement_case(&read(range.clone())?, &expanded)
     } else {
         expanded
     };
@@ -149,12 +151,11 @@ pub(crate) fn matched_text_for_search_match(
     search_match: &super::SearchMatch,
 ) -> Option<String> {
     let buffer = app.tab_manager.buffer_by_id(search_match.buffer_id)?;
-    (buffer.document().snapshot_revision() == search_match.target_identity).then(|| {
-        buffer
-            .document()
-            .piece_tree()
-            .extract_range(search_match.range.clone())
-    })
+    if buffer.document().snapshot_revision() != search_match.target_identity {
+        return None;
+    }
+    let tree = buffer.document().piece_tree();
+    tree.try_extract_range(search_match.range.clone()).ok()
 }
 
 pub(super) fn stale_replacement_match_error() -> SearchError {

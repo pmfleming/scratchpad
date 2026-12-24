@@ -41,7 +41,7 @@ pub(in crate::app::domain::buffer::piece_tree) fn previews_for_matches_in_piece_
     if !match_starts.is_sorted() {
         return ranges
             .iter()
-            .map(|range| preview::preview_for_match(tree, range))
+            .map(|range| preview::preview_of_loaded_match(tree, range))
             .collect();
     }
 
@@ -246,7 +246,7 @@ fn collect_piece_previews(
         .into_iter()
         .enumerate()
         .map(|(index, preview)| {
-            preview.unwrap_or_else(|| preview::preview_for_match(tree, &ranges[index]))
+            preview.unwrap_or_else(|| preview::preview_of_loaded_match(tree, &ranges[index]))
         })
         .collect()
 }

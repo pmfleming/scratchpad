@@ -310,8 +310,11 @@ impl BufferState {
         self.document.extract_text()
     }
 
-    #[must_use]
-    pub(crate) fn preview_for_match(&self, range: &Range<usize>) -> (usize, usize, String) {
+    /// The line, the column and the start of the line of a match.
+    pub(crate) fn preview_for_match(
+        &self,
+        range: &Range<usize>,
+    ) -> std::io::Result<(usize, usize, String)> {
         super::piece_tree::preview::preview_for_match(self.document.piece_tree(), range)
     }
 

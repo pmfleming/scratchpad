@@ -3,7 +3,9 @@ use super::{
     ScratchpadApp, SearchCommand, app_with_second_tab, search, set_query, set_replacement,
     tab_texts, wait_for_search_results,
 };
-use crate::app::app_state::search_state::{SearchReplaceAvailability, SearchScope, SearchStatus};
+use crate::app::app_state::search_state::{
+    SearchReplaceAvailability, SearchScope, SearchStatus, replace,
+};
 use crate::app::commands::{AppCommand, WorkspaceCommand, handle_command};
 use std::assert_matches;
 
@@ -68,5 +70,38 @@ fn an_unreadable_file_clears_the_results_and_blocks_replace_all() {
         wait_for_search_results(&mut app);
         assert_matches!(app.state.search_state.runtime.status, SearchStatus::Ready);
         assert_eq!(app.search_match_count(), 2);
+    }
+}
+
+/// Text can become unreadable after the search that found the matches.
+#[test]
+fn matches_in_text_that_became_unreadable_are_listed_and_not_replaced() {
+    for preserve_case in [false, true] {
+        let mut app = app_with_second_tab("foo one", "foo two foo");
+        search(&mut app, SearchCommand::OpenAndReplace);
+        let scope = SearchScope::ActiveBuffer;
+        search(&mut app, SearchCommand::SetSearchScope { scope });
+        app.state.search_state.query.preserve_case = preserve_case;
+        set_query(&mut app, "foo");
+        set_replacement(&mut app, "X");
+        wait_for_search_results(&mut app);
+        assert_eq!(app.search_match_count(), 2);
+        let matched = app.state.search_state.results.matches[1].clone();
+        let shown = replace::matched_text_for_search_match(&app, &matched);
+        assert_eq!(shown.as_deref(), Some("foo"));
+
+        let unreadable = app.tab_manager.tabs[1].active_buffer().document();
+        unreadable.piece_tree().inject_read_failure_for_test();
+        let entry = app.search_result_entry_at(1).unwrap();
+        assert_eq!(entry.line_number, None);
+        assert_eq!(entry.preview, "Text unavailable");
+        assert_eq!(replace::matched_text_for_search_match(&app, &matched), None);
+        for command in [
+            SearchCommand::ReplaceCurrentMatch,
+            SearchCommand::ReplaceAllMatches,
+        ] {
+            assert!(!search(&mut app, command));
+        }
+        assert_eq!(tab_texts(&app), ["foo one", "foo two foo"]);
     }
 }

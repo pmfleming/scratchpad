@@ -237,6 +237,18 @@ impl PieceTreeLite {
         }
     }
 
+    /// [`Self::extract_range`] with an error, not a panic, for text that cannot
+    /// be read. One piece at a time is held beside the copy.
+    pub(crate) fn try_extract_range(&self, range: Range<usize>) -> io::Result<String> {
+        let mut spans = self.try_spans_for_range(range);
+        spans.retain = true;
+        let mut text = String::new();
+        for span in spans {
+            text.push_str(&span?.text);
+        }
+        Ok(text)
+    }
+
     /// The spans of `range`, from text already in memory only: `None` stands
     /// for a span that is not resident, which is neither read nor faulted.
     pub(crate) fn resident_spans(

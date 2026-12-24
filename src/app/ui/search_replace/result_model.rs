@@ -19,6 +19,13 @@ pub(super) fn name_hit_label(count: usize) -> String {
     counted(count, "file name", "file names")
 }
 
+/// `unit` and the line of `entry`, or nothing when its text cannot be read.
+pub(super) fn line_label(entry: &SearchResultEntry, unit: &str) -> String {
+    entry
+        .line_number
+        .map_or_else(String::new, |line| format!("{unit} {line}"))
+}
+
 pub(super) fn match_preview(entry: &SearchResultEntry) -> &str {
     if entry.preview.is_empty() {
         "Match"
@@ -75,7 +82,7 @@ mod tests {
             match_index: 4,
             buffer_id: 7,
             buffer_label: "notes.txt".to_owned(),
-            line_number: 3,
+            line_number: Some(3),
             column_number: 8,
             preview: preview.to_owned(),
             active: false,

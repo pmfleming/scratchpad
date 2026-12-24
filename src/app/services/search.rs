@@ -18,6 +18,7 @@ pub enum SearchError {
     InvalidRegex(String),
     UnsupportedRegex(String),
     ReplacementMismatch(String),
+    UnreadableText(String),
 }
 
 impl SearchError {
@@ -26,7 +27,8 @@ impl SearchError {
         match self {
             Self::InvalidRegex(message)
             | Self::UnsupportedRegex(message)
-            | Self::ReplacementMismatch(message) => message,
+            | Self::ReplacementMismatch(message)
+            | Self::UnreadableText(message) => message,
         }
     }
 }

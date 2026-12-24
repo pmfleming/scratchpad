@@ -519,7 +519,8 @@ pub(crate) struct SearchResultEntry {
     pub(crate) match_index: usize,
     pub(crate) buffer_id: BufferId,
     pub(crate) buffer_label: String,
-    pub(crate) line_number: usize,
+    /// `None` when the text of the file cannot be read.
+    pub(crate) line_number: Option<usize>,
     pub(crate) column_number: usize,
     pub(crate) preview: String,
     pub(crate) active: bool,

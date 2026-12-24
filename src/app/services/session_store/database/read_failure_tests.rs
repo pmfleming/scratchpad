@@ -188,3 +188,23 @@ fn closing_the_readers_does_not_read_what_is_still_queued() {
         assert_eq!(tree.read_fault(), None);
     });
 }
+
+#[test]
+fn a_match_in_a_damaged_block_has_no_preview_and_cannot_be_copied() {
+    use crate::app::domain::CursorRange;
+    use crate::app::ui::editor_content::native_editor::selected_text;
+    block_on(async {
+        let damaged = Stored::damaged().await;
+        let buffer = damaged.buffer();
+        let (line, column, preview) = buffer.preview_for_match(&SECOND_BLOCK).unwrap();
+        assert_eq!(
+            (line, column),
+            (SECOND_BLOCK.start / 11 + 1, SECOND_BLOCK.start % 11 + 1)
+        );
+        assert_eq!(preview, "some text.");
+        let copied = |start| selected_text(buffer, CursorRange::two(start, start + 4));
+        assert_eq!(copied(SECOND_BLOCK.start).unwrap().chars().count(), 4);
+        assert!(buffer.preview_for_match(&(5..9)).is_err());
+        assert_eq!(copied(5), None);
+    });
+}

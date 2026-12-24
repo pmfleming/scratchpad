@@ -292,13 +292,17 @@ impl ScratchpadApp {
             .matches
             .get(match_index)?
             .clone();
-        let (line_number, column_number, preview) = self
+        let preview = self
             .tab_manager
             .tabs
             .as_slice()
             .get(search_match.tab_index)?
             .buffer_by_id(search_match.buffer_id)?
             .preview_for_match(&search_match.range);
+        let (line_number, column_number, preview) = match preview {
+            Ok((line, column, preview)) => (Some(line), column, preview),
+            Err(_) => (None, 1, "Text unavailable".to_owned()),
+        };
         let entry = SearchResultEntry {
             match_index,
             buffer_id: search_match.buffer_id,

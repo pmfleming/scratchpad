@@ -1,5 +1,5 @@
 //! A flat, virtualized list of matches on History's rail.
-use super::result_model::{empty_message, match_preview};
+use super::result_model::{empty_message, line_label, match_preview};
 use super::state::{SearchStripActions, SearchStripState};
 use crate::app::app_state::{
     ScratchpadApp, SearchFocusTarget, SearchResultEntry, SearchResultGroup, SearchScope,
@@ -294,12 +294,12 @@ fn show_row(
     let group = group_for(&state.result_groups, match_index);
     let response = row_response(ui, rect, ("search.results.row", match_index));
     let file = group.map_or(entry.buffer_label.as_str(), |g| g.buffer_label.as_str());
-    let label = format!(
-        "Line {} · {} · {}",
-        entry.line_number,
-        match_preview(&entry),
-        file
-    );
+    let place = line_label(&entry, "Line");
+    let label = [place.as_str(), match_preview(&entry), file]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, entry.active, &label)
     });
@@ -367,7 +367,7 @@ fn paint_row(
     } else {
         file.to_owned()
     };
-    let meta = format!("Ln {}", entry.line_number);
+    let meta = line_label(entry, "Ln");
     paint_texts(ui, rect, title_left, [&meta, &subtitle], job);
 }
 

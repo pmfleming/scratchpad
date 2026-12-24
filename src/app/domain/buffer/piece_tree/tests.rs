@@ -286,7 +286,7 @@ fn batched_previews_match_single_preview_on_edited_tree() {
     let ranges = match_char_ranges(&tree.extract_text(), "target");
     let expected = ranges
         .iter()
-        .map(|range| super::preview::preview_for_match(&tree, range))
+        .map(|range| super::preview::preview_for_match(&tree, range).unwrap())
         .collect::<Vec<_>>();
 
     assert_eq!(

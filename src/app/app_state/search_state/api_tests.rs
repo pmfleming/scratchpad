@@ -20,7 +20,7 @@ fn lazy_preview_lookup_builds_and_reuses_cached_entry() {
 
     let entry = app.search_result_entry_at(0).expect("preview entry");
 
-    assert_eq!(entry.line_number, 2);
+    assert_eq!(entry.line_number, Some(2));
     assert_eq!(entry.column_number, 1);
     assert!(entry.preview.contains("plan beta"));
     assert!(entry.active);

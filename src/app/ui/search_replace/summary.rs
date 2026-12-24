@@ -190,10 +190,12 @@ fn status_text(
 fn selected_place(app: &ScratchpadApp) -> Option<String> {
     let (index, buffer, _, range) = crate::app::app_state::search_state::selection::resolve(app)?;
     let b = app.tab_manager.tabs.as_slice()[index].buffer_by_id(buffer)?;
+    let tree = b.document().piece_tree();
+    let line = |offset| Some(tree.try_line_index_at_offset(offset).ok()? + 1);
     Some(format!(
         "lines {}–{} of {}",
-        b.preview_for_match(&(range.start..range.start)).0,
-        b.preview_for_match(&(range.end..range.end)).0,
+        line(range.start)?,
+        line(range.end)?,
         b.name
     ))
 }

@@ -469,12 +469,11 @@ fn edit_moved_primary_cursor_to_new_line(
 }
 
 fn primary_line_index(buffer: &BufferState, cursor: CursorRange) -> Option<usize> {
-    (cursor.primary.index <= buffer.current_file_length().chars).then(|| {
-        buffer
-            .document()
-            .piece_tree()
-            .line_index_at_offset(cursor.primary.index)
-    })
+    if cursor.primary.index > buffer.current_file_length().chars {
+        return None;
+    }
+    let tree = buffer.document().piece_tree();
+    tree.try_line_index_at_offset(cursor.primary.index).ok()
 }
 
 fn handle_focused_keyboard_input(
@@ -519,7 +518,7 @@ pub(crate) fn select_all_cursor(total_chars: usize) -> CursorRange {
 #[must_use]
 pub(crate) fn selected_text(buffer: &BufferState, cursor: CursorRange) -> Option<String> {
     let range = types::selection_char_range(&cursor)?;
-    Some(buffer.document().piece_tree().extract_range(range))
+    buffer.document().piece_tree().try_extract_range(range).ok()
 }
 
 pub(crate) fn cut_selected_text(
