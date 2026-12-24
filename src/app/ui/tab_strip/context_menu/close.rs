@@ -22,7 +22,7 @@ pub(super) fn close_current_slot(app: &mut ScratchpadApp, slot_index: usize, is_
     }
 }
 
-pub(super) fn close_other_slots(app: &mut ScratchpadApp, current_slot: usize) {
+pub(crate) fn close_other_slots(app: &mut ScratchpadApp, current_slot: usize) {
     let slots = tab_slots(app)
         .into_iter()
         .filter(|slot_index| *slot_index != current_slot)

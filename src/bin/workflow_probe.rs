@@ -1,5 +1,5 @@
 //! App workflows no other probe reaches, one JSON line per run: restoring a
-//! session through the app, searching targets that are not alike, and pasting
+//! session through the app, closing all but one tab of it, searching targets that are not alike, and pasting
 //! into a CR LF document. A diagnostic beside the capacity and resource probes,
 //! whose scenario tables the performance lens reads.
 //!
@@ -7,8 +7,8 @@
 use scratchpad::profile::fixtures::FileSet;
 use scratchpad::profile::process_metrics::{ProcessMeasurement, process_snapshot};
 use scratchpad::profile::{
-    MB, RestoredTabs, SearchShape, run_live_text_crlf_paste_profile, run_session_restore_profile,
-    search_shape_sample,
+    MB, RestoredTabs, SearchShape, run_bulk_close_profile, run_live_text_crlf_paste_profile,
+    run_session_restore_profile, search_shape_sample,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -17,6 +17,12 @@ const RESTORES: [RestoredTabs; 3] = [
     RestoredTabs::Untitled,
     RestoredTabs::Files(FileSet::Distinct),
     RestoredTabs::Files(FileSet::HardLinked),
+];
+/// Close Others, with a search of the closed documents beside it or without.
+const CLOSES: [(RestoredTabs, bool); 3] = [
+    (RestoredTabs::Untitled, false),
+    (RestoredTabs::Files(FileSet::Distinct), false),
+    (RestoredTabs::Untitled, true),
 ];
 const PASTE_CRLF: &str = "paste_crlf";
 
@@ -38,6 +44,11 @@ fn main() {
             run_session_restore_profile(tabs, restored, limit)
         });
     }
+    for (closed, searching) in CLOSES {
+        report(&close_id(closed, searching), &|| {
+            run_bulk_close_profile(tabs, closed, searching, limit)
+        });
+    }
     for shape in SearchShape::ALL {
         report(shape.id(), &|| search_shape_sample(shape));
     }
@@ -48,10 +59,16 @@ fn main() {
     }
 }
 
+fn close_id(closed: RestoredTabs, searching: bool) -> String {
+    let search = if searching { "_searching" } else { "" };
+    format!("close_others_{}{search}", closed.id())
+}
+
 fn workflows() -> Vec<String> {
     RESTORES
         .iter()
         .map(|restored| format!("restore_{}", restored.id()))
+        .chain(CLOSES.map(|(closed, searching)| close_id(closed, searching)))
         .chain(SearchShape::ALL.iter().map(|shape| shape.id().to_owned()))
         .chain([PASTE_CRLF.to_owned()])
         .collect()

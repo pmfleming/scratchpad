@@ -5,7 +5,7 @@ use eframe::egui;
 use egui_phosphor::{FLOPPY_DISK, TABS, X, X_SQUARE};
 use std::path::PathBuf;
 
-mod close;
+pub(crate) mod close;
 mod file_actions;
 mod location_actions;
 mod menu_ui;

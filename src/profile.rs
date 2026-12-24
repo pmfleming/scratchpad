@@ -1,7 +1,9 @@
+mod bulk_close;
 mod capture_typing;
 mod editor_frames;
 mod history_replay;
 mod markdown_fences;
+pub use bulk_close::run_bulk_close_profile;
 pub use capture_typing::{CaptureTypingFixture, CapturedDocument};
 pub use editor_frames::{
     CommandFrame, EDITOR_FRAME_BUDGET_MS, EDITOR_FRAME_P99_BUDGET_MS, EDITOR_FRAME_WARMUP_FRAMES,
