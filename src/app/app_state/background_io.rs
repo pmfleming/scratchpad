@@ -560,6 +560,7 @@ impl ScratchpadApp {
             Ok(()) => {
                 session_manager::acknowledge_capture(self, &action.acknowledgement);
                 self.state.persistence.last_session_persist = Instant::now();
+                self.state.persistence.save_failed_at = None;
                 if let Some(close) = action.close {
                     session_manager::finish_close(self, close);
                 }
@@ -567,7 +568,7 @@ impl ScratchpadApp {
             }
             Err(error) => {
                 let blocked = self.state.persistence.session_store.writes_blocked();
-                self.state.persistence.saving_refused = blocked;
+                self.state.persistence.save_failed_at = Some(Instant::now());
                 if blocked && let Some(close) = action.close {
                     session_manager::finish_unavailable_close(self, close);
                 }

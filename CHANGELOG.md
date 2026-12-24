@@ -136,7 +136,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 ### Fixed
 
 - `error.log` no longer grows without limit. Past 4 MiB it is cut to its last 1 MiB, which also shrinks a log that is too long already, and a message that keeps coming back is written the first, 10th, 100th, 1,000th time and so on.
-- When the session store cannot save any more, such as after the disk ran full at a bad moment, Scratchpad stops trying every second. The warning stays until it is started again or a new session is started.
+- A full disk no longer ends session saving until the next start. Saving needs no room in the system's temporary folder any more, and a disk that is full, over its quota or read-only is tried again every five seconds, so saving goes on by itself once there is room. Damaged session data still stops saving, to protect it, and then Scratchpad no longer tries again.
 - In the search window, the Alt shortcuts (Alt+1 to 5, Alt+R, C, W and P) no longer also type their letter or digit into the field.
 - The tab order by last edit is spelled "Edited" in the tab menu, not "Editted".
 - A search that meets a file it cannot read ends with an error that names the file and the reason, shows no results and does not offer Replace All. Before, it could go on searching for ever, stop search from working until a restart, or finish with only some of the matches.

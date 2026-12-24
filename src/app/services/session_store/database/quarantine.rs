@@ -64,11 +64,22 @@ impl Database {
         Ok(())
     }
 
+    /// Sets a damaged document aside, so that no save replaces what is left of
+    /// it. Until that is done nothing may be saved, whatever kept it from
+    /// being done.
     pub(super) async fn protect_damaged(
         &mut self,
         cause: &io::Error,
         tabs: &[SessionTab],
     ) -> io::Result<()> {
+        let result = self.archive_damaged(cause, tabs).await;
+        if let Err(cause) = &result {
+            self.blocked = Some(cause.to_string());
+        }
+        result
+    }
+
+    async fn archive_damaged(&mut self, cause: &io::Error, tabs: &[SessionTab]) -> io::Result<()> {
         let Some(id) = damaged_id(cause) else {
             return Ok(());
         };
@@ -105,8 +116,8 @@ impl Database {
                 "cannot protect damaged text during an unfinished save",
             ));
         }
-        // FULL synchronous autocommit: if archiving fails, the caller blocks the
-        // entire store. Existing archive bytes are never updated or deleted.
+        // FULL synchronous autocommit: if archiving fails, the entire store is
+        // blocked. Existing archive bytes are never updated or deleted.
         self.execute_cached(
             "INSERT INTO quarantine VALUES(?, ?, ?)",
             params![id, payload, cause.to_string()],

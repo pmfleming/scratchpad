@@ -9,25 +9,35 @@ use eframe::egui;
 use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 mod storage_health;
 pub(crate) use storage_health::{StorageStatus, note_file_refusal, poll_storage_health};
 
+/// A save that failed is tried again after this long, such as when there may
+/// be room on the disk again.
+const RETRY_AFTER: Duration = Duration::from_secs(5);
+
 pub(crate) fn maybe_persist_session(app: &mut ScratchpadApp, ctx: &egui::Context) {
-    ctx.request_repaint_after(std::time::Duration::from_mins(1));
+    ctx.request_repaint_after(Duration::from_mins(1));
     if app.startup_restore_pending()
         || app.state.persistence.session_restore_failed
-        || saving_refused(app)
         || app.state.persistence.close_in_flight
         || !app.state.persistence.close_queue.is_empty()
         || (!app.tab_manager.session_dirty
-            && app.state.persistence.last_session_persist.elapsed()
-                < std::time::Duration::from_mins(1))
+            && app.state.persistence.last_session_persist.elapsed() < Duration::from_mins(1))
     {
         return;
     }
 
+    match retry_in(app) {
+        Some(Duration::ZERO) => {}
+        Some(wait) => {
+            ctx.request_repaint_after(wait);
+            return;
+        }
+        None => return,
+    }
     ctx.request_repaint_after(crate::app::app_state::SESSION_SNAPSHOT_INTERVAL);
     if app.state.persistence.last_session_persist.elapsed()
         < crate::app::app_state::SESSION_SNAPSHOT_INTERVAL
@@ -43,11 +53,16 @@ pub(crate) fn maybe_persist_session(app: &mut ScratchpadApp, ctx: &egui::Context
     app.queue_background_session_persist(request);
 }
 
-/// Whether trying to save again is of no use: the user was told once that the
-/// store takes nothing more. A new session has a store of its own.
-fn saving_refused(app: &ScratchpadApp) -> bool {
+/// How long the timed save still waits after one failed; `None` when another
+/// try is of no use, since the store takes nothing more. The user was told
+/// then, and a new session has a store of its own.
+fn retry_in(app: &ScratchpadApp) -> Option<Duration> {
     let persistence = &app.state.persistence;
-    persistence.saving_refused && persistence.session_store.writes_blocked()
+    let Some(failed_at) = persistence.save_failed_at else {
+        return Some(Duration::ZERO);
+    };
+    let blocked = persistence.session_store.writes_blocked();
+    (!blocked).then(|| RETRY_AFTER.saturating_sub(failed_at.elapsed()))
 }
 
 pub(crate) fn persist_session_now(app: &mut ScratchpadApp) -> io::Result<()> {
@@ -70,6 +85,7 @@ pub(crate) fn persist_session_now(app: &mut ScratchpadApp) -> io::Result<()> {
     acknowledge_capture(app, &acknowledgement);
     app.tab_manager.clear_session_dirty();
     app.state.persistence.last_session_persist = Instant::now();
+    app.state.persistence.save_failed_at = None;
     Ok(())
 }
 
@@ -445,7 +461,7 @@ pub(crate) fn start_requested_session(app: &mut ScratchpadApp, ctx: &egui::Conte
         return;
     }
     if reset_must_wait(app) {
-        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        ctx.request_repaint_after(Duration::from_millis(100));
         return;
     }
     app.state.persistence.session_start_requested = false;
@@ -513,6 +529,7 @@ pub(crate) fn poll_session_reset(app: &mut ScratchpadApp) {
             app.apply_history_budget_to_open_buffers();
             acknowledge_capture(app, &acknowledgement);
             app.state.persistence.last_session_persist = Instant::now();
+            app.state.persistence.save_failed_at = None;
             // Edits made while the reset was running must still be saved.
             app.tab_manager.mark_session_dirty();
             app.state.status.set_status_with_detail(

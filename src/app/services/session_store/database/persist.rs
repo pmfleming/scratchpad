@@ -278,7 +278,7 @@ impl Database {
     ) -> io::Result<Vec<super::closed::ClosedRow>> {
         let old_closed = self.prepare_closed(request).await.inspect_err(|cause| {
             // Malformed committed archives must never be replaced by a fresh set.
-            self.blocked = Some(cause.to_string());
+            self.block_unless_passing(cause);
         })?;
         self.freeze_quarantined(request);
         if request

@@ -165,7 +165,7 @@ impl Database {
             && cause.kind() != io::ErrorKind::NotFound
             && super::quarantine::damaged_id(cause).is_none()
         {
-            self.blocked = Some(cause.to_string());
+            self.block_unless_passing(cause);
         }
         result
     }

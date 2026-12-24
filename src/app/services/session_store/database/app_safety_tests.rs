@@ -105,6 +105,34 @@ fn a_blocked_store_is_asked_to_save_once_and_a_new_session_saves_again() {
 }
 
 #[test]
+fn a_save_that_failed_is_tried_again_after_a_while_until_it_succeeds() {
+    let root = tempfile::tempdir().unwrap();
+    let store = SessionStore::new(root.path().join("session"));
+    let mut app = app_on(store.clone(), root.path());
+    app.tab_manager.set_tabs(tabs(), 0);
+    store.exec_for_test("CREATE TRIGGER refuse BEFORE INSERT ON documents BEGIN SELECT RAISE(ABORT, 'no room'); END;");
+    let pending = |app: &ScratchpadApp| app.state.background_io.has_pending_persist();
+    app.tab_manager.mark_session_dirty();
+    save_on_time(&mut app);
+    wait_for_background_io(&mut app);
+    assert!(app.tab_manager.session_dirty && !store.writes_blocked());
+    save_on_time(&mut app);
+    assert!(!pending(&app), "not at once");
+
+    store.exec_for_test("DROP TRIGGER refuse");
+    let failed = &mut app.state.persistence.save_failed_at;
+    *failed = failed
+        .unwrap()
+        .checked_sub(std::time::Duration::from_secs(5));
+    save_on_time(&mut app);
+    assert!(pending(&app), "after a while");
+    wait_for_background_io(&mut app);
+    assert!(!app.tab_manager.session_dirty);
+    assert_eq!(app.state.persistence.save_failed_at, None);
+    assert_eq!(store.load().unwrap().unwrap().tabs.len(), 2);
+}
+
+#[test]
 fn incompatible_session_requires_explicit_reset_then_saves_and_restarts() {
     let root = tempfile::tempdir().unwrap();
     let (session_root, previous) =

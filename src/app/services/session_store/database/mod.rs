@@ -58,6 +58,8 @@ mod size_tests;
 #[cfg(test)]
 mod statement_counts;
 #[cfg(test)]
+mod temp_folder_tests;
+#[cfg(test)]
 mod test_fixture;
 #[cfg(test)]
 mod tests;
@@ -215,8 +217,10 @@ impl Database {
         // Retry brief lock contention on the actor thread without waiting
         // indefinitely for an unexpected second writer.
         conn.busy_timeout(WRITER_BUSY_TIMEOUT).map_err(error)?;
+        // Temporary tables stay in memory: every save uses some, and as files
+        // they made each save depend on room in the system's temporary folder.
         conn.execute_batch(
-            "PRAGMA synchronous=FULL; PRAGMA cache_size=-8192; PRAGMA foreign_keys=ON;",
+            "PRAGMA synchronous=FULL; PRAGMA cache_size=-8192; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY;",
         )
         .await
         .map_err(error)?;
@@ -389,6 +393,16 @@ impl Database {
     // Only acknowledge our own writes: an earlier unexpected write must still
     // invalidate the inventory on the next save.
 
+    /// Ends saving after a read failed for `cause`: what is stored may be
+    /// damaged, and a save could replace it. A disk that is full or refuses for
+    /// another reason that can pass says nothing about what is stored, so the
+    /// next save may try again.
+    fn block_unless_passing(&mut self, cause: &io::Error) {
+        let settled = self.conn.is_autocommit().unwrap_or(false);
+        if !(settled && can_pass(cause.kind())) {
+            self.blocked = Some(cause.to_string());
+        }
+    }
     async fn finish_transaction(&mut self, result: io::Result<()>) -> io::Result<()> {
         let result = match result {
             Ok(()) => self
@@ -443,6 +457,17 @@ fn error(cause: impl std::fmt::Display + 'static) -> io::Error {
         return io::Error::new(kind, plain);
     }
     io::Error::other(cause.to_string())
+}
+
+/// Whether a failure of this kind can end without anything being repaired.
+fn can_pass(kind: io::ErrorKind) -> bool {
+    use io::ErrorKind::{
+        OutOfMemory, PermissionDenied, QuotaExceeded, ReadOnlyFilesystem, StorageFull,
+    };
+    matches!(
+        kind,
+        StorageFull | QuotaExceeded | ReadOnlyFilesystem | PermissionDenied | OutOfMemory
+    )
 }
 
 /// Plain words for the database's common disk failures, which it reports as

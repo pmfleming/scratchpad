@@ -61,7 +61,7 @@ impl Database {
             .map_err(|cause| self.quarantine_error(cause));
         if let Err(error) = &result {
             if damaged_id(error).is_none() {
-                self.blocked = Some(error.to_string());
+                self.block_unless_passing(error);
             }
         } else if !matches!(scope, ReadScope::Active) {
             self.verified = true;
@@ -299,12 +299,15 @@ impl Database {
                     "tab closed before its text loaded",
                 ));
             }
+            if let Err(cause) = &protected {
+                self.blocked = Some(cause.to_string());
+            }
             break protected.and(Err(cause));
         };
         if let Err(error) = &result
             && damaged_id(error).is_none()
         {
-            self.blocked = Some(error.to_string());
+            self.block_unless_passing(error);
         }
         result.map_err(|cause| self.quarantine_error(cause))?;
         Ok(tab)
