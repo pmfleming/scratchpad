@@ -32,7 +32,7 @@ impl Cache {
             ..Self::default()
         }
     }
-    fn remove(&mut self, id: u64) {
+    pub(super) fn remove(&mut self, id: u64) {
         if let Some(entry) = self.loaded.remove(&id) {
             self.bytes -= entry.body.len();
             self.order.remove(&entry.access);

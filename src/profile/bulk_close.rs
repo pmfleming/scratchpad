@@ -173,7 +173,8 @@ fn finished_search(
 /// Restores a session of `count` tabs, loads all of them, closes all but the
 /// first and searches the closed documents three times. After each step, and
 /// after an idle time in which the store cleans up, reports what the store
-/// remembers of the text handles it gave out, and the memory of the process.
+/// remembers of the text handles it gave out and of the text it read for
+/// searches, and the memory of the process.
 #[must_use]
 pub fn run_restored_handles_profile(count: usize, idle: Duration, limit: Duration) -> Value {
     let root = tempfile::tempdir().expect("restored handles root");
@@ -219,8 +220,10 @@ fn wait(app: &mut ScratchpadApp, ctx: &egui::Context, idle: Duration) {
 
 fn handles(app: &ScratchpadApp, step: &str) -> Value {
     let store = app.state.persistence.session_store.chunk_store_handle();
-    let (entries, live, capacity) = store.expect("an open store").restored_observation();
+    let store = store.expect("an open store");
+    let (entries, live, capacity) = store.restored_observation();
     json!({"step":step,"entries":entries,"live":live,"capacity":capacity,
+        "scan_cache_bytes":store.scan_observation().0,
         "working_set_bytes":process_snapshot().working_set_bytes})
 }
 

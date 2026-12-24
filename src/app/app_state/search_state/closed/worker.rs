@@ -203,10 +203,22 @@ impl Search<'_> {
         program: &SearchProgram,
     ) -> Searched<Vec<ClosedHit>> {
         let snapshot = DocumentSnapshot::from_shared(Arc::new(tree));
+        let hits = self.hits_in(document, &snapshot, program);
+        // Kept until here, because its matches are read again for the list.
+        snapshot.piece_tree().forget_scanned_text();
+        hits
+    }
+
+    fn hits_in(
+        &self,
+        document: &Arc<ClosedDocument>,
+        snapshot: &DocumentSnapshot,
+        program: &SearchProgram,
+    ) -> Searched<Vec<ClosedHit>> {
         let room = LISTED_PER_DOCUMENT.min(LISTED_IN_ALL - self.listed);
         // One more than is listed, to know whether there are more.
         let mut ranges = search_target_prefix(
-            &snapshot,
+            snapshot,
             None,
             program,
             self.request.generation,

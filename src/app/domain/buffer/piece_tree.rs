@@ -563,6 +563,12 @@ impl PieceTreeLite {
         self.root.metrics.chars
     }
 
+    /// Drops the text that scans of this tree keep in memory; for a tree that
+    /// is not scanned again.
+    pub(crate) fn forget_scanned_text(&self) {
+        self.storage.forget_scanned_text();
+    }
+
     #[must_use]
     pub fn loaded_chunk_count(&self) -> usize {
         self.storage.loaded_chunk_count()

@@ -141,6 +141,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- Searching closed documents no longer fills memory. Each search kept the text of every document it read, up to an eighth of the free memory, and never used it again.
 - Many files at once are all checked, read again and saved. When more than about nine open files changed on disk together, when many tabs of a restored session were combined into one, or when Save all had that many files to save, the rest failed with "Background file loader unavailable" or a like message, kept showing their old text or stayed unsaved.
 - Undoing an edit while the file is being saved no longer marks the tab as saved when the file on disk has the edit and the tab has not.
 - `error.log` no longer grows without limit. Past 4 MiB it is cut to its last 1 MiB, which also shrinks a log that is too long already, and a message that keeps coming back is written the first, 10th, 100th, 1,000th time and so on.

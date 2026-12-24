@@ -397,6 +397,19 @@ impl ChunkStoreHandle {
             cache.evict();
         }
     }
+    /// Drops what scans of `chunks` kept in memory. For text that was restored
+    /// to be scanned once: restoring it again makes other handles, which do not
+    /// find it.
+    pub(crate) fn forget_scanned<'a>(&self, chunks: impl Iterator<Item = &'a Chunk>) {
+        let mut cache = self
+            .0
+            .scan_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for chunk in chunks {
+            cache.remove(chunk.id);
+        }
+    }
     /// (resident bytes, aggregate limit, per-document limit, retained read hits).
     #[must_use]
     pub(crate) fn scan_observation(&self) -> (usize, usize, usize, u64) {

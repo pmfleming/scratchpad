@@ -325,6 +325,16 @@ impl PieceTreeStorage {
         }
     }
 
+    pub(super) fn forget_scanned_text(&self) {
+        let stored = self.chunk_texts().filter_map(|text| match text {
+            ChunkText::Stored(chunk) => Some(chunk.as_ref()),
+            _ => None,
+        });
+        if let Some(store) = &self.add.store {
+            store.forget_scanned(stored);
+        }
+    }
+
     pub(super) fn loaded_chunk_count(&self) -> usize {
         self.add
             .store

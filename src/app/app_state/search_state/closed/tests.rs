@@ -4,6 +4,7 @@ use crate::app::app_state::test_support::{
 };
 use crate::app::app_state::{ScratchpadApp, SearchScope, SearchStatus};
 use crate::app::domain::{BufferState, WorkspaceTab};
+use crate::app::services::search::SearchOptions;
 use crate::app::services::session_manager::persist_session_now;
 use crate::app::services::session_store::closed_documents::OpenDocuments;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -258,4 +259,50 @@ fn a_new_session_takes_the_old_matches_away() {
     assert!(listed(&app).is_empty());
     let runtime = &app.state.search_state.runtime;
     assert_eq!(runtime.requested_generation, generation + 1, "asked again");
+}
+
+#[test]
+fn a_search_reads_each_document_once_and_keeps_none_of_them() {
+    const NOTES: usize = 20;
+    let notes = (0..NOTES).map(|n| {
+        let text = format!("{n} {}", "a needle\n".repeat(20_000));
+        note(&format!("note {n}"), &text)
+    });
+    let (_root, app) = app_after_closing(notes.collect());
+    let session = app.state.persistence.session_store.clone();
+    let store = session.chunk_store_handle().unwrap();
+    session.flush_text_chunks().unwrap();
+    store.set_limits(0, 0);
+    // Drops what the documents left there while they were open.
+    store.set_scan_limits(0, 0);
+    store.set_scan_limits(64 << 20, 64 << 20);
+    let search = |query: &str, cancel: bool| {
+        let latest = AtomicU64::new(1);
+        let request = worker::ClosedRequest {
+            generation: 1,
+            query: query.into(),
+            options: SearchOptions::default(),
+            store: session.clone(),
+            open: super::open_documents(&app),
+        };
+        let mut found = 0;
+        let before = store.epoch().read_count();
+        worker::run(&request, &latest, &mut |report| {
+            found += report.hits.len();
+            latest.fetch_add(u64::from(cancel), Ordering::Relaxed);
+            true
+        });
+        assert_eq!(store.scan_observation().0, 0, "{query}, cancel={cancel}");
+        (found, store.epoch().read_count() - before)
+    };
+    let (found, reads) = search("absent", false);
+    assert_eq!(found, 0);
+    assert!(reads >= NOTES as u64, "the text comes from the store");
+    let (found, listing) = search("needle", false);
+    assert_eq!(found, NOTES * worker::LISTED_PER_DOCUMENT);
+    assert!(
+        listing <= reads,
+        "{listing} reads to list, {reads} to search"
+    );
+    assert!(search("needle", true).1 < reads);
 }
