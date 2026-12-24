@@ -43,6 +43,8 @@ mod quarantine_tests;
 #[cfg(test)]
 mod range_tests;
 mod read;
+#[cfg(test)]
+mod read_failure_tests;
 mod recovery;
 #[cfg(test)]
 mod recovery_tests;

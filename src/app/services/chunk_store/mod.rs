@@ -136,7 +136,7 @@ impl ChunkStoreHandle {
                 .spawn(move || {
                     while let Ok(chunk) = incoming.recv() {
                         if let Some(chunk) = chunk.upgrade() {
-                            let _ = chunk.load(true, true);
+                            chunk.read_ahead();
                         }
                     }
                 })?,
@@ -785,13 +785,29 @@ impl Chunk {
     /// bodies in the foreground cache. A separate bounded scan cache can retain
     /// verified committed bodies; returned Arcs remain valid through eviction.
     pub(crate) fn load(&self, background: bool, retain: bool) -> io::Result<Arc<String>> {
+        self.load_or_note(background, retain, Self::record_read_fault)
+    }
+    /// Loads text nobody has asked for yet. A failure leaves the document as
+    /// it is: whoever needs the text reads it again, and records what is
+    /// wrong with it then.
+    fn read_ahead(&self) {
+        let _ = self.load_or_note(true, true, Self::note_broken_reader);
+    }
+    /// Loads the text and gives the cause of a failed read to `note` before
+    /// other loaders of this chunk go on.
+    fn load_or_note(
+        &self,
+        background: bool,
+        retain: bool,
+        note: impl FnOnce(&Self, &io::Error),
+    ) -> io::Result<Arc<String>> {
         let reference = match self.claim_load(background, retain)? {
             LoadClaim::Ready(body) => return Ok(body),
             LoadClaim::Read(reference) => reference,
         };
         let result = self.read_committed(&reference, background);
         if let Err(cause) = &result {
-            self.record_read_fault(cause);
+            note(self, cause);
         }
         self.finish_load(&result);
         if let (Ok(body), Some(core)) = (&result, self.core.upgrade()) {
@@ -870,7 +886,13 @@ impl Chunk {
             .entry(self.owner)
             .or_insert_with(|| cause.to_string());
         core.faults.fetch_add(1, Ordering::AcqRel);
-        if cause.kind() == io::ErrorKind::BrokenPipe {
+        self.note_broken_reader(cause);
+    }
+    /// Makes the store unavailable when its reader is gone.
+    fn note_broken_reader(&self, cause: &io::Error) {
+        if cause.kind() == io::ErrorKind::BrokenPipe
+            && let Some(core) = self.core.upgrade()
+        {
             ChunkStoreHandle(core).set_health(Health::Unavailable(cause.to_string()));
         }
     }

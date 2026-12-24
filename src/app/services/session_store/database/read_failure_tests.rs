@@ -1,0 +1,100 @@
+//! What a stored text block that cannot be read does to its document.
+use super::Database;
+use super::test_fixture::{database, exec, insert, request, scalar, tab};
+use crate::app::domain::buffer::{PieceSource, PieceTreeLite};
+use crate::app::domain::{BufferState, WorkspaceTab};
+use crate::app::services::chunk_store::ChunkStoreHandle;
+use futures_lite::future::block_on;
+use std::time::{Duration, Instant};
+
+/// Characters in the second stored block; the damaged one is the first.
+const SECOND_BLOCK: std::ops::Range<usize> = 300_000..300_100;
+
+/// A document written in this session and saved with it, whose first stored
+/// block is damaged. None of its stored text is in memory.
+struct Damaged {
+    _root: tempfile::TempDir,
+    db: Database,
+    store: ChunkStoreHandle,
+    tabs: Vec<WorkspaceTab>,
+}
+impl Damaged {
+    async fn new() -> Self {
+        let (root, mut db) = database().await;
+        let store = db.chunk_store().unwrap();
+        let mut tabs = vec![tab("")];
+        let document = tabs[0].buffers.buffer.document_mut();
+        document.bind_store(store.clone()).unwrap();
+        insert(&mut tabs[0], 0, &"some text.\n".repeat(60_000));
+        db.persist(request(&tabs), 1).await.unwrap();
+        while store.pending_bytes() > 0 {
+            db.drain_chunk_batch().await.unwrap();
+        }
+        let (memory, share) = (16 * 1024 * 1024, 4 * 1024 * 1024);
+        store.set_limits(0, 0);
+        store.set_limits(memory, share);
+        let first = "SELECT chunk_id FROM document_text WHERE buffer=1 AND position=0";
+        assert_eq!(scalar(&db, "SELECT count(*) FROM document_text").await, 2);
+        exec(
+            &db,
+            &format!("UPDATE chunk_bodies SET body=x'00' WHERE chunk_id=({first})"),
+        )
+        .await;
+        Self {
+            _root: root,
+            db,
+            store,
+            tabs,
+        }
+    }
+    fn buffer(&self) -> &BufferState {
+        self.tabs[0].active_buffer()
+    }
+    /// The document as it is written, and as another start restores it.
+    async fn written_and_restored(&self) -> [PieceTreeLite; 2] {
+        let id = self.buffer().temp_id.clone();
+        let mut restored = self
+            .db
+            .read_reference_trees(std::slice::from_ref(&id))
+            .await
+            .unwrap();
+        [
+            self.buffer().document().piece_tree().clone(),
+            restored.remove(&id).unwrap(),
+        ]
+    }
+    /// Reads ahead of the damaged block, then of the one after it. One thread
+    /// does both in turn, so the first is over once the second is in memory.
+    fn read_ahead(&self, tree: &PieceTreeLite) {
+        self.store.set_limits(0, 0);
+        self.store.set_limits(16 * 1024 * 1024, 4 * 1024 * 1024);
+        assert_eq!(self.store.cached_bytes(), 0);
+        tree.prefetch_range(0..100);
+        tree.prefetch_range(SECOND_BLOCK);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while self.store.cached_bytes() == 0 {
+            assert!(Instant::now() < deadline, "nothing was read ahead");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+#[test]
+fn a_failed_read_ahead_leaves_the_document_editable_until_its_text_is_needed() {
+    block_on(async {
+        let damaged = Damaged::new().await;
+        for mut tree in damaged.written_and_restored().await {
+            let reads = damaged.store.epoch().read_count();
+            damaged.read_ahead(&tree);
+            assert_eq!(damaged.store.epoch().read_count(), reads + 2);
+            assert_eq!(tree.read_fault(), None);
+            let end = tree.len_chars();
+            assert_eq!(tree.insert_with_source(end, "more", PieceSource::Edit), 4);
+            // Now the damaged text itself is wanted.
+            assert!(tree.pin_range(0..100).is_err());
+            assert!(tree.read_fault().is_some());
+            let end = tree.len_chars();
+            assert_eq!(tree.insert_with_source(end, "more", PieceSource::Edit), 0);
+        }
+    });
+}
