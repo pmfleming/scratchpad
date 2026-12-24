@@ -42,7 +42,9 @@ pub(crate) use chrome_state::ChromeState;
 pub(crate) use dialog_state::{DialogState, EncodingMode, StatusFilter};
 pub(crate) use focus_state::FocusState;
 pub use frame::prepare_context_before_first_frame;
-pub(crate) use runtime_state::{BackgroundIoState, FileWatchState, OpenFileDialogState};
+pub(crate) use runtime_state::{
+    BackgroundIoState, FileWatchState, OpenFileDialogState, WaitedFiles,
+};
 pub(crate) use search_state::{
     SearchFocusTarget, SearchFreshness, SearchProgress, SearchReplaceAvailability,
     SearchResultEntry, SearchResultGroup, SearchScope, SearchScopeOrigin, SearchStatus,

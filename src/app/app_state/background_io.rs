@@ -141,6 +141,7 @@ impl ScratchpadApp {
 
     /// Returns true when another batch may be queued.
     pub(crate) fn drain_background_io_results(&mut self) -> bool {
+        FileController::apply_late_file_checks(self);
         // One look at the open files serves every file this batch opens.
         let mut open_files = OpenFileAliases::default();
         for _ in 0..64 {

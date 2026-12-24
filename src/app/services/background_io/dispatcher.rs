@@ -113,6 +113,9 @@ impl BackgroundIoDispatcher {
     pub(crate) fn bind_repaint(&self, ctx: &eframe::egui::Context) {
         self.repaint.bind(ctx);
     }
+    pub(crate) fn repaint_signal(&self) -> RepaintSignal {
+        self.repaint.clone()
+    }
     pub(crate) fn notify_repaint(&self) {
         self.repaint.notify();
     }

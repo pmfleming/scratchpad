@@ -2,6 +2,7 @@ use crate::app::domain::{BufferId, DiskFileState, StreamedTabs, TextFormatMetada
 use crate::app::services::file_controller::OpenBatchSummary;
 use crate::app::startup::StartupOptions;
 use std::path::PathBuf;
+use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AppSurface {
@@ -104,9 +105,13 @@ pub(crate) struct DeferredSave {
     pub(crate) encoding: Option<String>,
     /// An explicit byte order mark choice; `None` keeps the file's current one.
     pub(crate) bom: Option<bool>,
+    /// The prompt this save answers.
+    pub(crate) prompt: Option<crate::app::domain::PendingAction>,
+    pub(crate) since: Instant,
 }
 
 pub(crate) struct PendingSavePathAction {
+    pub(crate) since: Instant,
     pub(crate) buffer_id: BufferId,
     pub(crate) expected_path: PathBuf,
     pub(crate) previous_path: Option<PathBuf>,

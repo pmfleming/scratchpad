@@ -3,6 +3,7 @@ use crate::app::diagnostics;
 use crate::app::domain::BufferId;
 use crate::app::platform_file::OpenFileDialogKind;
 use crate::app::services::background_io::{BackgroundIoDispatcher, BackgroundIoResult};
+use crate::app::services::file_checks::FileChecks;
 use crate::app::services::file_watch::{FileWatchEvent, FileWatchService};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -31,11 +32,37 @@ pub(crate) struct BackgroundIoState {
     /// Empty unless unsaved changes are shown.
     pub(crate) save_deltas: super::save_deltas::SaveDeltaJobs,
     pub(crate) saved_text_checks: super::saved_text_checks::SavedTextChecks,
+    pub(crate) file_checks: FileChecks,
+}
+
+/// Files the disk has not answered for yet.
+pub(crate) struct WaitedFiles {
+    pub(crate) count: usize,
+    /// The file that waits longest, and since when.
+    pub(crate) longest: PathBuf,
+    pub(crate) since: Instant,
+}
+
+impl WaitedFiles {
+    fn add(files: &mut Option<Self>, path: &Path, since: Instant) {
+        let first = || Self {
+            count: 0,
+            longest: path.to_path_buf(),
+            since,
+        };
+        let files = files.get_or_insert_with(first);
+        files.count += 1;
+        if since < files.since {
+            files.longest = path.to_path_buf();
+            files.since = since;
+        }
+    }
 }
 
 impl BackgroundIoState {
     pub(crate) fn new(tx: BackgroundIoDispatcher, rx: Receiver<BackgroundIoResult>) -> Self {
         Self {
+            file_checks: FileChecks::new(tx.repaint_signal()),
             path_imports: HashMap::new(),
             bound_store_epoch: None,
             preparations_pending: false,
@@ -51,7 +78,7 @@ impl BackgroundIoState {
     }
 
     pub(crate) fn has_pending_background_actions(&self) -> bool {
-        !self.pending_background_actions.is_empty()
+        !self.pending_background_actions.is_empty() || self.file_checks.late().len() > 0
     }
 
     pub(crate) fn allocate_background_request_id(&mut self) -> u64 {
@@ -114,10 +141,35 @@ impl BackgroundIoState {
             PendingBackgroundAction::ReloadBuffer(check) => check.resume_save.is_some(),
             _ => false,
         };
+        let checked = self.file_checks.late().filter(|check| check.save.is_some());
         self.pending_background_actions
             .values()
             .filter(saves)
             .count()
+            + checked.count()
+    }
+
+    /// The files that are being saved and those that are only being checked.
+    pub(crate) fn files_waited_for(&self) -> [Option<WaitedFiles>; 2] {
+        let (mut saves, mut checks) = (None, None);
+        for action in self.pending_background_actions.values() {
+            let (path, since) = match action {
+                PendingBackgroundAction::SavePath(save) => (&save.expected_path, save.since),
+                PendingBackgroundAction::ReloadBuffer(check) => match &check.resume_save {
+                    Some(save) => (&check.expected_path, save.since),
+                    None => continue,
+                },
+                _ => continue,
+            };
+            WaitedFiles::add(&mut saves, path, since);
+        }
+        for check in self.file_checks.late() {
+            match &check.save {
+                Some(save) => WaitedFiles::add(&mut saves, &check.path, save.since),
+                None => WaitedFiles::add(&mut checks, &check.path, check.asked),
+            }
+        }
+        [saves, checks]
     }
 
     pub(crate) fn has_pending_reload_for_buffer(&self, buffer_id: BufferId) -> bool {
@@ -127,11 +179,16 @@ impl BackgroundIoState {
         })
     }
 
+    /// Has `save` go on once the disk was asked about its file. `false` when
+    /// it is not being asked.
     pub(crate) fn defer_save_until_observed(
         &mut self,
         buffer_id: BufferId,
         save: super::DeferredSave,
     ) -> bool {
+        if self.file_checks.defer_save(buffer_id, &save) {
+            return true;
+        }
         for action in self.pending_background_actions.values_mut() {
             if let PendingBackgroundAction::ReloadBuffer(reload) = action
                 && reload.buffer_id == buffer_id

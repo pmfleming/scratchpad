@@ -216,6 +216,8 @@ fn deferred_save_survives_superseded_observations_or_reports_failure() {
         action.resume_save = Some(DeferredSave {
             encoding: Some("UTF-8".into()),
             bom: None,
+            prompt: None,
+            since: std::time::Instant::now(),
         });
         let observed = FileService::read_observed_file(&f.path).unwrap();
         let state = Some(observed.state.clone());

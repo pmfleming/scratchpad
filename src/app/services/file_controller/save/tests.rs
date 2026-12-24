@@ -9,6 +9,7 @@ use std::sync::mpsc::Sender;
 mod many_files;
 mod observation;
 mod reload;
+mod slow_disk;
 
 struct SavedBufferFixture {
     directory: tempfile::TempDir,

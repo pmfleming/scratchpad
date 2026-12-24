@@ -31,6 +31,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Changed
 
+- A slow disk or network folder no longer stops the window when a tab is chosen, a file is saved with Ctrl+S or files change on disk. The check of the file goes on in the background, a save waits for it, and the status bar names the file when it takes longer than a quarter of a second.
 - Closing the window waits for files that are still being saved, and the status bar says how many. Closing it again closes at once, as before: the text is kept in the session, and the file may stay as it was. When one of the saves fails or meets a file that changed on disk, the window stays open and says so.
 - With two panes of one file, typing in one no longer moves the text in the other. A scrolled pane used to jump to the start of the file at every keystroke, for one frame or for good.
 - Closing says what goes. With several panes, a pane's close button and the editor menu's Close show one of two panes struck through when the file stays open in another pane, and crossed out when the file closes with the pane; the plain X closes a file. The tooltip names the file. With one pane the menu's Close closes the file, where it was unavailable. A shortcut no longer cuts off the label of its menu row.

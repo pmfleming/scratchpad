@@ -59,7 +59,11 @@ impl FileController {
         if Self::defer_save_for_observation(app, index, None, None) {
             return false;
         }
+        Self::save_checked_file_at(app, index)
+    }
 
+    /// Saves a file that was just compared with the disk.
+    fn save_checked_file_at(app: &mut ScratchpadApp, index: usize) -> bool {
         if let Some(path) = Self::buffer_path(app, index) {
             Self::save_existing_path(app, index, path, None)
         } else {
@@ -89,6 +93,17 @@ impl FileController {
         if Self::defer_save_for_observation(app, index, Some(encoding_name.to_owned()), bom) {
             return false;
         }
+        Self::save_checked_file_with_encoding_at(app, index, encoding_name, bom)
+    }
+
+    /// As [`Self::save_file_with_encoding_at`], for a file that was just
+    /// compared with the disk.
+    fn save_checked_file_with_encoding_at(
+        app: &mut ScratchpadApp,
+        index: usize,
+        encoding_name: &str,
+        bom: Option<bool>,
+    ) -> bool {
         let format = match Self::format_with_selected_encoding(app, index, encoding_name, bom) {
             Ok(format) => format,
             Err(error) => {
@@ -287,6 +302,7 @@ impl FileController {
             request.snapshot,
             request.format.clone(),
             PendingSavePathAction {
+                since: std::time::Instant::now(),
                 buffer_id: request.buffer_id,
                 expected_path: request.path,
                 previous_path: request.previous_path,

@@ -1,12 +1,14 @@
 use super::{BufferFreshness, FileController, ScratchpadApp, StatusDomain};
 use crate::app::{
     app_state::{DeferredSave, PendingReloadBufferAction, PendingReloadMode, StatusSeverity},
-    domain::{BufferState, DiskFileState},
+    domain::{BufferId, BufferState, DiskFileState, ViewId},
     services::{
         background_io::LoadedPathResult,
         session_store::activity::{ActivityEvent, ActivityKind},
     },
 };
+
+use std::time::Instant;
 
 impl FileController {
     pub(super) fn defer_save_for_observation(
@@ -16,9 +18,13 @@ impl FileController {
         bom: Option<bool>,
     ) -> bool {
         let id = app.tab_manager.tabs.as_slice()[index].active_buffer().id;
-        app.state
-            .background_io
-            .defer_save_until_observed(id, DeferredSave { encoding, bom })
+        let save = DeferredSave {
+            encoding,
+            bom,
+            prompt: super::dialog::prompt_about(app, id),
+            since: Instant::now(),
+        };
+        app.state.background_io.defer_save_until_observed(id, save)
     }
 
     pub(super) fn apply_disk_observation(
@@ -29,12 +35,16 @@ impl FileController {
         let deferred = action.resume_save.is_some();
         let name = action.buffer_name.clone();
         if !Self::apply_disk_observation_inner(app, action, results) && deferred {
-            app.state.status.set_warning_status_in_domain(
-                StatusDomain::File,
-                format!("Save of {name} did not complete because its disk check failed or was superseded. Review the file and save again."),
-            );
-            app.state.window.saves_before_exit.stay_open();
+            Self::report_deferred_save_lost(app, &name);
         }
+    }
+
+    pub(super) fn report_deferred_save_lost(app: &mut ScratchpadApp, name: &str) {
+        app.state.status.set_warning_status_in_domain(
+            StatusDomain::File,
+            format!("Save of {name} did not complete because its disk check failed or was superseded. Review the file and save again."),
+        );
+        app.state.window.saves_before_exit.stay_open();
     }
 
     fn retry_observed_save(app: &mut ScratchpadApp, action: &PendingReloadBufferAction) -> bool {
@@ -73,7 +83,7 @@ impl FileController {
 
     fn apply_disk_observation_inner(
         app: &mut ScratchpadApp,
-        action: PendingReloadBufferAction,
+        mut action: PendingReloadBufferAction,
         results: Vec<LoadedPathResult>,
     ) -> bool {
         if action.expected_epoch != app.state.persistence.session_store.history_epoch() {
@@ -93,14 +103,25 @@ impl FileController {
         }
         // A second change may arrive while the first read is in flight. Retry
         // before applying it (or resuming Save), even if that watcher was coalesced.
-        if result.result.is_ok()
-            && super::FileService::read_disk_state(&action.expected_path).ok() != result.disk_state
-        {
-            if action.resume_save.is_some() {
-                return Self::retry_observed_save(app, &action);
+        if result.result.is_ok() {
+            let checks = &mut app.state.background_io.file_checks;
+            let known = result.disk_state.clone();
+            match checks.ask(action.buffer_id, &action.expected_path, known) {
+                Some(state) if state.as_ref().ok() != result.disk_state.as_ref() => {
+                    if action.resume_save.is_some() {
+                        return Self::retry_observed_save(app, &action);
+                    }
+                    Self::refresh_buffer_disk_state_by_id(app, action.buffer_id);
+                    return true;
+                }
+                Some(_) => {}
+                // The save goes on after that answer.
+                None => {
+                    if let Some(save) = action.resume_save.take() {
+                        checks.defer_save(action.buffer_id, &save);
+                    }
+                }
             }
-            Self::refresh_buffer_disk_state_by_id(app, action.buffer_id);
-            return true;
         }
         let applied = match result.result {
             Ok(loaded) => {
@@ -203,25 +224,53 @@ impl FileController {
         index: usize,
         action: PendingReloadBufferAction,
     ) -> bool {
-        if let Some(save) = action.resume_save {
-            let tab = &mut app.tab_manager.tabs.as_mut_slice()[index];
-            if let Some(view) = tab
-                .layout
-                .views()
-                .iter()
-                .find(|v| v.buffer_id == action.buffer_id)
-                .map(|v| v.id)
-            {
-                tab.activate_view(view);
-                if let Some(encoding) = save.encoding {
-                    Self::save_file_with_encoding_at(app, index, &encoding, save.bom);
-                } else {
-                    Self::save_file_at(app, index);
-                }
-                return true;
-            }
-            return false;
+        action.resume_save.is_none_or(|save| {
+            let Some(view) = Self::view_of(app, index, action.buffer_id) else {
+                return false;
+            };
+            app.tab_manager.tabs.as_mut_slice()[index].activate_view(view);
+            let queued = if let Some(encoding) = &save.encoding {
+                Self::save_file_with_encoding_at(app, index, encoding, save.bom)
+            } else {
+                Self::save_file_at(app, index)
+            };
+            Self::finish_deferred_save(app, &save, queued);
+            true
+        })
+    }
+
+    /// Goes on with a save that waited for the disk to say how its file is.
+    pub(super) fn resume_checked_save(
+        app: &mut ScratchpadApp,
+        index: usize,
+        buffer_id: BufferId,
+        save: &DeferredSave,
+    ) {
+        let Some(view) = Self::view_of(app, index, buffer_id) else {
+            return;
+        };
+        app.tab_manager.tabs.as_mut_slice()[index].activate_view(view);
+        let queued = if let Some(encoding) = &save.encoding {
+            Self::save_checked_file_with_encoding_at(app, index, encoding, save.bom)
+        } else {
+            Self::save_checked_file_at(app, index)
+        };
+        Self::finish_deferred_save(app, save, queued);
+    }
+
+    fn view_of(app: &ScratchpadApp, index: usize, buffer_id: BufferId) -> Option<ViewId> {
+        let views = app.tab_manager.tabs.as_slice().get(index)?.layout.views();
+        let view = views.iter().find(|view| view.buffer_id == buffer_id)?;
+        Some(view.id)
+    }
+
+    /// The prompt that asked for `save` is answered once the save queues.
+    fn finish_deferred_save(app: &mut ScratchpadApp, save: &DeferredSave, queued: bool) {
+        let on_screen = app.tab_manager.pending_action;
+        if let Some(prompt) = save.prompt.filter(|prompt| on_screen == Some(*prompt))
+            && queued
+        {
+            crate::app::commands::finish_prompt(app, prompt);
         }
-        true
     }
 }

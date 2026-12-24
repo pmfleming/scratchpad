@@ -57,10 +57,7 @@ impl FileController {
             .app_settings
             .workspace
             .save_dialog_folders(buffer.path.as_deref().and_then(Path::parent));
-        let prompt = app
-            .tab_manager
-            .pending_action
-            .filter(|prompt| prompt_shows_buffer(app, *prompt, buffer_id));
+        let prompt = prompt_about(app, buffer_id);
         match platform_file::spawn_pick_save_as_path(file_name, folders) {
             Ok(rx) => {
                 app.state.pending_save_dialog = Some(SaveDialogState {
@@ -141,6 +138,12 @@ impl FileController {
         let tab = app.tab_manager.tabs.as_mut_slice().get_mut(index)?;
         tab.activate_buffer(buffer_id).then_some(index)
     }
+}
+
+/// The prompt on screen that saving `buffer_id` answers.
+pub(super) fn prompt_about(app: &ScratchpadApp, buffer_id: BufferId) -> Option<PendingAction> {
+    let prompt = app.tab_manager.pending_action;
+    prompt.filter(|prompt| prompt_shows_buffer(app, *prompt, buffer_id))
 }
 
 /// Whether `prompt` is about `buffer_id`, so saving it answers the prompt.

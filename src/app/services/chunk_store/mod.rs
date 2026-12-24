@@ -6,7 +6,7 @@ mod cache;
 pub(crate) use budget::{FailureRamBudget, total_memory};
 use cache::Cache;
 mod disk_waits;
-pub(crate) use disk_waits::DiskWait;
+pub(crate) use disk_waits::{DiskWait, SHOWN_AFTER};
 mod headroom;
 pub(crate) use headroom::AdmissionObservation;
 mod import;

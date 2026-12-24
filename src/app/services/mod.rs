@@ -1,5 +1,6 @@
 pub(crate) mod background_io;
 pub(crate) mod chunk_store;
+pub(crate) mod file_checks;
 pub(crate) mod file_controller;
 pub mod file_service;
 pub(crate) mod file_watch;
