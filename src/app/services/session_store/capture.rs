@@ -60,6 +60,25 @@ impl SessionPersistRequest {
         let closed = self.closed_tabs.iter_mut().map(|closed| &mut closed.tab);
         self.tabs.iter_mut().chain(closed)
     }
+    /// Copies the piece trees this request shares with shown documents. Until
+    /// then the next keystroke in such a document, or move of its caret, copies
+    /// the tree first, on the UI thread. For the thread that saves, before
+    /// anything else.
+    pub(crate) fn leave_documents(&mut self) {
+        for tab in self.all_tabs_mut() {
+            for buffer in &mut tab.session_tab.buffers {
+                let shared = buffer.history_capture.as_mut();
+                let Some(history) = shared.filter(|history| history.shares_shown_document()) else {
+                    continue;
+                };
+                history.leave_document();
+                let mut texts = tab.buffer_snapshots.iter_mut();
+                if let Some(text) = texts.find(|text| text.temp_id == buffer.temp_id) {
+                    text.snapshot = history.snapshot();
+                }
+            }
+        }
+    }
     pub(crate) fn copy_to_store(
         &mut self,
         copy: &mut crate::app::services::chunk_store::Rebind,
@@ -268,7 +287,7 @@ impl CapturedClosedTab {
                 .filter(|buffer| !buffer.is_loading_preview)
                 .map(|buffer| CapturedSessionBuffer {
                     temp_id: buffer.temp_id.clone(),
-                    snapshot: buffer.document_snapshot(),
+                    snapshot: buffer.document().shared_snapshot(),
                 })
                 .collect();
         }
@@ -376,7 +395,7 @@ impl CapturedSessionTab {
             {
                 buffer_snapshots.push(CapturedSessionBuffer {
                     temp_id: buffer.temp_id.clone(),
-                    snapshot: buffer.document_snapshot(),
+                    snapshot: buffer.document().shared_snapshot(),
                 });
             }
         }
@@ -413,8 +432,8 @@ impl CapturedSessionTab {
 
 #[cfg(test)]
 mod tests {
-    use super::CapturedSessionTab;
-    use crate::app::domain::{BufferState, WorkspaceTab};
+    use super::{CapturedClosedTab, CapturedSessionTab, SessionPersistRequest};
+    use crate::app::domain::{BufferState, CharCursor, CursorRange, WorkspaceTab};
 
     #[test]
     fn clean_disk_buffer_retains_initial_edit_and_current_content_cache() {
@@ -441,5 +460,55 @@ mod tests {
         dirty.mark_dirty_after_local_edit();
         let captured_dirty = CapturedSessionTab::capture(&WorkspaceTab::new(dirty));
         assert_eq!(captured_dirty.buffer_snapshots.len(), 1);
+    }
+
+    /// A tab of one untitled document, with its caret anchored if `shown`.
+    fn tab(shown: bool) -> WorkspaceTab {
+        let mut tab = WorkspaceTab::new(BufferState::new("a".into(), "text\n".into(), None));
+        if shown {
+            let view = tab.layout.active_view_id;
+            let (buffer, view) = tab.buffer_and_view_mut(view).unwrap();
+            view.set_cursor_range_anchored(buffer, CursorRange::one(CharCursor::new(2)));
+        }
+        tab
+    }
+
+    /// A capture on the UI thread copies no text or tree, and the save leaves
+    /// the document's tree to the document before it does anything else.
+    #[test]
+    fn a_save_shares_the_tree_of_a_shown_document_only_until_it_starts() {
+        let tabs = [tab(true), tab(true)];
+        let mut request = SessionPersistRequest::capture(&tabs[..1], 0, 16.0, false);
+        request
+            .closed_tabs
+            .push(CapturedClosedTab::capture(&tabs[1], None));
+        let before = request.acknowledgement().revisions;
+        for tab in &tabs {
+            assert!(tab.active_buffer().document().shares_piece_tree());
+        }
+        request.leave_documents();
+        for (tab, captured) in tabs.iter().zip(request.all_tabs()) {
+            let buffer = tab.active_buffer();
+            assert!(buffer.document().piece_tree().has_live_anchors());
+            assert!(!buffer.document().shares_piece_tree());
+            let text = &captured.buffer_snapshots[0].snapshot;
+            assert_eq!(text.revision_key(), buffer.storage_revision());
+            assert_eq!(text.extract_text(), buffer.text());
+            let history = captured.session_tab.buffers[0].history_capture.as_ref();
+            let same = std::ptr::eq(history.unwrap().piece_tree(), text.piece_tree());
+            assert!(same, "the history and the text stand on one copy");
+        }
+        assert_eq!(request.acknowledgement().revisions, before);
+    }
+
+    /// Its tree is not copied, so an edit during the save copies it.
+    #[test]
+    fn a_document_never_shown_stays_shared_while_it_is_saved() {
+        let tabs = [tab(false)];
+        let mut request = SessionPersistRequest::capture(&tabs, 0, 16.0, false);
+        request.leave_documents();
+        assert!(tabs[0].active_buffer().document().shares_piece_tree());
+        drop(request);
+        assert!(!tabs[0].active_buffer().document().shares_piece_tree());
     }
 }

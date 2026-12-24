@@ -44,12 +44,16 @@ pub struct DocumentSnapshot {
 
 impl DocumentSnapshot {
     pub(crate) fn from_shared(piece_tree: Arc<PieceTreeLite>) -> Self {
-        let source_revision = SnapshotRevision::new(&piece_tree);
-        let piece_tree = if piece_tree.has_live_anchors() {
+        // The copy keeps the revision: it is the same text.
+        Self::sharing(if piece_tree.has_live_anchors() {
             Arc::new(piece_tree.clone_without_anchors())
         } else {
             piece_tree
-        };
+        })
+    }
+
+    pub(super) fn sharing(piece_tree: Arc<PieceTreeLite>) -> Self {
+        let source_revision = SnapshotRevision::new(&piece_tree);
         let revision = piece_tree.generation();
         let length = BufferLength::from_metrics(
             piece_tree.metrics(),

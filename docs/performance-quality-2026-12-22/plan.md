@@ -429,6 +429,23 @@ Done early so the lens is a pass or fail signal for everything after it.
 
 **24. Session capture does not leave the live piece tree shared** (draft 16). `SessionBuffer::capture` takes `history_snapshot()`, which shares the live `Arc` (`session_store/model.rs:193`); `document_snapshot()` then copies the tree because of the anchors (`capture.rs:364-381`); the next keystroke copies it again through `Arc::make_mut`. For buffers that already take a document snapshot, take it once and build the history snapshot over its anchor-free tree (revision identity is preserved, `piece_tree/runtime.rs:14-22`). Reuse it in `CapturedClosedTab::capture` (`capture.rs:258-273`). A clean file-backed buffer with no history takes no snapshot today and keeps sharing as now: do not force a copy there. An unanchored document still shares after capture; say so. Verify with a test that the live tree is unshared after capture of a dirty anchored buffer, the step 0 capture-then-type bench on anchored, unanchored and fragmented documents, acknowledgement and reopen, `capture_ms` no higher.
 
+**Outcome (item 24).** Done, with another design. A capture now copies no piece tree at all: the text and the history share the document's own. The thread that saves copies the trees of shown documents (the ones with anchors) before anything else, also when the store is busy, and hands the originals back (`SessionPersistRequest::leave_documents`). An edit or a move of the caret within that first moment still copies the tree once, as each first one after a capture did before.
+- **Why not as planned.** One copy at the capture with the history over it was built and measured first. The next keystroke got cheaper, but the capture got dearer in a document broken up by many edits: 0.76 to 0.84 before, 1.5 to 1.7 ms after with cold caches, so the longest frame grew. The old way copied the live tree after every save, which as a side effect laid it out in order again for the next capture; without that the copy reads a tree scattered over the heap. With a tree in order the two captures were equal. So the copy had to leave the UI thread.
+- The document in 20,000 pieces of step 0, two alternating launches against item 23, medians:
+
+| | before | after |
+|---|---:|---:|
+| capture, anchored | 0.60 to 0.62 ms | 0.001 ms |
+| typing after it, anchored | 0.69 to 0.83 ms | 0.13 to 0.16 ms |
+| capture, unanchored | 0.04 to 0.06 ms | 0.04 to 0.06 ms |
+| typing after it, unanchored | 0.62 to 0.89 ms | 0.63 to 0.87 ms |
+
+  With cold caches, three alternating launches of throwaway builds: capture 0.77 to 0.78 ms before and 0.007 to 0.008 after, typing 0.79 to 0.87 and 0.19 to 0.21; typing before the save has made its copy 1.15 to 1.18, less than the two together before.
+- An unanchored document, one that was never shown, is not copied and stays shared while it is saved.
+- `capture_ms` of `file_backed_save_costs` at 10,000 files, three alternating launches on a busy machine, and `session_persist_latency`, two: level. No document there is shown.
+- Tests: a capture of an open and a closed tab shares the tree until the save starts, then the text and the history stand on one copy with the same revision; a document never shown; and in the app, with the writer held, the tree is free before the save goes on, a later keystroke stays unsaved, and the restarted session has the captured text.
+- Lens: no function over a limit, no clone group. Mean module locality 86.133 to 86.102.
+
 **25. A bulk close commits once** (draft 20). `poll_close_intents` (`session_manager.rs:358-386`) takes one intent, captures and commits the whole session, then starts the next, so Close Others on 10,000 tabs is about 10,000 saves.
 - Queue every target from `close_display_slots` (`tab_strip/context_menu/close.rs:52-93`) before the first poll, so the batch is one commit, not two.
 - Drain only consecutive tab closes; a view close ends the batch.

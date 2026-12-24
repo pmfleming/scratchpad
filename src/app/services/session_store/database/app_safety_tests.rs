@@ -438,3 +438,60 @@ fn a_version_13_session_with_unsaved_text_is_moved_to_backup_unmodified() {
     drop(app);
     std::fs::remove_dir_all(backup).unwrap();
 }
+
+/// Keeps the thread that writes the store busy until the sender is dropped.
+fn hold_writer(store: &SessionStore) -> std::sync::mpsc::Sender<()> {
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (started, held) = std::sync::mpsc::channel();
+    let store = store.clone();
+    std::thread::spawn(move || {
+        store.worker()?.call(move |_| {
+            started.send(()).map_err(std::io::Error::other)?;
+            let _ = released.recv();
+            Ok(())
+        })
+    });
+    held.recv().unwrap();
+    release
+}
+
+#[test]
+fn a_waiting_save_leaves_the_shown_document_to_the_user_and_stores_what_it_captured() {
+    use crate::app::domain::{CharCursor, CursorRange};
+    let root = tempfile::tempdir().unwrap();
+    let mut app = test_app(root.path());
+    app.tab_manager.set_tabs(tabs(), 0);
+    let store = app.state.persistence.session_store.clone();
+    let type_at_start = |app: &mut ScratchpadApp| {
+        let tab = app.tab_manager.active_tab_mut().unwrap();
+        let view = tab.layout.active_view_id;
+        let (buffer, view) = tab.buffer_and_view_mut(view).unwrap();
+        let caret = CursorRange::one(CharCursor::new(0));
+        view.set_cursor_range_anchored(buffer, caret);
+        buffer
+            .replace_char_ranges_with_undo(&[(0..0, "x".into())], caret, caret)
+            .unwrap();
+        buffer.storage_revision()
+    };
+    let shared = |app: &ScratchpadApp| {
+        let buffer = app.tab_manager.active_tab().unwrap().active_buffer();
+        buffer.document().shares_piece_tree()
+    };
+    let captured = type_at_start(&mut app);
+    let release = hold_writer(&store);
+    session_manager::request_session_persist(&mut app);
+    let deadline = Instant::now() + std::time::Duration::from_secs(20);
+    while shared(&app) && Instant::now() < deadline {
+        std::thread::yield_now();
+    }
+    assert!(!shared(&app), "the save still waits, and the tree is free");
+    let latest = type_at_start(&mut app);
+    drop(release);
+    wait_for_background_io(&mut app);
+    let buffer = app.tab_manager.active_tab().unwrap().active_buffer();
+    assert_eq!(buffer.storage_committed_revision, Some(captured.clone()));
+    assert_ne!(captured, latest);
+    assert_eq!(buffer.text(), "xxhealthy");
+    let restored = store.load().unwrap().unwrap();
+    assert_eq!(restored.tabs[0].active_buffer().text(), "xhealthy");
+}

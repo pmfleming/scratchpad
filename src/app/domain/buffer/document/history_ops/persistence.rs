@@ -61,6 +61,16 @@ impl HistorySnapshot {
         snapshot.tree = Arc::new(self.tree.copy_to_store(copy)?);
         Ok(snapshot)
     }
+    /// Whether a shown document may share the piece tree: only its own tree
+    /// has anchors.
+    pub(crate) fn shares_shown_document(&self) -> bool {
+        self.tree.has_live_anchors()
+    }
+    /// Goes on with a copy of the piece tree, which leaves the document's own
+    /// tree to the document.
+    pub(crate) fn leave_document(&mut self) {
+        self.tree = Arc::new(self.tree.clone_without_anchors());
+    }
     pub(crate) fn snapshot(&self) -> crate::app::domain::DocumentSnapshot {
         crate::app::domain::DocumentSnapshot::from_shared(self.tree.clone())
     }

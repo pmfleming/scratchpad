@@ -31,13 +31,16 @@ pub(in crate::app::services::background_io) fn spawn_session_lane(endpoints: Lan
             BackgroundIoRequest::PersistSession {
                 request_id,
                 session_store,
-                request,
-            } => LaneOutcome::result(BackgroundIoResult::SessionPersisted {
-                request_id,
-                result: session_store
-                    .persist_request(request)
-                    .map_err(|error| error.to_string()),
-            }),
+                mut request,
+            } => {
+                request.leave_documents();
+                LaneOutcome::result(BackgroundIoResult::SessionPersisted {
+                    request_id,
+                    result: session_store
+                        .persist_request(request)
+                        .map_err(|error| error.to_string()),
+                })
+            }
             _ => LaneOutcome::Skip,
         },
     );

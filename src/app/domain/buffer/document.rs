@@ -261,6 +261,19 @@ impl TextDocument {
         DocumentSnapshot::from_shared(self.content.piece_tree.clone())
     }
 
+    /// A snapshot that shares the piece tree as it is, live anchors included,
+    /// so taking it costs nothing; the next change of the text or an anchor
+    /// copies the tree instead, if the snapshot still shares it then.
+    pub(crate) fn shared_snapshot(&self) -> DocumentSnapshot {
+        DocumentSnapshot::sharing(self.content.piece_tree.clone())
+    }
+
+    /// Whether a snapshot shares this document's piece tree.
+    #[cfg(test)]
+    pub(crate) fn shares_piece_tree(&self) -> bool {
+        Arc::strong_count(&self.content.piece_tree) > 1
+    }
+
     /// Hash decoded text in bounded pieces, without a full-document allocation.
     pub(crate) fn try_content_digest(&self) -> io::Result<String> {
         self.snapshot().try_content_digest()

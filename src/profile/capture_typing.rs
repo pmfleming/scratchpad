@@ -1,7 +1,8 @@
 //! The keystroke after a session capture. A capture shares the document's
 //! piece tree with the save that is still writing it, and an edit to a shared
 //! tree copies it first, so the cost is in the edit and only while the
-//! capture lives.
+//! capture lives. The save copies the tree of a shown document as it starts;
+//! that is neither the capture nor the edit, and not on the UI thread.
 use super::history_replay::type_in_buffer;
 use crate::app::domain::{BufferState, CharCursor, CursorRange, WorkspaceTab};
 use crate::app::services::session_store::SessionPersistRequest;
@@ -60,8 +61,9 @@ impl CaptureTypingFixture {
     /// still held, as during a save; returns the capture's and the edit's time.
     pub fn capture_then_type(&mut self) -> (Duration, Duration) {
         let started = Instant::now();
-        let request = SessionPersistRequest::capture(&self.tabs, 0, 16.0, false);
+        let mut request = SessionPersistRequest::capture(&self.tabs, 0, 16.0, false);
         let captured = started.elapsed();
+        request.leave_documents();
         let started = Instant::now();
         type_in_buffer(self.tabs[0].active_buffer_mut(), "x");
         let typed = started.elapsed();

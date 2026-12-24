@@ -43,6 +43,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 - The window no longer slows down while search results are listed for a heavily edited document: a frame took 9.5 ms and takes 0.3.
 - With very many tabs open, every frame is about twice as fast: 0.2 ms instead of 0.4 to 0.5 at 10,000 tabs, because the names that several tabs share are worked out only when a tab or a name changes.
 - Undo and redo no longer read a whole large file each time: at 64 MiB a frame took 13 ms and takes 0.5. In a file of 256 KiB or more that is undone to its saved text, the mark for unsaved changes goes a moment later than before.
+- The session is saved with less work in the window: in a heavily edited document each save took about 0.6 ms of a frame and the next keystroke 0.7; they take about 0.01 and 0.15.
 - A file that is one very long line no longer slows every frame down: at 64 MiB a frame took 3.5 ms and takes 0.1. A line whose text cannot be read no longer ends the program from the status bar.
 - Typing in a UTF-8 or UTF-16 document no longer reads all of it in the background to look for characters the encoding cannot hold: these encodings can hold every character. An unreadable document is no longer read again every frame for that.
 - Searching a large file is about two to seven times faster when its text is not all ASCII: 1 GiB takes 0.11 s instead of 0.86 s the first time and 0.29 s after that.
