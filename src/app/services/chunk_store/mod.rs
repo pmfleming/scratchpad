@@ -696,6 +696,11 @@ impl ChunkStoreHandle {
     }
 }
 impl Chunk {
+    /// The document whose read faults and share of the cache this text counts
+    /// towards.
+    pub(crate) fn owner(&self) -> u64 {
+        self.owner
+    }
     pub(crate) fn for_owner(self: &Arc<Self>, owner: u64) -> Arc<Self> {
         if self.owner == owner {
             return self.clone();

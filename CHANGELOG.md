@@ -141,6 +141,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- A document of an earlier session whose undo history cannot be read is marked as unreadable, as one of this session is, and its text and its new edits share one limit for the text kept in memory.
 - A document is no longer made read-only because text near the visible part could not be read ahead. Only text that is needed and cannot be read does that now.
 - Searching closed documents no longer fills memory. Each search kept the text of every document it read, up to an eighth of the free memory, and never used it again.
 - Many files at once are all checked, read again and saved. When more than about nine open files changed on disk together, when many tabs of a restored session were combined into one, or when Save all had that many files to save, the rest failed with "Background file loader unavailable" or a like message, kept showing their old text or stayed unsaved.

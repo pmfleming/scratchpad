@@ -165,6 +165,10 @@ impl PieceTreeStorage {
             store: Some(store),
             ..AddTextStorage::default()
         };
+        // The blocks were restored for one document, which is this one.
+        if let Some(block) = blocks.first() {
+            add.owner = block.chunk.owner();
+        }
         for block in blocks {
             restore_block(&mut original, &mut add, block, epoch)?;
         }

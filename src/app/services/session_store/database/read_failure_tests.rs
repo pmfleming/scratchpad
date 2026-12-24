@@ -98,3 +98,20 @@ fn a_failed_read_ahead_leaves_the_document_editable_until_its_text_is_needed() {
         }
     });
 }
+
+#[test]
+fn a_restored_document_notices_history_it_cannot_read_and_counts_its_cached_text() {
+    block_on(async {
+        let damaged = Damaged::new().await;
+        for mut tree in damaged.written_and_restored().await {
+            assert_eq!(tree.chunk_cache_bytes().0, 0);
+            drop(tree.pin_range(SECOND_BLOCK).unwrap());
+            assert!(tree.chunk_cache_bytes().0 > 0);
+            let history = tree.reference_spans(0..100).unwrap()[0];
+            assert!(tree.visit_history_span(history, |_| Ok(())).is_err());
+            assert!(tree.read_fault().is_some());
+            let end = tree.len_chars();
+            assert_eq!(tree.insert_with_source(end, "more", PieceSource::Edit), 0);
+        }
+    });
+}
