@@ -592,6 +592,21 @@ impl ChunkStoreHandle {
             .push(Arc::downgrade(&chunk));
         chunk
     }
+    /// Entries of the map that finds a restored handle again: all of them,
+    /// those whose handle is still in use, and how many fit without growing.
+    #[must_use]
+    pub(crate) fn restored_observation(&self) -> (usize, usize, usize) {
+        let restored = self
+            .0
+            .restored
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let live = restored
+            .values()
+            .filter(|chunk| chunk.strong_count() > 0)
+            .count();
+        (restored.len(), live, restored.capacity())
+    }
     pub(crate) fn record_batch(&self, duration: Duration) {
         let ns = u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
         self.0.batch_count.fetch_add(1, Ordering::Relaxed);

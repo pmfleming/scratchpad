@@ -62,13 +62,13 @@ fn opened_file(path: &Path) -> BufferState {
 
 /// UI-thread time of a restore, and when each stage of it was reached.
 #[derive(Default)]
-struct RestoreProgress {
+pub(super) struct RestoreProgress {
     ui_ns: u128,
     longest_frame_ns: u128,
     frames: usize,
     first_visible_ns: Option<u128>,
     installed_ns: Option<u128>,
-    loaded_ns: Option<u128>,
+    pub(super) loaded_ns: Option<u128>,
 }
 
 /// Saves `count` tabs, starts an app over that session and drives its frames
@@ -105,7 +105,7 @@ pub fn run_session_restore_profile(count: usize, tabs: RestoredTabs, limit: Dura
         "installed_tabs":app.tab_manager.tabs.len(),"unloaded_tabs":unloaded})
 }
 
-fn drive_restore(
+pub(super) fn drive_restore(
     app: &mut ScratchpadApp,
     ctx: &egui::Context,
     started: Instant,

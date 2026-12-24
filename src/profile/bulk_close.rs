@@ -1,7 +1,8 @@
 //! Close Others in a large session, as the tab menu does it: the closed tabs
 //! are committed to the store before they leave the strip, and every one of
 //! them is a closed document afterwards.
-use super::session_restore::{RestoredTabs, restorable_tabs};
+use super::process_metrics::process_snapshot;
+use super::session_restore::{RestoredTabs, drive_restore, restorable_tabs};
 use super::workflows::render_app;
 use crate::ScratchpadApp;
 use crate::app::app_state::search_state::SearchScope;
@@ -169,9 +170,63 @@ fn finished_search(
         "ui_thread_ns":frames.ui_ns,"longest_frame_ns":frames.longest_ns})
 }
 
+/// Restores a session of `count` tabs, loads all of them, closes all but the
+/// first and searches the closed documents three times. After each step, and
+/// after an idle time in which the store cleans up, reports what the store
+/// remembers of the text handles it gave out, and the memory of the process.
+#[must_use]
+pub fn run_restored_handles_profile(count: usize, idle: Duration, limit: Duration) -> Value {
+    let root = tempfile::tempdir().expect("restored handles root");
+    let session = root.path().join("session");
+    let saved = restorable_tabs(root.path(), count, RestoredTabs::Untitled);
+    SessionStore::new(session)
+        .persist(&saved, 0, 16.0, false)
+        .expect("save the session to restore");
+    drop(saved);
+    let ctx = egui::Context::default();
+    let mut app = ScratchpadApp::with_stores_and_runtime_startup(
+        SessionStore::new(root.path().join("session")),
+        SettingsStore::new(root.path().join("settings")),
+        StartupOptions::default(),
+    );
+    app.set_session_persist_on_drop(false);
+    crate::app::app_state::prepare_context_before_first_frame(&mut app, &ctx);
+    let restored = drive_restore(&mut app, &ctx, Instant::now(), limit);
+    let mut steps = vec![handles(&app, "restored")];
+    let mut frames = Frames::default();
+    close_other_slots(&mut app, 0);
+    let mut finished =
+        restored.loaded_ns.is_some() && frames.run_until(&mut app, &ctx, limit, nothing_is_closing);
+    steps.push(handles(&app, "closed"));
+    wait(&mut app, &ctx, idle);
+    steps.push(handles(&app, "closed_idle"));
+    app.open_search();
+    app.set_search_scope(SearchScope::ClosedDocuments);
+    for query in ["zanzibar", "zanzibars", "zanzibar"] {
+        app.set_search_query(query);
+        finished &= frames.run_until(&mut app, &ctx, limit, search_is_settled);
+    }
+    steps.push(handles(&app, "searched"));
+    wait(&mut app, &ctx, idle);
+    steps.push(handles(&app, "searched_idle"));
+    json!({"tabs":count,"timed_out":!finished,"open_tabs":app.tab_manager.tabs.len(),"steps":steps})
+}
+
+/// Runs frames for `idle`.
+fn wait(app: &mut ScratchpadApp, ctx: &egui::Context, idle: Duration) {
+    Frames::default().run_until(app, ctx, idle, |_| false);
+}
+
+fn handles(app: &ScratchpadApp, step: &str) -> Value {
+    let store = app.state.persistence.session_store.chunk_store_handle();
+    let (entries, live, capacity) = store.expect("an open store").restored_observation();
+    json!({"step":step,"entries":entries,"live":live,"capacity":capacity,
+        "working_set_bytes":process_snapshot().working_set_bytes})
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{RestoredTabs, run_bulk_close_profile};
+    use super::{RestoredTabs, run_bulk_close_profile, run_restored_handles_profile};
     use crate::profile::fixtures::FileSet;
     use std::time::Duration;
 
@@ -193,5 +248,16 @@ mod tests {
                 assert_eq!(after["documents"], 4, "{report}");
             }
         }
+    }
+
+    #[test]
+    fn the_restored_handles_are_reported_after_every_step() {
+        let limit = Duration::from_secs(20);
+        let report = run_restored_handles_profile(5, Duration::from_millis(1), limit);
+        assert_eq!(report["timed_out"], false, "{report}");
+        assert_eq!(report["open_tabs"], 1, "{report}");
+        let steps = report["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), 5, "{report}");
+        assert!(steps[0]["live"].as_u64().unwrap() >= 5, "{report}");
     }
 }

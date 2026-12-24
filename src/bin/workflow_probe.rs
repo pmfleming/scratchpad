@@ -1,6 +1,7 @@
 //! App workflows no other probe reaches, one JSON line per run: restoring a
-//! session through the app, closing all but one tab of it, searching targets that are not alike, and pasting
-//! into a CR LF document. A diagnostic beside the capacity and resource probes,
+//! session through the app, closing all but one tab of it, what the store keeps
+//! of the text handles of closed tabs, searching targets that are not alike,
+//! and pasting into a CR LF document. A diagnostic beside the capacity and resource probes,
 //! whose scenario tables the performance lens reads.
 //!
 //! cargo run --release --bin workflow_probe -- <workflow>... [--tabs N] [--limit-s N]
@@ -8,7 +9,7 @@ use scratchpad::profile::fixtures::FileSet;
 use scratchpad::profile::process_metrics::{ProcessMeasurement, process_snapshot};
 use scratchpad::profile::{
     MB, RestoredTabs, SearchShape, run_bulk_close_profile, run_live_text_crlf_paste_profile,
-    run_session_restore_profile, search_shape_sample,
+    run_restored_handles_profile, run_session_restore_profile, search_shape_sample,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -24,6 +25,9 @@ const CLOSES: [(RestoredTabs, bool); 3] = [
     (RestoredTabs::Files(FileSet::Distinct), false),
     (RestoredTabs::Untitled, true),
 ];
+const RESTORED_HANDLES: &str = "restored_handles";
+/// Longer than the store waits between two looks at what it can clean up.
+const STORE_IDLE: Duration = Duration::from_secs(7);
 const PASTE_CRLF: &str = "paste_crlf";
 
 fn main() {
@@ -49,6 +53,9 @@ fn main() {
             run_bulk_close_profile(tabs, closed, searching, limit)
         });
     }
+    report(RESTORED_HANDLES, &|| {
+        run_restored_handles_profile(tabs, STORE_IDLE, limit)
+    });
     for shape in SearchShape::ALL {
         report(shape.id(), &|| search_shape_sample(shape));
     }
@@ -70,7 +77,7 @@ fn workflows() -> Vec<String> {
         .map(|restored| format!("restore_{}", restored.id()))
         .chain(CLOSES.map(|(closed, searching)| close_id(closed, searching)))
         .chain(SearchShape::ALL.iter().map(|shape| shape.id().to_owned()))
-        .chain([PASTE_CRLF.to_owned()])
+        .chain([RESTORED_HANDLES, PASTE_CRLF].map(str::to_owned))
         .collect()
 }
 
