@@ -103,25 +103,12 @@ impl FileController {
         }
         // A second change may arrive while the first read is in flight. Retry
         // before applying it (or resuming Save), even if that watcher was coalesced.
-        if result.result.is_ok() {
-            let checks = &mut app.state.background_io.file_checks;
-            let known = result.disk_state.clone();
-            match checks.ask(action.buffer_id, &action.expected_path, known) {
-                Some(state) if state.as_ref().ok() != result.disk_state.as_ref() => {
-                    if action.resume_save.is_some() {
-                        return Self::retry_observed_save(app, &action);
-                    }
-                    Self::refresh_buffer_disk_state_by_id(app, action.buffer_id);
-                    return true;
-                }
-                Some(_) => {}
-                // The save goes on after that answer.
-                None => {
-                    if let Some(save) = action.resume_save.take() {
-                        checks.defer_save(action.buffer_id, &save);
-                    }
-                }
+        if result.result.is_ok() && Self::changed_since_read(app, &mut action, &result) {
+            if action.resume_save.is_some() {
+                return Self::retry_observed_save(app, &action);
             }
+            Self::refresh_buffer_disk_state_by_id(app, action.buffer_id);
+            return true;
         }
         let applied = match result.result {
             Ok(loaded) => {
@@ -137,6 +124,24 @@ impl FileController {
             }
         };
         applied && Self::resume_observed_save(app, index, action)
+    }
+
+    /// Whether the file is another one than was read. While the disk does not
+    /// say, the save of `action` waits for its answer, and the text is taken.
+    fn changed_since_read(
+        app: &mut ScratchpadApp,
+        action: &mut PendingReloadBufferAction,
+        read: &LoadedPathResult,
+    ) -> bool {
+        let checks = &mut app.state.background_io.file_checks;
+        let known = read.disk_state.clone();
+        if let Some(state) = checks.ask(action.buffer_id, &action.expected_path, known) {
+            return state.as_ref().ok() != read.disk_state.as_ref();
+        }
+        if let Some(save) = action.resume_save.take() {
+            checks.defer_save(action.buffer_id, &save);
+        }
+        false
     }
 
     /// Reloads a clean, unchanged buffer from the observed contents, or records

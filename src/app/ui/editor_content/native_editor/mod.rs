@@ -23,6 +23,7 @@ pub use highlighting::build_layouter;
 pub use types::{CharCursor, CursorRange, EditOperation, EditorHighlightStyle, OperationRecord};
 pub(crate) use types::{MarkdownLayout, TextEditOptions};
 
+use crate::app::domain::buffer::TextPin;
 use crate::app::domain::{BufferState, CursorRevealMode, EditorViewState};
 use crate::app::services::chunk_store::SHOWN_AFTER;
 use crate::app::ui::scrolling::DisplaySnapshot;
@@ -113,12 +114,7 @@ fn render_editor_frame(
     if let Some(fault) = buffer.document().piece_tree().read_fault() {
         return Err(std::io::Error::other(fault));
     }
-    let queued = &view.deferred_editor_events;
-    let input_read =
-        ui.input(|input| editing::InputRead::from_events(queued.iter().chain(&input.events)));
-    let input_pin = input_read.pin(buffer, &view.cursor_range.unwrap_or_default());
-    let input_waits = input_pin.as_ref().is_err_and(is_awaited);
-    let _input_pin = if input_waits { None } else { input_pin? };
+    let (_input_pin, input_waits) = pin_input(ui, buffer, view)?;
 
     let row_height = editor_row_height(ui, options.editor_font_id);
     let viewport_height = editor_viewport_height(ui, viewport);
@@ -178,16 +174,7 @@ fn render_editor_frame(
     ) {
         galley_context = match layout_slice(ui, buffer, view, options, viewport) {
             // The input moved the caret to text that is not there yet.
-            Err(error) if is_awaited(&error) => {
-                view.editor_has_focus = input.focused;
-                sync_ime_output_focus(view, input.focused);
-                return Ok(EditorWidgetOutcome {
-                    changed: input.changed,
-                    focused: input.focused,
-                    response,
-                    wider_than_pane: view.wrapped_canvas_wide,
-                });
-            }
+            Err(error) if is_awaited(&error) => return Ok(unpainted(view, &input, response)),
             laid_out => laid_out?,
         };
         rect = widen_editor_rect(ui, rect, &galley_context, options, viewport);
@@ -223,6 +210,38 @@ fn render_editor_frame(
         response,
         wider_than_pane: wider_than_pane(ui, &galley_context, options, viewport),
     })
+}
+
+/// Keeps the text that this frame's input is about in memory, and says whether
+/// the input has to wait for it.
+fn pin_input(
+    ui: &egui::Ui,
+    buffer: &BufferState,
+    view: &EditorViewState,
+) -> std::io::Result<(Option<TextPin>, bool)> {
+    let queued = &view.deferred_editor_events;
+    let read =
+        ui.input(|input| editing::InputRead::from_events(queued.iter().chain(&input.events)));
+    match read.pin(buffer, &view.cursor_range.unwrap_or_default()) {
+        Err(error) if is_awaited(&error) => Ok((None, true)),
+        pinned => Ok((pinned?, false)),
+    }
+}
+
+/// The end of a frame that applied `input` but has no text to paint.
+fn unpainted(
+    view: &mut EditorViewState,
+    input: &EditorInputOutcome,
+    response: egui::Response,
+) -> EditorWidgetOutcome {
+    view.editor_has_focus = input.focused;
+    sync_ime_output_focus(view, input.focused);
+    EditorWidgetOutcome {
+        changed: input.changed,
+        focused: input.focused,
+        response,
+        wider_than_pane: view.wrapped_canvas_wide,
+    }
 }
 
 fn describe_editor(ui: &egui::Ui, response: &egui::Response, buffer: &BufferState) {

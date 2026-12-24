@@ -345,6 +345,23 @@ pub(crate) fn request_exit(app: &mut ScratchpadApp, ctx: &egui::Context) {
     exit_when_settled(app, ctx);
 }
 
+/// Whether typed text or file saves are to be finished first; the close then
+/// goes on by itself (see [`exit_can_go_on`]).
+fn exit_must_wait(app: &mut ScratchpadApp) -> bool {
+    if pending_accepted_input(app) {
+        crate::app::services::session_manager::show_queued_input(app);
+        app.state.window.exit_after_input = true;
+        return true;
+    }
+    let saves = &mut app.state.window.saves_before_exit;
+    let waits =
+        *saves != SavesBeforeExit::Skipped && app.state.background_io.pending_file_saves() > 0;
+    if waits && !saves.is_finishing() {
+        *saves = SavesBeforeExit::Finishing(Instant::now());
+    }
+    waits
+}
+
 fn exit_when_settled(app: &mut ScratchpadApp, ctx: &egui::Context) {
     if app.state.persistence.session_reset.is_some() {
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -354,19 +371,7 @@ fn exit_when_settled(app: &mut ScratchpadApp, ctx: &egui::Context) {
         return;
     }
 
-    if pending_accepted_input(app) {
-        crate::app::services::session_manager::show_queued_input(app);
-        app.state.window.exit_after_input = true;
-        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-        ctx.request_repaint();
-        return;
-    }
-    if app.state.window.saves_before_exit != SavesBeforeExit::Skipped
-        && app.state.background_io.pending_file_saves() > 0
-    {
-        if !app.state.window.saves_before_exit.is_finishing() {
-            app.state.window.saves_before_exit = SavesBeforeExit::Finishing(Instant::now());
-        }
+    if exit_must_wait(app) {
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         ctx.request_repaint();
         return;

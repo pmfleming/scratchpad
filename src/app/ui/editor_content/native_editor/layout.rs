@@ -84,25 +84,7 @@ pub(super) fn build_editor_galley(
 ) -> io::Result<EditorGalleyContext> {
     let effective_viewport = viewport.unwrap_or_else(|| bounded_editor_viewport(ui));
     let row_height = editor_row_height(ui, options.editor_font_id);
-    // What was there for the last frame stays until this one has it, too.
-    let awaited = view.layout_cache.take_awaited_text();
-    let mut held = TextPin::default();
-    let slice = cursor_line_for_viewport_slice(buffer, view, &mut held).and_then(|cursor_line| {
-        viewport_text_slice(
-            buffer,
-            effective_viewport,
-            row_height,
-            cursor_line,
-            cursor_offset_for_viewport_slice(view),
-            options,
-            &mut held,
-        )
-    });
-    drop(awaited);
-    if slice.as_ref().is_err_and(is_awaited) {
-        view.layout_cache.await_text(held);
-    }
-    let slice = slice?;
+    let slice = shown_text_slice(buffer, view, effective_viewport, row_height, options)?;
     let tab_offsets =
         if options.tab_display == TabDisplayMode::Character && !buffer.show_control_chars {
             slice
@@ -173,6 +155,35 @@ pub(super) fn build_editor_galley(
     Ok(slice
         .into_context(galley, tables, display_map, tab_offsets, markdown_styled)
         .with_top_offset(effective_viewport.min.y.max(0.0), row_height))
+}
+
+/// The slice `view` shows. While some of its text is not there yet, the view
+/// keeps what is.
+fn shown_text_slice<'b>(
+    buffer: &'b BufferState,
+    view: &mut EditorViewState,
+    viewport: egui::Rect,
+    row_height: f32,
+    options: TextEditOptions<'_>,
+) -> io::Result<ViewportTextSlice<'b>> {
+    // What was there for the last frame stays until this one has it, too.
+    let _awaited = view.layout_cache.take_awaited_text();
+    let mut held = TextPin::default();
+    let slice = cursor_line_for_viewport_slice(buffer, view, &mut held).and_then(|cursor_line| {
+        viewport_text_slice(
+            buffer,
+            viewport,
+            row_height,
+            cursor_line,
+            cursor_offset_for_viewport_slice(view),
+            options,
+            &mut held,
+        )
+    });
+    if slice.as_ref().is_err_and(is_awaited) {
+        view.layout_cache.await_text(held);
+    }
+    slice
 }
 
 /// The disk has not delivered the text yet. It asks for a frame when it does.

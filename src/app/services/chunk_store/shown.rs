@@ -1,7 +1,7 @@
 //! Text for a frame of the window. A frame waits for it a moment, which is
 //! enough for a disk that is well, and otherwise goes on without it. The read
 //! goes on too, and wakes the window when the text is there.
-use super::{Chunk, Core, LoadClaim, State, paused_or};
+use super::{Chunk, ChunkReference, Core, LoadClaim, State, paused_or};
 use crate::app::services::patience::Patience;
 use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -68,46 +68,46 @@ impl Chunk {
         core: &Arc<Core>,
         left: Duration,
     ) -> io::Result<Option<Arc<String>>> {
-        let began = Instant::now();
+        let deadline = Instant::now() + left;
         let mut state = self.lock_state();
         loop {
             match self.try_claim(&mut state, true) {
                 Some(LoadClaim::Ready(body)) => return Ok(Some(body)),
                 Some(LoadClaim::Read(reference)) => {
                     drop(state);
-                    let (reply, answer) = mpsc::sync_channel(1);
-                    let chunk = Arc::clone(self);
-                    reference.epoch.start(
-                        &reference,
-                        Box::new(move |result| chunk.finish_frame_read(result, &reply)),
-                    );
-                    match answer.recv_timeout(left.saturating_sub(began.elapsed())) {
-                        Ok(result) => return result.map(Some),
-                        Err(RecvTimeoutError::Disconnected) => {
-                            return Err(io::Error::other("text read ended without an answer"));
-                        }
-                        Err(RecvTimeoutError::Timeout) => {}
-                    }
-                    if self.lock_state().go_on_without(core) {
-                        return Ok(None);
-                    }
-                    // Answered in between.
-                    return answer
-                        .try_recv()
-                        .map_or(Ok(None), |result| result.map(Some));
+                    return self.read_until(core, &reference, deadline);
                 }
-                None => {
-                    let left = left.saturating_sub(began.elapsed());
-                    if left.is_zero() && state.go_on_without(core) {
-                        return Ok(None);
-                    }
-                    state = self
-                        .changed
-                        .wait_timeout(state, left)
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .0;
-                }
+                // Somebody else reads it.
+                None => {}
             }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() && state.go_on_without(core) {
+                return Ok(None);
+            }
+            let changed = self.changed.wait_timeout(state, left);
+            state = changed.unwrap_or_else(PoisonError::into_inner).0;
+        }
+    }
+
+    fn read_until(
+        self: &Arc<Self>,
+        core: &Core,
+        reference: &ChunkReference,
+        deadline: Instant,
+    ) -> io::Result<Option<Arc<String>>> {
+        let (reply, answer) = mpsc::sync_channel(1);
+        let chunk = Arc::clone(self);
+        let done = Box::new(move |result| chunk.finish_frame_read(result, &reply));
+        reference.epoch.start(reference, done);
+        let left = deadline.saturating_duration_since(Instant::now());
+        match answer.recv_timeout(left) {
+            Ok(result) => result.map(Some),
+            Err(RecvTimeoutError::Disconnected) => {
+                Err(io::Error::other("text read ended without an answer"))
+            }
+            Err(RecvTimeoutError::Timeout) if self.lock_state().go_on_without(core) => Ok(None),
+            // Answered in between.
+            Err(RecvTimeoutError::Timeout) => answer.try_recv().ok().transpose(),
         }
     }
 

@@ -1,7 +1,7 @@
 use super::layout::ready_or_awaited;
 use super::types::{CharCursor, CursorRange};
 use super::word_boundary;
-use crate::app::domain::buffer::TextHistoryEvent;
+use crate::app::domain::buffer::{PieceTreeLite, TextHistoryEvent, TextPin};
 use crate::app::domain::{BufferState, PieceSource};
 use crate::app::services::settings_store::IndentationStyle;
 use std::borrow::Cow;
@@ -46,7 +46,7 @@ impl InputRead {
         self,
         buffer: &BufferState,
         cursor: &CursorRange,
-    ) -> std::io::Result<Option<crate::app::domain::buffer::TextPin>> {
+    ) -> std::io::Result<Option<TextPin>> {
         if !self.read || self.bulk || buffer.is_preparing_text() {
             return Ok(None);
         }
@@ -56,22 +56,27 @@ impl InputRead {
             return Ok(None);
         }
         let tree = buffer.document().piece_tree();
-        let mut held = crate::app::domain::buffer::TextPin::default();
-        ready_or_awaited(tree.range_ready(selection.clone(), &mut held))?;
-        let mut pin = tree.pin_range(selection)?;
+        let mut pin = pin_ready_range(tree, selection)?;
         if self.indent {
             let line = tree.try_line_index_at_offset(start)?;
-            ready_or_awaited(tree.lines_ready(line..line, &mut held))?;
+            ready_or_awaited(tree.lines_ready(line..line, &mut TextPin::default()))?;
             pin.extend(tree.pin_lines(line..line)?);
             if indentation_needs_preparation(buffer, cursor) {
                 return Ok(None);
             }
-            let lines = indentation_range(buffer, cursor);
-            ready_or_awaited(tree.range_ready(lines.clone(), &mut held))?;
-            pin.extend(tree.pin_range(lines)?);
+            pin.extend(pin_ready_range(tree, indentation_range(buffer, cursor))?);
         }
         Ok(Some(pin))
     }
+}
+
+/// Keeps the text of `range` in memory once all of it is there.
+fn pin_ready_range(
+    tree: &PieceTreeLite,
+    range: std::ops::Range<usize>,
+) -> std::io::Result<TextPin> {
+    ready_or_awaited(tree.range_ready(range.clone(), &mut TextPin::default()))?;
+    tree.pin_range(range)
 }
 
 fn is_wordwise_modifier(modifiers: &eframe::egui::Modifiers) -> bool {

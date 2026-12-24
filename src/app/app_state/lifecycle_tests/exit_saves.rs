@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 /// An app whose file is being saved on a disk that does not answer.
 struct Saving {
-    _root: tempfile::TempDir,
+    root: tempfile::TempDir,
     path: PathBuf,
     app: ScratchpadApp,
     ctx: egui::Context,
@@ -38,7 +38,7 @@ impl Saving {
         let (held, lane) = app.state.background_io.tx.hold_path_lane_for_test();
         assert!(FileController::save_conflict_overwrite(&mut app, 0));
         Self {
-            _root: root,
+            root,
             path,
             app,
             ctx,
@@ -80,7 +80,7 @@ fn closing_waits_for_a_file_save_and_says_so() {
     {
         let app = std::mem::replace(
             &mut saving.app,
-            super::test_app(&saving._root.path().join("other")),
+            super::test_app(&saving.root.path().join("other")),
         );
         let size = egui::vec2(1600.0, 300.0);
         let harness = ui_harness(size, app, crate::app::ui::status_bar::show_status_bar);
