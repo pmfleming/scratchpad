@@ -621,6 +621,65 @@ Done early so the lens is a pass or fail signal for everything after it.
 - Tests: lines of 0 to 1,500 characters on both sides of the bound, with ASCII, accented and mixed letters and either line ending, in few and many repeats, before and after edits that cut a line, against the lines of the text as a string.
 - Lens: no function over a limit, no clone group. Mean module locality 85.982, as before.
 
+## End of plan
+
+24 December 2026. Items 0 to 13 and 15 to 31 are done, 8a with them. **Item 14 is dropped,** by its own condition. Not started: the two items below the cut line and the six deferred ones, both listed below. Items 23 to 31 are on the branch `perf-quality-2026-12-24`, on top of `0a5d89ce`; the earlier ones are part of that commit.
+
+**The branch at `2f4ac45c` against `0a5d89ce`.** A row that names a number of launches is from that many alternating ones, any other from one launch, where a range is that of its repeats.
+
+| | `0a5d89ce` | branch |
+|---|---:|---:|
+| scroll frame, `prose`, two launches | 192 to 197 µs | 191 to 193 µs |
+| the same, `store_64mib` | 465 to 473 µs | 462 to 467 µs |
+| the same, `tabs_10000` | 224 to 225 µs | 225 µs |
+| typing frame, `prose`, two launches | 226 to 230 µs | 220 to 222 µs |
+| the same, `store_64mib` | 269 to 273 µs | 264 to 270 µs |
+| the same, `tabs_10000` | 265 to 267 µs | 263 to 266 µs |
+| selection drag frame, `prose`, two launches | 207 to 209 µs | 199 µs |
+| the same, `store_64mib` | 287 to 290 µs | 280 to 283 µs |
+| the same, `tabs_10000` | 255 to 259 µs | 251 to 253 µs |
+| idle frame, `tabs_10000`, two launches | 198 to 200 µs | 199 to 200 µs |
+| undo and redo frame, `prose`, two launches | 409 to 411 µs | 410 µs |
+| the same, `store_64mib` | 13.0 to 13.1 ms | 0.53 ms |
+| `tab_strip_frame_rendering`, 10,000 tabs, three launches | 1,513 to 1,533 ms | 1,382 to 1,394 ms |
+| 1 GiB file, first visible, three launches | 8.5 to 12.3 ms | 8.7 to 11.4 ms |
+| 1 GiB file, searched, three launches | 107 to 114 ms | 105 to 112 ms |
+| 10,000 files searched | 16 to 22 ms | 14 to 18 ms |
+| a huge file among small ones, no match-case, finished | 5,404 ms | 16.4 ms |
+| 10,000 files whose first 1,250 have no match, finished | 156 ms | 13 ms |
+| 10,000 tabs opened, three launches | 12.8 to 14.6 ms | 13.0 to 14.3 ms |
+| 1,000 views | 0.06 to 0.07 ms | 0.06 to 0.07 ms |
+| tab split, 10,000 tabs, three launches | 13.1 to 13.4 ms | 13.0 to 13.1 ms |
+| tab combine, 10,000 tabs, three launches | 0.43 to 0.46 ms | 0.45 to 0.46 ms |
+| 128 MiB pasted, LF document, three launches | 97 to 125 ms | 99 to 101 ms |
+| 128 MiB pasted, CR LF document, three launches | 294 to 303 ms | 201 to 215 ms |
+| save of 10,000 tabs, nothing changed, five launches | 78 to 79 ms | 78 to 79 ms |
+| first save of 10,000 files, four launches | 944 to 971 ms | 943 to 969 ms |
+| restore of 10,000 tabs, five launches | 253 to 255 ms | 253 to 258 ms |
+| restore through the app, last of 10,000 tabs loaded | 11.3 s | 11.3 s |
+
+The other frame cases, tables, search results, long lines and resizing among them, were run once and are level or better. Part of that run stood beside another bench, so the rows above were taken again alone.
+
+Close Others has no figure for `0a5d89ce` here, because its probe is newer: 25 s for 1,000 tabs before item 25, 0.03 s now.
+
+**Figures that are higher on the branch.** No commit was found that makes the program itself slower; three benches read a few percent higher for good.
+- `dense_line_lookup_latency` 84 to 85 before and 92 to 93 µs after, five alternating launches, 8 ns a lookup. It came with `caf60c74`, which changes the bench and no other code; item 31 adds about 1 µs to it. The frames that use the lookup are level or faster.
+- `search_active_file_size` at 1 MiB 146 to 147 and 149 to 150 µs, at 128 KiB 17.8 to 17.9 and 18.3 to 18.6, three alternating launches. Over all kept builds of the branch it reads 144 to 153 µs, 148 to 153 at items 23 and 24, which did not touch the search, and 144 at item 25. Item 26 changed this code, but the bench runs the same 3.65 to 3.69 million instructions a search in all of them.
+- `editor_frame_idle/search_results_20000_pieces` 295 to 297 and 300 to 301 µs, three alternating launches; 292 to 303 over the kept builds, with one launch of 319.
+- Higher in the one launch and not in alternating ones: loading 64 MiB to 2 GiB, the 128 MiB paste with its save, the first save of 10,000 files, `tab_reorder_latency`, `snapshot_shared_fragmented_edit_latency`, and the restore and save of 100 and 1,000 tabs. The first two write much to the disk and vary by a factor of two to three in both builds.
+- **`paste_metadata_phase` is not slower on the branch.** Five alternating launches: 174 to 176 ms at `0a5d89ce`, 157 to 165 at item 28, 174 to 179 at item 29 and 156 to 157 now. `paste_stress_latency`, which contains it, 197 to 199, 180 to 187, 195 to 200 and 177 to 178. So item 29 read as `0a5d89ce` does, item 28 was the low one, and items 30 and 31, which do not touch that code, brought it down again. It is where the linker puts the code.
+
+**Gates.** The full test suite passes, 1,522 tests; Clippy with the tests is clean; Linux and Windows compile. No function of the project is over a lens limit, there is no clone group, `unwrap` 0 of 0, `expect` 9 of 10, `panic` 0 of 3. The lens gate is still red for the three reasons it was: mean module locality (86.27 at the baseline, 85.98 now, against 97), the three design reviews, and the missing licence. Windows code was compiled and never run.
+
+**Open points for the owner.**
+- **The search of closed documents fills memory with text it never uses again,** found in item 30. Every query keeps the text of all documents it reads in the scan cache, up to an eighth of the free memory and at most 2 GiB: 60 queries over 10,000 documents of 1 KiB, 800 MB. The likely fix is small, not to keep texts read for that search, but it is a change of its own.
+- Whether to do the two items below the cut line, and whether bounded windows for files without line breaks come back, as one reviewer proposed after items 2 and 26.
+- The design reviews: those of the path identity files are out of date since items 10 and 11, and the Windows watcher has an open defect that needs a Windows machine (see Deferred).
+- The licence, which the lens asks for.
+- Item 28 on four processors: a search with one long file takes 1 ms longer with the fast matcher and 110 ms less with the slow one.
+- Seen on the way and left: `line_index_at_offset` still walks long lines character by character (item 31); a count of line endings queued before a change of encoding can bring the old encoding back (item 19, not reproduced); the rows of the tab order submenu have no accessible name (item 6); a far jump sideways in one very long line may show an empty frame (item 17).
+- Some tests stop at time limits when the machine is busy: reads of stored text give up after 250 ms. In this stage it hit two tests of `lifecycle_tests::streamed` in one full run; they passed alone and in the later runs.
+
 ## Below the cut line
 
 Only after everything above is merged and clean.
