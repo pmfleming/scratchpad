@@ -508,6 +508,26 @@ Done early so the lens is a pass or fail signal for everything after it.
 
 **27. Search workers claim targets as they free up** (draft 18, first part). `process_search_targets_parallel` (`worker/processing.rs:166-226`) cuts targets into one contiguous block per worker, so everything the user sees first comes from one worker. Keep the targets in one slice and let each worker claim the next index from an atomic counter, borrowing the target. Ordering, limits, cancellation and the bounded reorder backlog unchanged. Put the claim loop in its own function. Measure this alone: `search_speed` all-tabs, `search_target_count_ceiling`, `profile_search_all_tabs`, and the two step 0 search fixtures; record first rendered result, finish, thread count, RSS, cancellation and limit parity.
 
+**Outcome (item 27).** Done. `SharedSearch` is what the threads of one search share: the request, and the number of the next file that none has taken. A thread claims files until none is left or the search ends. Results are still put in order by the collecting thread, which borrows the files too, as do the serial path and the preview over the result limit.
+- Measured alone, against item 26, with the same number of threads (one for each file, up to 8). Search workflows, five alternating launches, ms:
+
+| | before | after |
+|---|---:|---:|
+| `search_late_first_match`, first result | 9.5 to 10.6 | 4.5 to 4.7 |
+| the same, first drawn | 13.3 to 14.1 | 8.4 to 8.6 |
+| the same, finished | 16.4 to 17.4 | 11.8 to 12.6 |
+| `search_one_huge_target`, first result | 20.6 to 21.2 | 20.7 to 21.6 |
+| the same, finished | 23.4 to 24.1 | 23.6 to 24.6 |
+
+- `search_target_count_ceiling`, three alternating launches of three repeats: 100 files 2.6 to 3.8 ms before and 2.6 to 3.1 after, 1,000 files 3.5 to 4.2 and 3.5 to 3.8, 10,000 files 16.1 to 21.7 and 12.2 to 18.6. `profile_search_all_tabs` level at 0.03 s, `search_speed` level in one launch; it does not go through the threads. Peak memory 182 MiB before and 175 to 180 after for 10,000 files, 297 and 299 to 301 for the huge one.
+- Two changes make the gain. The claiming alone, measured with a build that still copies the list of files, brings the first result from 9.1 to 10.5 ms to 6.6 to 7.1 and the finish from 15.4 to 16.8 to 14.0 to 14.6; the rest (5.2 to 5.4 and 12.5 to 12.9 in the same five launches) is that copy, which every search with a result limit, the default, made for a preview it seldom needs. There is one list now.
+- A huge first file still holds back the results after it, since they are shown in order. That is item 28.
+- **Item 2 is kept.** The first file that cannot be read stops the others at their next claim and ends the search with its error; a new query is noticed at each claim and inside a file as before. The tests of item 2 with 12 files side by side pass unchanged.
+- **Search of closed documents:** the claim loop does not apply. It runs on one thread, in the order the documents were closed, over 16 documents at a time that it asks of the store, and stops at 2,000 matches.
+- Tests: one thread alone searches every file, takes up where others are, and stops at a replaced query. Order, partial results, limits and cancellation had tests.
+- Two tests of the editor failed now and then because they read a count of layouts that other tests raise. It was so before; they count their own now, in a commit before this one.
+- Lens: no function over a limit, no clone group, mean module locality 86.029.
+
 **28. One huge target among small ones uses the idle workers** (draft 18, second part; conditional). A target of at least four fragments is searched with full intra-document parallelism, one such cohort at a time, guarded with `try_lock`: if the lock is taken, that target runs on one thread, so a second huge file never blocks a worker or delays cancellation. One reviewer warns this can oversubscribe cores and slow medium files. Merge only if the skewed fixture improves and the uniform sets do not regress; otherwise drop and record.
 
 **29. Bulk paste counts and normalises once** (draft 14). On a 128 MiB paste the character count runs at `state/preparation.rs:96`, `document/reference_edits.rs:118` and `piece_tree/storage.rs:590` (unused on this path, `edit.rs:58-60`), and at `preparation.rs:163` when `next` is `None`; the text is normalised twice (`preparation.rs:81`, `reference_edits.rs:116`), which for a CRLF document rewrites into a new string each time (`inspection.rs:23-36`).

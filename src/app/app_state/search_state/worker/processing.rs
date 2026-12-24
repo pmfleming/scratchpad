@@ -9,7 +9,7 @@ use crate::app::app_state::search_state::fragments::{
 use crate::app::services::search::SearchProgram;
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread;
 
@@ -20,7 +20,6 @@ const SEARCH_TARGET_PARALLELISM_MIN_TARGETS: usize = 4;
 
 struct TargetSearchOutcome {
     target_index: usize,
-    target: SearchTargetSnapshot,
     ranges: Vec<Range<usize>>,
     name: Option<Range<usize>>,
 }
@@ -38,7 +37,6 @@ pub(crate) fn process_search_request_with_partials(
     mut partial_emit: Option<&mut dyn FnMut(SearchResult)>,
 ) -> Option<SearchResult> {
     let generation = request.generation;
-    let total_targets = request.targets.len();
     let program = match SearchProgram::compile(&request.query, request.options) {
         Ok(program) => program.with_result_limit(request.result_limit),
         Err(error) => {
@@ -47,26 +45,21 @@ pub(crate) fn process_search_request_with_partials(
         }
     };
 
-    let overflow_targets = (request.result_limit != usize::MAX).then(|| request.targets.clone());
-    let limit = request.result_limit;
-    let target_count = request.targets.len();
     let mut results = SearchResultAccumulator::default();
-    let ended = if search_target_parallelism(target_count) <= 1 {
+    let ended = if search_target_parallelism(request.targets.len()) <= 1 {
         process_search_targets_serial(
-            request,
+            &request,
             &program,
             latest_generation,
             &mut results,
-            total_targets,
             partial_emit,
         )
     } else {
         process_search_targets_parallel(
-            request,
+            &request,
             &program,
             latest_generation,
             &mut results,
-            total_targets,
             &mut partial_emit,
         )
     };
@@ -74,8 +67,8 @@ pub(crate) fn process_search_request_with_partials(
         Ok(()) => Ok(results.finish(generation)),
         Err(SearchStop::LimitReached) => overflow_preview(
             &program,
-            overflow_targets.unwrap_or_default(),
-            limit,
+            &request.targets,
+            request.result_limit,
             generation,
             latest_generation,
         ),
@@ -93,7 +86,7 @@ pub(crate) fn process_search_request_with_partials(
 /// display beside the limit error.
 fn overflow_preview(
     program: &SearchProgram,
-    targets: Vec<SearchTargetSnapshot>,
+    targets: &[SearchTargetSnapshot],
     limit: usize,
     generation: u64,
     latest_generation: &AtomicU64,
@@ -116,7 +109,7 @@ fn overflow_preview(
         )
         .map_err(|stop| stop.in_file(&target.buffer_label))?;
         remaining -= ranges.len();
-        previews.push_target_matches(&target, &ranges, None);
+        previews.push_target_matches(target, &ranges, None);
     }
     let mut result = previews.finish(generation);
     result.status = SearchStatus::Error(SEARCH_RESULT_LIMIT_MESSAGE.into());
@@ -148,43 +141,37 @@ fn search_target(
 }
 
 fn process_search_targets_serial(
-    request: SearchRequest,
+    request: &SearchRequest,
     program: &SearchProgram,
     latest_generation: &AtomicU64,
     results: &mut SearchResultAccumulator,
-    total_targets: usize,
     mut partial_emit: Option<&mut dyn FnMut(SearchResult)>,
 ) -> Searched<()> {
-    let SearchRequest {
-        generation,
-        targets,
-        include_file_names,
-        ..
-    } = request;
-    let target_count = targets.len();
+    let generation = request.generation;
+    let target_count = request.targets.len();
     let intra_parallelism = intra_buffer_parallelism();
     let mut last_emitted_match_count = 0usize;
 
-    for (index, target) in targets.into_iter().enumerate() {
+    for (index, target) in request.targets.iter().enumerate() {
         if latest_generation.load(Ordering::Relaxed) != generation {
             return Err(SearchStop::Cancelled);
         }
         let ranges = search_target(
-            &target,
+            target,
             program,
             generation,
             latest_generation,
             intra_parallelism,
         )?;
-        let name = name_match(&target, program, include_file_names);
-        results.push_target_matches(&target, &ranges, name);
+        let name = name_match(target, program, request.include_file_names);
+        results.push_target_matches(target, &ranges, name);
 
         if let Some(emit) = partial_emit.as_deref_mut()
             && index + 1 < target_count
             && latest_generation.load(Ordering::Relaxed) == generation
             && should_publish_partial(results.match_count(), last_emitted_match_count, index)
         {
-            emit(results.partial_snapshot(generation, index + 1, total_targets));
+            emit(results.partial_snapshot(generation, index + 1, target_count));
             last_emitted_match_count = results.match_count();
         }
     }
@@ -192,135 +179,121 @@ fn process_search_targets_serial(
 }
 
 fn process_search_targets_parallel(
-    request: SearchRequest,
+    request: &SearchRequest,
     program: &SearchProgram,
     latest_generation: &AtomicU64,
     results: &mut SearchResultAccumulator,
-    total_targets: usize,
     partial_emit: &mut Option<&mut dyn FnMut(SearchResult)>,
 ) -> Searched<()> {
-    let SearchRequest {
-        generation,
-        targets,
-        include_file_names,
-        ..
-    } = request;
-    let target_count = targets.len();
-    let worker_count = search_target_parallelism(target_count);
-    let chunk_size = target_count.div_ceil(worker_count);
-    let mut indexed_iter = targets.into_iter().enumerate();
     let (outcome_tx, outcome_rx) = mpsc::channel::<TargetSearchOutcome>();
-    let stop = StopSignal::default();
-    let mut last_emitted_match_count = 0usize;
-
+    let search = SharedSearch {
+        request,
+        program,
+        latest_generation,
+        unclaimed: AtomicUsize::new(0),
+        stop: StopSignal::default(),
+    };
     thread::scope(|scope| {
-        for _ in 0..worker_count {
-            let chunk = indexed_iter.by_ref().take(chunk_size).collect::<Vec<_>>();
-            if chunk.is_empty() {
-                break;
-            }
+        for _ in 0..search_target_parallelism(request.targets.len()) {
             let tx = outcome_tx.clone();
-            let stop = &stop;
-            scope.spawn(move || {
-                search_target_chunk(
-                    chunk,
-                    program,
-                    latest_generation,
-                    generation,
-                    include_file_names,
-                    stop,
-                    tx,
-                );
-            });
+            let search = &search;
+            scope.spawn(move || search.search_unclaimed(&tx));
         }
         drop(outcome_tx);
-
-        collect_parallel_outcomes(
-            outcome_rx,
-            results,
-            generation,
-            total_targets,
-            target_count,
-            &mut last_emitted_match_count,
-            partial_emit,
-        );
+        collect_parallel_outcomes(outcome_rx, results, request, partial_emit);
     });
     let ended = if program.result_limit_exceeded() {
         Err(SearchStop::LimitReached)
-    } else if stop.is_raised() {
+    } else if search.stop.is_raised() {
         Err(SearchStop::Cancelled)
     } else {
         Ok(())
     };
-    stop.conclude(ended)
+    search.stop.conclude(ended)
 }
 
-fn search_target_chunk(
-    chunk: Vec<(usize, SearchTargetSnapshot)>,
-    program: &SearchProgram,
-    latest_generation: &AtomicU64,
-    generation: u64,
-    include_file_names: bool,
-    stop: &StopSignal,
-    outcome_tx: mpsc::Sender<TargetSearchOutcome>,
-) {
-    for (target_index, target) in chunk {
-        if stop.is_raised() || program.result_limit_exceeded() {
-            return;
-        }
-        let found = if latest_generation.load(Ordering::Relaxed) == generation {
-            search_target(&target, program, generation, latest_generation, 1)
-        } else {
-            Err(SearchStop::Cancelled)
-        };
-        let ranges = match found {
-            Ok(ranges) => ranges,
-            Err(reason) => {
-                stop.raise(reason);
-                return;
+/// One search over many files on several threads. Each thread takes the next
+/// file that none has taken, so all of them work on the files whose results
+/// are shown first, and a thread with a long file holds up no other file.
+struct SharedSearch<'a> {
+    request: &'a SearchRequest,
+    program: &'a SearchProgram,
+    latest_generation: &'a AtomicU64,
+    /// The first target that no thread has taken.
+    unclaimed: AtomicUsize,
+    stop: StopSignal,
+}
+
+impl SharedSearch<'_> {
+    /// One thread: searches files until none is left or the search ends.
+    fn search_unclaimed(&self, outcomes: &mpsc::Sender<TargetSearchOutcome>) {
+        while let Some((target_index, target)) = self.claim() {
+            match self.search(target_index, target) {
+                Ok(outcome) => {
+                    if outcomes.send(outcome).is_err() {
+                        return;
+                    }
+                }
+                Err(reason) => {
+                    self.stop.raise(reason);
+                    return;
+                }
             }
-        };
-        let name = name_match(&target, program, include_file_names);
-        if outcome_tx
-            .send(TargetSearchOutcome {
-                target_index,
-                target,
-                ranges,
-                name,
-            })
-            .is_err()
-        {
-            return;
         }
+    }
+
+    fn claim(&self) -> Option<(usize, &SearchTargetSnapshot)> {
+        if self.stop.is_raised() || self.program.result_limit_exceeded() {
+            return None;
+        }
+        let index = self.unclaimed.fetch_add(1, Ordering::Relaxed);
+        Some((index, self.request.targets.get(index)?))
+    }
+
+    fn search(
+        &self,
+        target_index: usize,
+        target: &SearchTargetSnapshot,
+    ) -> Searched<TargetSearchOutcome> {
+        let generation = self.request.generation;
+        if self.latest_generation.load(Ordering::Relaxed) != generation {
+            return Err(SearchStop::Cancelled);
+        }
+        let ranges = search_target(target, self.program, generation, self.latest_generation, 1)?;
+        Ok(TargetSearchOutcome {
+            target_index,
+            ranges,
+            name: name_match(target, self.program, self.request.include_file_names),
+        })
     }
 }
 
 fn collect_parallel_outcomes(
     outcome_rx: mpsc::Receiver<TargetSearchOutcome>,
     results: &mut SearchResultAccumulator,
-    generation: u64,
-    total_targets: usize,
-    target_count: usize,
-    last_emitted_match_count: &mut usize,
+    request: &SearchRequest,
     partial_emit: &mut Option<&mut dyn FnMut(SearchResult)>,
 ) {
+    let target_count = request.targets.len();
+    let mut last_emitted_match_count = 0usize;
     let mut next_index = 0usize;
     let mut pending: HashMap<usize, TargetSearchOutcome> = HashMap::new();
     while let Ok(outcome) = outcome_rx.recv() {
         pending.insert(outcome.target_index, outcome);
         while let Some(outcome) = pending.remove(&next_index) {
-            results.push_target_matches(&outcome.target, &outcome.ranges, outcome.name);
+            let target = &request.targets[next_index];
+            results.push_target_matches(target, &outcome.ranges, outcome.name);
             next_index += 1;
             if let Some(emit) = partial_emit.as_deref_mut()
                 && next_index < target_count
                 && should_publish_partial(
                     results.match_count(),
-                    *last_emitted_match_count,
+                    last_emitted_match_count,
                     next_index.saturating_sub(1),
                 )
             {
-                emit(results.partial_snapshot(generation, next_index, total_targets));
-                *last_emitted_match_count = results.match_count();
+                emit(results.partial_snapshot(request.generation, next_index, target_count));
+                last_emitted_match_count = results.match_count();
             }
         }
     }
@@ -368,8 +341,8 @@ fn search_target_parallelism(target_count: usize) -> usize {
 #[cfg(test)]
 mod partial_tests {
     use super::{
-        AtomicU64, Ordering, SearchRequest, SearchStatus, SearchTargetSnapshot,
-        process_search_request_with_partials,
+        AtomicU64, Ordering, SearchProgram, SearchRequest, SearchStatus, SearchTargetSnapshot,
+        SharedSearch, StopSignal, process_search_request_with_partials,
     };
     use crate::app::app_state::search_state::worker::SearchFileIdentity;
     use crate::app::domain::TextDocument;
@@ -438,6 +411,34 @@ mod partial_tests {
                 assert_eq!(matched.tab_index, 1 + index / 50);
                 assert_eq!(matched.range, (index % 50) * 7..(index % 50) * 7 + 6);
             }
+        }
+    }
+
+    /// The files are not shared out beforehand: a thread whose others are busy
+    /// with long files searches all the rest, and stops when the search ends.
+    #[test]
+    fn a_thread_takes_the_next_file_until_none_is_left_or_the_search_ends() {
+        let request = request(40);
+        let program = SearchProgram::compile(&request.query, request.options).unwrap();
+        for (generation, already_taken, found) in [(1, 0, 40), (1, 25, 15), (2, 0, 0)] {
+            let search = SharedSearch {
+                request: &request,
+                program: &program,
+                latest_generation: &AtomicU64::new(generation),
+                unclaimed: already_taken.into(),
+                stop: StopSignal::default(),
+            };
+            let (sender, outcomes) = std::sync::mpsc::channel();
+            search.search_unclaimed(&sender);
+            search.search_unclaimed(&sender);
+            drop(sender);
+            let indexes: Vec<_> = outcomes.iter().map(|found| found.target_index).collect();
+            assert_eq!(
+                indexes,
+                (already_taken..already_taken + found).collect::<Vec<_>>()
+            );
+            // A replaced search is stopped by the first file that is taken.
+            assert_eq!(search.stop.is_raised(), generation == 2);
         }
     }
 

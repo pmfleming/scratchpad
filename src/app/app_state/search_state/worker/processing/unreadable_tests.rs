@@ -139,7 +139,7 @@ fn unreadable_text_in_the_preview_over_the_limit_is_an_error_too() {
     let program = SearchProgram::compile("needle", SearchOptions::default()).unwrap();
     let current = AtomicU64::new(1);
     let targets = vec![target(0, broken.clone()), target(1, whole.clone())];
-    let Err(SearchStop::Failed(message)) = overflow_preview(&program, targets, LINES, 1, &current)
+    let Err(SearchStop::Failed(message)) = overflow_preview(&program, &targets, LINES, 1, &current)
     else {
         panic!("the preview read an unreadable chunk");
     };
