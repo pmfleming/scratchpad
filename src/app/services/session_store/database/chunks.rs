@@ -125,6 +125,7 @@ impl Database {
             // Revisit live-only rows after their handles may have been dropped,
             // even if no further database writes occur.
             self.collection_after = now + COLLECTION_IDLE_DELAY;
+            self.chunk_store()?.forget_unused_restored();
         }
         Ok(())
     }

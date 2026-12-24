@@ -299,6 +299,90 @@ fn idle_collection_rechecks_dropped_live_handles_without_another_write() {
 }
 
 #[test]
+fn a_finished_sweep_forgets_restored_handles_nobody_uses_and_keeps_the_others() {
+    block_on(async {
+        let (_root, mut db) = database().await;
+        let store = db.chunk_store().unwrap();
+        let sealed: Vec<_> = (0..500)
+            .map(|n| store.seal(Arc::new(format!("restored chunk {n}")), 1))
+            .collect();
+        drain_chunks(&mut db).await;
+        let references: Vec<_> = sealed.iter().map(|c| c.reference().unwrap()).collect();
+        // Each reading of a document has an owner of its own, and so its own entries.
+        let read = |owner| {
+            let handles = references.iter().cloned();
+            handles
+                .map(|reference| store.restored(reference, owner))
+                .collect::<Vec<_>>()
+        };
+        let mut kept = read(2);
+        drop(read(3));
+        let (entries, live, grown) = store.restored_observation();
+        assert_eq!((entries, live), (1000, 500));
+        let now = Instant::now();
+        // A sweep over 500 unreferenced rows takes several batches; only its end forgets.
+        db.collect_idle_chunk_batch(now).await.unwrap();
+        assert_eq!(store.restored_observation(), (1000, 500, grown));
+        while db.collection_after <= now {
+            db.collect_idle_chunk_batch(now).await.unwrap();
+        }
+        let (entries, live, capacity) = store.restored_observation();
+        assert_eq!((entries, live), (500, 500));
+        assert!(capacity > 1000, "{capacity} of {grown}");
+        for (reference, handle) in references.iter().zip(&kept) {
+            assert!(Arc::ptr_eq(&store.restored(reference.clone(), 2), handle));
+        }
+        kept.truncate(3);
+        db.collection_after = now;
+        while db.collection_after <= now {
+            db.collect_idle_chunk_batch(now).await.unwrap();
+        }
+        let (entries, live, capacity) = store.restored_observation();
+        assert_eq!((entries, live), (3, 3));
+        assert!(capacity < 32, "{capacity} of {grown}");
+        assert!(Arc::ptr_eq(
+            &store.restored(references[2].clone(), 2),
+            &kept[2]
+        ));
+        let again = store.restored(references[499].clone(), 2);
+        assert_eq!(*again.load(false, false).unwrap(), "restored chunk 499");
+    });
+}
+
+#[test]
+fn handles_are_restored_while_sweeps_forget_unused_ones() {
+    block_on(async {
+        let (_root, mut db) = database().await;
+        let store = db.chunk_store().unwrap();
+        let chunk = store.seal(Arc::new("restored again and again".into()), 1);
+        drain_chunks(&mut db).await;
+        let reference = chunk.reference().unwrap();
+        let (done, finished) = std::sync::mpsc::channel();
+        for restoring in [true, false] {
+            let (store, reference, done) = (store.clone(), reference.clone(), done.clone());
+            std::thread::spawn(move || {
+                for owner in 0..20_000 {
+                    if restoring {
+                        let handle = store.restored(reference.clone(), owner);
+                        assert!(Arc::ptr_eq(
+                            &store.restored(reference.clone(), owner),
+                            &handle
+                        ));
+                    } else {
+                        store.live_row_ids();
+                        store.forget_unused_restored();
+                    }
+                }
+                done.send(()).unwrap();
+            });
+        }
+        for _ in 0..2 {
+            finished.recv_timeout(Duration::from_secs(60)).unwrap();
+        }
+    });
+}
+
+#[test]
 fn successful_writes_resume_collection_during_the_idle_delay() {
     block_on(async {
         let (_root, mut db) = database().await;

@@ -592,6 +592,21 @@ impl ChunkStoreHandle {
             .push(Arc::downgrade(&chunk));
         chunk
     }
+    /// Forgets the restored handles that nobody uses any more; each of their
+    /// entries also holds the memory the handle was in. `restored` takes the
+    /// lock of `handles` while it has the one taken here, so this must never
+    /// be called with that lock held.
+    pub(crate) fn forget_unused_restored(&self) {
+        let mut restored = self
+            .0
+            .restored
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        restored.retain(|_, chunk| chunk.strong_count() > 0);
+        // Leaves a map alone that is at least a quarter full.
+        let room = restored.len() * 4;
+        restored.shrink_to(room);
+    }
     /// Entries of the map that finds a restored handle again: all of them,
     /// those whose handle is still in use, and how many fit without growing.
     #[must_use]
