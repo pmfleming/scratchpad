@@ -23,6 +23,7 @@ const BUFFER_UNDO_BYTES: usize = 64 * MB;
 const REVERSE_WALK_CHARS: usize = 8 * 1024;
 const DENSE_LINE_TEXT_BYTES: usize = 4 * MB;
 const DENSE_LINE_LOOKUPS: usize = 1024;
+const LONG_LINE_BYTES: usize = 8 * 1024;
 
 fn bench_tab_reorder_latency(c: &mut Criterion) {
     let mut group = c.benchmark_group("tab_reorder_latency");
@@ -188,20 +189,39 @@ fn bench_snapshot_shared_fragmented_edit_latency(c: &mut Criterion) {
 
 fn bench_dense_line_lookup_latency(c: &mut Criterion) {
     let tree = PieceTreeLite::from_string("x\n".repeat(DENSE_LINE_TEXT_BYTES / 2));
-    let line_count = tree.metrics().newlines + 1;
     let mut group = short_group(c, "dense_line_lookup_latency");
     group.bench_function(BenchmarkId::from_parameter(DENSE_LINE_TEXT_BYTES), |b| {
-        b.iter(|| {
-            let mut checksum = 0usize;
-            for index in 0..DENSE_LINE_LOOKUPS {
-                let line = (index * 104_729) % line_count;
-                let info = tree.line_info(line);
-                checksum = checksum.wrapping_add(info.start_char + info.char_len);
-            }
-            black_box(checksum)
-        });
+        b.iter(|| black_box(look_up_distributed_lines(&tree)));
     });
     group.finish();
+}
+
+/// Lines so long that the sampled line starts of a piece are far apart or
+/// missing, so a lookup walks much of a piece.
+fn bench_long_line_lookup_latency(c: &mut Criterion) {
+    let mut group = short_group(c, "long_line_lookup_latency");
+    for (name, words) in [
+        ("ascii", "plain words "),
+        ("mixed", "mostly plain words, one café "),
+    ] {
+        let mut line = words.repeat(LONG_LINE_BYTES / words.len());
+        line.push('\n');
+        let tree = PieceTreeLite::from_string(line.repeat(DENSE_LINE_TEXT_BYTES / line.len()));
+        group.bench_function(BenchmarkId::from_parameter(name), |b| {
+            b.iter(|| black_box(look_up_distributed_lines(&tree)));
+        });
+    }
+    group.finish();
+}
+
+fn look_up_distributed_lines(tree: &PieceTreeLite) -> usize {
+    let line_count = tree.metrics().newlines + 1;
+    let mut checksum = 0usize;
+    for index in 0..DENSE_LINE_LOOKUPS {
+        let info = tree.line_info((index * 104_729) % line_count);
+        checksum = checksum.wrapping_add(info.start_char + info.char_len);
+    }
+    checksum
 }
 
 fn bench_reverse_character_walk_latency(c: &mut Criterion) {
@@ -440,6 +460,7 @@ criterion_group! {
         bench_snapshot_shared_edit_latency,
         bench_snapshot_shared_fragmented_edit_latency,
         bench_dense_line_lookup_latency,
+        bench_long_line_lookup_latency,
         bench_reverse_character_walk_latency,
         bench_fragmented_tree_edit_latency,
         bench_large_paste_undo_latency,
