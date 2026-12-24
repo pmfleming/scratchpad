@@ -168,7 +168,7 @@ impl FileController {
             buffer.freshness = crate::app::domain::BufferFreshness::InSync;
         }
         let refresh = Self::deferred_buffer_refresh(buffer);
-        app.tab_manager.rebuild_buffer_tab_index();
+        app.tab_manager.note_changed_in_place();
         crate::app::app_state::search_runtime::mark_search_dirty(app);
         app.tab_manager.mark_session_dirty();
         Self::queue_deferred_buffer_refreshes(app, refresh);

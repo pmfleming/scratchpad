@@ -42,7 +42,11 @@ impl FileController {
                 .as_ref()
                 .is_some_and(|path| crate::app::paths_match(path, &settings_path));
         }
-        app.tab_manager.rebuild_buffer_tab_index();
+        if action.update_buffer_path {
+            app.tab_manager.rebuild_buffer_tab_index();
+        } else {
+            app.tab_manager.note_changed_in_place();
+        }
         validate_save_path_index(
             app,
             action.buffer_id,

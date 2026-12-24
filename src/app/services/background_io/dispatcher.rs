@@ -4,14 +4,18 @@ use crate::app::capacity_metrics::{self, BackgroundIoLane};
 use crate::app::services::repaint::{RepaintSignal, WakeSender};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::mpsc::{self, Receiver, SendError, Sender, SyncSender, TrySendError};
 
-const PATH_LANE_QUEUE_BOUND: usize = 8;
+/// Requests on the path lane while it still takes a text preparation, which is
+/// offered again every frame until then. Everything else there is asked for
+/// once, for a file or a step of the user, and is always taken: many files can
+/// be checked or saved at once, and one that is refused is not asked for again.
+const PATH_LANE_PREPARATION_BOUND: u64 = 8;
 const SESSION_LANE_QUEUE_BOUND: usize = 2;
 const ANALYSIS_LANE_QUEUE_BOUND: usize = 16;
 
 pub(crate) struct BackgroundIoDispatcher {
-    path_tx: SyncSender<BackgroundIoRequest>,
+    path_tx: Sender<BackgroundIoRequest>,
     session_tx: SyncSender<BackgroundIoRequest>,
     analysis_tx: SyncSender<BackgroundIoRequest>,
     lane_depths: Arc<LaneDepths>,
@@ -107,21 +111,34 @@ impl BackgroundIoDispatcher {
         // a decrement before the corresponding increment (and underflow the
         // counter into u64::MAX). Roll back on failure.
         let lane = request.lane();
-        let tx = match lane {
-            BackgroundIoLane::Path => &self.path_tx,
-            BackgroundIoLane::Session => &self.session_tx,
-            BackgroundIoLane::Analysis => &self.analysis_tx,
-        };
         self.lane_depths.increment(lane);
-        match tx.try_send(request) {
-            Ok(()) => Ok(()),
-            Err(error) => {
-                self.lane_depths.decrement(lane);
-                if matches!(error, TrySendError::Full(_)) {
-                    capacity_metrics::record_background_io_saturation(lane);
-                }
-                Err(BackgroundIoSendError::from_try_send_error(error, lane))
+        self.try_send(lane, request).map_err(|error| {
+            self.lane_depths.decrement(lane);
+            if matches!(*error, TrySendError::Full(_)) {
+                capacity_metrics::record_background_io_saturation(lane);
             }
+            BackgroundIoSendError::from_try_send_error(*error, lane)
+        })
+    }
+
+    /// Sends a request that is already counted in the depth of `lane`.
+    fn try_send(
+        &self,
+        lane: BackgroundIoLane,
+        request: BackgroundIoRequest,
+    ) -> Result<(), Box<TrySendError<BackgroundIoRequest>>> {
+        match lane {
+            BackgroundIoLane::Path => {
+                let is_preparation = matches!(request, BackgroundIoRequest::PrepareText { .. });
+                let depth = self.lane_depths.path.load(Ordering::Relaxed);
+                if is_preparation && depth > PATH_LANE_PREPARATION_BOUND {
+                    return Err(Box::new(TrySendError::Full(request)));
+                }
+                let sent = self.path_tx.send(request);
+                sent.map_err(|SendError(request)| Box::new(TrySendError::Disconnected(request)))
+            }
+            BackgroundIoLane::Session => self.session_tx.try_send(request).map_err(Box::new),
+            BackgroundIoLane::Analysis => self.analysis_tx.try_send(request).map_err(Box::new),
         }
     }
 }
@@ -131,7 +148,7 @@ pub(crate) fn spawn_background_io_worker() -> (BackgroundIoDispatcher, Receiver<
     let (result_tx, result_rx) = mpsc::channel::<BackgroundIoResult>();
     let repaint = RepaintSignal::default();
     let result_tx = WakeSender::new(result_tx, repaint.clone());
-    let (path_tx, path_rx) = mpsc::sync_channel::<BackgroundIoRequest>(PATH_LANE_QUEUE_BOUND);
+    let (path_tx, path_rx) = mpsc::channel::<BackgroundIoRequest>();
     let (session_tx, session_rx) =
         mpsc::sync_channel::<BackgroundIoRequest>(SESSION_LANE_QUEUE_BOUND);
     let (analysis_tx, analysis_rx) =
@@ -176,14 +193,14 @@ fn lane_name(lane: BackgroundIoLane) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{BackgroundIoDispatcher, BackgroundIoRequest, LaneDepths};
-    use crate::app::domain::{TextDocument, TextFormatMetadata};
+    use super::{BackgroundIoDispatcher, BackgroundIoLane, BackgroundIoRequest, LaneDepths};
+    use crate::app::domain::buffer::{BULK_TEXT_BYTES, PieceSource};
+    use crate::app::domain::{BufferState, CursorRange, TextDocument, TextFormatMetadata};
     use crate::app::services::session_store::SessionStore;
     use std::sync::mpsc::Receiver;
     use std::sync::{Arc, mpsc};
 
     fn dispatcher_with_bounds(
-        path_bound: usize,
         session_bound: usize,
         analysis_bound: usize,
     ) -> (
@@ -192,7 +209,7 @@ mod tests {
         Receiver<BackgroundIoRequest>,
         Receiver<BackgroundIoRequest>,
     ) {
-        let (path_tx, path_rx) = mpsc::sync_channel(path_bound);
+        let (path_tx, path_rx) = mpsc::channel();
         let (session_tx, session_rx) = mpsc::sync_channel(session_bound);
         let (analysis_tx, analysis_rx) = mpsc::sync_channel(analysis_bound);
         (
@@ -209,30 +226,92 @@ mod tests {
         )
     }
 
-    #[test]
-    fn send_reports_full_lane_without_losing_request() {
-        let (dispatcher, _path_rx, _session_rx, _analysis_rx) = dispatcher_with_bounds(0, 1, 1);
-        let request = BackgroundIoRequest::LoadPaths {
-            request_id: 7,
+    fn load(request_id: u64) -> BackgroundIoRequest {
+        BackgroundIoRequest::LoadPaths {
+            request_id,
             requests: Vec::new(),
             streaming: false,
+        }
+    }
+
+    /// The preparation of a paste that is too large for the UI thread.
+    fn preparation(store: &SessionStore) -> BackgroundIoRequest {
+        let mut buffer = BufferState::new("paste".into(), String::new(), None);
+        let text = "x".repeat(BULK_TEXT_BYTES);
+        assert!(buffer.queue_text_preparation(
+            vec![(0..0, text)],
+            CursorRange::default(),
+            None,
+            PieceSource::Paste,
+            None,
+        ));
+        BackgroundIoRequest::PrepareText {
+            request_id: 0,
+            buffer_id: buffer.id,
+            session_store: store.clone(),
+            request: Box::new(buffer.take_text_preparation().unwrap()),
+        }
+    }
+
+    #[test]
+    fn send_reports_full_lane_without_losing_request() {
+        let directory = tempfile::tempdir().unwrap();
+        let (dispatcher, _path_rx, _session_rx, _analysis_rx) = dispatcher_with_bounds(0, 1);
+        let request = BackgroundIoRequest::RestoreSession {
+            request_id: 7,
+            session_store: SessionStore::new(directory.path().to_path_buf()),
         };
 
         let error = dispatcher.send(request).unwrap_err();
 
-        assert_eq!(error.lane_name(), "path");
+        assert_eq!(error.lane_name(), "session");
         assert_eq!(error.reason(), "full");
-        assert_eq!(error.request_kind(), "load_paths");
+        assert_eq!(error.request_kind(), "restore_session");
         assert!(matches!(
             error.into_request(),
-            BackgroundIoRequest::LoadPaths { request_id: 7, .. }
+            BackgroundIoRequest::RestoreSession { request_id: 7, .. }
+        ));
+    }
+
+    #[test]
+    fn path_lane_takes_every_file_and_makes_only_preparations_wait() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(directory.path().to_path_buf());
+        let (dispatcher, path_rx, _session_rx, _analysis_rx) = dispatcher_with_bounds(1, 1);
+        assert!(dispatcher.send(preparation(&store)).is_ok());
+        for request_id in 1..=100 {
+            assert!(dispatcher.send(load(request_id)).is_ok());
+        }
+        let refused = dispatcher.send(preparation(&store)).unwrap_err();
+        assert_eq!(refused.reason(), "full");
+        assert!(matches!(
+            refused.into_request(),
+            BackgroundIoRequest::PrepareText { .. }
+        ));
+
+        let waiting: Vec<_> = path_rx.try_iter().collect();
+        assert_eq!(waiting.len(), 101);
+        for _ in waiting {
+            dispatcher.lane_depths.decrement(BackgroundIoLane::Path);
+        }
+        assert!(dispatcher.send(preparation(&store)).is_ok());
+
+        drop(path_rx);
+        let error = dispatcher.send(load(9)).unwrap_err();
+        assert_eq!(
+            (error.lane_name(), error.reason()),
+            ("path", "disconnected")
+        );
+        assert!(matches!(
+            error.into_request(),
+            BackgroundIoRequest::LoadPaths { request_id: 9, .. }
         ));
     }
 
     #[test]
     fn send_reports_disconnected_lane_without_losing_request() {
         let directory = tempfile::tempdir().unwrap();
-        let (dispatcher, _path_rx, session_rx, _analysis_rx) = dispatcher_with_bounds(1, 1, 1);
+        let (dispatcher, _path_rx, session_rx, _analysis_rx) = dispatcher_with_bounds(1, 1);
         drop(session_rx);
         let request = BackgroundIoRequest::RestoreSession {
             request_id: 9,
@@ -252,7 +331,7 @@ mod tests {
 
     #[test]
     fn analysis_requests_route_to_analysis_lane() {
-        let (dispatcher, path_rx, session_rx, analysis_rx) = dispatcher_with_bounds(1, 1, 1);
+        let (dispatcher, path_rx, session_rx, analysis_rx) = dispatcher_with_bounds(1, 1);
         let document = TextDocument::new("alpha".to_owned());
         let snapshot = document.snapshot();
         let format = TextFormatMetadata::utf8_for_new_file("alpha");

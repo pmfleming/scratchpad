@@ -375,6 +375,12 @@ impl TabManager {
         }
     }
 
+    /// Raises the generation of the indexes after a document was read again or
+    /// saved in its place: every file is still where the indexes have it.
+    pub(crate) fn note_changed_in_place(&mut self) {
+        self.path_index_generation = next_generation();
+    }
+
     /// Indexes the tab at `index`, which is new or has other files now.
     fn index_tab_buffers(&mut self, index: usize) {
         if self.index_tab(index) {

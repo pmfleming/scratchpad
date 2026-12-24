@@ -6,6 +6,7 @@ use crate::app::domain::{BufferFreshness, BufferState, PendingAction, TabManager
 use eframe::egui;
 use std::sync::mpsc::Sender;
 
+mod many_files;
 mod observation;
 mod reload;
 
