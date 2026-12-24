@@ -24,15 +24,16 @@ pub use types::{CharCursor, CursorRange, EditOperation, EditorHighlightStyle, Op
 pub(crate) use types::{MarkdownLayout, TextEditOptions};
 
 use crate::app::domain::{BufferState, CursorRevealMode, EditorViewState};
+use crate::app::services::chunk_store::SHOWN_AFTER;
 use crate::app::ui::scrolling::DisplaySnapshot;
 use eframe::egui;
 use interactions::{
     KeyboardInputRequest, MouseInteractionRequest, handle_keyboard_events,
-    handle_mouse_interaction, page_jump_rows, sync_view_cursor_before_render,
+    handle_mouse_interaction, page_jump_rows, queue_input, sync_view_cursor_before_render,
 };
 use layout::{
     allocate_editor_rect, build_editor_galley, editor_row_height, editor_viewport_height,
-    total_editor_content_height, widen_editor_rect, wider_than_pane,
+    is_awaited, total_editor_content_height, widen_editor_rect, wider_than_pane,
 };
 use painting::{
     CursorPaintOutcome, EditorFrame, consume_cursor_reveal, paint_editor, publish_ime_output,
@@ -90,6 +91,9 @@ pub(crate) fn render_editor_text_edit(
     }
     match render_editor_frame(ui, buffer, view, options, viewport) {
         Ok(outcome) => outcome,
+        Err(error) if is_awaited(&error) => {
+            render_awaited_text(ui, buffer, view, options, viewport)
+        }
         Err(error) => render_storage_fault(ui, &error.to_string()),
     }
 }
@@ -109,8 +113,12 @@ fn render_editor_frame(
     if let Some(fault) = buffer.document().piece_tree().read_fault() {
         return Err(std::io::Error::other(fault));
     }
-    let input_read = ui.input(|input| editing::InputRead::from_events(&input.events));
-    let _input_pin = input_read.pin(buffer, &view.cursor_range.unwrap_or_default())?;
+    let queued = &view.deferred_editor_events;
+    let input_read =
+        ui.input(|input| editing::InputRead::from_events(queued.iter().chain(&input.events)));
+    let input_pin = input_read.pin(buffer, &view.cursor_range.unwrap_or_default());
+    let input_waits = input_pin.as_ref().is_err_and(is_awaited);
+    let _input_pin = if input_waits { None } else { input_pin? };
 
     let row_height = editor_row_height(ui, options.editor_font_id);
     let viewport_height = editor_viewport_height(ui, viewport);
@@ -128,13 +136,7 @@ fn render_editor_frame(
         total_content_height,
         viewport,
     );
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::MultilineTextInput,
-            !buffer.is_loading_preview && ui.is_enabled(),
-            format!("Editor: {}", buffer.name),
-        )
-    });
+    describe_editor(ui, &response, buffer);
     change_strip::describe_caret_line(ui, &response, buffer, view, options);
     request_editor_focus(ui, &response, options.request_focus);
 
@@ -160,6 +162,7 @@ fn render_editor_frame(
             slice_chars: galley_context.slice_chars,
             display_map: galley_context.display_map.as_ref(),
             tables: galley_context.tables.as_deref(),
+            input_waits,
         },
     );
 
@@ -173,7 +176,20 @@ fn render_editor_frame(
         galley_context.char_offset_base,
         galley_context.slice_chars,
     ) {
-        galley_context = layout_slice(ui, buffer, view, options, viewport)?;
+        galley_context = match layout_slice(ui, buffer, view, options, viewport) {
+            // The input moved the caret to text that is not there yet.
+            Err(error) if is_awaited(&error) => {
+                view.editor_has_focus = input.focused;
+                sync_ime_output_focus(view, input.focused);
+                return Ok(EditorWidgetOutcome {
+                    changed: input.changed,
+                    focused: input.focused,
+                    response,
+                    wider_than_pane: view.wrapped_canvas_wide,
+                });
+            }
+            laid_out => laid_out?,
+        };
         rect = widen_editor_rect(ui, rect, &galley_context, options, viewport);
         request_repaint_if_wrapped_content_height_changed(WrappedContentHeightRepaint {
             ui,
@@ -207,6 +223,48 @@ fn render_editor_frame(
         response,
         wider_than_pane: wider_than_pane(ui, &galley_context, options, viewport),
     })
+}
+
+fn describe_editor(ui: &egui::Ui, response: &egui::Response, buffer: &BufferState) {
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::MultilineTextInput,
+            !buffer.is_loading_preview && ui.is_enabled(),
+            format!("Editor: {}", buffer.name),
+        )
+    });
+}
+
+/// A frame of a view whose text the disk has not delivered yet: the editor
+/// keeps its place and its focus, and input waits for the text. The status
+/// bar says what the disk is asked for.
+fn render_awaited_text(
+    ui: &mut egui::Ui,
+    buffer: &BufferState,
+    view: &mut EditorViewState,
+    options: TextEditOptions<'_>,
+    viewport: Option<egui::Rect>,
+) -> EditorWidgetOutcome {
+    let response = layout::allocate_awaited_rect(ui, buffer, view, options, viewport);
+    describe_editor(ui, &response, buffer);
+    if response.clicked() || response.secondary_clicked() || response.middle_clicked() {
+        response.request_focus();
+    }
+    request_editor_focus(ui, &response, options.request_focus);
+    let focused = takes_keyboard(ui, &response, options);
+    if focused && !buffer.is_loading_preview {
+        queue_input(ui, view);
+    }
+    view.editor_has_focus = focused;
+    sync_ime_output_focus(view, focused);
+    // The text wakes the window; this is for a read that ends unnoticed.
+    ui.ctx().request_repaint_after(SHOWN_AFTER);
+    EditorWidgetOutcome {
+        changed: false,
+        focused,
+        response,
+        wider_than_pane: view.wrapped_canvas_wide,
+    }
 }
 
 fn show_preparing_text(ui: &mut egui::Ui, buffer: &BufferState) {
@@ -336,6 +394,8 @@ struct EditorInputRequest<'a> {
     slice_chars: usize,
     display_map: Option<&'a layout::DisplayTextMap>,
     tables: Option<&'a crate::app::domain::PartedLayout>,
+    /// The text the keyboard input is about is not there yet.
+    input_waits: bool,
 }
 
 fn process_editor_input(
@@ -404,16 +464,20 @@ fn pointer_and_focus(ui: &egui::Ui, request: &EditorInputRequest<'_>) -> (bool, 
         || response.secondary_clicked()
         || response.middle_clicked()
         || response.dragged();
+    let focused = takes_keyboard(ui, response, request.options);
+    (pointer_interacted, focused)
+}
+
+fn takes_keyboard(ui: &egui::Ui, response: &egui::Response, options: TextEditOptions<'_>) -> bool {
     // egui-winit emits PRIMARY paste on middle-button press. Suppress keyboard
     // delivery to the old focused split even if it is rendered before the target.
     let middle_pressed =
         ui.input(|input| input.pointer.button_pressed(egui::PointerButton::Middle));
-    let focused = if middle_pressed {
+    if middle_pressed {
         response.contains_pointer()
     } else {
-        response.has_focus() || response.gained_focus() || request.options.request_focus
-    };
-    (pointer_interacted, focused)
+        response.has_focus() || response.gained_focus() || options.request_focus
+    }
 }
 
 /// Whether focus arriving, or an IME preedit, makes the caret jump rather
@@ -473,7 +537,7 @@ fn primary_line_index(buffer: &BufferState, cursor: CursorRange) -> Option<usize
         return None;
     }
     let tree = buffer.document().piece_tree();
-    tree.try_line_index_at_offset(cursor.primary.index).ok()
+    tree.shown_line_index(cursor.primary.index)
 }
 
 fn handle_focused_keyboard_input(
@@ -484,6 +548,11 @@ fn handle_focused_keyboard_input(
     focused: bool,
 ) -> bool {
     if buffer.is_loading_preview {
+        return false;
+    }
+    if focused && request.input_waits {
+        queue_input(ui, view);
+        ui.ctx().request_repaint_after(SHOWN_AFTER);
         return false;
     }
     focused

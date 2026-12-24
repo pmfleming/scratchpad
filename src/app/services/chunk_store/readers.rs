@@ -14,6 +14,30 @@ use std::{
     time::Duration,
 };
 
+/// Gets the answer to a read, on the thread that has it.
+pub(super) type Done = Box<dyn FnOnce(io::Result<Arc<String>>) + Send>;
+
+/// Answers with an error when the request is dropped unanswered: its reader
+/// stopped or panicked.
+struct Reply(Option<Done>);
+impl Reply {
+    fn send(mut self, result: io::Result<Arc<String>>) {
+        if let Some(done) = self.0.take() {
+            done(result);
+        }
+    }
+}
+impl Drop for Reply {
+    fn drop(&mut self) {
+        if let Some(done) = self.0.take() {
+            done(Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "chunk reader stopped or panicked",
+            )));
+        }
+    }
+}
+
 struct Request {
     #[cfg(test)]
     panic: bool,
@@ -23,11 +47,11 @@ struct Request {
     id: i64,
     /// Until the request is answered or dropped with its reader.
     outstanding: OutstandingRead,
-    reply: mpsc::SyncSender<io::Result<Arc<String>>>,
+    reply: Reply,
 }
 struct Reader {
-    /// Whoever sends a request waits for its answer, so there are never more
-    /// of them than threads.
+    /// Few requests are ever queued: whoever sends one waits for its answer, or
+    /// is a frame, which starts a few at most.
     sender: Mutex<Option<mpsc::Sender<Request>>>,
     /// Requests that are still queued then are not read any more.
     closing: Arc<AtomicBool>,
@@ -64,43 +88,28 @@ impl Reader {
             .lines()
             .find_map(|line| line.strip_prefix("read_bytes: ")?.trim().parse().ok())
     }
-    /// Waits for as long as the disk takes: only an answer says whether the
-    /// text can be read.
-    fn load(&self, reference: &ChunkReference, waits: &DiskWaits) -> io::Result<Arc<String>> {
+    fn start(&self, reference: &ChunkReference, waits: &DiskWaits, done: Done) {
+        let reply = Reply(Some(done));
         let sender = self
             .sender
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "chunk reader is closed"))?;
-        let gone = || {
-            io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "chunk reader stopped or panicked",
-            )
+            .clone();
+        let Some(sender) = sender else {
+            reply.send(Err(closed("chunk reader is closed")));
+            return;
         };
-        let (reply, result) = mpsc::sync_channel(1);
-        sender
-            .send(Request {
-                #[cfg(test)]
-                panic: false,
-                #[cfg(test)]
-                answers: waits.answers.clone(),
-                metadata: reference.metadata.clone(),
-                id: reference.id,
-                outstanding: waits.begin(),
-                reply,
-            })
-            .map_err(|_| gone())?;
-        drop(sender);
-        match result.recv_timeout(SHOWN_AFTER) {
-            Ok(result) => result,
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                waits.announce();
-                result.recv().map_err(|_| gone())?
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => Err(gone()),
-        }
+        // A request that is not taken answers as it is dropped.
+        let _ = sender.send(Request {
+            #[cfg(test)]
+            panic: false,
+            #[cfg(test)]
+            answers: waits.answers.clone(),
+            metadata: reference.metadata.clone(),
+            id: reference.id,
+            outstanding: waits.begin(),
+            reply,
+        });
     }
     fn close(&self) {
         self.closing.store(true, Ordering::Release);
@@ -113,6 +122,9 @@ impl Reader {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
+            // The last user of the text can be the answer to a frame's read,
+            // which runs on this very thread; that ends by itself then.
+            && thread.thread().id() != thread::current().id()
         {
             let _ = thread.join();
         }
@@ -122,6 +134,9 @@ impl Drop for Reader {
     fn drop(&mut self) {
         self.close();
     }
+}
+fn closed(cause: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::BrokenPipe, cause)
 }
 struct Readers {
     foreground: Arc<Reader>,
@@ -221,11 +236,31 @@ impl ReadEpoch {
             readers.background.close();
         }
     }
+    /// Waits for as long as the disk takes: only an answer says whether the
+    /// text can be read.
     pub(super) fn load(
         &self,
         reference: &ChunkReference,
         background: bool,
     ) -> io::Result<Arc<String>> {
+        let (reply, result) = mpsc::sync_channel(1);
+        let done = move |answer| drop(reply.send(answer));
+        self.start_on(reference, background, Box::new(done));
+        let gone = |_| closed("chunk reader stopped or panicked");
+        match result.recv_timeout(SHOWN_AFTER) {
+            Ok(result) => result,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                self.waits.announce();
+                result.recv().map_err(gone)?
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(gone(mpsc::RecvError)),
+        }
+    }
+    /// Has the foreground reader read and `done` take the answer.
+    pub(super) fn start(&self, reference: &ChunkReference, done: Done) {
+        self.start_on(reference, false, done);
+    }
+    fn start_on(&self, reference: &ChunkReference, background: bool, done: Done) {
         self.reads
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let reader = {
@@ -233,16 +268,18 @@ impl ReadEpoch {
                 .readers
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let readers = readers.as_ref().ok_or_else(|| {
-                io::Error::new(io::ErrorKind::BrokenPipe, "chunk epoch is closed")
-            })?;
-            if background {
-                readers.background.clone()
-            } else {
-                readers.foreground.clone()
-            }
+            readers.as_ref().map(|readers| {
+                if background {
+                    readers.background.clone()
+                } else {
+                    readers.foreground.clone()
+                }
+            })
         };
-        reader.load(reference, &self.waits)
+        match reader {
+            Some(reader) => reader.start(reference, &self.waits, done),
+            None => done(Err(closed("chunk epoch is closed"))),
+        }
     }
 }
 async fn run(
@@ -269,8 +306,7 @@ async fn run(
         drop(request.answers.read());
         let result = loop {
             if closing.load(Ordering::Acquire) {
-                let cause = "chunk reader is closed";
-                break Err(io::Error::new(io::ErrorKind::BrokenPipe, cause));
+                break Err(closed("chunk reader is closed"));
             }
             match read(&connection, &mut statement, request.id, &request.metadata).await {
                 Err(turso::Error::Busy(_)) => thread::sleep(Duration::from_millis(1)),
@@ -279,7 +315,7 @@ async fn run(
         };
         // Whoever gets the answer finds the wait over.
         drop(request.outstanding);
-        let _ = request.reply.send(result);
+        request.reply.send(result);
     }
 }
 async fn open_database(path: &Path) -> io::Result<(turso::Database, turso::Connection)> {
@@ -384,10 +420,11 @@ mod tests {
                     id: 0,
                     metadata: Metadata::measure(""),
                     outstanding: self.waits.begin(),
-                    reply,
+                    reply: Reply(Some(Box::new(move |answer| drop(reply.send(answer))))),
                 })
                 .unwrap();
-            assert!(result.recv_timeout(Duration::from_secs(2)).is_err());
+            let answer = result.recv_timeout(Duration::from_secs(2));
+            assert!(answer.unwrap().is_err());
         }
     }
 

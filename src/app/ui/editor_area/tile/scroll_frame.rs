@@ -126,7 +126,7 @@ pub(super) fn shift_by_lines_edited_above(
 fn anchored_line(view: &EditorViewState, buffer: &BufferState) -> Option<usize> {
     let tree = buffer.document().piece_tree();
     let offset = tree.anchor_position(view.scroll.anchor().piece_anchor()?)?;
-    tree.try_line_index_at_offset(offset).ok()
+    tree.shown_line_index(offset)
 }
 
 /// After the layout of changed text: when a line near the view now wraps into

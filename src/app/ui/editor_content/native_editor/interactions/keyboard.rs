@@ -366,6 +366,14 @@ fn handle_key_event(
     apply_cursor_update(view, buffer, movement)
 }
 
+/// Keeps this frame's input for a frame that can apply it.
+pub(in crate::app::ui::editor_content::native_editor) fn queue_input(
+    ui: &egui::Ui,
+    view: &mut EditorViewState,
+) {
+    view.deferred_editor_events = relevant_input_events(ui, view);
+}
+
 fn relevant_input_events(ui: &egui::Ui, view: &mut EditorViewState) -> Vec<egui::Event> {
     // Move committed text out of egui's focused input stream. Cloning a large
     // paste here would consume the frame budget before preparation even starts.

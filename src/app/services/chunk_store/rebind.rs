@@ -68,6 +68,7 @@ impl Rebind {
                 reference,
                 resident,
                 loading: false,
+                late: false,
             };
             old.changed.notify_all();
         }

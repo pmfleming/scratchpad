@@ -15,7 +15,7 @@ mod closing;
 mod storage_health;
 pub(crate) use closing::{
     CloseAfterPersist, CloseBatch, close_in_memory, commit_closes, finish_close,
-    persist_view_close, plan_tab_closes, poll_close_intents,
+    persist_view_close, plan_tab_closes, poll_close_intents, show_queued_input,
 };
 pub(crate) use storage_health::{StorageStatus, note_file_refusal, poll_storage_health};
 

@@ -1,8 +1,8 @@
 //! Function 1 (heading colour) through the editor's layout path, and checks
 //! 6 (headings part) and the geometry half of check 1 with Markdown on.
 use super::{
-    Arc, BufferState, EditorViewState, TextEditOptions, build_editor_galley, editor_row_height,
-    egui, viewport_text_slice, warm_nearby_layout_slices,
+    Arc, BufferState, EditorViewState, TextEditOptions, TextPin, build_editor_galley,
+    editor_row_height, egui, viewport_text_slice, warm_nearby_layout_slices,
 };
 use crate::app::domain::markdown::{DocumentFences, FenceIndexStatus, FenceScanBatch};
 use crate::app::domain::{MarkdownStyle, TextDocument};
@@ -439,7 +439,16 @@ fn warm_around(
     caret: Option<usize>,
 ) {
     let row = editor_row_height(ui, options.editor_font_id);
-    let shown = viewport_text_slice(buffer, viewport, row, caret, None, options).unwrap();
+    let shown = viewport_text_slice(
+        buffer,
+        viewport,
+        row,
+        caret,
+        None,
+        options,
+        &mut TextPin::default(),
+    )
+    .unwrap();
     warm_nearby_layout_slices(ui, buffer, view, options, viewport, f32::INFINITY, &shown);
 }
 

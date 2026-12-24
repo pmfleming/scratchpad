@@ -9,6 +9,7 @@ mod metrics;
 pub(super) mod preview;
 pub(crate) mod query;
 mod runtime;
+mod shown;
 mod slice;
 pub use slice::PieceTreeSlice;
 pub use storage::TextPin;

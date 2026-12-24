@@ -6,6 +6,7 @@ pub mod file_service;
 pub(crate) mod file_watch;
 pub mod instance_broker;
 pub(crate) mod manual_files;
+pub(crate) mod patience;
 pub mod search;
 pub(crate) mod session_manager;
 pub mod session_store;

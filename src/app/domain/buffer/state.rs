@@ -347,11 +347,17 @@ impl BufferState {
     }
 
     /// Looks through the text up to its first tab character. Text that is not
-    /// in memory is read without keeping it there.
+    /// in memory is read without keeping it there. `Err` also for a short text
+    /// that the disk does not deliver in time.
     pub(crate) fn contains_tab_character(&self) -> io::Result<bool> {
         #[cfg(test)]
         TAB_CHARACTER_SCANS.with(|scans| scans.set(scans.get() + 1));
         let tree = self.document.piece_tree();
+        // A longer text would not fit in memory for this look.
+        let short = tree.len_bytes() <= 1024 * 1024;
+        if short && !tree.range_ready(0..tree.len_chars(), &mut super::TextPin::default()) {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
         for span in tree.try_spans_for_range(0..tree.len_chars()) {
             if span?.text.contains('\t') {
                 return Ok(true);
@@ -362,18 +368,14 @@ impl BufferState {
 
     #[must_use]
     pub(crate) fn view_status(&self, cursor_range: Option<CursorRange>) -> BufferViewStatus {
-        let (cursor_line, cursor_column, selection_chars) =
-            cursor_range.map_or((None, None, 0), |range| {
-                let position = super::piece_tree::query::char_position(
-                    self.document.piece_tree(),
-                    range.primary.index,
-                );
-                (
-                    Some(position.line_index + 1),
-                    Some(position.column_index + 1),
-                    range.primary.index.abs_diff(range.secondary.index),
-                )
-            });
+        let tree = self.document.piece_tree();
+        // `None` also while the text around the caret is not there yet.
+        let position = cursor_range.and_then(|range| tree.shown_position(range.primary.index));
+        let cursor_line = position.map(|position| position.line_index + 1);
+        let cursor_column = position.map(|position| position.column_index + 1);
+        let selection_chars = cursor_range.map_or(0, |range| {
+            range.primary.index.abs_diff(range.secondary.index)
+        });
 
         BufferViewStatus {
             cursor_line,

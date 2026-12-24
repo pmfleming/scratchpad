@@ -7,6 +7,7 @@
 use crate::app::app_state::DeferredSave;
 use crate::app::domain::{BufferId, DiskFileState};
 use crate::app::services::file_service::FileService;
+use crate::app::services::patience::Patience;
 use crate::app::services::repaint::RepaintSignal;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -58,9 +59,7 @@ pub(crate) struct FileChecks {
     answer_rx: Receiver<(u64, DiskAnswer)>,
     late: HashMap<BufferId, LateCheck>,
     next_id: u64,
-    patience: Duration,
-    /// When the current [`PATIENCE_WINDOW`] began and what was waited in it.
-    waited: (Instant, Duration),
+    patience: Patience,
 }
 
 impl FileChecks {
@@ -75,13 +74,7 @@ impl FileChecks {
             answer_rx,
             late: HashMap::new(),
             next_id: 0,
-            // A busy test machine must not turn an answer into a late one.
-            patience: if cfg!(test) {
-                Duration::from_secs(10)
-            } else {
-                PATIENCE
-            },
-            waited: (Instant::now(), Duration::ZERO),
+            patience: Patience::new(PATIENCE, PATIENCE_WINDOW),
         }
     }
 
@@ -98,7 +91,11 @@ impl FileChecks {
         }
         let id = self.next_id;
         self.next_id += 1;
-        let patience = self.patience_left();
+        let patience = if self.late.is_empty() {
+            self.patience.left()
+        } else {
+            Duration::ZERO
+        };
         let waits = !patience.is_zero();
         self.threads.window_waits.store(waits, Ordering::SeqCst);
         let question = Question {
@@ -124,17 +121,6 @@ impl FileChecks {
         answer
     }
 
-    fn patience_left(&mut self) -> Duration {
-        if !self.late.is_empty() {
-            return Duration::ZERO;
-        }
-        let (began, waited) = &mut self.waited;
-        if began.elapsed() >= PATIENCE_WINDOW {
-            (*began, *waited) = (Instant::now(), Duration::ZERO);
-        }
-        self.patience.saturating_sub(*waited)
-    }
-
     /// Answers of other questions met here belong to checks that were replaced.
     fn wait_for(&mut self, id: u64, patience: Duration) -> Option<DiskAnswer> {
         let began = Instant::now();
@@ -148,7 +134,7 @@ impl FileChecks {
                 break;
             }
         }
-        self.waited.1 += began.elapsed();
+        self.patience.waited_since(began);
         self.threads.window_waits.store(false, Ordering::SeqCst);
         // An answer sent just before that asked for no frame.
         answer.or_else(|| {
@@ -186,7 +172,7 @@ impl FileChecks {
     /// Has every answer come late until the returned lock is dropped.
     #[cfg(test)]
     pub(crate) fn hold_answers_for_test(&mut self) -> Arc<std::sync::RwLock<()>> {
-        self.patience = Duration::from_millis(1);
+        self.patience.set_limit_for_test(Duration::from_millis(1));
         Arc::clone(&self.threads.answers)
     }
 }

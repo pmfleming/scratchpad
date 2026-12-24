@@ -84,14 +84,25 @@ pub(super) fn build_editor_galley(
 ) -> io::Result<EditorGalleyContext> {
     let effective_viewport = viewport.unwrap_or_else(|| bounded_editor_viewport(ui));
     let row_height = editor_row_height(ui, options.editor_font_id);
-    let slice = viewport_text_slice(
-        buffer,
-        effective_viewport,
-        row_height,
-        cursor_line_for_viewport_slice(buffer, view),
-        cursor_offset_for_viewport_slice(view),
-        options,
-    )?;
+    // What was there for the last frame stays until this one has it, too.
+    let awaited = view.layout_cache.take_awaited_text();
+    let mut held = TextPin::default();
+    let slice = cursor_line_for_viewport_slice(buffer, view, &mut held).and_then(|cursor_line| {
+        viewport_text_slice(
+            buffer,
+            effective_viewport,
+            row_height,
+            cursor_line,
+            cursor_offset_for_viewport_slice(view),
+            options,
+            &mut held,
+        )
+    });
+    drop(awaited);
+    if slice.as_ref().is_err_and(is_awaited) {
+        view.layout_cache.await_text(held);
+    }
+    let slice = slice?;
     let tab_offsets =
         if options.tab_display == TabDisplayMode::Character && !buffer.show_control_chars {
             slice
@@ -162,6 +173,21 @@ pub(super) fn build_editor_galley(
     Ok(slice
         .into_context(galley, tables, display_map, tab_offsets, markdown_styled)
         .with_top_offset(effective_viewport.min.y.max(0.0), row_height))
+}
+
+/// The disk has not delivered the text yet. It asks for a frame when it does.
+fn text_awaited() -> io::Error {
+    io::ErrorKind::WouldBlock.into()
+}
+
+/// Whether `error` only says that the text is not there yet.
+pub(super) fn is_awaited(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::WouldBlock
+}
+
+/// `Err` until the text that `ready` looks for is there.
+pub(super) fn ready_or_awaited(ready: bool) -> io::Result<()> {
+    if ready { Ok(()) } else { Err(text_awaited()) }
 }
 
 impl ViewportTextSlice<'_> {
@@ -294,6 +320,7 @@ fn viewport_text_slice<'b>(
     cursor_line: Option<usize>,
     cursor_offset: Option<usize>,
     options: TextEditOptions<'_>,
+    held: &mut TextPin,
 ) -> io::Result<ViewportTextSlice<'b>> {
     let window = LineWindow::of_viewport(viewport, row_height, options.markdown.is_some());
     let SliceLines {
@@ -302,6 +329,7 @@ fn viewport_text_slice<'b>(
         covers_viewport,
     } = window.slice_lines(cursor_line, buffer.line_count().max(1));
     let tree = buffer.document().piece_tree();
+    ready_or_awaited(tree.lines_ready(start_line..end_line, held))?;
     let mut pin = tree.pin_lines(start_line..end_line)?;
     let start_char = tree.line_info(start_line).start_char;
     let end_info = tree.line_info(end_line);
@@ -323,6 +351,7 @@ fn viewport_text_slice<'b>(
         virtual_width = Some(window.virtual_width);
         char_range = window.char_range;
     }
+    ready_or_awaited(tree.range_ready(char_range.clone(), held))?;
     pin.extend(tree.pin_range(char_range.clone())?);
     let text = tree
         .borrow_range(char_range.clone())
@@ -480,22 +509,23 @@ fn long_line_viewport_window(request: LongLineViewportRequest) -> Option<LongLin
     })
 }
 
-fn cursor_line_index(buffer: &BufferState, view: &EditorViewState) -> Option<usize> {
-    let cursor = view.cursor_range?;
-    (cursor.primary.index <= buffer.current_file_length().chars)
-        .then(|| {
-            buffer
-                .document()
-                .piece_tree()
-                .try_line_index_at_offset(cursor.primary.index)
-                .ok()
-        })
-        .flatten()
-}
-
-fn cursor_line_for_viewport_slice(buffer: &BufferState, view: &EditorViewState) -> Option<usize> {
-    view.cursor_reveal_mode()
-        .and_then(|_| cursor_line_index(buffer, view))
+/// The line of a caret to reveal. `Err` while its text is not there yet.
+fn cursor_line_for_viewport_slice(
+    buffer: &BufferState,
+    view: &EditorViewState,
+    held: &mut TextPin,
+) -> io::Result<Option<usize>> {
+    let caret = view
+        .cursor_range
+        .filter(|_| view.cursor_reveal_mode().is_some())
+        .map(|cursor| cursor.primary.index)
+        .filter(|caret| *caret <= buffer.current_file_length().chars);
+    let Some(caret) = caret else {
+        return Ok(None);
+    };
+    let tree = buffer.document().piece_tree();
+    ready_or_awaited(tree.range_ready(caret..caret, held))?;
+    Ok(tree.try_line_index_at_offset(caret).ok())
 }
 
 fn cursor_offset_for_viewport_slice(view: &EditorViewState) -> Option<usize> {
@@ -542,7 +572,9 @@ fn warm_nearby_layout_slices(
         {
             break;
         }
-        let Ok(slice) = viewport_text_slice(buffer, adjacent, row_height, None, None, options)
+        let held = &mut TextPin::default();
+        let Ok(slice) =
+            viewport_text_slice(buffer, adjacent, row_height, None, None, options, held)
         else {
             break;
         };
@@ -652,6 +684,36 @@ pub(super) fn allocate_editor_rect(
         "native_editor",
     );
     (response.rect, response)
+}
+
+/// The editor's place while its text is awaited: as large as it was last, or
+/// the view would not stay where it is scrolled to.
+pub(super) fn allocate_awaited_rect(
+    ui: &mut egui::Ui,
+    buffer: &BufferState,
+    view: &EditorViewState,
+    options: TextEditOptions<'_>,
+    viewport: Option<egui::Rect>,
+) -> egui::Response {
+    let row_height = editor_row_height(ui, options.editor_font_id);
+    let height = extent::content_height(
+        buffer.line_count().max(1),
+        row_height,
+        0.0,
+        editor_viewport_height(ui, viewport),
+    );
+    let last = view.scroll.extent();
+    let mut width = viewport_width(ui, viewport);
+    if !options.word_wrap || view.wrapped_canvas_wide {
+        width = width.max(last.max_line_width);
+    }
+    widget_ids::allocate_exact_interact(
+        ui,
+        editor_desired_size(ui, width, height.max(last.height)),
+        editor_interaction_id(view.id),
+        egui::Sense::click_and_drag(),
+        "native_editor",
+    )
 }
 
 /// The editor rect for a layout rebuilt after input. `rect` was allocated

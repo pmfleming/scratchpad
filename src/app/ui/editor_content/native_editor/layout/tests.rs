@@ -1,5 +1,5 @@
 use super::{
-    LineWindow, cursor_line_for_viewport_slice, display_text_slice, editor_interaction_id,
+    LineWindow, TextPin, cursor_line_for_viewport_slice, display_text_slice, editor_interaction_id,
     preview_text_slice, viewport_text_slice,
 };
 use crate::app::domain::{
@@ -28,9 +28,15 @@ fn viewport_slice_ignores_offscreen_cursor_without_pending_reveal() {
     let buffer = BufferState::new("sample.txt".to_owned(), numbered_lines(200), None);
     let mut view = view_with_cursor_at_line(&buffer, 120);
 
-    assert_eq!(cursor_line_for_viewport_slice(&buffer, &view), None);
+    assert_eq!(
+        cursor_line_for_viewport_slice(&buffer, &view, &mut TextPin::default()).unwrap(),
+        None
+    );
     view.request_cursor_reveal(CursorRevealMode::KeepVisible);
-    assert_eq!(cursor_line_for_viewport_slice(&buffer, &view), Some(120));
+    assert_eq!(
+        cursor_line_for_viewport_slice(&buffer, &view, &mut TextPin::default()).unwrap(),
+        Some(120)
+    );
 }
 
 /// A view of 40 lines from line 1,000 of a document of 10,000 lines.
@@ -128,8 +134,16 @@ fn a_far_caret_holds_only_the_text_around_it_in_memory() {
             );
             let options =
                 TextEditOptions::new(false, word_wrap, &font, egui::Color32::WHITE, highlight);
-            let slice =
-                viewport_text_slice(&buffer, viewport, 20.0, Some(caret), None, options).unwrap();
+            let slice = viewport_text_slice(
+                &buffer,
+                viewport,
+                20.0,
+                Some(caret),
+                None,
+                options,
+                &mut TextPin::default(),
+            )
+            .unwrap();
             assert!(slice.end_line - slice.start_line <= 49, "caret {caret}");
             assert!(slice.pin.held_bodies() <= 2, "caret {caret}");
         }

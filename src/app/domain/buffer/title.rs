@@ -18,6 +18,12 @@ pub(crate) fn tree_title(tree: &PieceTreeLite) -> io::Result<String> {
     Ok(title_of(&tree.extract_range(start)))
 }
 
+/// Whether [`tree_title`] can answer without keeping a frame waiting.
+fn title_ready(tree: &PieceTreeLite) -> bool {
+    let start = 0..tree.len_chars().min(READ_CHARS);
+    tree.range_ready(start, &mut super::TextPin::default())
+}
+
 fn title_of(text: &str) -> String {
     text.split(['\n', '\r'])
         .take(READ_LINES)
@@ -136,6 +142,12 @@ impl BufferState {
     /// was not named by the user.
     pub(crate) fn is_named_by_text(&self) -> bool {
         self.named_by_text && self.path.is_none()
+    }
+
+    /// Whether the text the name is taken from is there; if not, the window is
+    /// woken when it is.
+    pub(crate) fn text_name_ready(&self) -> bool {
+        title_ready(self.document().piece_tree())
     }
 
     /// Recognizes a name taken from the text in an earlier session, which

@@ -2,7 +2,7 @@
 //! its document.
 use super::Database;
 use super::test_fixture::{database, exec, insert, request, scalar, tab};
-use crate::app::domain::buffer::{PieceSource, PieceTreeLite};
+use crate::app::domain::buffer::{PieceSource, PieceTreeLite, TextPin};
 use crate::app::domain::{BufferState, WorkspaceTab};
 use crate::app::services::chunk_store::{ChunkStoreHandle, DiskWait};
 use futures_lite::future::block_on;
@@ -206,5 +206,37 @@ fn a_match_in_a_damaged_block_has_no_preview_and_cannot_be_copied() {
         assert_eq!(copied(SECOND_BLOCK.start).unwrap().chars().count(), 4);
         assert!(buffer.preview_for_match(&(5..9)).is_err());
         assert_eq!(copied(5), None);
+    });
+}
+
+#[test]
+fn a_frame_gets_a_text_that_is_larger_than_what_stays_in_memory() {
+    block_on(async {
+        let stored = Stored::new().await;
+        let [tree, _] = stored.written_and_restored().await;
+        // Room for one of the two blocks.
+        stored.store.set_limits(0, 0);
+        stored.store.set_limits(300 * 1024, 300 * 1024);
+        stored.store.hurry_frames_for_test();
+        let whole = 0..tree.len_chars();
+        let mut held = TextPin::default();
+        let disk = stored.store.disk_answers_for_test();
+        let silent = disk.write().unwrap();
+        assert!(!tree.range_ready(whole.clone(), &mut held));
+        assert_eq!(tree.shown_line_index(SECOND_BLOCK.start), None);
+        drop(silent);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let mut found = TextPin::default();
+            let ready = tree.range_ready(whole.clone(), &mut found);
+            held = found;
+            if ready {
+                break;
+            }
+            assert!(Instant::now() < deadline, "the text never was complete");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(held.held_bodies(), 2);
+        assert_eq!(tree.read_fault(), None);
     });
 }

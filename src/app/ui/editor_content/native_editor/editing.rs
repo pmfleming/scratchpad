@@ -1,3 +1,4 @@
+use super::layout::ready_or_awaited;
 use super::types::{CharCursor, CursorRange};
 use super::word_boundary;
 use crate::app::domain::buffer::TextHistoryEvent;
@@ -14,7 +15,9 @@ pub(super) struct InputRead {
     bulk: bool,
 }
 impl InputRead {
-    pub(super) fn from_events(events: &[eframe::egui::Event]) -> Self {
+    pub(super) fn from_events<'e>(
+        events: impl IntoIterator<Item = &'e eframe::egui::Event>,
+    ) -> Self {
         use eframe::egui::{Event, Key};
         let mut needs = Self::default();
         for event in events {
@@ -37,6 +40,8 @@ impl InputRead {
         }
         needs
     }
+    /// `Err` with [`std::io::ErrorKind::WouldBlock`] while the disk has not
+    /// delivered the text yet.
     pub(super) fn pin(
         self,
         buffer: &BufferState,
@@ -47,17 +52,25 @@ impl InputRead {
         }
         let (start, end) = cursor.sorted_indices();
         let selection = start..end;
-        if selection.len() >= crate::app::domain::buffer::BULK_TEXT_BYTES / 4
-            || (self.indent && indentation_needs_preparation(buffer, cursor))
-        {
+        if selection.len() >= crate::app::domain::buffer::BULK_TEXT_BYTES / 4 {
             return Ok(None);
         }
-        let range = if self.indent {
-            indentation_range(buffer, cursor)
-        } else {
-            selection
-        };
-        buffer.document().piece_tree().pin_range(range).map(Some)
+        let tree = buffer.document().piece_tree();
+        let mut held = crate::app::domain::buffer::TextPin::default();
+        ready_or_awaited(tree.range_ready(selection.clone(), &mut held))?;
+        let mut pin = tree.pin_range(selection)?;
+        if self.indent {
+            let line = tree.try_line_index_at_offset(start)?;
+            ready_or_awaited(tree.lines_ready(line..line, &mut held))?;
+            pin.extend(tree.pin_lines(line..line)?);
+            if indentation_needs_preparation(buffer, cursor) {
+                return Ok(None);
+            }
+            let lines = indentation_range(buffer, cursor);
+            ready_or_awaited(tree.range_ready(lines.clone(), &mut held))?;
+            pin.extend(tree.pin_range(lines)?);
+        }
+        Ok(Some(pin))
     }
 }
 

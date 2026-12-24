@@ -31,6 +31,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Changed
 
+- Text that a slow disk has not delivered yet no longer stops the window. The editor stays empty, at its place, until the text is there; the rest of the window goes on, the status bar shows the wait, and what is typed meanwhile is applied in order afterwards. The names of untitled documents and the line numbers in the status bar wait in the same way. Undo, copying and the menu commands still wait for the text they need.
 - A slow disk or network folder no longer stops the window when a tab is chosen, a file is saved with Ctrl+S or files change on disk. The check of the file goes on in the background, a save waits for it, and the status bar names the file when it takes longer than a quarter of a second.
 - Closing the window waits for files that are still being saved, and the status bar says how many. Closing it again closes at once, as before: the text is kept in the session, and the file may stay as it was. When one of the saves fails or meets a file that changed on disk, the window stays open and says so.
 - With two panes of one file, typing in one no longer moves the text in the other. A scrolled pane used to jump to the start of the file at every keystroke, for one frame or for good.

@@ -1,4 +1,6 @@
 mod autoscroll;
+#[cfg(test)]
+mod awaited_text_tests;
 mod chrome;
 mod context_menu;
 mod decisions;

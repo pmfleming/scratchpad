@@ -1,5 +1,5 @@
 use super::{
-    Arc, BufferState, EditorViewState, TextEditOptions, build_editor_galley, egui,
+    Arc, BufferState, EditorViewState, TextEditOptions, TextPin, build_editor_galley, egui,
     viewport_text_slice,
 };
 use crate::app::app_state::test_support::fill_font_atlas;
@@ -35,6 +35,7 @@ fn viewport_preflight_reports_unreadable_text_before_building_a_galley() {
             egui::Color32::WHITE,
             EditorHighlightStyle::new(egui::Color32::YELLOW, egui::Color32::BLACK),
         ),
+        &mut TextPin::default(),
     );
     assert!(result.is_err());
     assert!(buffer.document().piece_tree().read_fault().is_some());

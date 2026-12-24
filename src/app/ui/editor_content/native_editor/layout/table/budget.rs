@@ -49,7 +49,7 @@ impl Focus {
     /// The caret's line when it is in view, else the viewport's middle line.
     fn line(&self, tree: &PieceTreeLite) -> usize {
         self.caret
-            .and_then(|caret| tree.try_line_index_at_offset(caret).ok())
+            .and_then(|caret| tree.shown_line_index(caret))
             .filter(|line| self.visible.contains(line))
             .unwrap_or(self.visible.start + self.visible.len() / 2)
     }

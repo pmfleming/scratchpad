@@ -35,11 +35,18 @@ pub(crate) fn maintain(app: &mut ScratchpadApp, ctx: &egui::Context) {
 /// Whether a name changed.
 fn follow_active_note(app: &mut ScratchpadApp, ctx: &egui::Context) -> bool {
     let Some(buffer) = active_note(app) else {
-        let renamed = settle(app);
+        let renamed = settle_if_ready(app);
         app.state.note_titles.watched = None;
         return renamed;
     };
     let (id, revision) = (buffer.id, buffer.storage_revision());
+    let watched = app.state.note_titles.watched.as_ref();
+    if watched.is_none_or(|watched| watched.buffer != id) && !buffer.text_name_ready() {
+        // It is watched from the frame on that has its text.
+        let renamed = settle_if_ready(app);
+        app.state.note_titles.watched = None;
+        return renamed;
+    }
     match &mut app.state.note_titles.watched {
         Some(watched) if watched.buffer == id => {
             let now = ctx.input(|input| input.time);
@@ -48,12 +55,12 @@ fn follow_active_note(app: &mut ScratchpadApp, ctx: &egui::Context) -> bool {
                     ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
                     false
                 }
-                Some(_) => settle(app),
+                Some(_) => settle_if_ready(app),
                 None => false,
             }
         }
         _ => {
-            let renamed = settle(app);
+            let renamed = settle_if_ready(app);
             watch(app, id, revision) || renamed
         }
     }
@@ -69,6 +76,18 @@ impl Watched {
         }
         self.changed_at.map(|at| at + PAUSE - now)
     }
+}
+
+/// [`settle`] for a frame of the window, which does not wait for the text. A
+/// note that is left before its text is there is named when it is active again.
+pub(crate) fn settle_if_ready(app: &mut ScratchpadApp) -> bool {
+    let watched = app.state.note_titles.watched.as_ref();
+    let due = watched.filter(|watched| watched.changed_at.is_some());
+    let Some(id) = due.map(|watched| watched.buffer) else {
+        return false;
+    };
+    let ready = note_mut(app, id).is_none_or(|note| note.text_name_ready());
+    ready && settle(app)
 }
 
 /// Lets the name of the watched note follow its text now, if it is due, and

@@ -41,6 +41,8 @@ pub(super) fn handle_mouse_interaction(
     mouse::handle_mouse_interaction(ui, view, request);
 }
 
+pub(super) use keyboard::queue_input;
+
 pub(super) fn handle_keyboard_events(
     ui: &mut egui::Ui,
     buffer: &mut BufferState,

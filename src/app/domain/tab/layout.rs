@@ -13,6 +13,7 @@ impl WorkspaceTab {
         let mut anchors_to_release = std::collections::HashMap::<_, Vec<_>>::new();
         for view in self.layout.views_mut() {
             view.editor_has_focus = false;
+            drop(view.layout_cache.take_awaited_text());
             view.latest_display_snapshot = None;
             view.latest_display_snapshot_revision = None;
             for anchor in view.take_runtime_anchors_for_release() {

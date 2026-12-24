@@ -137,6 +137,26 @@ fn focus_queued_input(
     ))
 }
 
+/// Shows the next view whose queued input the closing window waits for: a view
+/// applies its input when it is drawn with the focus.
+pub(crate) fn show_queued_input(app: &mut ScratchpadApp) {
+    let mut tabs = app.tab_manager.tabs.as_slice().iter().enumerate();
+    let queued = tabs.find_map(|(index, tab)| {
+        let mut views = tab.layout.views().iter();
+        let view = views.find(|view| !view.deferred_editor_events.is_empty())?;
+        Some((index, view.id, view.editor_has_focus))
+    });
+    let Some((index, view, focused)) = queued else {
+        return;
+    };
+    let shown = index == app.tab_manager.active_tab_index
+        && !crate::app::app_state::settings_state::showing_settings(app);
+    if !(shown && focused) {
+        crate::app::app_state::settings_controller::activate_workspace_surface(app);
+        let _ = focus_queued_input(app, index, view, "window");
+    }
+}
+
 /// Retain a final view's document and the remaining layout in the same commit.
 pub(crate) fn persist_view_close(app: &mut ScratchpadApp, view: ViewId) -> io::Result<()> {
     crate::app::app_state::note_titles::settle(app);

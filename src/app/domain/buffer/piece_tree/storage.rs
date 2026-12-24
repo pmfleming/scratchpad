@@ -7,14 +7,14 @@ mod resident;
 use super::text_cache::{self, ChunkText};
 use super::{ByteSpan, Piece, PieceBuffer, PieceSource, PieceTreeText};
 use crate::app::domain::buffer::PersistentVector;
-use crate::app::services::chunk_store::ChunkStoreHandle;
+use crate::app::services::chunk_store::{Chunk, ChunkStoreHandle};
 pub(crate) use persistence::{StorageBlock, StorageCapture};
 use std::io;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-type StoredOriginalBlock = (usize, Arc<crate::app::services::chunk_store::Chunk>);
+type StoredOriginalBlock = (usize, Arc<Chunk>);
 type DurableOriginalCache = Arc<Mutex<std::collections::HashMap<u64, Vec<StoredOriginalBlock>>>>;
 
 #[derive(Clone, Debug)]
@@ -168,22 +168,26 @@ impl AddTextSpan {
 
 impl PieceTreeStorage {
     pub(super) fn prefetch_span(&self, span: ByteSpan) {
+        self.visit_stored(span, |chunk| chunk.prefetch());
+    }
+    /// Visits the stored chunks behind `span`, without their text.
+    pub(super) fn visit_stored(&self, span: ByteSpan, mut visit: impl FnMut(&Arc<Chunk>)) {
         let start = span.start_byte as usize;
         let end = start.saturating_add(span.byte_len as usize);
-        let prefetch = |text: &ChunkText| {
+        let mut visit = |text: &ChunkText| {
             if let ChunkText::Stored(chunk) = text {
-                chunk.prefetch();
+                visit(chunk);
             }
         };
         match (&self.original, span.buffer) {
             (OriginalTextStorage::Owned(_), PieceBuffer::Original) => {}
             (OriginalTextStorage::Chunked(original), PieceBuffer::Original) => original
                 .chunks_overlapping(start, end)
-                .for_each(|chunk| prefetch(&chunk.text)),
+                .for_each(|chunk| visit(&chunk.text)),
             (_, PieceBuffer::Add) => self
                 .add
                 .chunks_overlapping(start, end)
-                .for_each(|chunk| prefetch(&chunk.text)),
+                .for_each(|chunk| visit(&chunk.text)),
         }
     }
     pub(super) fn bind_store(&mut self, store: ChunkStoreHandle) -> io::Result<()> {

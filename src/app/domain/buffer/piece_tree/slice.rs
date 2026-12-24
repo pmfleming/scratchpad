@@ -57,23 +57,30 @@ impl PieceTreeLite {
         if self.len_chars() == 0 {
             return Ok(super::TextPin::default());
         }
+        let mut pin = super::TextPin::default();
+        for piece in self.pieces_of_lines(lines) {
+            pin.extend(self.storage.pin_span(piece.byte_span(), true)?);
+        }
+        Ok(pin)
+    }
+    /// The pieces that are read to find `lines`; the text is not empty.
+    pub(super) fn pieces_of_lines(&self, lines: Range<usize>) -> impl Iterator<Item = &Piece> {
         let first = lines.start.min(self.metrics().newlines);
         let last = lines.end.min(self.metrics().newlines);
         let address = self.find_leaf_for_line_index(first);
         let mut line = address.leaf_start_newline;
-        let mut pin = super::TextPin::default();
-        for piece in Pieces::new(self, address.node_index, address.leaf_index) {
-            if line > last {
-                break;
-            }
-            let end = line + piece.newline_count;
-            // Newline-free pieces are skipped by line lookup using metrics.
-            if piece.newline_count > 0 && end >= first {
-                pin.extend(self.storage.pin_span(piece.byte_span(), true)?);
-            }
-            line = end;
-        }
-        Ok(pin)
+        Pieces::new(self, address.node_index, address.leaf_index)
+            .take_while(move |piece| {
+                let within = line <= last;
+                line += piece.newline_count;
+                within
+            })
+            .scan(address.leaf_start_newline, move |line, piece| {
+                *line += piece.newline_count;
+                // Newline-free pieces are skipped by line lookup using metrics.
+                Some((piece.newline_count > 0 && *line >= first).then_some(piece))
+            })
+            .flatten()
     }
     /// The start of the line after the one holding `offset`, or `limit` when no
     /// line ends before it, with the text that was read to find it. Pieces
@@ -304,36 +311,32 @@ impl PieceTreeLite {
                 "pin range outside document",
             ));
         }
-        let address = self.find_leaf_for_char_offset(range.start);
-        let mut position = address.leaf_start_char;
         let mut pin = super::TextPin::default();
-        for piece in Pieces::new(self, address.node_index, address.leaf_index) {
-            let end = position + piece.char_len;
-            if position > range.end {
-                break;
-            }
-            if end >= range.start {
-                pin.extend(pin_span(piece.byte_span())?);
-            }
-            position = end;
+        for piece in self.pieces_touching(range) {
+            pin.extend(pin_span(piece.byte_span())?);
         }
         Ok(pin)
+    }
+
+    /// The pieces inside `range` and at its ends.
+    pub(super) fn pieces_touching(&self, range: Range<usize>) -> impl Iterator<Item = &Piece> {
+        let address = self.find_leaf_for_char_offset(range.start);
+        let mut end = address.leaf_start_char;
+        Pieces::new(self, address.node_index, address.leaf_index)
+            .map_while(move |piece| {
+                let start = end;
+                end += piece.char_len;
+                (start <= range.end).then_some((end >= range.start).then_some(piece))
+            })
+            .flatten()
     }
 
     pub(crate) fn prefetch_range(&self, range: Range<usize>) {
         if range.start > range.end || range.end > self.len_chars() {
             return;
         }
-        let address = self.find_leaf_for_char_offset(range.start);
-        let mut position = address.leaf_start_char;
-        for piece in Pieces::new(self, address.node_index, address.leaf_index) {
-            if position > range.end {
-                break;
-            }
-            if position + piece.char_len >= range.start {
-                self.storage.prefetch_span(piece.byte_span());
-            }
-            position += piece.char_len;
+        for piece in self.pieces_touching(range) {
+            self.storage.prefetch_span(piece.byte_span());
         }
     }
 

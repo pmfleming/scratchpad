@@ -12,6 +12,7 @@ pub(crate) use headroom::AdmissionObservation;
 mod import;
 mod readers;
 mod resident;
+mod shown;
 pub(crate) use import::{ImportContext, Utf8Chunks};
 pub(crate) use readers::ReadEpoch;
 use std::{
@@ -84,6 +85,7 @@ type Waker = Arc<dyn Fn() + Send + Sync>;
 struct Core {
     prefetch: std::sync::mpsc::SyncSender<Weak<Chunk>>,
     epoch: Arc<ReadEpoch>,
+    frame_reads: shown::FrameReads,
     pending: Mutex<VecDeque<Arc<Chunk>>>,
     admission: Mutex<()>,
     headroom: Mutex<headroom::Headroom>,
@@ -125,6 +127,8 @@ enum State {
         reference: ChunkReference,
         resident: Weak<String>,
         loading: bool,
+        /// A frame went on without this text; it is drawn when that is there.
+        late: bool,
     },
 }
 impl ChunkStoreHandle {
@@ -162,6 +166,7 @@ impl ChunkStoreHandle {
         Self(Arc::new(Core {
             prefetch,
             epoch,
+            frame_reads: shown::FrameReads::default(),
             pending: Mutex::new(VecDeque::new()),
             admission: Mutex::new(()),
             headroom: Mutex::new(headroom::Headroom::new()),
@@ -200,6 +205,12 @@ impl ChunkStoreHandle {
     #[cfg(test)]
     pub(crate) fn disk_answers_for_test(&self) -> Arc<std::sync::RwLock<()>> {
         self.0.epoch.waits().answers.clone()
+    }
+    /// Has frames go on without text at once when the disk does not answer.
+    #[cfg(test)]
+    pub(crate) fn hurry_frames_for_test(&self) {
+        let mut patience = self.0.frame_reads.patience();
+        patience.set_limit_for_test(Duration::from_millis(1));
     }
     /// The read the disk has kept somebody waiting for, now or just before.
     pub(crate) fn disk_wait(&self) -> Option<DiskWait> {
@@ -564,6 +575,7 @@ impl ChunkStoreHandle {
                 reference,
                 resident: Arc::downgrade(&body),
                 loading: false,
+                late: false,
             };
             chunk.changed.notify_all();
             body
@@ -609,6 +621,7 @@ impl ChunkStoreHandle {
                 reference,
                 resident: Weak::new(),
                 loading: false,
+                late: false,
             })),
             changed: Arc::new(Condvar::new()),
         });
@@ -785,21 +798,7 @@ impl Chunk {
         reference
             .epoch
             .load(reference, background)
-            .map_err(|cause| {
-                if cause.kind() == io::ErrorKind::BrokenPipe
-                    && self
-                        .core
-                        .upgrade()
-                        .is_some_and(|core| core.bulk_stopped.load(Ordering::Acquire))
-                {
-                    io::Error::new(
-                        io::ErrorKind::Interrupted,
-                        "Text readers are paused for session reset or shutdown",
-                    )
-                } else {
-                    cause
-                }
-            })
+            .map_err(|cause| paused_or(&self.core, cause))
     }
     /// Load verified text through the selected reader. Scans should not retain
     /// bodies in the foreground cache. A separate bounded scan cache can retain
@@ -862,6 +861,7 @@ impl Chunk {
                 reference,
                 resident,
                 loading,
+                ..
             } => (reference, resident, loading),
         };
         if let Some(body) = resident.upgrade() {
@@ -905,20 +905,30 @@ impl Chunk {
     /// Releases the read claim, keeps a weak resident handle to a successful
     /// read, and wakes loaders waiting on the claim.
     fn finish_load(&self, result: &io::Result<Arc<String>>) {
+        let mut was_late = false;
         let mut state = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let State::Committed {
-            resident, loading, ..
+            resident,
+            loading,
+            late,
+            ..
         } = &mut *state
         {
             *loading = false;
+            was_late = std::mem::take(late);
             if let Ok(body) = result {
                 *resident = Arc::downgrade(body);
             }
         }
+        drop(state);
         self.changed.notify_all();
+        if was_late && let Some(core) = self.core.upgrade() {
+            core.frame_reads.late_read_ended();
+            core.epoch.waits().announce();
+        }
     }
     /// Retained reads use the foreground cache; scans use the scan cache.
     fn cache_body(&self, core: &Core, retain: bool, body: Arc<String>) {
@@ -931,6 +941,22 @@ impl Chunk {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(self.id, self.owner, body);
+    }
+}
+
+/// Readers that were closed on purpose are no failure of the text.
+fn paused_or(core: &Weak<Core>, cause: io::Error) -> io::Error {
+    let paused = cause.kind() == io::ErrorKind::BrokenPipe
+        && core
+            .upgrade()
+            .is_some_and(|core| core.bulk_stopped.load(Ordering::Acquire));
+    if paused {
+        io::Error::new(
+            io::ErrorKind::Interrupted,
+            "Text readers are paused for session reset or shutdown",
+        )
+    } else {
+        cause
     }
 }
 

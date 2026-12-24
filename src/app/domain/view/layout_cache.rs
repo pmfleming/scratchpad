@@ -6,6 +6,7 @@ use super::line_number_galleys::LineNumberGalleys;
 use super::markdown_style::MarkdownStyle;
 use super::paragraph_galleys::ParagraphGalleys;
 use super::parted_layout::PartedLayout;
+use crate::app::domain::buffer::TextPin;
 use crate::app::domain::markdown::FenceLayoutKey;
 pub(crate) use code_band_rows::CodeBandRows;
 use eframe::egui;
@@ -114,6 +115,8 @@ struct Drawn {
     code_band: CodeBandRows,
     /// The gutter's line numbers as last laid out.
     line_numbers: LineNumberGalleys,
+    /// What there is of the text that the next layout waits for.
+    awaited_text: TextPin,
 }
 
 /// A copy (the view split) shares the galleys and the fonts they were laid
@@ -179,6 +182,18 @@ impl LayoutCache {
     /// The gutter's line numbers as last laid out.
     pub(crate) fn line_numbers(&mut self) -> &mut LineNumberGalleys {
         &mut self.drawn().line_numbers
+    }
+
+    /// Takes what [`Self::await_text`] kept.
+    pub(crate) fn take_awaited_text(&mut self) -> TextPin {
+        self.drawn.as_mut().map_or_else(TextPin::default, |drawn| {
+            std::mem::take(&mut drawn.awaited_text)
+        })
+    }
+
+    /// Keeps in memory what there is of a text until the rest is there, too.
+    pub(crate) fn await_text(&mut self, text: TextPin) {
+        self.drawn().awaited_text = text;
     }
 
     /// Whether `key` is cached; marks its entry used most recently.

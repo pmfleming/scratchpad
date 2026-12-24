@@ -330,7 +330,11 @@ fn exit_can_go_on(app: &mut ScratchpadApp) -> bool {
         app.state.window.saves_before_exit.stay_open();
         goes_on |= !asks;
     }
-    goes_on && !pending_accepted_input(app)
+    let waits = goes_on && pending_accepted_input(app);
+    if waits {
+        crate::app::services::session_manager::show_queued_input(app);
+    }
+    goes_on && !waits
 }
 
 /// Closes the window once typed text is applied and files are saved. Asking
@@ -351,6 +355,7 @@ fn exit_when_settled(app: &mut ScratchpadApp, ctx: &egui::Context) {
     }
 
     if pending_accepted_input(app) {
+        crate::app::services::session_manager::show_queued_input(app);
         app.state.window.exit_after_input = true;
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         ctx.request_repaint();
