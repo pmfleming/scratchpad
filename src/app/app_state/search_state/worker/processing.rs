@@ -4,13 +4,14 @@ use super::results::SearchResultAccumulator;
 use super::{SearchRequest, SearchResult, SearchTargetSnapshot};
 use crate::app::app_state::search_state::SearchStatus;
 use crate::app::app_state::search_state::fragments::{
-    intra_buffer_parallelism, search_target_ranges,
+    INTRA_BUFFER_PARALLELISM_MIN_CHUNKS, SEARCH_FRAGMENT_CHUNK_CHARS, intra_buffer_parallelism,
+    search_target_ranges,
 };
 use crate::app::services::search::SearchProgram;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::thread;
 
 use crate::app::app_state::search_state::SEARCH_RESULT_LIMIT_MESSAGE;
@@ -186,15 +187,18 @@ fn process_search_targets_parallel(
     partial_emit: &mut Option<&mut dyn FnMut(SearchResult)>,
 ) -> Searched<()> {
     let (outcome_tx, outcome_rx) = mpsc::channel::<TargetSearchOutcome>();
+    let threads = search_target_parallelism(request.targets.len());
     let search = SharedSearch {
         request,
         program,
         latest_generation,
         unclaimed: AtomicUsize::new(0),
+        longest_for_one_thread: longest_for_one_thread(&request.targets, threads),
+        several_threads: Mutex::new(()),
         stop: StopSignal::default(),
     };
     thread::scope(|scope| {
-        for _ in 0..search_target_parallelism(request.targets.len()) {
+        for _ in 0..threads {
             let tx = outcome_tx.clone();
             let search = &search;
             scope.spawn(move || search.search_unclaimed(&tx));
@@ -221,6 +225,9 @@ struct SharedSearch<'a> {
     latest_generation: &'a AtomicU64,
     /// The first target that no thread has taken.
     unclaimed: AtomicUsize,
+    longest_for_one_thread: usize,
+    /// Held by the thread whose file is searched by several.
+    several_threads: Mutex<()>,
     stop: StopSignal,
 }
 
@@ -259,13 +266,44 @@ impl SharedSearch<'_> {
         if self.latest_generation.load(Ordering::Relaxed) != generation {
             return Err(SearchStop::Cancelled);
         }
-        let ranges = search_target(target, self.program, generation, self.latest_generation, 1)?;
+        // Without waiting: while another long file has the threads, one is enough.
+        let several_threads = (searched_chars(target) > self.longest_for_one_thread)
+            .then(|| self.several_threads.try_lock().ok())
+            .flatten();
+        let parallelism = match several_threads {
+            Some(_) => intra_buffer_parallelism(),
+            None => 1,
+        };
+        let ranges = search_target(
+            target,
+            self.program,
+            generation,
+            self.latest_generation,
+            parallelism,
+        )?;
+        drop(several_threads);
         Ok(TargetSearchOutcome {
             target_index,
             ranges,
             name: name_match(target, self.program, self.request.include_file_names),
         })
     }
+}
+
+fn searched_chars(target: &SearchTargetSnapshot) -> usize {
+    match &target.search_range {
+        Some(range) => range.len(),
+        None => target.document_snapshot.document_length().chars,
+    }
+}
+
+/// The length over which a file is searched by several threads: such a file
+/// is more than one of the `threads` has to do if the text is shared out
+/// evenly, so the others would be done and wait for it. Below that every
+/// thread has files of its own, and more threads only get in their way.
+fn longest_for_one_thread(targets: &[SearchTargetSnapshot], threads: usize) -> usize {
+    let all: usize = targets.iter().map(searched_chars).sum();
+    (all / threads).max(INTRA_BUFFER_PARALLELISM_MIN_CHUNKS * SEARCH_FRAGMENT_CHUNK_CHARS)
 }
 
 fn collect_parallel_outcomes(
@@ -341,8 +379,9 @@ fn search_target_parallelism(target_count: usize) -> usize {
 #[cfg(test)]
 mod partial_tests {
     use super::{
-        AtomicU64, Ordering, SearchProgram, SearchRequest, SearchStatus, SearchTargetSnapshot,
-        SharedSearch, StopSignal, process_search_request_with_partials,
+        AtomicU64, Mutex, Ordering, SearchProgram, SearchRequest, SearchStatus,
+        SearchTargetSnapshot, SharedSearch, StopSignal, longest_for_one_thread,
+        process_search_request_with_partials,
     };
     use crate::app::app_state::search_state::worker::SearchFileIdentity;
     use crate::app::domain::TextDocument;
@@ -426,6 +465,8 @@ mod partial_tests {
                 program: &program,
                 latest_generation: &AtomicU64::new(generation),
                 unclaimed: already_taken.into(),
+                longest_for_one_thread: usize::MAX,
+                several_threads: Mutex::default(),
                 stop: StopSignal::default(),
             };
             let (sender, outcomes) = std::sync::mpsc::channel();
@@ -440,6 +481,39 @@ mod partial_tests {
             // A replaced search is stopped by the first file that is taken.
             assert_eq!(search.stop.is_raised(), generation == 2);
         }
+    }
+
+    /// Several threads search a file only when it is more than one thread's
+    /// share, and only one file at a time; a second one does not wait.
+    #[test]
+    fn a_long_file_gets_several_threads_unless_another_has_them() {
+        const WINDOW: usize = super::SEARCH_FRAGMENT_CHUNK_CHARS;
+        let mut request = request(40);
+        assert_eq!(longest_for_one_thread(&request.targets, 8), 4 * WINDOW);
+        let long = TextDocument::new("needle \n".repeat(WINDOW)).snapshot();
+        for target in &mut request.targets {
+            target.document_snapshot = long.clone();
+        }
+        // As long as the others: every thread has enough of its own.
+        assert_eq!(longest_for_one_thread(&request.targets, 8), 5 * 8 * WINDOW);
+        request.targets.truncate(2);
+        let program = SearchProgram::compile(&request.query, request.options).unwrap();
+        let search = SharedSearch {
+            request: &request,
+            program: &program,
+            latest_generation: &AtomicU64::new(1),
+            unclaimed: 0.into(),
+            longest_for_one_thread: 4 * WINDOW,
+            several_threads: Mutex::default(),
+            stop: StopSignal::default(),
+        };
+        let alone = search.search(0, &request.targets[0]).ok().unwrap();
+        assert!(search.several_threads.try_lock().is_ok(), "given back");
+        let taken = search.several_threads.lock().unwrap();
+        let beside = search.search(1, &request.targets[1]).ok().unwrap();
+        drop(taken);
+        assert_eq!(alone.ranges.len(), WINDOW);
+        assert_eq!(alone.ranges, beside.ranges);
     }
 
     #[test]

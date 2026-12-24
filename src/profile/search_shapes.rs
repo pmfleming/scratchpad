@@ -17,11 +17,15 @@ pub enum SearchShape {
     /// 10,000 targets of 4 KiB; the first 1,250 (an eighth, the first
     /// worker's share) hold no match and every other one a single match.
     LateFirstMatch,
+    /// 64 targets of 4 MiB, each long enough to be searched by several
+    /// threads, with one match at its end: every worker has enough to do.
+    MediumTargets,
 }
 
-/// A shape's targets: how many, their sizes, and which hold a match.
+/// A shape's name and targets: how many, their sizes, and which hold a match.
 #[derive(Clone, Copy)]
 struct Targets {
+    id: &'static str,
     count: usize,
     first_bytes: usize,
     bytes: usize,
@@ -29,29 +33,39 @@ struct Targets {
 }
 
 impl SearchShape {
-    pub const ALL: [Self; 2] = [Self::OneHugeTarget, Self::LateFirstMatch];
+    pub const ALL: [Self; 3] = [
+        Self::OneHugeTarget,
+        Self::LateFirstMatch,
+        Self::MediumTargets,
+    ];
 
     #[must_use]
     pub fn id(self) -> &'static str {
-        match self {
-            Self::OneHugeTarget => "search_one_huge_target",
-            Self::LateFirstMatch => "search_late_first_match",
-        }
+        self.targets().id
     }
 
     fn targets(self) -> Targets {
         match self {
             Self::OneHugeTarget => Targets {
+                id: "search_one_huge_target",
                 count: 16,
                 first_bytes: 256 * MB,
                 bytes: 16 * KB,
                 without_match: 0,
             },
             Self::LateFirstMatch => Targets {
+                id: "search_late_first_match",
                 count: 10_000,
                 first_bytes: 4 * KB,
                 bytes: 4 * KB,
                 without_match: 1_250,
+            },
+            Self::MediumTargets => Targets {
+                id: "search_medium_targets",
+                count: 64,
+                first_bytes: 4 * MB,
+                bytes: 4 * MB,
+                without_match: 0,
             },
         }
     }
@@ -105,6 +119,7 @@ mod tests {
         let _metrics = crate::app::capacity_metrics::metrics_test_guard();
         for shape in SearchShape::ALL {
             let scaled = Targets {
+                id: shape.id(),
                 count: 16,
                 first_bytes: shape.targets().first_bytes.min(256 * KB),
                 bytes: KB,

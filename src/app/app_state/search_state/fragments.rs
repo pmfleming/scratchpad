@@ -13,7 +13,7 @@ use std::thread;
 // more likely to expose each chunk as a borrowed span instead of a flattened
 // range allocation.
 pub(super) const SEARCH_FRAGMENT_CHUNK_CHARS: usize = 256 * 1024;
-const INTRA_BUFFER_PARALLELISM_MIN_CHUNKS: usize = 4;
+pub(super) const INTRA_BUFFER_PARALLELISM_MIN_CHUNKS: usize = 4;
 
 pub(super) fn intra_buffer_parallelism() -> usize {
     thread::available_parallelism()

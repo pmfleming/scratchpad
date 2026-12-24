@@ -2,7 +2,8 @@
 //! wherever the text is and whichever thread finds it.
 use super::{
     AtomicU64, Ordering, SearchProgram, SearchRequest, SearchResult, SearchStatus, SearchStop,
-    SearchTargetSnapshot, overflow_preview, process_search_request_with_partials,
+    SearchTargetSnapshot, longest_for_one_thread, overflow_preview,
+    process_search_request_with_partials, searched_chars,
 };
 use crate::app::app_state::search_state::worker::SearchFileIdentity;
 use crate::app::domain::DocumentSnapshot;
@@ -104,6 +105,41 @@ fn unreadable_text_ends_the_search_with_one_error_that_names_the_file() {
     let found = process_search_request_with_partials(next, &AtomicU64::new(1), None).unwrap();
     assert_eq!(found.status, SearchStatus::Ready);
     assert_eq!(found.matches.len(), LINES);
+}
+
+/// A long file among short ones is searched by several threads of its own.
+/// What is found, and how the search ends, is as with one.
+#[test]
+fn a_long_file_among_short_ones_is_searched_whole_or_fails_the_search() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), LINE.repeat(LINES)).unwrap();
+    let whole = snapshot(file.path(), None);
+    let short = DocumentSnapshot::from_shared(Arc::new(PieceTreeLite::from_string(LINE.into())));
+    let search = |long: &DocumentSnapshot, place: usize, limit: usize| {
+        let targets: Vec<_> = (0..12)
+            .map(|index| target(index, if index == place { long } else { &short }.clone()))
+            .collect();
+        let bound = longest_for_one_thread(&targets, 8);
+        assert!(searched_chars(&targets[place]) > bound && LINE.len() < bound);
+        let request = request(targets, SearchMode::PlainText, limit);
+        process_search_request_with_partials(request, &AtomicU64::new(1), None).unwrap()
+    };
+    for place in [0, 11] {
+        let found = search(&whole, place, LINES + 11);
+        assert_eq!(found.status, SearchStatus::Ready);
+        let expected = (0..12).flat_map(|index| {
+            let lines = if index == place { LINES } else { 1 };
+            (0..lines).map(move |line| (index, line * LINE.len()))
+        });
+        let matches = found.matches.iter();
+        assert!(matches.map(|m| (m.tab_index, m.range.start)).eq(expected));
+        let limited = search(&whole, place, LINES);
+        assert_eq!(limited.matches.len(), LINES);
+        for byte in [0, BYTES / 2, BYTES - 1] {
+            let broken = search(&snapshot(file.path(), Some(byte)), place, usize::MAX);
+            assert_failed(&broken, &format!("file-{place}"), "a long file");
+        }
+    }
 }
 
 #[test]

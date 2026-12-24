@@ -530,6 +530,24 @@ Done early so the lens is a pass or fail signal for everything after it.
 
 **28. One huge target among small ones uses the idle workers** (draft 18, second part; conditional). A target of at least four fragments is searched with full intra-document parallelism, one such cohort at a time, guarded with `try_lock`: if the lock is taken, that target runs on one thread, so a second huge file never blocks a worker or delays cancellation. One reviewer warns this can oversubscribe cores and slow medium files. Merge only if the skewed fixture improves and the uniform sets do not regress; otherwise drop and record.
 
+**Outcome (item 28).** Kept, with a stricter condition than the plan's. A file is searched by several threads when it is longer than one thread's even share of all the text to search (`longest_for_one_thread`), and never below four windows. One file at a time, taken with `try_lock`: a second long file goes on with its one thread and waits for nothing.
+- **The plan's condition was built first and fails its own test.** With every file of four windows allowed, 64 files of 4 MiB, the new case `search_medium_targets`, got slower in five alternating launches: finished in 8.7 to 9.1 ms before and 9.7 to 10.6 after, the first result 1.9 to 2.7 against 2.1 to 4.4. The reviewer who warned of it was right: where every thread has files of its own, a second set of threads only gets in the way. With the even share as the bound no such file qualifies.
+- As kept, against item 27, alternating launches, ms. The word that is not ASCII takes the slower matcher of item 26 and was measured with a throwaway build that could switch the item off, three launches each:
+
+| | before | after |
+|---|---:|---:|
+| one file of 256 MiB beside 15 small ones, finished | 23.2 to 24.6 | 16.1 to 16.8 |
+| the same, a word that is not ASCII | 627 to 636 | 174 to 176 |
+| 64 files of 4 MiB, finished | 8.5 to 9.1 | 8.7 to 9.5 |
+| the same, a word that is not ASCII | 101 to 107 | 98 to 102 |
+| 10,000 files, finished | 12.1 to 13.5 | 11.8 to 13.4 |
+
+- `search_target_count_ceiling`, three launches: level at 100, 1,000 and 10,000 files.
+- With fewer processors, by `taskset`. Eight: the long file 23.0 to 23.7 before and 18.8 to 19.9 after, with the slower matcher 626 to 628 and 252 to 260. **Four: 22.6 to 23.3 before and 23.6 to 24.6 after,** since the fast matcher is then limited by memory and not by threads; with the slower matcher 626 to 631 and 511 to 523. The medium files are level in both.
+- While a long file is searched up to 15 threads work instead of 8; peak memory 295 to 301 MiB before and 300 to 306 after.
+- Tests: the bound for equal files and for short ones; a long file while another has the threads; a long file, first and last among short ones, with all matches in order, over the result limit, and with an unreadable chunk at its start, middle and end, which ends the search with its error.
+- Lens: no function over a limit, no clone group, mean module locality 86.024.
+
 **29. Bulk paste counts and normalises once** (draft 14). On a 128 MiB paste the character count runs at `state/preparation.rs:96`, `document/reference_edits.rs:118` and `piece_tree/storage.rs:590` (unused on this path, `edit.rs:58-60`), and at `preparation.rs:163` when `next` is `None`; the text is normalised twice (`preparation.rs:81`, `reference_edits.rs:116`), which for a CRLF document rewrites into a new string each time (`inspection.rs:23-36`).
 - `insert_with_source` already returns the inserted character count, summed from pieces built in parallel (`edit.rs:92-107`), and `reference_edits.rs:125-126` discards it. Use it for the history span, the cursor after the edit and `changes`. The cursor is computed before the history entry is recorded (`preparation.rs:161-167`); keep that order.
 - Pass the normalised text through instead of normalising again. The two passes read different settings (`format.preferred_line_ending_style()` and `content.preferred_line_ending`): assert they agree or set one from the other. Other callers of `replace_char_ranges_with_source` keep their pass. Preserve lazy normalisation and table escaping.
