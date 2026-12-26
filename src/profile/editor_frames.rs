@@ -154,7 +154,19 @@ impl EditorFrameFixture {
         Self::MarkdownTableOff(TableShape::Wide40Cols8),
     ];
 
-    /// A pipe block over the caps (plain source), Markdown on and off.
+    /// Tables far larger than the frame shows, Markdown on and off.
+    pub const LARGE_TABLES: [Self; 8] = [
+        Self::MarkdownTable(TableShape::Rows5000Cols4),
+        Self::MarkdownTable(TableShape::Rows600Cols32),
+        Self::MarkdownTable(TableShape::Rows50000Cols4),
+        Self::MarkdownTable(TableShape::Rows2000Cols100),
+        Self::MarkdownTableOff(TableShape::Rows5000Cols4),
+        Self::MarkdownTableOff(TableShape::Rows600Cols32),
+        Self::MarkdownTableOff(TableShape::Rows50000Cols4),
+        Self::MarkdownTableOff(TableShape::Rows2000Cols100),
+    ];
+
+    /// A pipe block that is no table (plain source), Markdown on and off.
     pub const TABLE_OVER_CAP: [Self; 2] = [
         Self::MarkdownTable(TableShape::OverCap),
         Self::MarkdownTableOff(TableShape::OverCap),
@@ -290,6 +302,13 @@ impl EditorFrameInteraction {
             index += 1;
         }
         all
+    };
+
+    /// Inserting a row below and a column to the right (see
+    /// [`Self::TABLE_COMMANDS`]).
+    pub const LARGE_TABLE_COMMANDS: [Self; 4] = {
+        let all = Self::TABLE_COMMANDS;
+        [all[2], all[3], all[6], all[7]]
     };
 
     /// The Criterion group and report name for this interaction.

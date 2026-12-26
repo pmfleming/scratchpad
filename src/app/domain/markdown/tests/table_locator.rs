@@ -4,7 +4,8 @@ use super::support::{metrics_guard, scan, started, store_document};
 use crate::app::app_state::test_support::Lcg;
 use crate::app::capacity_metrics::capacity_metrics_snapshot;
 use crate::app::domain::markdown::{
-    DocumentFences, GridTable, MAX_TABLE_BYTES, MAX_TABLE_ROWS, SliceLines,
+    DocumentFences, GridTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+    SliceLines,
 };
 use crate::app::domain::{CursorRange, TextDocument};
 use std::fmt::Write as _;
@@ -51,6 +52,9 @@ fn grids(text: &str) -> Vec<usize> {
         .map(|table| table.first_line())
         .collect()
 }
+
+/// Rows of a table with the most columns and cells there may be.
+const FULL_ROWS: usize = MAX_TABLE_CELLS / MAX_TABLE_COLUMNS;
 
 fn table_with(rows: usize, columns: usize, cell: &str) -> String {
     let row = |text: &str| format!("|{}\n", format!("{text}|").repeat(columns));
@@ -126,21 +130,31 @@ fn anything_not_proven_stays_plain_source() {
             "rows over the cap",
             table_with(MAX_TABLE_ROWS + 1, 2, " x "),
         ),
-        ("columns over the cap", table_with(3, 9, " x ")),
-        ("cells over the cap", table_with(41, 8, "x")),
-        ("bytes over the cap", table_with(40, 8, &"x".repeat(30))),
+        (
+            "columns over the cap",
+            table_with(3, MAX_TABLE_COLUMNS + 1, " x "),
+        ),
+        (
+            "cells over the cap",
+            table_with(FULL_ROWS + 1, MAX_TABLE_COLUMNS, "x"),
+        ),
+        (
+            "bytes over the cap",
+            table_with(1_100, 1, &"x".repeat(8_000)),
+        ),
+        ("a row over the cap", table_with(3, 1, &"x".repeat(8_191))),
     ];
     for (name, text) in cases {
-        assert!(grids(&text).is_empty(), "{name}: {text:?}");
+        assert!(grids(&text).is_empty(), "{name}: {:?}", text.get(..200));
     }
     // Each cap admits a table exactly at it.
     for text in [
         table_with(MAX_TABLE_ROWS, 2, " x "),
-        table_with(3, 8, " x "),
-        table_with(40, 8, "x"),
-        table_with(30, 8, &"x".repeat(30)),
+        table_with(3, MAX_TABLE_COLUMNS, " x "),
+        table_with(FULL_ROWS, MAX_TABLE_COLUMNS, "x"),
+        table_with(1_000, 1, &"x".repeat(8_190)),
     ] {
-        assert!(text.len() <= 8 * 1024);
+        assert!(text.len() <= MAX_TABLE_BYTES);
         assert_eq!(grids(&text), [0]);
     }
 }
@@ -355,7 +369,7 @@ fn blocks_crossing_the_slice_are_read_beyond_it_once() {
 fn negative_results_are_cached_too() {
     let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     // A pipe block far over the row cap: plain source, read once.
-    let body = "| r | x |\n".repeat(400);
+    let body = "| r | x |\n".repeat(MAX_TABLE_ROWS + 300);
     let text = format!("| h | v |\n|---|---|\n{body}\n");
     let mut document = TextDocument::new(text);
     let mut fences = started(&mut document);
@@ -575,8 +589,11 @@ fn the_byte_cap_counts_only_the_line_breaks_that_are_there() {
                 let mut document = TextDocument::new(text);
                 let context = format!("{bytes} bytes, {nl:?}, terminated {terminated}");
                 let last = last_row(&document, terminated);
-                for slice in [0..line_count(&document), 2..3, last..last + 1] {
-                    let mut fences = started(&mut document);
+                let mut fences = started(&mut document);
+                let slices = [2..3, 0..line_count(&document), last..last + 1];
+                // The rows are the same ones wherever the lookup starts.
+                for slice in slices.into_iter().take(if grid { 3 } else { 1 }) {
+                    fences.forget_tables();
                     let tables = lookup(&mut fences, &document, slice.clone());
                     assert_eq!(tables.len(), usize::from(grid), "{context}, {slice:?}");
                     if let Some(table) = tables.first() {
@@ -667,7 +684,7 @@ fn an_oversized_row_is_rejected_without_reading_it() {
             !fences.grid_tables(tree, slice).is_empty()
         });
         assert!(
-            bytes <= 5 * MAX_TABLE_BYTES as u64,
+            bytes <= 5 * 8 * 1024,
             "the dirty row was read: {bytes} bytes"
         );
         document.insert_direct(row_start + 2, &"x".repeat(160 * 1024));

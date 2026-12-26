@@ -6,6 +6,7 @@
 //! reading that far again for every key typed in it would cost more the
 //! longer it is. So the locator remembers what made it none, and an edit
 //! that leaves that as it is only has its own lines looked at.
+use super::super::table::{delimiter_cells, row_cells};
 use super::lines::{Kind, Lines};
 use std::ops::Range;
 
@@ -28,6 +29,36 @@ pub(super) enum Reason {
     /// Neither they nor the lines above them, as far as a table may reach,
     /// end a paragraph.
     NoBoundary,
+    /// They are one paragraph without a delimiter row.
+    NoDelimiter,
+    /// They are one paragraph that the delimiter row at this line, which does
+    /// not fit the line above it, keeps from holding a table (see `find`).
+    Misfit(usize),
+}
+
+/// What a changed line of a run is to it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Changed {
+    kind: Kind,
+    is_delimiter: bool,
+}
+
+impl Changed {
+    pub(super) fn of(lines: &mut Lines<'_>, line: usize) -> Self {
+        let kind = lines.kind(line);
+        Self {
+            kind,
+            is_delimiter: matches!(kind, Kind::Pipe | Kind::Text)
+                && lines.row(line).and_then(delimiter_cells).is_some(),
+        }
+    }
+
+    fn continues_paragraph(self) -> bool {
+        matches!(
+            self.kind,
+            Kind::Pipe | Kind::LonePipe | Kind::Text | Kind::Weak
+        )
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -43,7 +74,8 @@ impl TablelessRun {
     fn absorb(&mut self, edited: &Range<usize>, delta: isize) -> bool {
         let body = match self.reason {
             Reason::Row(_) | Reason::Size => self.lines.start + 2,
-            Reason::NoBoundary => self.lines.start,
+            Reason::NoBoundary | Reason::NoDelimiter => self.lines.start,
+            Reason::Misfit(line) => line + 1,
         };
         let new = edited.len().saturating_add_signed(delta);
         if edited.start < body || edited.end > self.lines.end || new > MAX_NEW_LINES {
@@ -53,17 +85,23 @@ impl TablelessRun {
             Reason::Row(line) if edited.contains(line) => return false,
             Reason::Row(line) if *line >= edited.end => *line = line.saturating_add_signed(delta),
             Reason::Size | Reason::NoBoundary if delta < 0 => return false,
-            Reason::Row(_) | Reason::Size | Reason::NoBoundary => {}
+            Reason::Row(_)
+            | Reason::Size
+            | Reason::NoBoundary
+            | Reason::NoDelimiter
+            | Reason::Misfit(_) => {}
         }
         self.lines.end = self.lines.end.saturating_add_signed(delta);
         true
     }
 
-    /// Whether a line of the run as `kind` leaves it one.
-    fn admits(&self, kind: Kind) -> bool {
+    /// Whether the line `changed` of the run leaves it one.
+    fn admits(&self, changed: Changed) -> bool {
         match self.reason {
-            Reason::Row(_) | Reason::Size => kind.ends_table() == Some(false),
-            Reason::NoBoundary => kind != Kind::Boundary,
+            Reason::Row(_) | Reason::Size => changed.kind.ends_table() == Some(false),
+            Reason::NoBoundary => changed.kind != Kind::Boundary,
+            Reason::NoDelimiter => changed.continues_paragraph() && !changed.is_delimiter,
+            Reason::Misfit(_) => changed.continues_paragraph(),
         }
     }
 }
@@ -137,14 +175,17 @@ impl TablelessRuns {
         self.runs.iter().any(|run| !run.changed.is_empty())
     }
 
-    /// Looks at the lines that edits changed, with `kind`, and forgets the
+    /// Looks at the lines that edits changed, with `look`, and forgets the
     /// runs they end. Returns the lines of those.
-    pub(super) fn take_broken(&mut self, mut kind: impl FnMut(usize) -> Kind) -> Vec<Range<usize>> {
+    pub(super) fn take_broken(
+        &mut self,
+        mut look: impl FnMut(usize) -> Changed,
+    ) -> Vec<Range<usize>> {
         let mut broken = Vec::new();
         self.runs.retain_mut(|Remembered { run, changed }| {
             let kept = std::mem::take(changed)
                 .into_iter()
-                .all(|line| run.admits(kind(line)));
+                .all(|line| run.admits(look(line)));
             if !kept {
                 broken.push(run.lines.clone());
             }
@@ -157,9 +198,44 @@ impl TablelessRuns {
 fn shift_run(run: &mut TablelessRun, delta: isize) {
     let Range { start, end } = run.lines;
     run.lines = start.saturating_add_signed(delta)..end.saturating_add_signed(delta);
-    if let Reason::Row(line) = &mut run.reason {
+    if let Reason::Row(line) | Reason::Misfit(line) = &mut run.reason {
         *line = line.saturating_add_signed(delta);
     }
+}
+
+/// The paragraph from line `first`, if it is a long one, reaches past `line`
+/// and no table starts in it (none that matters starts more than `reach`
+/// lines below `first`).
+pub(super) fn long_paragraph(
+    lines: &mut Lines<'_>,
+    first: usize,
+    line: usize,
+    reach: usize,
+) -> Option<TablelessRun> {
+    if line - first < FEWEST_LINES {
+        return None;
+    }
+    let until = first.saturating_add(reach).min(lines.count());
+    let mut reason = Reason::NoDelimiter;
+    let mut end = first;
+    while end < until {
+        let here = Changed::of(lines, end);
+        if !here.continues_paragraph() {
+            break;
+        }
+        if here.is_delimiter && end > first && reason == Reason::NoDelimiter {
+            let header = lines.row(end - 1).map(row_cells);
+            if lines.row(end).and_then(delimiter_cells) == header {
+                return None;
+            }
+            reason = Reason::Misfit(end);
+        }
+        end += 1;
+    }
+    (end > line).then_some(TablelessRun {
+        lines: first..end,
+        reason,
+    })
 }
 
 /// Why no boundary was found above a line.

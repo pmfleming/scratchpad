@@ -43,6 +43,8 @@ pub struct TableGeometry {
     pub(crate) first_row: usize,
     /// Rows the whole table has.
     pub(crate) table_rows: usize,
+    /// The table is so large that working in it may be slow.
+    pub(crate) may_be_slow: bool,
     /// Galley row of the first row in the slice; the others follow.
     pub(crate) galley_row: usize,
     /// Galley char index where each row in the slice starts (its opening

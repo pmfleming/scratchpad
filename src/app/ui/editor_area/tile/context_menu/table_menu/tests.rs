@@ -38,8 +38,15 @@ fn harness_of(
     buffer.markdown = markdown;
     app.tab_manager.set_tabs(vec![WorkspaceTab::new(buffer)], 0);
     let mut harness = app_ui_harness(app);
+    if markdown {
+        wait_for_index(&mut harness);
+    }
+    harness
+}
+
+fn wait_for_index(harness: &mut Harness<'_, ScratchpadApp>) {
     let started = std::time::Instant::now();
-    while markdown && !index_complete(harness.state()) {
+    while !index_complete(harness.state()) {
         assert!(started.elapsed().as_secs() < 20, "the fence index finished");
         let _ = harness
             .state_mut()
@@ -47,7 +54,6 @@ fn harness_of(
         harness.run();
     }
     harness.run();
-    harness
 }
 
 fn index_complete(app: &ScratchpadApp) -> bool {
@@ -193,6 +199,20 @@ fn lines_with_pipes_can_be_made_a_table() {
     harness.get_by_label("Undo").click();
     harness.run();
     assert_eq!(text(&harness), before, "one undo step");
+
+    // A grid can be made plain text, and that a table again.
+    let mut harness = harness_of(root.path(), TEXT, true);
+    open_table_menu(&mut harness, 2);
+    harness.get_by_label("Make this plain text").click();
+    harness.run();
+    let plain = TEXT.replacen("|---", "\\|---", 1);
+    assert_eq!(text(&harness), plain);
+    wait_for_index(&mut harness);
+    open_table_menu(&mut harness, 2);
+    assert!(harness.query_by_label("Insert row below").is_none());
+    harness.get_by_label("Make this a table").click();
+    harness.run();
+    assert_eq!(text(&harness), TEXT);
 
     let mut harness = harness_of(root.path(), "```\n| a |\n```\n", true);
     open_table_menu(&mut harness, 1);

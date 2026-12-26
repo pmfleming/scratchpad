@@ -128,8 +128,8 @@ pub(in crate::app::domain::markdown) struct Lines<'a> {
 
 /// Text the disk has not delivered yet: a frame goes on without it.
 #[derive(Default)]
-pub(super) struct AwaitedText {
-    pub(super) missing: bool,
+pub(in crate::app::domain::markdown) struct AwaitedText {
+    pub(in crate::app::domain::markdown) missing: bool,
     /// What is there, kept until the rest is.
     held: TextPin,
 }

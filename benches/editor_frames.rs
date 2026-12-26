@@ -275,6 +275,31 @@ fn bench_wide_table(c: &mut Criterion) {
     }
 }
 
+/// Tables of thousands of rows or dozens of columns: idle (cache hits),
+/// wheel scrolling through them, typing beside them, in a cell and in a
+/// column's widest cell, first display, and inserting a row and a column.
+fn bench_large_tables(c: &mut Criterion) {
+    let fixtures = EditorFrameFixture::LARGE_TABLES.into_iter();
+    let markdown_on = fixtures.clone().filter(|fixture| fixture.markdown());
+    for interaction in [
+        EditorFrameInteraction::Idle,
+        EditorFrameInteraction::Scroll,
+        EditorFrameInteraction::Typing,
+        EditorFrameInteraction::TableTyping,
+        EditorFrameInteraction::Cold,
+    ] {
+        bench_fixtures(c, interaction, fixtures.clone());
+    }
+    bench_fixtures(
+        c,
+        EditorFrameInteraction::TableTypingWidest,
+        markdown_on.clone(),
+    );
+    for interaction in EditorFrameInteraction::LARGE_TABLE_COMMANDS {
+        bench_fixtures(c, interaction, markdown_on.clone());
+    }
+}
+
 /// Row and column commands on the grid tables at the caps, as the context
 /// menu applies them: the frame that applies each command and the frame
 /// that lays the edited table out (insertions end at the cap shape,
@@ -361,6 +386,7 @@ criterion_group!(
     bench_cold,
     bench_table_input,
     bench_wide_table,
+    bench_large_tables,
     bench_table_commands,
     bench_idle_markdown_tabs,
     bench_adjacent_tables,

@@ -50,7 +50,7 @@ pub(crate) use grid::{GridRow, GridTable, MAX_TABLE_ROWS, within_caps};
 pub(crate) use grid::{MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS};
 pub(crate) use rows::RowBlock;
 
-pub(super) use lines::{Kind, Lines};
+pub(super) use lines::{AwaitedText, Kind, Lines};
 
 use super::{FenceEdit, FenceIndex, FenceState};
 use crate::app::capacity_metrics;
@@ -60,10 +60,9 @@ use cache::CachedTables;
 use coverage::LineCoverage;
 use find::MAX_CONTEXT_LINES;
 use grid::MAX_ROW_BYTES;
-use lines::AwaitedText;
 use std::ops::Range;
 use std::sync::Arc;
-use tableless::TablelessRuns;
+use tableless::{Changed, TablelessRuns};
 
 /// How many lines above or below a line can decide the tables it shows: a
 /// table's rows and the paragraph above it.
@@ -278,8 +277,8 @@ impl TableLocator {
             self.forget_around(lines);
         }
         if self.tableless.has_changed() {
-            let kind = |line| lookup.at(line, |lines| lines.kind(line));
-            for lines in self.tableless.take_broken(kind) {
+            let look = |line| lookup.at(line, |lines| Changed::of(lines, line));
+            for lines in self.tableless.take_broken(look) {
                 self.forget_around(lines);
             }
         }
@@ -373,20 +372,26 @@ impl Drop for TableLocator {
 }
 
 /// Runs `look` on the document's lines around line `line`, read as far as it
-/// asks for them.
+/// asks for them. With `awaited`, text that is not in memory is not waited
+/// for: `awaited` then says that some was missing.
 pub(super) fn look_around<R>(
     tree: &PieceTreeLite,
     line: usize,
+    awaited: Option<&mut AwaitedText>,
     look: impl FnOnce(&mut Lines<'_>) -> R,
 ) -> R {
-    look(&mut Lines::new(&Lookup {
+    let lookup = Lookup {
         tree,
         line_count: tree.metrics().newlines + 1,
         slice: SliceText {
             first_line: line,
             lines: Vec::new(),
         },
-    }))
+    };
+    match awaited {
+        Some(awaited) => look(&mut Lines::awaiting(&lookup, awaited)),
+        None => look(&mut Lines::new(&lookup)),
+    }
 }
 
 /// A line of a grid table starts with a pipe.

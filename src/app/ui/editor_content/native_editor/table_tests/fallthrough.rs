@@ -4,6 +4,7 @@
 use super::support::{Ed, char_index, key_event, metrics_guard};
 use crate::app::capacity_metrics::capacity_metrics_snapshot;
 use crate::app::domain::CursorRange;
+use crate::app::domain::markdown::MAX_TABLE_COLUMNS;
 use eframe::egui::{self, Key, Modifiers};
 use std::fmt::Write as _;
 
@@ -82,15 +83,16 @@ fn caret(index: usize) -> CursorRange {
 fn tables_that_are_not_grids_take_plain_input() {
     let _metrics = metrics_guard();
     let ragged = "x\n\n| a | b |\n|---|---|\n| c | d | e |\n\ny";
-    let mut over_cap = String::from("x\n\n| h | i |\n|---|---|\n");
-    for row in 0..120 {
-        let _ = writeln!(over_cap, "| r{row} | v |");
+    let columns = MAX_TABLE_COLUMNS + 1;
+    let mut over_cap = String::from("x\n\n");
+    for row in [" h |", "---|", " v |", " r3 |", " v |"] {
+        let _ = writeln!(over_cap, "|{}", row.repeat(columns));
     }
     over_cap.push_str("\ny");
     let fenced = "```\n| a | b |\n|---|---|\n| c | d |\n```\n";
     for (name, text, needle) in [
         ("ragged", ragged.to_owned(), "c |"),
-        ("over the row cap", over_cap, "r3 |"),
+        ("over the column cap", over_cap, "r3 |"),
         ("inside a fence", fenced.to_owned(), "c |"),
     ] {
         let mut ed = Ed::new(&text, true);

@@ -17,6 +17,12 @@ const CLASSIFIED: usize = 30;
 /// Most chars of such a replacement, well within the text it classifies.
 const CLASSIFIED_CHARS: usize = 48 * 1024;
 
+/// Replacements at the start that stay as they are. In a column command they
+/// are those of the header and the delimiter row: with these gone for the
+/// moment between a deletion and its insertion, the rows below would be no
+/// table's, and all of them would be classified again.
+const ALONE: usize = 2;
+
 /// `replacements` (ascending, disjoint, in chars) as a few with the same
 /// outcome if there are more than [`MAX_REPLACEMENTS`]; `text` reads the
 /// chars of a range that one of them spans.
@@ -41,9 +47,10 @@ pub(super) fn joined(
     };
     let mut groups = Vec::with_capacity(MAX_REPLACEMENTS);
     let mut group: Vec<Replacement> = Vec::new();
-    for replacement in replacements {
+    for (index, replacement) in replacements.into_iter().enumerate() {
         let start = group.first().map(|(range, _)| range.start);
-        if start.is_some_and(|start| replacement.0.end - start > longest) {
+        let full = |start| index <= ALONE || replacement.0.end - start > longest;
+        if start.is_some_and(full) {
             groups.push(join(std::mem::take(&mut group), &text));
         }
         group.push(replacement);
@@ -74,7 +81,7 @@ fn join(mut group: Vec<Replacement>, text: &impl Fn(Range<usize>) -> String) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{CLASSIFIED, MAX_REPLACEMENTS, joined};
+    use super::{ALONE, CLASSIFIED, MAX_REPLACEMENTS, joined};
     use crate::app::app_state::test_support::Lcg;
 
     fn apply(text: &[char], replacements: &[(std::ops::Range<usize>, String)]) -> String {
@@ -101,7 +108,7 @@ mod tests {
             let expected = apply(&text, &replacements);
             let fewer = joined(replacements.clone(), |range| text[range].iter().collect());
             let most = if count > MAX_REPLACEMENTS {
-                CLASSIFIED + 1
+                CLASSIFIED + ALONE + 1
             } else {
                 count
             };

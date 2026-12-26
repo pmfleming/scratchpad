@@ -1,10 +1,10 @@
 //! Tables and pipe runs of hundreds of rows: an edit in one keeps what is
 //! known of the rest, and the answers stay those of a fresh lookup.
-use super::support::{metrics_guard, scan, started};
+use super::support::{metrics_guard, scan, started, store_document};
 use crate::app::app_state::test_support::Lcg;
 use crate::app::capacity_metrics::capacity_metrics_snapshot;
 use crate::app::domain::TextDocument;
-use crate::app::domain::markdown::{DocumentFences, GridTable, SliceLines};
+use crate::app::domain::markdown::{DocumentFences, GridTable, PointedLines, SliceLines};
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::sync::Arc;
@@ -45,7 +45,16 @@ fn table(rows: usize, ragged: Option<usize>) -> String {
 /// A document of tables and pipe runs, some with a flaw, some too long.
 fn long_document() -> TextDocument {
     let mut text = String::from("intro\n\n");
-    for (rows, ragged) in [(90, None), (400, Some(333)), (700, None), (60, Some(0))] {
+    for (rows, ragged) in [
+        (90, None),
+        (400, Some(333)),
+        (700, None),
+        (60, Some(0)),
+        (250, None),
+        (250, None),
+        (250, None),
+        (250, None),
+    ] {
         text.push_str(&table(rows, ragged));
         text.push_str("\nbetween\n\n");
     }
@@ -98,12 +107,12 @@ fn random_edit(document: &mut TextDocument, line: usize, random: &mut Lcg) {
 fn edits_in_long_tables_give_the_tables_of_a_fresh_lookup() {
     let _metrics = metrics_guard();
     let mut found = 0;
-    for seed in 0..12 {
+    for seed in 0..36 {
         let mut random = Lcg(seed + 1);
         let mut document = long_document();
         let mut fences = started(&mut document);
         let mut near = random.below(line_count(&document));
-        for step in 0..60 {
+        for step in 0..20 {
             if random.below(6) == 0 {
                 near = random.below(line_count(&document));
             }
@@ -128,7 +137,7 @@ fn edits_in_long_tables_give_the_tables_of_a_fresh_lookup() {
             found += expected.len();
         }
     }
-    assert!(found > 5, "{found} tables compared");
+    assert!(found > 100, "{found} tables compared");
 }
 
 /// What `look` reads beyond the slices it is given.
@@ -144,7 +153,13 @@ fn bytes_read(look: impl FnOnce()) -> u64 {
 fn typing_in_a_long_run_that_is_no_grid_reads_only_around_the_caret() {
     let _metrics = crate::app::capacity_metrics::metrics_test_guard();
     let paragraph = "| p | q |\n".repeat(1_500);
-    for text in [table(1_500, Some(20)), table(1_500, Some(1_400)), paragraph] {
+    let misfit = format!("| p |\n|---|---|\n{paragraph}");
+    for text in [
+        table(1_500, Some(20)),
+        table(1_500, Some(1_400)),
+        paragraph,
+        misfit,
+    ] {
         let mut document = TextDocument::new(format!("intro\n\n{text}\nend"));
         let mut fences = started(&mut document);
         assert!(lookup(&mut fences, &document, 700..760).is_empty());
@@ -167,4 +182,67 @@ fn typing_in_a_long_run_that_is_no_grid_reads_only_around_the_caret() {
             assert!(read < 1024, "{typed:?} read {read} bytes");
         }
     }
+}
+
+/// Rows that are not in memory are not waited for: the lookup answers that
+/// there is no table yet, says that it is to be tried again, and finds the
+/// table once the disk has delivered them.
+#[test]
+fn a_table_whose_rows_the_disk_has_not_delivered_is_found_when_it_has() {
+    let _metrics = metrics_guard();
+    let stored = store_document(&format!("intro\n\n{}\nend", table(20_000, None)));
+    let mut document = stored.document;
+    let mut fences = started(&mut document);
+    let tree = document.piece_tree();
+    let store = tree.store().unwrap();
+    store.set_limits(16 * 1024 * 1024, 4 * 1024 * 1024);
+    store.hurry_frames_for_test();
+    let text = "| r9998 | é |\n| r9999 | é |";
+    let slice = SliceLines {
+        text,
+        first_line: 10_000,
+    };
+    let disk = store.disk_answers_for_test();
+    let silent = disk.write().unwrap();
+    assert!(fences.grid_tables(tree, slice).is_empty());
+    assert!(fences.tables().retries() > 0, "to be tried again");
+    let pointed = PointedLines::Caret(10_000);
+    assert_eq!(fences.can_make_table(tree, 1, pointed.clone()), Some(false));
+    drop(silent);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let found = loop {
+        let found = fences.grid_tables(tree, slice);
+        if !found.is_empty() || std::time::Instant::now() > deadline {
+            break found;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].lines(), 2..20_002);
+}
+
+/// The open menu asks in every frame whether lines can be made a table: the
+/// answer is worked out once, and again for other text or other lines.
+#[test]
+fn whether_lines_can_be_made_a_table_is_worked_out_once() {
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
+    let rows = "| a | b |\n".repeat(3_000);
+    let mut document = TextDocument::new(format!("{rows}\nno pipe\n"));
+    let mut fences = started(&mut document);
+    let ask = |document: &TextDocument, fences: &mut DocumentFences, revision, line| {
+        let mut answer = None;
+        let read = bytes_read(|| {
+            let pointed = PointedLines::Caret(line);
+            answer = fences.can_make_table(document.piece_tree(), revision, pointed);
+        });
+        (answer, read > 0)
+    };
+    assert_eq!(ask(&document, &mut fences, 1, 1_500), (Some(true), true));
+    assert_eq!(ask(&document, &mut fences, 1, 1_500), (Some(true), false));
+    assert_eq!(ask(&document, &mut fences, 1, 3_001), (None, true));
+    assert_eq!(ask(&document, &mut fences, 1, 3_001), (None, false));
+    document.insert_direct(0, "```\n");
+    fences.catch_up(&mut document);
+    scan(fences.index_mut(), &document, 1 << 20);
+    assert_eq!(ask(&document, &mut fences, 2, 1_500), (Some(false), true));
 }

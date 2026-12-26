@@ -6,7 +6,9 @@
 //! drawing, a failed read and two views.
 use super::super::{apply_table_command, table_commands_at_caret};
 use super::support::{Ed, cells, char_index, line_of, line_start, metrics_guard};
-use crate::app::domain::markdown::{GridRow, TableCommand, TableCommandSet, table_delimiter};
+use crate::app::domain::markdown::{
+    GridRow, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, TableCommand, TableCommandSet, table_delimiter,
+};
 use crate::app::domain::{CursorRange, EditorViewState};
 use TableCommand::{
     DeleteColumn, DeleteRow, InsertColumnLeft, InsertColumnRight, InsertRowAbove, InsertRowBelow,
@@ -314,12 +316,14 @@ fn what_is_offered_follows_the_caret() {
     assert_eq!(ed.undo_depth(), depth);
     ed.settle();
     assert!(available(&mut ed).is_some());
-    // A table at the row and cell caps offers no insertions.
-    let rows = format!("|{}\n", " c |".repeat(8)).repeat(38);
+    // A table at the column and cell caps offers no insertions.
+    let columns = MAX_TABLE_COLUMNS;
+    let rows = format!("|{}\n", " c |".repeat(columns));
     let full = format!(
-        "Intro\n\n|{}\n|{}\n{rows}",
-        " h |".repeat(8),
-        "---|".repeat(8)
+        "Intro\n\n|{}\n|{}\n{}",
+        " h |".repeat(columns),
+        "---|".repeat(columns),
+        rows.repeat(MAX_TABLE_CELLS / columns - 2),
     );
     let mut ed = grid(Ed::new(&full, true));
     caret_in(&mut ed, 5, 3);

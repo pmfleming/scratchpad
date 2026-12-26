@@ -1,9 +1,11 @@
 //! "Make this a table" at the view's caret or selection (the rules are in
 //! `domain::markdown::table_make`): one undo step, for text that no grid
 //! was drawn for. Works out the edit afresh from the current text each time.
-use super::commands::replace_in_lines;
+use super::commands::{command_cell, replace_in_lines};
 use super::navigation::try_line_start;
-use crate::app::domain::markdown::{DocumentFences, MakeTable, PointedLines, make_table};
+use crate::app::domain::markdown::{
+    DocumentFences, MadeTable, MakeTable, PointedLines, make_table, plain_text,
+};
 use crate::app::domain::{BufferState, EditorViewState};
 
 /// Whether "Make this a table" can change the lines at the view's caret or
@@ -13,7 +15,10 @@ pub(crate) fn can_make_table(
     view: &EditorViewState,
     fences: &mut DocumentFences,
 ) -> Option<bool> {
-    plan(buffer, view, fences).map(|plan| plan != MakeTable::Refused)
+    let pointed = pointed_lines(buffer, view)?;
+    fences.catch_up(buffer.document_mut());
+    let revision = buffer.document_revision();
+    fences.can_make_table(buffer.document().piece_tree(), revision, pointed)
 }
 
 /// Makes the lines at the view's caret or selection a table. The caret
@@ -24,9 +29,30 @@ pub(crate) fn make_table_at_caret(
     view: &mut EditorViewState,
     fences: &mut DocumentFences,
 ) -> bool {
-    let Some(MakeTable::Possible(made)) = plan(buffer, view, fences) else {
+    let Some(pointed) = pointed_lines(buffer, view) else {
         return false;
     };
+    fences.catch_up(buffer.document_mut());
+    let made = make_table(buffer.document().piece_tree(), fences.index(), &pointed);
+    let Some(MakeTable::Possible(made)) = made else {
+        return false;
+    };
+    apply(buffer, view, made)
+}
+
+/// Makes the table at the view's caret plain text, as one undo step. The
+/// caret stays with the text it was at. False, with nothing changed, if it
+/// is in no grid drawn for the current text.
+pub(crate) fn make_plain_text_at_caret(
+    buffer: &mut BufferState,
+    view: &mut EditorViewState,
+    fences: &mut DocumentFences,
+) -> bool {
+    let table = command_cell(buffer, view, fences);
+    table.is_some_and(|(table, _)| apply(buffer, view, plain_text(&table)))
+}
+
+fn apply(buffer: &mut BufferState, view: &mut EditorViewState, made: MadeTable) -> bool {
     let tree = buffer.document().piece_tree();
     let (Some(start), Some(cursor)) = (try_line_start(tree, made.lines.start), view.cursor_range)
     else {
@@ -44,22 +70,13 @@ pub(crate) fn make_table_at_caret(
     applied
 }
 
-fn plan(
-    buffer: &mut BufferState,
-    view: &EditorViewState,
-    fences: &mut DocumentFences,
-) -> Option<MakeTable> {
+/// The selected lines if there are several (one that the selection only
+/// reaches the start of is not), else the caret's; `None` while the text
+/// cannot be edited.
+fn pointed_lines(buffer: &BufferState, view: &EditorViewState) -> Option<PointedLines> {
     if buffer.is_preparing_text() || buffer.is_loading_preview {
         return None;
     }
-    let pointed = pointed_lines(buffer, view)?;
-    fences.catch_up(buffer.document_mut());
-    make_table(buffer.document().piece_tree(), fences.index(), &pointed)
-}
-
-/// The selected lines if there are several (one that the selection only
-/// reaches the start of is not), else the caret's.
-fn pointed_lines(buffer: &BufferState, view: &EditorViewState) -> Option<PointedLines> {
     let cursor = view.cursor_range?;
     let tree = buffer.document().piece_tree();
     let (start, end) = cursor.sorted_indices();

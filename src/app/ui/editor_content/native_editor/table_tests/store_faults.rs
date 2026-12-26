@@ -5,24 +5,22 @@
 use super::super::apply_table_command;
 use super::super::table_input::{CellText, Motion, TableAction, TableInput, TableOutcome};
 use super::support::{Ed, line_start, metrics_guard};
-use crate::app::domain::markdown::TableCommand;
+use crate::app::domain::markdown::{MAX_TABLE_ROWS, TableCommand};
 use crate::app::domain::{CursorRange, PieceSource};
 
 /// Lines of prose before the table: about 300 KiB, several stored chunks.
 const PROSE_LINES: usize = 5_000;
 /// Document line of the header row.
 const FIRST: usize = PROSE_LINES + 1;
-/// Rows, header and delimiter included: the row cap, so the table cannot
-/// grow.
+/// Rows, header and delimiter included.
 const ROWS: usize = 100;
-const LAST: usize = FIRST + ROWS - 1;
 const ROW: &str = "| 1 | 2 | 3 |";
 
-fn text() -> String {
+fn text(rows: usize) -> String {
     let mut text =
         "Prose before the table, long enough to fill several chunks.\n".repeat(PROSE_LINES);
     text.push_str("\n| a | b | c |\n|---|---|---|\n");
-    for _ in 2..ROWS {
+    for _ in 2..rows {
         text.push_str(ROW);
         text.push('\n');
     }
@@ -30,10 +28,10 @@ fn text() -> String {
     text
 }
 
-/// The table drawn as a grid with its last rows in view.
-fn drawn(text: &str) -> Ed {
+/// The table of `rows` rows drawn as a grid with its last ones in view.
+fn drawn(text: &str, rows: usize) -> Ed {
     let mut ed = Ed::stored(text, true);
-    ed.top_line = LAST - 20;
+    ed.top_line = FIRST + rows - 21;
     ed.settle();
     assert!(
         ed.parts().is_some_and(|parts| parts.tables.len() == 1),
@@ -54,8 +52,8 @@ fn close_readers(ed: &Ed) {
 /// The caret in "zz" typed into a body row (resident edit text); every
 /// other line, the caret row's start included, is in the store.
 fn caret_in_typed_text() -> Ed {
-    let text = text();
-    let mut ed = drawn(&text);
+    let text = text(ROWS);
+    let mut ed = drawn(&text, ROWS);
     let at = line_start(&text, FIRST + 60) + 2;
     ed.buffer.document_mut().insert_direct(at, "zz");
     ed.settle();
@@ -66,12 +64,14 @@ fn caret_in_typed_text() -> Ed {
 
 /// The last row rewritten with both its line breaks, so that row is
 /// resident edit text; the rows above it and the line below are in the
-/// store. The caret at line-local char `local` of that row.
-fn caret_in_resident_last_row(local: usize) -> Ed {
-    let text = text();
-    let mut ed = drawn(&text);
-    let start = line_start(&text, LAST);
-    let next = line_start(&text, LAST + 1);
+/// store. The caret at line-local char `local` of that row of a table of
+/// `rows` rows.
+fn caret_in_resident_last_row(rows: usize, local: usize) -> Ed {
+    let text = text(rows);
+    let mut ed = drawn(&text, rows);
+    let last = FIRST + rows - 1;
+    let start = line_start(&text, last);
+    let next = line_start(&text, last + 1);
     ed.buffer
         .document_mut()
         .replace_char_ranges_with_undo(
@@ -160,14 +160,16 @@ fn rules_and_commands_that_need_an_unreadable_line_do_nothing() {
     // the last ends at the closing pipe.
     let first_cell = 1;
     let last_cell_end = ROW.len() - 1;
-    for (local, action) in [
-        (first_cell, TableAction::Move(Motion::Up)),
-        (first_cell, TableAction::Move(Motion::Left { word: false })),
-        (first_cell, TableAction::NextCell { backward: true }),
-        (last_cell_end, TableAction::NextCell { backward: false }),
-        (first_cell, TableAction::CellBelow),
+    let next_cell = |backward| TableAction::NextCell { backward };
+    let left = TableAction::Move(Motion::Left { word: false });
+    for (rows, local, action) in [
+        (ROWS, first_cell, TableAction::Move(Motion::Up)),
+        (ROWS, first_cell, left),
+        (ROWS, first_cell, next_cell(true)),
+        (MAX_TABLE_ROWS, last_cell_end, next_cell(false)),
+        (MAX_TABLE_ROWS, first_cell, TableAction::CellBelow),
     ] {
-        let mut ed = caret_in_resident_last_row(local);
+        let mut ed = caret_in_resident_last_row(rows, local);
         let before = state(&ed);
         let what = format!("{action:?}");
         let outcome = act(&mut ed, action);
@@ -175,7 +177,7 @@ fn rules_and_commands_that_need_an_unreadable_line_do_nothing() {
         assert_unchanged(&ed, before, &what);
     }
     for table_command in TableCommand::ALL {
-        let mut ed = caret_in_resident_last_row(first_cell);
+        let mut ed = caret_in_resident_last_row(ROWS, first_cell);
         let before = state(&ed);
         let fences = ed.fences.as_ref().unwrap();
         let applied = apply_table_command(
@@ -194,7 +196,7 @@ fn rules_and_commands_that_need_an_unreadable_line_do_nothing() {
 #[test]
 fn typing_in_a_readable_row_still_works() {
     let _metrics = metrics_guard();
-    let mut ed = caret_in_resident_last_row(3);
+    let mut ed = caret_in_resident_last_row(ROWS, 3);
     let depth = ed.undo_depth();
     let outcome = act(
         &mut ed,

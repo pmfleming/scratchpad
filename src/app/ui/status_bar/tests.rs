@@ -261,3 +261,40 @@ fn an_unchanged_line_is_looked_through_once_and_an_unreadable_one_is_no_panic() 
         .inject_read_failure_for_test();
     assert!(!available(&app));
 }
+
+#[test]
+fn a_large_table_on_screen_is_said_in_the_status_bar() {
+    let _metrics = crate::app::capacity_metrics::markdown_work_guard();
+    let root = tempfile::tempdir().unwrap();
+    let mut app = test_app(root.path());
+    let table = |rows: usize| format!("| a | b |\n|---|---|\n{}", "| 1 | 2 |\n".repeat(rows));
+    for (rows, large) in [(3_000, false), (6_000, true)] {
+        let text = format!("{}\n{}", table(rows), "after\n".repeat(200));
+        let mut buffer = BufferState::new("table.md".into(), text, None);
+        buffer.markdown = true;
+        app.tab_manager.set_tabs(vec![WorkspaceTab::new(buffer)], 0);
+        let mut harness = crate::app::app_state::test_support::app_ui_harness(app);
+        let drawn = |app: &crate::app::app_state::ScratchpadApp| {
+            let view = app.tab_manager.active_tab().unwrap().layout.active_view();
+            view.unwrap().drawn_grids.is_some()
+        };
+        let started = std::time::Instant::now();
+        while !drawn(harness.state()) {
+            assert!(started.elapsed().as_secs() < 20, "the table is drawn");
+            let _ = harness
+                .state_mut()
+                .wait_for_background_io_idle_timeout(std::time::Duration::from_millis(20));
+            harness.run();
+        }
+        harness.run();
+        let label = harness.query_by_label("Large table");
+        assert_eq!(label.is_some(), large, "{rows} rows");
+        if let Some(label) = label {
+            label.hover();
+            harness.run();
+            harness
+                .get_by_label("This table has 6001 rows and 2 columns. Working in it may be slow.");
+        }
+        app = test_app(root.path());
+    }
+}

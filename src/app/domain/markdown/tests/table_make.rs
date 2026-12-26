@@ -3,7 +3,8 @@
 use super::support::{metrics_guard, random_pieces, started};
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::{
-    MAX_TABLE_ROWS, MakeTable, PointedLines, SliceLines, make_table,
+    MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MakeTable, PointedLines, SliceLines, make_table, plain_text,
+    table_delimiter,
 };
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 use std::ops::Range;
@@ -172,11 +173,59 @@ fn what_cannot_be_a_grid_is_refused() {
         ("<div>\n| ‸a |\n".to_owned(), "refused"),
         ("- x\n  | ‸a |\n".to_owned(), "refused"),
         (rows(MAX_TABLE_ROWS - 1), "refused"),
-        (format!("‸{}", "|a".repeat(9)), "refused"),
+        (
+            format!("‸{}", "|a".repeat(MAX_TABLE_COLUMNS + 1)),
+            "refused",
+        ),
         // Already a grid (one not drawn yet, say).
         ("| ‸a |\n|---|\n".to_owned(), "refused"),
     ] {
         assert_eq!(at_caret(&text), expected, "{:?}", text.get(..40));
+    }
+}
+
+/// "Make this plain text" on the table at the start of `text`, and what
+/// moves a caret that was at char `caret`.
+fn made_plain(text: &str, caret: usize) -> (String, usize) {
+    let mut document = TextDocument::new(text.to_owned());
+    let mut fences = started(&mut document);
+    let table = fences.table_at_line(document.piece_tree(), 0).unwrap();
+    let made = plain_text(&table);
+    let caret = made.moved(caret);
+    let mut chars: Vec<char> = text.chars().collect();
+    for (range, new) in made.into_replacements().into_iter().rev() {
+        chars.splice(range, new.chars());
+    }
+    (chars.into_iter().collect(), caret)
+}
+
+#[test]
+fn a_table_made_plain_text_is_no_table_until_it_is_made_one_again() {
+    let _metrics = metrics_guard();
+    for (table, plain) in [
+        (
+            "| a | b |\n|---|---|\n| 1 | 2 |\n",
+            "| a | b |\n\\|---|---|\n| 1 | 2 |\n",
+        ),
+        ("| é |\r\n| :-: |\r\n", "| é |\r\n\\| :-: |\r\n"),
+        // The rows around a second line of dashes are not left a table.
+        (
+            "| a |\n|---|\n| b |\n|---|\n| c |",
+            "| a |\n\\|---|\n| b |\n\\|---|\n| c |",
+        ),
+    ] {
+        let last = table.chars().count();
+        let backslashes = plain.chars().count() - last;
+        assert_eq!(
+            made_plain(table, last),
+            (plain.to_owned(), last + backslashes)
+        );
+        assert_eq!(made_plain(table, 2).1, 2, "before the backslash");
+        assert!(grids(plain).is_empty(), "{plain:?}");
+        for line in 0..plain.lines().count() {
+            let again = made(plain, &PointedLines::Caret(line), 2);
+            assert_eq!(again, Some(Ok((table.to_owned(), 2))), "{plain:?}, {line}");
+        }
     }
 }
 
@@ -234,7 +283,14 @@ fn it_makes_a_grid_and_loses_no_text() {
         let context = format!("seed {seed}, {pointed:?} in\n{text}\nafter\n{after}");
         let grids = grids(&after);
         assert!(!grids.is_empty(), "{context}");
-        let added = |char: &char| char.is_whitespace() || matches!(char, '|' | '-');
+        // A delimiter row made plain text gets its first pipe back.
+        let plain = text.lines().any(|line| {
+            let row = line.trim().strip_prefix('\\');
+            row.is_some_and(|row| table_delimiter(row).is_some())
+        });
+        let added = |char: &char| {
+            char.is_whitespace() || matches!(char, '|' | '-') || (plain && *char == '\\')
+        };
         let words = |text: &str| text.chars().filter(|char| !added(char)).collect::<String>();
         assert_eq!(words(&after), words(&text), "{context}");
         let before = |text: &str, at| words(&text.chars().take(at).collect::<String>());

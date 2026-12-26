@@ -78,6 +78,7 @@ pub(super) fn table_job(
         first_line: part.table.first_line(),
         first_row: part.first_row,
         table_rows: part.table.rows().len(),
+        may_be_slow: part.table.may_be_slow(),
         galley_row: 0,
         row_starts: part.row_chars.clone(),
         cells: emitter.cells,

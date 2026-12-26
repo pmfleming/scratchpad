@@ -4,8 +4,8 @@ use crate::app::domain::markdown::{DocumentFences, TableCommand, TableCommandSet
 use crate::app::domain::{BufferState, CursorRevealMode, EditorViewState};
 use crate::app::ui::editor_content::native_editor::{
     CharCursor, CursorRange, MenuTableEdit, MenuTableOutcome, apply_table_command, can_make_table,
-    cut_selected_text, delete_selected_text, make_table_at_caret, select_all_cursor, selected_text,
-    table_commands_at_caret, table_edit_from_menu,
+    cut_selected_text, delete_selected_text, make_plain_text_at_caret, make_table_at_caret,
+    select_all_cursor, selected_text, table_commands_at_caret, table_edit_from_menu,
 };
 
 #[cfg(test)]
@@ -288,6 +288,12 @@ pub(crate) fn apply_table_command_in_active_view(
 /// undo step. False, with nothing changed, if they cannot become one.
 pub(crate) fn make_table_in_active_view(app: &mut ScratchpadApp) -> bool {
     edit_table_in_active_view(app, make_table_at_caret)
+}
+
+/// Makes the grid table at the active view's caret plain text, as one undo
+/// step. False, with nothing changed, if the caret is in none.
+pub(crate) fn make_plain_text_in_active_view(app: &mut ScratchpadApp) -> bool {
+    edit_table_in_active_view(app, make_plain_text_at_caret)
 }
 
 /// Runs `edit` on the active view and, if it changed the text, reveals the

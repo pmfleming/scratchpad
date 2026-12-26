@@ -4,7 +4,7 @@ use super::{
 };
 use crate::app::app_state::ScratchpadApp;
 use crate::app::domain::{
-    BufferFreshness, BufferState, BufferViewStatus, platform_default_line_ending,
+    BufferFreshness, BufferState, BufferViewStatus, EditorViewState, platform_default_line_ending,
 };
 use crate::app::services::settings_store::TabListPosition;
 use crate::app::theme::{TEXT_MUTED, TEXT_PRIMARY, text_primary};
@@ -18,6 +18,8 @@ pub(super) struct ActiveStatusDetails {
     pub(super) selection_label: Option<String>,
     pub(super) encoding: EncodingStatus,
     pub(super) has_non_compliant_characters: bool,
+    /// What to say of a table on screen that may be slow to work in.
+    pub(super) large_table: Option<String>,
     pub(super) line_endings: LineEndingStatus,
     pub(super) control_chars: ControlCharStatus,
     pub(super) disk: DiskStatus,
@@ -58,6 +60,7 @@ pub(super) enum StatusBarItemKind {
     TextHistory,
     Settings,
     NonCompliant,
+    LargeTable,
 }
 
 pub(super) struct StatusBarItem {
@@ -101,6 +104,7 @@ pub(super) fn collect_active_status_details(
             is_non_default: status_bar_encoding_is_non_default(&buffer.format),
         },
         has_non_compliant_characters: buffer.has_non_compliant_characters,
+        large_table: tab.layout.active_view().and_then(large_table_text),
         line_endings: LineEndingStatus {
             label: buffer.format.line_endings_label().to_owned(),
             is_non_default: buffer.format.preferred_line_ending_style()
@@ -182,6 +186,12 @@ pub(super) fn active_status_items(
         items.push(StatusBarItem {
             kind: StatusBarItemKind::NonCompliant,
             width: estimated_text_item_width(ui, "Non compliant characters"),
+        });
+    }
+    if details.large_table.is_some() {
+        items.push(StatusBarItem {
+            kind: StatusBarItemKind::LargeTable,
+            width: estimated_text_item_width(ui, LARGE_TABLE_LABEL),
         });
     }
     items
@@ -276,6 +286,20 @@ fn text_width(ui: &egui::Ui, text: &str, font_id: egui::FontId) -> f32 {
 
 fn line_count_label(line_count: usize) -> String {
     format!("Lines: {line_count}")
+}
+
+pub(super) const LARGE_TABLE_LABEL: &str = "Large table";
+
+/// The size of the first table the view draws that may be slow to work in.
+fn large_table_text(view: &EditorViewState) -> Option<String> {
+    let (_, parts) = view.drawn_grids.as_ref()?;
+    let table = parts.tables.iter().find(|table| table.may_be_slow)?;
+    Some(format!(
+        "This table has {} rows and {} columns. Working in it may be slow.",
+        // The header counts as a row; the line of dashes below it does not.
+        table.table_rows - 1,
+        table.columns
+    ))
 }
 
 fn cursor_label(status: &BufferViewStatus) -> Option<String> {

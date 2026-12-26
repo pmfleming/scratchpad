@@ -46,9 +46,10 @@ pub(crate) const LAYOUT_BUDGET_BYTES: u64 = 32 * 1024 * 1024;
 /// few hundred fence lines; 16 MiB holds about 700,000.
 pub(crate) const MARKDOWN_FENCE_INDEX_BUDGET_BYTES: u64 = 16 * 1024 * 1024;
 
-/// Cap for all Markdown table locators together: each grid table is at most
-/// 8 KiB of text, so this holds several hundred.
-pub(crate) const MARKDOWN_TABLES_BUDGET_BYTES: u64 = 8 * 1024 * 1024;
+/// Cap for all Markdown table locators together: a table takes about three
+/// times its text, so this holds thousands of everyday tables, or two of the
+/// largest a grid may be.
+pub(crate) const MARKDOWN_TABLES_BUDGET_BYTES: u64 = 64 * 1024 * 1024;
 
 static LAYOUT_BYTES: AtomicU64 = AtomicU64::new(0);
 static LAYOUT_PEAK: AtomicU64 = AtomicU64::new(0);

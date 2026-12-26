@@ -2,6 +2,7 @@
 //! step with the document's edit log.
 use super::FenceIndex;
 use super::table_locator::{GridTable, SliceLines, TableLocator};
+use super::table_make::{Makeable, PointedLines};
 use crate::app::domain::TextDocument;
 use crate::app::domain::buffer::{FenceEditsTaken, FenceLogWatch, PieceTreeLite};
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use std::sync::Arc;
 pub(crate) struct DocumentFences {
     index: FenceIndex,
     tables: TableLocator,
+    makeable: Makeable,
     log_token: u64,
     /// Where the document's log reports its edits, if anyone watches.
     watch: Option<FenceLogWatch>,
@@ -43,6 +45,7 @@ impl DocumentFences {
         Self {
             index: FenceIndex::new(),
             tables: TableLocator::new(),
+            makeable: Makeable::default(),
             log_token: document.start_fence_edit_log_watched(watch.as_ref()),
             watch,
         }
@@ -85,6 +88,18 @@ impl DocumentFences {
         line: usize,
     ) -> Option<Arc<GridTable>> {
         self.tables.table_at_line(tree, &self.index, line)
+    }
+
+    /// Whether the lines `pointed` can be made a table, for the document as
+    /// of the last [`Self::catch_up`], of revision `revision`; `None` when
+    /// they hold no pipe.
+    pub(crate) fn can_make_table(
+        &mut self,
+        tree: &PieceTreeLite,
+        revision: u64,
+        pointed: PointedLines,
+    ) -> Option<bool> {
+        self.makeable.get((tree, revision), &self.index, pointed)
     }
 
     /// Applies the edits `document` logged since the last call, so the index

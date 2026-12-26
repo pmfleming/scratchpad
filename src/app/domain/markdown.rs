@@ -63,7 +63,7 @@ pub use table_commands::{CellIndex, CommandTarget, TableCommand, TableCommandSet
 pub(crate) use table_locator::{
     GridRow, GridTable, RowBlock, SliceLines, TABLE_REACH_LINES, within_caps,
 };
-pub(crate) use table_make::{MakeTable, PointedLines, make_table};
+pub(crate) use table_make::{MadeTable, MakeTable, PointedLines, make_table, plain_text};
 
 /// The line's text without its line ending: a trailing `\n`, then a trailing
 /// `\r`, are removed. Text after an earlier `\n` is ignored.

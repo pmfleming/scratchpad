@@ -131,7 +131,7 @@ pub(super) fn replace_in_lines(
 /// The table and cell of the view's caret, if the view drew that table as a
 /// grid for the current text and the locator proves it now. A caret in the
 /// delimiter row, or outside the pipes, counts as the nearest cell.
-fn command_cell(
+pub(super) fn command_cell(
     buffer: &mut BufferState,
     view: &EditorViewState,
     fences: &mut DocumentFences,

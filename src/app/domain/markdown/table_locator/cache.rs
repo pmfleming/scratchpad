@@ -105,7 +105,7 @@ impl Lookup<'_> {
         if (self.slice.first_line..=self.slice.end_line()).contains(&line) {
             return check(&mut Lines::new(self));
         }
-        look_around(self.tree, line, check)
+        look_around(self.tree, line, None, check)
     }
 
     /// The text of the changed row at `line`: from the slice, or read beyond

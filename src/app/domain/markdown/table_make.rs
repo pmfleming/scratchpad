@@ -19,10 +19,17 @@
 //!   there, and below unless the table ends there already.
 //! - Lines in code or HTML, indented lines of a list item or a quote, and
 //!   lines that would not make a grid (over a cap) are refused.
+//!
+//! "Make this plain text" is the opposite ([`plain_text`]): it puts a
+//! backslash before the first pipe of the delimiter row, which leaves every
+//! Markdown program a paragraph that reads the same. "Make this a table"
+//! takes that backslash away again.
 use super::cell_edit::empty_row;
-use super::table::{delimiter_cells, row_cells};
-use super::table_locator::{GridRow, GridTable, Kind, Lines, MAX_TABLE_ROWS, look_around};
-use super::{FenceIndex, FenceState};
+use super::table::{delimiter_cells, row_cells, table_delimiter};
+use super::table_locator::{
+    AwaitedText, GridRow, GridTable, Kind, Lines, MAX_TABLE_ROWS, look_around,
+};
+use super::{FenceIndex, FenceLayoutKey, FenceState};
 use crate::app::domain::buffer::PieceTreeLite;
 use std::ops::Range;
 
@@ -87,6 +94,25 @@ impl MadeTable {
     }
 }
 
+/// The edit that makes the text of `table` no table.
+#[must_use]
+pub(crate) fn plain_text(table: &GridTable) -> MadeTable {
+    let mut made = MadeTable {
+        lines: table.lines(),
+        pieces: Vec::new(),
+    };
+    let mut start = 0;
+    for row in table.rows().iter() {
+        // A body row that looks like the delimiter row would make a table of
+        // the rows around it.
+        if table_delimiter(row.text()).is_some() {
+            made.push(start..start, ESCAPE.to_owned(), true);
+        }
+        start += row.char_len() + usize::from(row.crlf()) + 1;
+    }
+    made
+}
+
 /// What the command can do with `pointed`; `None` when there is no pipe
 /// there, or its text cannot be read.
 #[must_use]
@@ -95,15 +121,68 @@ pub(crate) fn make_table(
     fences: &FenceIndex,
     pointed: &PointedLines,
 ) -> Option<MakeTable> {
+    make_table_awaiting(tree, fences, pointed, None)
+}
+
+fn make_table_awaiting(
+    tree: &PieceTreeLite,
+    fences: &FenceIndex,
+    pointed: &PointedLines,
+    awaited: Option<&mut AwaitedText>,
+) -> Option<MakeTable> {
     let near = match pointed {
         PointedLines::Caret(line) => *line,
         PointedLines::Selected(lines) => lines.start,
     };
-    look_around(tree, near, |lines| {
+    look_around(tree, near, awaited, |lines| {
         let pointed = pointed_lines(lines, pointed)?;
         let edit = Rows::read(lines, pointed).and_then(|rows| rows.into_table(lines, fences));
         Some(edit.map_or(MakeTable::Refused, MakeTable::Possible))
     })
+}
+
+/// Whether "Make this a table" can change the lines pointed at, as the open
+/// menu asks in every frame: worked out once for the same text and lines.
+#[derive(Default)]
+pub(crate) struct Makeable {
+    answer: Option<(MakeableKey, Option<bool>)>,
+    awaited: AwaitedText,
+}
+
+#[derive(PartialEq, Eq)]
+struct MakeableKey {
+    revision: u64,
+    pointed: PointedLines,
+    fences: FenceLayoutKey,
+}
+
+impl Makeable {
+    /// See [`make_table`]; `revision` is that of the text in `tree`. Lines
+    /// that are not in memory yet count as ones that cannot be a table.
+    pub(crate) fn get(
+        &mut self,
+        (tree, revision): (&PieceTreeLite, u64),
+        fences: &FenceIndex,
+        pointed: PointedLines,
+    ) -> Option<bool> {
+        let key = MakeableKey {
+            revision,
+            pointed,
+            fences: fences.layout_key(0..usize::MAX),
+        };
+        if let Some((_, answer)) = self.answer.as_ref().filter(|(of, _)| *of == key) {
+            return *answer;
+        }
+        self.awaited.missing = false;
+        let made = make_table_awaiting(tree, fences, &key.pointed, Some(&mut self.awaited));
+        if self.awaited.missing {
+            return Some(false);
+        }
+        self.awaited = AwaitedText::default();
+        let answer = made.map(|made| made != MakeTable::Refused);
+        self.answer = Some((key, answer));
+        answer
+    }
 }
 
 /// Most lines looked at: a table's rows, each with a blank line after it.
@@ -139,12 +218,20 @@ fn pointed_lines(lines: &mut Lines<'_>, pointed: &PointedLines) -> Option<Range<
 
 fn holds_pipe(lines: &mut Lines<'_>, line: usize) -> bool {
     lines.row(line).is_some_and(|text| {
-        let cells = row_cells(text);
-        cells != 1 || text.trim_matches(BLANKS).starts_with('|')
+        let text = text.trim_matches(BLANKS);
+        let text = plain_delimiter(text).unwrap_or(text);
+        row_cells(text) != 1 || text.starts_with('|')
     })
 }
 
 const BLANKS: [char; 3] = [' ', '\t', '\r'];
+const ESCAPE: &str = "\\";
+
+/// The delimiter row that `content` was before [`plain_text`].
+fn plain_delimiter(content: &str) -> Option<&str> {
+    let row = content.strip_prefix(ESCAPE)?;
+    (row.starts_with('|') && delimiter_cells(row).is_some()).then_some(row)
+}
 
 /// One line that becomes a row.
 struct Source {
@@ -153,6 +240,9 @@ struct Source {
     ends_with_cr: bool,
     /// Chars of blanks before its content.
     indent: usize,
+    /// Chars before its content: the blanks, and the backslash of a delimiter
+    /// row made plain text.
+    lead: usize,
     content: String,
     line: usize,
 }
@@ -160,11 +250,15 @@ struct Source {
 impl Source {
     fn read(text: &str, line: usize) -> Self {
         let indented = text.trim_start_matches(BLANKS);
+        let indent = text.len() - indented.len();
+        let written = indented.trim_end_matches(BLANKS);
+        let content = plain_delimiter(written).unwrap_or(written);
         Self {
             chars: text.chars().count(),
             ends_with_cr: text.ends_with('\r'),
-            indent: text.len() - indented.len(),
-            content: indented.trim_end_matches(BLANKS).to_owned(),
+            indent,
+            lead: indent + written.len() - content.len(),
+            content: content.to_owned(),
             line,
         }
     }
@@ -322,7 +416,7 @@ impl Making {
         if place.blank_below {
             after.push_str(self.ending);
         }
-        let content = start + row.indent;
+        let content = start + row.lead;
         self.table.push(start..content, before, true);
         // The line's `\r` stays: it belongs to the break.
         let line_end = start + row.chars - usize::from(row.ends_with_cr);

@@ -2,7 +2,8 @@
 //! goes, and when a command is available.
 use super::support::metrics_guard;
 use crate::app::domain::markdown::{
-    CellIndex, CommandTarget, GridTable, MAX_TABLE_BYTES, MAX_TABLE_ROWS, TableCommand,
+    CellIndex, CommandTarget, GridTable, MAX_TABLE_BYTES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+    TableCommand,
 };
 
 use TableCommand::{
@@ -303,29 +304,30 @@ fn assert_byte_caps(table: impl Fn(usize) -> String, cases: &[(usize, TableComma
 #[test]
 fn a_command_that_would_pass_a_cap_is_not_available() {
     let _metrics = metrics_guard();
-    // (rows, columns, command, available): rows, columns, and cells (40 × 8
-    // and 64 × 5 are at 320).
+    // (rows, columns, command, available): rows, columns, and cells (2,000 ×
+    // 100 and 40,000 × 5 are at the most).
     for (rows, columns, command, expected) in [
         (MAX_TABLE_ROWS - 1, 1, InsertRowBelow, true),
         (MAX_TABLE_ROWS, 1, InsertRowBelow, false),
         (MAX_TABLE_ROWS, 1, InsertRowAbove, false),
         (MAX_TABLE_ROWS, 1, DeleteRow, true),
-        (3, 7, InsertColumnLeft, true),
-        (3, 8, InsertColumnLeft, false),
-        (3, 8, InsertColumnRight, false),
-        (3, 8, DeleteColumn, true),
-        (40, 8, InsertRowBelow, false),
-        (39, 8, InsertRowBelow, true),
-        (64, 5, InsertColumnRight, false),
-        (64, 5, InsertRowAbove, false),
-        (52, 6, InsertRowAbove, true),
+        (3, MAX_TABLE_COLUMNS - 1, InsertColumnLeft, true),
+        (3, MAX_TABLE_COLUMNS, InsertColumnLeft, false),
+        (3, MAX_TABLE_COLUMNS, InsertColumnRight, false),
+        (3, MAX_TABLE_COLUMNS, DeleteColumn, true),
+        (2_000, 100, InsertRowBelow, false),
+        (1_999, 100, InsertRowBelow, true),
+        (40_000, 5, InsertColumnRight, false),
+        (40_000, 5, InsertRowAbove, false),
+        (33_332, 6, InsertRowAbove, true),
     ] {
         let context = format!("{command:?} on {rows} × {columns}");
         let text = grid_text(rows, columns);
         assert_eq!(available(&text, command), expected, "{context}");
     }
     // Bytes: a row adds 8 bytes here, a column 10.
-    assert_eq!(table(&table_of_bytes(8184)).bytes(), 8184);
+    let bytes = MAX_TABLE_BYTES - 8;
+    assert_eq!(table(&table_of_bytes(bytes)).bytes(), bytes);
     let cases = [
         (MAX_TABLE_BYTES - 8, InsertRowBelow, true),
         (MAX_TABLE_BYTES - 7, InsertRowBelow, false),

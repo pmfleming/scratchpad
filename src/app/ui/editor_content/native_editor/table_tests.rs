@@ -22,6 +22,7 @@ mod geometry;
 mod grid_lines;
 mod hidden_caret;
 mod keys;
+mod large;
 mod line_shift;
 mod modified_tab;
 mod plain;

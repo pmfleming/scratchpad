@@ -4,8 +4,9 @@
 //! (deleting the header row or the only column, or growing the table past a
 //! grid table's caps) is shown disabled.
 //!
-//! On other lines with a pipe it offers "Make this a table" instead, disabled
-//! where they cannot become a grid.
+//! The last row, "Make this plain text", is for a table the user does not
+//! want one: on other lines with a pipe the menu offers its opposite, "Make
+//! this a table", disabled where they cannot become a grid.
 use super::widgets::{EDITOR_CONTEXT_MENU_WIDTH, menu_action_button, set_menu_width, submenu_row};
 use crate::app::app_state::{
     ScratchpadApp,
@@ -15,6 +16,7 @@ use crate::app::domain::markdown::{TableCommand, TableCommandSet};
 use eframe::egui;
 use egui_phosphor::{
     COLUMNS, COLUMNS_PLUS_LEFT, COLUMNS_PLUS_RIGHT, ROWS, ROWS_PLUS_BOTTOM, ROWS_PLUS_TOP, TABLE,
+    TEXT_ALIGN_LEFT,
 };
 
 /// The submenu's rows, in order; `None` is a separator.
@@ -71,6 +73,14 @@ fn render_make_table(ui: &mut egui::Ui, app: &mut ScratchpadApp, possible: bool)
     }
 }
 
+fn render_make_plain_text(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
+    if menu_action_button(ui, "Make this plain text", Some(TEXT_ALIGN_LEFT), true) {
+        workspace_editing::make_plain_text_in_active_view(app);
+        workspace::request_focus_for_active_view(app);
+        ui.close();
+    }
+}
+
 fn render_table_menu_contents(
     ui: &mut egui::Ui,
     app: &mut ScratchpadApp,
@@ -88,6 +98,8 @@ fn render_table_menu_contents(
             ui.close();
         }
     }
+    ui.separator();
+    render_make_plain_text(ui, app);
 }
 
 #[cfg(test)]

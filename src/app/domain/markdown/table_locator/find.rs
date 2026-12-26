@@ -25,7 +25,7 @@ use super::grid::{
     GridRow, GridTable, MAX_ROW_BYTES, MAX_TABLE_BYTES, MAX_TABLE_ROWS, within_caps,
 };
 use super::lines::{Kind, Lines};
-use super::tableless::{Reason, TablelessRun, Unbounded, without_boundary};
+use super::tableless::{Reason, TablelessRun, Unbounded, long_paragraph, without_boundary};
 use crate::app::domain::markdown::table::{delimiter_cells, row_cells};
 use std::ops::Range;
 
@@ -86,14 +86,12 @@ pub(super) fn region(lines: &mut Lines<'_>, line: usize, until: usize) -> Region
     let paragraph = match paragraph_above(lines, line, MAX_LINES_ABOVE) {
         Ok(paragraph) => paragraph,
         Err(above) => {
-            let run = without_boundary(lines, line, above, MAX_LINES_ABOVE);
-            return Region {
-                grids: Vec::new(),
-                examined: run.lines.clone(),
-                tableless: vec![run],
-            };
+            return Region::of(without_boundary(lines, line, above, MAX_LINES_ABOVE));
         }
     };
+    if let Some(run) = long_paragraph(lines, paragraph, line, MAX_LINES_ABOVE) {
+        return Region::of(run);
+    }
     let mut region = Region {
         grids: Vec::new(),
         examined: paragraph..line,
@@ -130,6 +128,15 @@ pub(super) fn region(lines: &mut Lines<'_>, line: usize, until: usize) -> Region
 }
 
 impl Region {
+    /// One that is `run` alone.
+    fn of(run: TablelessRun) -> Self {
+        Self {
+            grids: Vec::new(),
+            examined: run.lines.clone(),
+            tableless: vec![run],
+        }
+    }
+
     fn add_tableless(&mut self, lines: Range<usize>, reason: &NoGrid) {
         if let NoGrid::Lasting(reason) = *reason {
             self.tableless.push(TablelessRun { lines, reason });

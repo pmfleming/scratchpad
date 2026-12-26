@@ -1,7 +1,7 @@
 //! Grid-table fixtures for the editor frame benches: a Markdown document
-//! that opens with a table at the Phase 1 caps, visible at the top of the
-//! pane, then prose; the preparation of cold (first-display) frames; and
-//! sideways wheel input for the table wider than the pane.
+//! that opens with a table, visible at the top of the pane, then prose; the
+//! preparation of cold (first-display) frames; and sideways wheel input for
+//! the table wider than the pane.
 use super::super::render::UiRenderFrameHarness;
 use super::super::support::{install_profile_tab, repeat_line_to_target_size};
 use crate::ScratchpadApp;
@@ -9,9 +9,9 @@ use crate::app::domain::{BufferState, CursorRange, CursorRevealMode, WorkspaceTa
 use eframe::egui;
 use std::fmt::Write as _;
 
-/// A table at the caps (at most 100 rows, 8 columns, 320 cells, 8 KiB). Each
-/// is a grid, not plain source; all but [`Self::Wide40Cols8`] fit the bench
-/// pane.
+/// The shape of a fixture's table: everyday ones of up to 320 cells, whose
+/// every cell is shaped for the column widths, and large ones. Each is a
+/// grid but [`Self::OverCap`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TableShape {
     /// 40 rows of 8 columns (320 cells), about 5 KiB.
@@ -20,18 +20,37 @@ pub enum TableShape {
     Rows80Cols4,
     /// 100 rows of 3 columns, about 7.5 KiB.
     Rows100Cols3,
-    /// 40 rows of 8 columns (320 cells) of long cells, about 7.9 KiB: at the
-    /// caps and wider than the bench pane, so with word wrap on it widens
-    /// the canvas.
+    /// 40 rows of 8 columns (320 cells) of long cells, about 7.9 KiB: wider
+    /// than the bench pane, so with word wrap on it widens the canvas.
     Wide40Cols8,
-    /// 120 rows of 4 columns, over the row, cell and byte caps: a pipe block
-    /// shown as plain source.
+    /// 120 rows of 4 columns, the last row with a cell too many: a pipe
+    /// block shown as plain source.
     OverCap,
+    /// 5,000 rows of 4 columns, about 460 KiB: the most rows and cells that
+    /// the status bar does not warn of.
+    Rows5000Cols4,
+    /// 600 rows of 32 columns, about 280 KiB: the most columns that the
+    /// status bar does not warn of.
+    Rows600Cols32,
+    /// 50,000 rows of 4 columns, about 4.4 MiB: the most rows and cells of a
+    /// grid.
+    Rows50000Cols4,
+    /// 2,000 rows of 100 columns, about 2.9 MiB: the most columns and cells
+    /// of a grid.
+    Rows2000Cols100,
 }
 
 impl TableShape {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 3] = [Self::Rows40Cols8, Self::Rows80Cols4, Self::Rows100Cols3];
+    pub(crate) const ALL: [Self; 7] = [
+        Self::Rows40Cols8,
+        Self::Rows80Cols4,
+        Self::Rows100Cols3,
+        Self::Rows5000Cols4,
+        Self::Rows600Cols32,
+        Self::Rows50000Cols4,
+        Self::Rows2000Cols100,
+    ];
 
     /// Rows (header and delimiter included), columns, and chars per cell.
     #[must_use]
@@ -42,6 +61,10 @@ impl TableShape {
             Self::Rows100Cols3 => (100, 3, 24),
             Self::Wide40Cols8 => (40, 8, 24),
             Self::OverCap => (120, 4, 18),
+            Self::Rows5000Cols4 => (5_000, 4, 22),
+            Self::Rows50000Cols4 => (50_000, 4, 22),
+            Self::Rows600Cols32 => (600, 32, 14),
+            Self::Rows2000Cols100 => (2_000, 100, 14),
         }
     }
 
@@ -58,6 +81,14 @@ impl TableShape {
             (Self::Wide40Cols8, false) => "markdown_table_wide_40x8_off",
             (Self::OverCap, true) => "markdown_table_overcap",
             (Self::OverCap, false) => "markdown_table_overcap_off",
+            (Self::Rows5000Cols4, true) => "markdown_table_5000x4",
+            (Self::Rows5000Cols4, false) => "markdown_table_5000x4_off",
+            (Self::Rows600Cols32, true) => "markdown_table_600x32",
+            (Self::Rows600Cols32, false) => "markdown_table_600x32_off",
+            (Self::Rows50000Cols4, true) => "markdown_table_50000x4",
+            (Self::Rows50000Cols4, false) => "markdown_table_50000x4_off",
+            (Self::Rows2000Cols100, true) => "markdown_table_2000x100",
+            (Self::Rows2000Cols100, false) => "markdown_table_2000x100_off",
         }
     }
 
@@ -78,6 +109,9 @@ impl TableShape {
                     _ => cell_text(row, column, cell_chars),
                 };
                 let _ = write!(table, "{cell}|");
+            }
+            if self == Self::OverCap && row + 1 == rows {
+                table.push_str(" extra |");
             }
             table.push('\n');
         }

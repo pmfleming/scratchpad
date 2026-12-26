@@ -380,7 +380,8 @@ Only a strict table becomes a grid:
 - every row starts and ends with a pipe, with nothing before or after, and has
   the same number of cells;
 - outside fenced code, HTML blocks, lists and quotes, once the background pass has reached it;
-- at most 100 rows, 8 columns, 320 cells and 8 KiB of text.
+- at most 50,000 rows, 100 columns, 200,000 cells and 8 MiB of text, no row
+  longer than 8 KiB.
 
 Anything else is shown as plain text and edited as plain text: a grid hides its
 pipes, so it is only drawn when Scratchpad can also prove the rules below keep
@@ -465,7 +466,7 @@ Each command is one undo step, and the caret goes into the new row's or column's
 cell, or after a deletion into the cell beside the deleted one. The header row,
 the delimiter row and a table's only column cannot be deleted, a row cannot be
 inserted above the header row, and a command that would take the table over a
-limit (100 rows, 8 columns, 320 cells, 8 KiB) is shown disabled. Deleting the last
+limit is shown disabled. Deleting the last
 body row leaves the header and delimiter rows, which are still a table.
 
 On lines with a pipe that are not a grid, editor context menu > Table > Make this
@@ -478,6 +479,16 @@ blanks at the ends of rows and blank lines between selected rows), and it is one
 undo step. It is shown disabled where the lines cannot become a grid: in fenced
 code, HTML, indented in a list or a quote, or over a limit. On lines without a
 pipe, and with Markdown off, the menu has no Table row.
+
+If you do not want a table drawn as one, right-click it for editor context menu >
+Table > Make this plain text. It puts a backslash before the first pipe of the
+delimiter row (`\|---|---|`), so other Markdown programs show it as text too.
+Make this a table takes the backslash away again. Both are one undo step.
+
+While a very large table is on screen (more than 5,000 rows, 32 columns, 20,000
+cells or 1 MiB of text), the status bar says **Large table**. It is a grid like
+any other, but showing it for the first time, scrolling through many columns and
+commands that change every row may take a moment. Hover the label for its size.
 
 ## Search and Replace
 
@@ -725,6 +736,7 @@ The status bar summarizes the active file and current editor state:
 - line-ending style
 - disk freshness warnings
 - encoding compliance warnings
+- **Large table** while a Markdown table that may be slow to work in is on screen
 - status and error messages
 
 Interactions:

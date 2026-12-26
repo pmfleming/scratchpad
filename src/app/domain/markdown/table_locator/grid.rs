@@ -5,13 +5,21 @@ use crate::app::capacity_metrics;
 use std::ops::Range;
 
 /// Most rows a grid table may have, header and delimiter rows included.
-pub(crate) const MAX_TABLE_ROWS: usize = 100;
+pub(crate) const MAX_TABLE_ROWS: usize = 50_000;
 /// Most columns a grid table may have.
-pub(crate) const MAX_TABLE_COLUMNS: usize = 8;
+pub(crate) const MAX_TABLE_COLUMNS: usize = 100;
 /// Most cells (rows × columns) a grid table may have.
-pub(crate) const MAX_TABLE_CELLS: usize = 320;
+pub(crate) const MAX_TABLE_CELLS: usize = 200_000;
 /// Most bytes of text a grid table may have, line breaks included.
-pub(crate) const MAX_TABLE_BYTES: usize = 8 * 1024;
+pub(crate) const MAX_TABLE_BYTES: usize = 8 * 1024 * 1024;
+/// A table with more rows, columns, cells or bytes than these is a grid,
+/// but its first display and the commands that change every row may take
+/// longer than a frame, which the status bar says (see
+/// [`GridTable::may_be_slow`]).
+const SMOOTH_ROWS: usize = 5_000;
+const SMOOTH_COLUMNS: usize = 32;
+const SMOOTH_CELLS: usize = 20_000;
+const SMOOTH_BYTES: usize = 1024 * 1024;
 /// Most bytes one row may have: a longer line is in no grid table.
 pub(super) const MAX_ROW_BYTES: usize = 8 * 1024;
 /// Most rows an edit may put into a table that stays the same table: more
@@ -249,6 +257,16 @@ impl GridTable {
     #[must_use]
     pub(crate) fn bytes(&self) -> usize {
         self.bytes
+    }
+
+    /// Whether the table is so large that working in it may be slow.
+    #[must_use]
+    pub(crate) fn may_be_slow(&self) -> bool {
+        let rows = self.rows.len();
+        rows > SMOOTH_ROWS
+            || self.columns > SMOOTH_COLUMNS
+            || rows * self.columns > SMOOTH_CELLS
+            || self.bytes > SMOOTH_BYTES
     }
 
     pub(super) fn shift(&mut self, delta: isize) {

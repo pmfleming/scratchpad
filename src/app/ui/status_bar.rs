@@ -10,8 +10,9 @@ mod disk_wait;
 mod model;
 
 use model::{
-    ActiveStatusDetails, StatusBarItemKind, active_status_items, collect_active_status_details,
-    left_truncated_text_for_width, status_bar_path_layout, status_path_min_width,
+    ActiveStatusDetails, LARGE_TABLE_LABEL, StatusBarItemKind, active_status_items,
+    collect_active_status_details, left_truncated_text_for_width, status_bar_path_layout,
+    status_path_min_width,
 };
 
 #[cfg(test)]
@@ -417,6 +418,20 @@ fn show_non_compliant_warning(ui: &mut egui::Ui, details: &ActiveStatusDetails) 
     }
 }
 
+fn show_large_table_warning(ui: &mut egui::Ui, details: &ActiveStatusDetails) {
+    let Some(text) = &details.large_table else {
+        return;
+    };
+    ui.separator();
+    widget_ids::surface_response(
+        ui,
+        "status_large_table",
+        widget_ids::WidgetRole::Label,
+        |ui| ui.label(status_format_text(ui, LARGE_TABLE_LABEL, true)),
+    )
+    .on_hover_text(text);
+}
+
 fn apply_status_actions(app: &mut ScratchpadApp, actions: StatusBarActions) {
     if actions.toggle_line_numbers
         && let Some(tab) = app.tab_manager.active_tab_mut()
@@ -505,6 +520,7 @@ fn render_status_item(
         StatusBarItemKind::TextHistory => show_text_history_button(ui, actions),
         StatusBarItemKind::Settings => show_settings_button(ui, actions),
         StatusBarItemKind::NonCompliant => show_non_compliant_warning(ui, details),
+        StatusBarItemKind::LargeTable => show_large_table_warning(ui, details),
     }
 }
 

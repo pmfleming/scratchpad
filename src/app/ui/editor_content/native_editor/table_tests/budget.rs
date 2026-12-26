@@ -7,17 +7,19 @@ use super::super::layout::{COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in
 use super::support::{Ed, cells, line_start};
 use crate::app::capacity_metrics::metrics_test_guard;
 use crate::app::capacity_metrics::{capacity_metrics_snapshot, layout_cache_misses_here};
-use crate::app::domain::markdown::MAX_TABLE_CELLS;
 use eframe::egui;
 use std::fmt::Write as _;
+
+/// Cells of the largest table whose every cell is shaped for its width.
+const SHAPED_CELLS: usize = 320;
 
 /// Most cold cells one frame may spend: the budget, or the frame's first
 /// table with widths to measure (all its widths and every cell shaped) on
 /// top of the allowance.
-const FRAME_BOUND: usize = if COLD_CELLS_PER_FRAME > FORCED_ALLOWANCE + 2 * MAX_TABLE_CELLS + 1 {
+const FRAME_BOUND: usize = if COLD_CELLS_PER_FRAME > FORCED_ALLOWANCE + 2 * SHAPED_CELLS + 1 {
     COLD_CELLS_PER_FRAME
 } else {
-    FORCED_ALLOWANCE + 2 * MAX_TABLE_CELLS + 1
+    FORCED_ALLOWANCE + 2 * SHAPED_CELLS + 1
 };
 
 /// `count` adjacent tables of `rows` rows and 8 columns, every cell distinct,
@@ -105,7 +107,7 @@ fn settle_within_budget(ed: &mut Ed, max_frames: usize) -> Vec<Step> {
             step.cold_cells
         );
         assert!(
-            step.measured <= MAX_TABLE_CELLS as u64 + 1,
+            step.measured <= SHAPED_CELLS as u64 + 1,
             "frame {}: {} widths measured",
             steps.len(),
             step.measured
