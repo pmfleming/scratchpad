@@ -158,6 +158,27 @@ impl FenceIndex {
         self.line_states(lines).map(|(state, _)| state)
     }
 
+    /// Whether every line of `lines` is known to be ordinary text at the top
+    /// level: one binary search, then only the entries in `lines`.
+    pub(crate) fn all_outside(&self, lines: Range<usize>) -> bool {
+        if lines.is_empty() {
+            return true;
+        }
+        let next = self
+            .entries
+            .partition(|entry_line| entry_line < lines.start);
+        let outside = |line, next| self.state_with_next(line, next).0 == FenceState::Outside;
+        let mut entries = (next..self.entries.len())
+            .map_while(|index| Some((index, self.entries.get(index)?)))
+            .take_while(|(_, entry)| entry.line < lines.end);
+        lines.end <= self.frontier
+            && outside(lines.start, next)
+            && entries.all(|(index, entry)| {
+                let after = entry.line + 1;
+                outside(entry.line, index) && (after == lines.end || outside(after, index + 1))
+            })
+    }
+
     /// The runs of consecutive lines of `lines` known to be in fenced code
     /// blocks (their fence lines included), in order: one binary search,
     /// then only the entries in `lines` (a state changes only on an entry's

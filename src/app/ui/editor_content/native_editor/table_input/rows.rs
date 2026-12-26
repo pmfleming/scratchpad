@@ -7,8 +7,7 @@ use super::navigation::{
 use super::{CellCaret, TableOutcome};
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::domain::markdown::{
-    GridTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_ROWS, cell_content, empty_row,
-    empty_row_caret,
+    GridTable, cell_content, empty_row, empty_row_caret, within_caps,
 };
 use crate::app::domain::{BufferState, CharCursor, EditorViewState, PieceSource};
 use std::borrow::Cow;
@@ -96,9 +95,8 @@ fn add_row(
     let ending = row_ending(table, tree);
     let row = empty_row(table.columns());
     let rows = table.rows().len() + 1;
-    let fits = rows <= MAX_TABLE_ROWS
-        && rows * table.columns() <= MAX_TABLE_CELLS
-        && table.bytes() + row.len() + ending.len() <= MAX_TABLE_BYTES;
+    let bytes = table.bytes() + row.len() + ending.len();
+    let fits = within_caps(rows, table.columns(), bytes);
     if !fits {
         return leave_below(caret, ending, buffer, view);
     }
@@ -172,7 +170,7 @@ fn row_ending(table: &GridTable, tree: &PieceTreeLite) -> &'static str {
     let rows = table.rows();
     let terminated = has_line_after(table, tree);
     let model = if terminated {
-        rows.last()
+        rows.len().checked_sub(1).and_then(|last| rows.get(last))
     } else {
         rows.len().checked_sub(2).and_then(|index| rows.get(index))
     };

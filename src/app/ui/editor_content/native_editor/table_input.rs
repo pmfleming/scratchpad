@@ -54,6 +54,7 @@
 //!   ([`TableInput::must_defer`]).
 mod commands;
 mod edit;
+mod joined;
 mod make;
 pub(super) use edit::CellText;
 mod navigation;

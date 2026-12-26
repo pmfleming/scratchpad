@@ -1,0 +1,170 @@
+//! Tables and pipe runs of hundreds of rows: an edit in one keeps what is
+//! known of the rest, and the answers stay those of a fresh lookup.
+use super::support::{metrics_guard, scan, started};
+use crate::app::app_state::test_support::Lcg;
+use crate::app::capacity_metrics::capacity_metrics_snapshot;
+use crate::app::domain::TextDocument;
+use crate::app::domain::markdown::{DocumentFences, GridTable, SliceLines};
+use std::fmt::Write as _;
+use std::ops::Range;
+use std::sync::Arc;
+
+fn line_count(document: &TextDocument) -> usize {
+    document.piece_tree().metrics().newlines + 1
+}
+
+fn lookup(
+    fences: &mut DocumentFences,
+    document: &TextDocument,
+    lines: Range<usize>,
+) -> Vec<Arc<GridTable>> {
+    let tree = document.piece_tree();
+    let start = tree.line_info(lines.start).start_char;
+    let last = tree.line_info(lines.end - 1);
+    let text = tree.extract_range(start..last.start_char + last.char_len);
+    let slice = SliceLines {
+        text: &text,
+        first_line: lines.start,
+    };
+    fences.grid_tables(tree, slice)
+}
+
+/// A table of `rows` rows; row `ragged` has a cell too many.
+fn table(rows: usize, ragged: Option<usize>) -> String {
+    let mut text = String::new();
+    for row in 0..rows {
+        let extra = if ragged == Some(row) { " x |" } else { "" };
+        let _ = match row {
+            1 => writeln!(text, "|---|---|"),
+            _ => writeln!(text, "| r{row} | é |{extra}"),
+        };
+    }
+    text
+}
+
+/// A document of tables and pipe runs, some with a flaw, some too long.
+fn long_document() -> TextDocument {
+    let mut text = String::from("intro\n\n");
+    for (rows, ragged) in [(90, None), (400, Some(333)), (700, None), (60, Some(0))] {
+        text.push_str(&table(rows, ragged));
+        text.push_str("\nbetween\n\n");
+    }
+    // No delimiter row: a paragraph.
+    text.push_str(&"| p | q |\n".repeat(500));
+    text.push_str("\nend");
+    TextDocument::new(text)
+}
+
+const INSERTED: &[&str] = &[
+    "x",
+    "x",
+    "|",
+    "\\",
+    "\n",
+    "\n\n",
+    "\n| 1 | 2 |",
+    "| 1 | 2 |\n",
+    "\n| 1 | 2 |\n| 3 | 4 |",
+    "\n|---|---|",
+    "# ",
+    "\n|\n",
+];
+
+/// One random edit near line `line`: typing, new rows, whole rows deleted,
+/// several of them replaced.
+fn random_edit(document: &mut TextDocument, line: usize, random: &mut Lcg) {
+    let info = document.piece_tree().line_info(line);
+    let end = info.start_char + info.char_len;
+    match random.below(8) {
+        0 => {
+            let to = document.piece_tree().len_chars().min(end + 1);
+            document.delete_char_range_direct(info.start_char..to);
+        }
+        1 => {
+            let to = document.piece_tree().len_chars().min(end + 25);
+            document.delete_char_range_direct(info.start_char..to);
+            document.insert_direct(info.start_char, "| n | m |\n");
+        }
+        2 | 3 => document.insert_direct(end, "\n| n | m |"),
+        4 => document.insert_direct(info.start_char, INSERTED[random.below(INSERTED.len())]),
+        _ => {
+            let at = info.start_char + random.below(info.char_len + 1);
+            document.insert_direct(at, INSERTED[random.below(INSERTED.len())]);
+        }
+    }
+}
+
+#[test]
+fn edits_in_long_tables_give_the_tables_of_a_fresh_lookup() {
+    let _metrics = metrics_guard();
+    let mut found = 0;
+    for seed in 0..12 {
+        let mut random = Lcg(seed + 1);
+        let mut document = long_document();
+        let mut fences = started(&mut document);
+        let mut near = random.below(line_count(&document));
+        for step in 0..60 {
+            if random.below(6) == 0 {
+                near = random.below(line_count(&document));
+            }
+            for _ in 0..=random.below(3) {
+                let line = (near + random.below(30)).min(line_count(&document) - 1);
+                random_edit(&mut document, line, &mut random);
+            }
+            fences.catch_up(&mut document);
+            if fences.index().needs_scan() {
+                scan(fences.index_mut(), &document, 1 << 20);
+            }
+            let count = line_count(&document);
+            let start = (near + random.below(80)).min(count - 1);
+            let slice = start..(start + 40).min(count);
+            let actual = lookup(&mut fences, &document, slice.clone());
+            let mut fresh = started(&mut TextDocument::new(document.extract_text()));
+            let expected = lookup(&mut fresh, &document, slice.clone());
+            assert_eq!(
+                actual, expected,
+                "seed {seed}, step {step}, lines {slice:?}"
+            );
+            found += expected.len();
+        }
+    }
+    assert!(found > 5, "{found} tables compared");
+}
+
+/// What `look` reads beyond the slices it is given.
+fn bytes_read(look: impl FnOnce()) -> u64 {
+    let before = capacity_metrics_snapshot().markdown_read_beyond_slice_bytes;
+    look();
+    capacity_metrics_snapshot().markdown_read_beyond_slice_bytes - before
+}
+
+/// Typing in a long run that is no grid, whatever makes it none, and
+/// scrolling in it, reads no more than a few windows around the caret.
+#[test]
+fn typing_in_a_long_run_that_is_no_grid_reads_only_around_the_caret() {
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
+    let paragraph = "| p | q |\n".repeat(1_500);
+    for text in [table(1_500, Some(20)), table(1_500, Some(1_400)), paragraph] {
+        let mut document = TextDocument::new(format!("intro\n\n{text}\nend"));
+        let mut fences = started(&mut document);
+        assert!(lookup(&mut fences, &document, 700..760).is_empty());
+        let read = bytes_read(|| {
+            for start in 680..720 {
+                assert!(lookup(&mut fences, &document, start..start + 60).is_empty());
+            }
+        });
+        assert_eq!(read, 0, "scrolling");
+        for typed in ["x", "y", "\n| new | row |"] {
+            let info = document.piece_tree().line_info(730);
+            document.insert_direct(
+                info.start_char + info.char_len - usize::from(typed.len() == 1),
+                typed,
+            );
+            let read = bytes_read(|| {
+                fences.catch_up(&mut document);
+                assert!(lookup(&mut fences, &document, 700..760).is_empty());
+            });
+            assert!(read < 1024, "{typed:?} read {read} bytes");
+        }
+    }
+}

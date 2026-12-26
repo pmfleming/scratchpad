@@ -431,25 +431,6 @@ impl TextDocument {
         )
     }
 
-    /// As [`Self::replace_char_ranges_with_source`], but the text goes in
-    /// exactly as given, line endings included (a grid table's row commands
-    /// keep the line ending of the rows they edit). For small edits only:
-    /// replacements large enough to be stored as references are refused.
-    pub(crate) fn replace_char_ranges_exact_with_source(
-        &mut self,
-        replacements: TextReplacements<'_>,
-        previous_selection: CursorRange,
-        next_selection: CursorRange,
-        source: PieceSource,
-    ) -> Result<(), TextReplacementError> {
-        self.replace_char_ranges(
-            replacements,
-            (previous_selection, next_selection),
-            source,
-            None,
-        )
-    }
-
     /// Replaces each of `edits` (char ranges in descending order, which do not
     /// overlap) with its text exactly as given, and records them as one undo
     /// operation from `previous` to `next`. All of it happens, or nothing does

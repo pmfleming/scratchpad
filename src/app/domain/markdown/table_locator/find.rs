@@ -21,13 +21,24 @@
 //! to rule out: a grid is shown only when all its lines are known to be
 //! outside them. Where those above it are not (the end of an HTML comment, say)
 //! its paragraph is read again from below them.
-use super::grid::{GridRow, GridTable, MAX_TABLE_BYTES, MAX_TABLE_ROWS};
+use super::grid::{
+    GridRow, GridTable, MAX_ROW_BYTES, MAX_TABLE_BYTES, MAX_TABLE_ROWS, within_caps,
+};
 use super::lines::{Kind, Lines};
+use super::tableless::{Reason, TablelessRun, Unbounded, without_boundary};
 use crate::app::domain::markdown::table::{delimiter_cells, row_cells};
 use std::ops::Range;
 
 /// Most lines between a table's header and the boundary above it.
 pub(super) const MAX_CONTEXT_LINES: usize = 100;
+
+/// Most lines between a line of a table and the boundary above it.
+const MAX_LINES_ABOVE: usize = MAX_TABLE_ROWS + MAX_CONTEXT_LINES;
+
+/// Most bytes looked at between a line and the boundary above it: more than
+/// a table and the lines between its header and that boundary may have (of a
+/// longer line than a row its start alone is read).
+const MAX_BYTES_ABOVE: usize = MAX_TABLE_BYTES + MAX_CONTEXT_LINES * MAX_ROW_BYTES;
 
 /// A grid table and the lines that decided it.
 pub(super) struct Found {
@@ -41,8 +52,18 @@ pub(super) struct Found {
 /// What [`region`] found.
 pub(super) struct Region {
     pub(super) grids: Vec<Found>,
-    /// The first line it did not examine.
-    pub(super) end: usize,
+    /// Lines that are in no other grid.
+    pub(super) examined: Range<usize>,
+    /// Lines in no grid, as long as what makes them so stays as it is.
+    pub(super) tableless: Vec<TablelessRun>,
+}
+
+/// Why the table at a header is no grid.
+enum NoGrid {
+    /// See [`Reason`].
+    Lasting(Reason),
+    /// Any edit of it may make it one.
+    Unsure,
 }
 
 /// Where the lines read so far leave the next one.
@@ -59,44 +80,67 @@ enum Place {
 }
 
 /// Finds the tables from the boundary above `line`, a line that starts with
-/// a pipe, down to the end of its run of such lines, or of the table that
-/// holds it (as far as line `until`).
+/// a pipe, down to the end of the table that holds it, or of its run of such
+/// lines (as far as line `until`).
 pub(super) fn region(lines: &mut Lines<'_>, line: usize, until: usize) -> Region {
+    let paragraph = match paragraph_above(lines, line, MAX_LINES_ABOVE) {
+        Ok(paragraph) => paragraph,
+        Err(above) => {
+            let run = without_boundary(lines, line, above, MAX_LINES_ABOVE);
+            return Region {
+                grids: Vec::new(),
+                examined: run.lines.clone(),
+                tableless: vec![run],
+            };
+        }
+    };
     let mut region = Region {
         grids: Vec::new(),
-        end: line,
-    };
-    let Some(paragraph) = paragraph_above(lines, line, MAX_TABLE_ROWS + MAX_CONTEXT_LINES) else {
-        region.end = pipe_run_end(lines, line, until);
-        return region;
+        examined: paragraph..line,
+        tableless: Vec::new(),
     };
     let (mut place, mut at) = (Place::Open, paragraph);
     while at < lines.count() && (at <= line || (at <= until && lines.kind(at) == Kind::Pipe)) {
         place = after(lines, place, at);
         if place == Place::Table {
-            let grid = grid_at(lines, at - 1);
+            let header = at - 1;
             place = Place::Open;
-            at = match &grid {
-                Some(table) => table.lines().end,
-                None => table_end(lines, at + 1, until),
-            };
-            let near = |table: &GridTable| table.first_line() <= paragraph + MAX_CONTEXT_LINES;
-            let found = grid.filter(near);
-            region
-                .grids
-                .extend(found.map(|table| Found { table, paragraph }));
+            match grid_at(lines, header) {
+                Ok(table) => {
+                    at = table.lines().end;
+                    if header <= paragraph + MAX_CONTEXT_LINES {
+                        region.grids.push(Found { table, paragraph });
+                    }
+                }
+                Err(reason) => {
+                    let (end, whole) = table_end(lines, at + 1);
+                    region.add_tableless(header..end, &reason);
+                    at = end;
+                    if !whole {
+                        break;
+                    }
+                }
+            }
         } else {
             at += 1;
         }
     }
-    region.end = at.max(line + 1);
+    region.examined.end = at.max(line + 1);
     region
+}
+
+impl Region {
+    fn add_tableless(&mut self, lines: Range<usize>, reason: &NoGrid) {
+        if let NoGrid::Lasting(reason) = *reason {
+            self.tableless.push(TablelessRun { lines, reason });
+        }
+    }
 }
 
 /// The first line of the paragraph `header` is in now, if a table that
 /// starts there still does: no line above makes it part of another table.
 pub(super) fn paragraph_of(lines: &mut Lines<'_>, header: usize) -> Option<usize> {
-    let paragraph = paragraph_above(lines, header, MAX_CONTEXT_LINES + 1)?;
+    let paragraph = paragraph_above(lines, header, MAX_CONTEXT_LINES + 1).ok()?;
     (header <= paragraph + MAX_CONTEXT_LINES && starts_from(lines, paragraph, header))
         .then_some(paragraph)
 }
@@ -109,10 +153,11 @@ pub(super) fn starts_from(lines: &mut Lines<'_>, first: usize, header: usize) ->
         place = after(lines, place, at);
         at += 1;
         if place == Place::Table {
-            at = table_end(lines, at, header + 1);
-            if at > header {
+            let end = (at..=header).find(|&line| ends_at(lines, line));
+            let Some(end) = end else {
                 return false;
-            }
+            };
+            at = end;
             place = Place::Open;
         }
     }
@@ -125,17 +170,26 @@ pub(super) fn ends_at(lines: &mut Lines<'_>, line: usize) -> bool {
 }
 
 /// The line after the nearest boundary at most `reach` lines above `line` (0 at
-/// the document's start). `None` if there is none that near, or a line on the
-/// way is not decided.
-fn paragraph_above(lines: &mut Lines<'_>, line: usize, reach: usize) -> Option<usize> {
-    for above in (line.saturating_sub(reach)..line).rev() {
+/// the document's start), or why there is none that near.
+fn paragraph_above(lines: &mut Lines<'_>, line: usize, reach: usize) -> Result<usize, Unbounded> {
+    let first = line.saturating_sub(reach);
+    let mut bytes = 0;
+    for above in (first..line).rev() {
         match lines.kind(above) {
-            Kind::Boundary => return Some(above + 1),
-            Kind::Unknown => return None,
+            Kind::Boundary => return Ok(above + 1),
+            Kind::Unknown => return Err(Unbounded::Undecided(above + 1)),
             Kind::Pipe | Kind::LonePipe | Kind::Text | Kind::Underline | Kind::Weak => {}
         }
+        bytes += lines.bytes(above);
+        if bytes > MAX_BYTES_ABOVE {
+            return Err(Unbounded::TooMuchText);
+        }
     }
-    (line <= reach).then_some(0)
+    if line <= reach {
+        Ok(0)
+    } else {
+        Err(Unbounded::TooManyLines(first))
+    }
 }
 
 /// Where line `at` leaves the next one, after a line that left it at `place`.
@@ -168,7 +222,7 @@ fn with_delimiter(lines: &mut Lines<'_>, at: usize) -> Place {
 }
 
 /// The grid table whose header is line `header`, if the table there is one.
-fn grid_at(lines: &mut Lines<'_>, header: usize) -> Option<GridTable> {
+fn grid_at(lines: &mut Lines<'_>, header: usize) -> Result<GridTable, NoGrid> {
     let mut rows = Vec::new();
     let mut bytes = 0;
     let mut line = header;
@@ -178,29 +232,50 @@ fn grid_at(lines: &mut Lines<'_>, header: usize) -> Option<GridTable> {
         };
         bytes += row.text().len();
         if bytes > MAX_TABLE_BYTES {
-            return None;
+            return Err(NoGrid::Unsure);
         }
         rows.push(row);
         line += 1;
     }
     if !ends_at(lines, line) {
-        return None;
+        let reason = if rows.len() < MAX_TABLE_ROWS {
+            Reason::Row(line)
+        } else {
+            Reason::Size
+        };
+        return Err(NoGrid::Lasting(reason));
+    }
+    if let Some(reason) = lasting_flaw(header, &rows) {
+        return Err(NoGrid::Lasting(reason));
     }
     let terminated = line < lines.count();
-    GridTable::from_rows(header, rows, terminated)
+    GridTable::from_rows(header, rows, terminated).ok_or(NoGrid::Unsure)
 }
 
-/// The end of the table that has line `from`, no further than `until`.
-fn table_end(lines: &mut Lines<'_>, from: usize, until: usize) -> usize {
-    (from..until)
-        .find(|&line| ends_at(lines, line))
-        .unwrap_or(from.max(until))
+/// What keeps the strict rows of a table from being a grid, whatever is typed
+/// in the others.
+fn lasting_flaw(header: usize, rows: &[GridRow]) -> Option<Reason> {
+    let columns = rows.first()?.cells().len();
+    let ragged = rows.iter().position(|row| row.cells().len() != columns);
+    match ragged {
+        Some(row) => Some(Reason::Row(header + row)),
+        None => (!within_caps(rows.len(), columns, 0)).then_some(Reason::Size),
+    }
 }
 
-/// The end of the run of lines that start with a pipe from `line` on.
-fn pipe_run_end(lines: &mut Lines<'_>, line: usize, until: usize) -> usize {
-    let run: Range<usize> = line + 1..until;
-    run.clone()
-        .find(|&line| lines.kind(line) != Kind::Pipe)
-        .unwrap_or(run.end.max(run.start))
+/// The end of the table that has line `from`, and whether that is where it
+/// ends: a longer one than any grid is followed only so far.
+fn table_end(lines: &mut Lines<'_>, from: usize) -> (usize, bool) {
+    let until = from.saturating_add(MAX_LINES_ABOVE);
+    let mut bytes = 0;
+    for line in from..until {
+        if ends_at(lines, line) {
+            return (line, true);
+        }
+        bytes += lines.bytes(line);
+        if bytes > MAX_BYTES_ABOVE {
+            return (line + 1, false);
+        }
+    }
+    (until, false)
 }

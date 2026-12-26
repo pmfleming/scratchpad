@@ -36,7 +36,7 @@ pub(crate) use self::{
     fence_edit::EDIT_LINE_PROBE_CHARS,
     line::{fence_marker, line_class},
     table::ColumnAlignment,
-    table_locator::MAX_TABLE_COLUMNS,
+    table_locator::{MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS},
 };
 pub(crate) use cell_edit::{
     cell_content, cell_text, empty_row, empty_row_caret, keeps_cells, keeps_cells_by_ends,
@@ -61,8 +61,7 @@ pub(crate) use line::{FenceChar, FenceMarker, heading_level};
 pub(crate) use table::{TableCell, table_delimiter, table_row};
 pub use table_commands::{CellIndex, CommandTarget, TableCommand, TableCommandSet};
 pub(crate) use table_locator::{
-    GridRow, GridTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_ROWS, SliceLines,
-    TABLE_REACH_LINES,
+    GridRow, GridTable, RowBlock, SliceLines, TABLE_REACH_LINES, within_caps,
 };
 pub(crate) use table_make::{MakeTable, PointedLines, make_table};
 

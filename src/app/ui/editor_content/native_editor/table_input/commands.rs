@@ -5,8 +5,8 @@
 //! current text and that the locator proves now, caught up with every edit
 //! first; with a stale drawing, a failed read or a failed pin it does
 //! nothing. Each command is one undo step, written with
-//! `replace_char_ranges_exact_with_source` (one validated multi-range
-//! replacement, line endings as given).
+//! `replace_with_prepared_text` (one validated multi-range replacement, line
+//! endings as given).
 //!
 //! After a command the view's drawn grids are accepted for the new
 //! revision: a command never moves the header line of the table it edits,
@@ -16,6 +16,7 @@
 //! before the next frame acts on the text the first one left (proved again
 //! by the locator), in this table or another, instead of being refused or
 //! taken for plain text. The next frame lays the grids out again.
+use super::joined::joined;
 use super::navigation::{has_line_after, try_line_start};
 use super::normalized;
 use crate::app::domain::buffer::TextHistoryEvent;
@@ -101,9 +102,13 @@ pub(super) fn replace_in_lines(
     };
     // Holding the (few) lines in memory lets the fence index classify each
     // edit without a rescan.
-    let Ok(_rows) = buffer.document().piece_tree().pin_lines(lines) else {
+    let tree = buffer.document().piece_tree();
+    let Ok(_rows) = tree.pin_lines(lines) else {
         return false;
     };
+    let replacements = joined(replacements, |range| {
+        tree.extract_range(start + range.start..start + range.end)
+    });
     let replacements: Vec<_> = replacements
         .into_iter()
         .rev()
@@ -113,7 +118,7 @@ pub(super) fn replace_in_lines(
     let document = buffer.document_mut();
     document.seal_history_group();
     let applied = document
-        .replace_char_ranges_exact_with_source(&replacements, previous, next, PieceSource::Edit)
+        .replace_with_prepared_text(&replacements, (previous, Some(next)), PieceSource::Edit)
         .is_ok();
     document.seal_history_group();
     if applied {

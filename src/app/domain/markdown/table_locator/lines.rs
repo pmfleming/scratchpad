@@ -13,8 +13,10 @@
 //! lines and [`WINDOW_CHARS`] chars, each with one range read, and only as
 //! far as the finder asks. A line too long to be a row is read as its start.
 use super::super::fence_line::{FenceLineScanner, LineClass, Mark, Tail};
+use super::Lookup;
+use super::grid::MAX_ROW_BYTES;
 use super::read::{self, ReadLine};
-use super::{Lookup, MAX_ROW_BYTES};
+use crate::app::domain::buffer::TextPin;
 use std::ops::ControlFlow;
 
 /// Bytes of a line that may decide its class.
@@ -121,6 +123,15 @@ pub(in crate::app::domain::markdown) struct Lines<'a> {
     above: Vec<ReadLine>,
     /// Lines read below the slice, in order.
     below: Vec<ReadLine>,
+    awaited: Option<&'a mut AwaitedText>,
+}
+
+/// Text the disk has not delivered yet: a frame goes on without it.
+#[derive(Default)]
+pub(super) struct AwaitedText {
+    pub(super) missing: bool,
+    /// What is there, kept until the rest is.
+    held: TextPin,
 }
 
 impl<'a> Lines<'a> {
@@ -129,7 +140,27 @@ impl<'a> Lines<'a> {
             lookup,
             above: Vec::new(),
             below: Vec::new(),
+            awaited: None,
         }
+    }
+
+    /// Lines that are not waited for: one that is not in memory is left out,
+    /// as if its read had failed, and `awaited` says so.
+    pub(super) fn awaiting(lookup: &'a Lookup<'a>, awaited: &'a mut AwaitedText) -> Self {
+        Self {
+            awaited: Some(awaited),
+            ..Self::new(lookup)
+        }
+    }
+
+    /// Whether `lines` can be read now.
+    fn ready(&mut self, lines: std::ops::Range<usize>) -> bool {
+        let Some(awaited) = self.awaited.as_deref_mut() else {
+            return true;
+        };
+        let ready = !awaited.missing && self.lookup.tree.lines_ready(lines, &mut awaited.held);
+        awaited.missing |= !ready;
+        ready
     }
 
     /// Lines of the document.
@@ -150,6 +181,9 @@ impl<'a> Lines<'a> {
             let index = first - 1 - line;
             while self.above.len() <= index {
                 let top = first - self.above.len();
+                if !self.ready(top.saturating_sub(WINDOW_LINES)..top) {
+                    return None;
+                }
                 let read = read::lines_above(self.lookup.tree, top, WINDOW_LINES, WINDOW_CHARS)?;
                 self.above.extend(read);
             }
@@ -167,6 +201,9 @@ impl<'a> Lines<'a> {
             let to = from
                 .saturating_add(WINDOW_LINES)
                 .min(self.lookup.line_count);
+            if !self.ready(from..to) {
+                return None;
+            }
             let read = read::lines_below(self.lookup.tree, from..to, WINDOW_CHARS)?;
             self.below.extend(read);
         }
@@ -179,6 +216,11 @@ impl<'a> Lines<'a> {
     pub(in crate::app::domain::markdown) fn row(&mut self, line: usize) -> Option<&str> {
         self.text(line)
             .and_then(|(text, whole)| (whole && text.len() <= MAX_ROW_BYTES).then_some(text))
+    }
+
+    /// Bytes of `line` that were read.
+    pub(super) fn bytes(&mut self, line: usize) -> usize {
+        self.text(line).map_or(0, |(text, _)| text.len())
     }
 
     pub(in crate::app::domain::markdown) fn kind(&mut self, line: usize) -> Kind {

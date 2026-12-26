@@ -82,6 +82,14 @@ impl LineCoverage {
         }
     }
 
+    /// Follows an edit of the covered lines `edited` that leaves them covered,
+    /// as many and `delta` more.
+    pub(super) fn resize(&mut self, edited: &Range<usize>, delta: isize) {
+        self.remove(edited.clone());
+        self.shift_from(edited.end, delta);
+        self.insert(edited.start..edited.end.saturating_add_signed(delta));
+    }
+
     pub(super) fn clear(&mut self) {
         self.ranges.clear();
     }

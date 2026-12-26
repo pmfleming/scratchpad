@@ -29,6 +29,7 @@
 //! provisional (`PartedLayout::deferred`), is not cached, and
 //! asks for another frame, which lays it out again.
 mod budget;
+mod estimate;
 mod geometry;
 mod measure;
 mod pointer;

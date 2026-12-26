@@ -38,11 +38,13 @@ use std::sync::{Arc, Weak};
 /// first char offset they touched (see [`FenceEditLog::overflow_from`]).
 /// An edit that keeps the line count applies to the index in O(log n), so
 /// up to this many are kept: enough for one row or column command on a grid
-/// table, which edits every row (at most 100) in one operation, and its undo.
+/// table, which edits every row, or runs of rows of a long one, in one
+/// operation.
 const LOGGED_EDITS: usize = 256;
 /// Of the kept edits, those that change the line count: each shifts every
-/// later index entry when applied.
-const LOGGED_SHIFTING_EDITS: usize = 32;
+/// later index entry when applied. Enough for a column command on a table of
+/// a megabyte.
+const LOGGED_SHIFTING_EDITS: usize = 64;
 
 static NEXT_LOG_TOKEN: AtomicU64 = AtomicU64::new(1);
 

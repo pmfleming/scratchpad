@@ -25,9 +25,7 @@
 //!   neighbouring cell: in the row below (else above; the header row for the
 //!   first body row), or the column to the right (else to the left).
 use super::cell_edit::{cell_content, empty_row, empty_row_caret, empty_row_len};
-use super::table_locator::{
-    GridTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
-};
+use super::table_locator::{GridTable, within_caps};
 use std::ops::Range;
 
 /// A command of the editor's context menu on the grid table at the caret.
@@ -160,12 +158,13 @@ impl TableCommand {
                     cell.row.max(1)
                 };
                 let added = empty_row_len(columns) + row_ending(table, after, terminated).len();
-                fits(rows + 1, columns, table.bytes() + added).then_some(Plan::InsertRow { after })
+                within_caps(rows + 1, columns, table.bytes() + added)
+                    .then_some(Plan::InsertRow { after })
             }
             Self::InsertColumnLeft | Self::InsertColumnRight => {
                 let added = NEW_CELL.len() * (rows - 1) + delimiter_cell(table, cell.column).len();
                 let right = self == Self::InsertColumnRight;
-                fits(rows, columns + 1, table.bytes() + added)
+                within_caps(rows, columns + 1, table.bytes() + added)
                     .then_some(Plan::InsertColumn { right })
             }
             Self::DeleteRow => (cell.row >= 2).then_some(Plan::DeleteRow),
@@ -176,13 +175,6 @@ impl TableCommand {
 
 /// A new header or body cell with the pipe that closes it.
 const NEW_CELL: &str = "  |";
-
-fn fits(rows: usize, columns: usize, bytes: usize) -> bool {
-    rows <= MAX_TABLE_ROWS
-        && columns <= MAX_TABLE_COLUMNS
-        && rows * columns <= MAX_TABLE_CELLS
-        && bytes <= MAX_TABLE_BYTES
-}
 
 /// The line ending of a row inserted after row `after`: that row's, or,
 /// when it is the last row and ends the document unterminated, the ending

@@ -1,0 +1,205 @@
+//! Long runs of lines known to hold no grid table.
+//!
+//! Whether a line is in a grid table can depend on lines as far away as a
+//! table may reach. Where a long run of pipe lines is no grid (one row in
+//! thousands has a cell too many, or it is longer than any table may be),
+//! reading that far again for every key typed in it would cost more the
+//! longer it is. So the locator remembers what made it none, and an edit
+//! that leaves that as it is only has its own lines looked at.
+use super::lines::{Kind, Lines};
+use std::ops::Range;
+
+/// Shorter runs are read again after an edit.
+const FEWEST_LINES: usize = 200;
+/// Runs remembered at a time; the oldest goes first.
+const MOST_RUNS: usize = 8;
+/// Most lines an edit may put into a run and leave it one.
+const MAX_NEW_LINES: usize = 64;
+
+/// Why the lines of a run are in no grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Reason {
+    /// They are rows of one table, whose header is the first of them, and
+    /// the row at this line is not strict or has another number of cells.
+    Row(usize),
+    /// They are rows of one table with more rows or cells than a grid may
+    /// have.
+    Size,
+    /// Neither they nor the lines above them, as far as a table may reach,
+    /// end a paragraph.
+    NoBoundary,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct TablelessRun {
+    pub(super) lines: Range<usize>,
+    pub(super) reason: Reason,
+}
+
+impl TablelessRun {
+    /// Follows an edit that replaced the lines `edited` with as many and
+    /// `delta` more, if the run may stay one: not if it reached the lines the
+    /// reason is about, and not if it made lines fewer that the reason needs.
+    fn absorb(&mut self, edited: &Range<usize>, delta: isize) -> bool {
+        let body = match self.reason {
+            Reason::Row(_) | Reason::Size => self.lines.start + 2,
+            Reason::NoBoundary => self.lines.start,
+        };
+        let new = edited.len().saturating_add_signed(delta);
+        if edited.start < body || edited.end > self.lines.end || new > MAX_NEW_LINES {
+            return false;
+        }
+        match &mut self.reason {
+            Reason::Row(line) if edited.contains(line) => return false,
+            Reason::Row(line) if *line >= edited.end => *line = line.saturating_add_signed(delta),
+            Reason::Size | Reason::NoBoundary if delta < 0 => return false,
+            Reason::Row(_) | Reason::Size | Reason::NoBoundary => {}
+        }
+        self.lines.end = self.lines.end.saturating_add_signed(delta);
+        true
+    }
+
+    /// Whether a line of the run as `kind` leaves it one.
+    fn admits(&self, kind: Kind) -> bool {
+        match self.reason {
+            Reason::Row(_) | Reason::Size => kind.ends_table() == Some(false),
+            Reason::NoBoundary => kind != Kind::Boundary,
+        }
+    }
+}
+
+/// A run with the lines that edits changed since they were last looked at.
+#[derive(Debug)]
+struct Remembered {
+    run: TablelessRun,
+    changed: Vec<usize>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct TablelessRuns {
+    runs: Vec<Remembered>,
+}
+
+impl TablelessRuns {
+    pub(super) fn remember(&mut self, run: TablelessRun) {
+        if run.lines.len() < FEWEST_LINES {
+            return;
+        }
+        self.forget(&run.lines);
+        if self.runs.len() == MOST_RUNS {
+            self.runs.remove(0);
+        }
+        self.runs.push(Remembered {
+            run,
+            changed: Vec::new(),
+        });
+    }
+
+    /// Forgets the runs that have a line in `lines`.
+    pub(super) fn forget(&mut self, lines: &Range<usize>) {
+        self.runs.retain(|remembered| {
+            let run = &remembered.run.lines;
+            run.end <= lines.start || run.start >= lines.end
+        });
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.runs.clear();
+    }
+
+    /// Follows an edit that replaced the lines `edited` with as many and
+    /// `delta` more. True if a run holds them all and stays one unless its
+    /// new lines say otherwise ([`Self::take_broken`]).
+    pub(super) fn note_edit(&mut self, edited: &Range<usize>, delta: isize) -> bool {
+        let mut absorbed = false;
+        for Remembered { run, changed } in &mut self.runs {
+            let after = run.lines.start >= edited.end;
+            if after {
+                shift_run(run, delta);
+            } else if run.absorb(edited, delta) {
+                absorbed = true;
+                changed.retain(|line| !edited.contains(line));
+            } else {
+                continue;
+            }
+            for line in changed.iter_mut().filter(|line| **line >= edited.end) {
+                *line = line.saturating_add_signed(delta);
+            }
+            if !after {
+                changed.extend(edited.start..edited.end.saturating_add_signed(delta));
+            }
+        }
+        absorbed
+    }
+
+    /// Whether [`Self::take_broken`] has lines to look at.
+    pub(super) fn has_changed(&self) -> bool {
+        self.runs.iter().any(|run| !run.changed.is_empty())
+    }
+
+    /// Looks at the lines that edits changed, with `kind`, and forgets the
+    /// runs they end. Returns the lines of those.
+    pub(super) fn take_broken(&mut self, mut kind: impl FnMut(usize) -> Kind) -> Vec<Range<usize>> {
+        let mut broken = Vec::new();
+        self.runs.retain_mut(|Remembered { run, changed }| {
+            let kept = std::mem::take(changed)
+                .into_iter()
+                .all(|line| run.admits(kind(line)));
+            if !kept {
+                broken.push(run.lines.clone());
+            }
+            kept
+        });
+        broken
+    }
+}
+
+fn shift_run(run: &mut TablelessRun, delta: isize) {
+    let Range { start, end } = run.lines;
+    run.lines = start.saturating_add_signed(delta)..end.saturating_add_signed(delta);
+    if let Reason::Row(line) = &mut run.reason {
+        *line = line.saturating_add_signed(delta);
+    }
+}
+
+/// Why no boundary was found above a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Unbounded {
+    /// The line above this one is not decided.
+    Undecided(usize),
+    /// None from this line on, which is as far as a table may reach.
+    TooManyLines(usize),
+    /// Their text is more than a table may have.
+    TooMuchText,
+}
+
+/// The run of lines around `line` that, like it, have no boundary above them
+/// as near as a table may reach (`reach` lines), given what was found above
+/// `line`.
+pub(super) fn without_boundary(
+    lines: &mut Lines<'_>,
+    line: usize,
+    above: Unbounded,
+    reach: usize,
+) -> TablelessRun {
+    let start = match above {
+        Unbounded::Undecided(first) => first,
+        Unbounded::TooMuchText => line,
+        Unbounded::TooManyLines(first) => {
+            let clear = (first.saturating_sub(reach)..first)
+                .rev()
+                .take_while(|&above| !matches!(lines.kind(above), Kind::Boundary | Kind::Unknown))
+                .last();
+            (clear.unwrap_or(first) + reach + 1).min(line)
+        }
+    };
+    let below = line + 1..line.saturating_add(reach).min(lines.count());
+    let end = below
+        .clone()
+        .find(|&below| lines.kind(below) == Kind::Boundary)
+        .unwrap_or(below.end.max(line + 1));
+    TablelessRun {
+        lines: start..end,
+        reason: Reason::NoBoundary,
+    }
+}

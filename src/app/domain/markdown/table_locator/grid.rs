@@ -1,5 +1,6 @@
 //! A proven grid table and the strict rules that make a block of lines one.
 use super::super::{TableCell, table_delimiter, table_row};
+use super::rows::GridRows;
 use crate::app::capacity_metrics;
 use std::ops::Range;
 
@@ -11,6 +12,11 @@ pub(crate) const MAX_TABLE_COLUMNS: usize = 8;
 pub(crate) const MAX_TABLE_CELLS: usize = 320;
 /// Most bytes of text a grid table may have, line breaks included.
 pub(crate) const MAX_TABLE_BYTES: usize = 8 * 1024;
+/// Most bytes one row may have: a longer line is in no grid table.
+pub(super) const MAX_ROW_BYTES: usize = 8 * 1024;
+/// Most rows an edit may put into a table that stays the same table: more
+/// are read as any new table is.
+const MAX_SPLICED_ROWS: usize = 64;
 
 /// One row of a grid table: its line's text and cells.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +49,15 @@ impl GridRow {
             crlf,
             cells: row.cells,
         })
+    }
+
+    /// Stands for a row that is still to be read.
+    fn unread() -> Self {
+        Self {
+            text: String::new(),
+            crlf: false,
+            cells: Vec::new(),
+        }
     }
 
     #[must_use]
@@ -85,13 +100,13 @@ impl GridRow {
 
     /// Bytes of the line and its line break (one byte, two for CRLF). The
     /// table takes one off for a last row that ends the document without a
-    /// line feed; edits that change that change the line count, which the
-    /// locator answers by reading the table again.
+    /// line feed. An edit that changes that adds or takes away the empty line
+    /// behind the table, for which the locator reads the table again.
     fn bytes(&self) -> usize {
         self.text.len() + usize::from(self.crlf) + 1
     }
 
-    fn charged_bytes(&self) -> usize {
+    pub(super) fn charged_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.text.capacity()
             + self.cells.capacity() * std::mem::size_of::<TableCell>()
@@ -103,7 +118,7 @@ impl GridRow {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GridTable {
     first_line: usize,
-    rows: Vec<GridRow>,
+    rows: GridRows,
     columns: usize,
     bytes: usize,
 }
@@ -122,17 +137,20 @@ impl GridTable {
             return None;
         }
         let columns = rows.first()?.cells.len();
-        let table = Self {
+        let bytes = rows
+            .iter()
+            .map(GridRow::bytes)
+            .sum::<usize>()
+            .saturating_sub(usize::from(!terminated));
+        let grid = rows.iter().all(|row| row.cells.len() == columns)
+            && table_delimiter(&rows.get(1)?.text).is_some()
+            && within_caps(rows.len(), columns, bytes);
+        grid.then(|| Self {
             first_line,
-            bytes: rows
-                .iter()
-                .map(GridRow::bytes)
-                .sum::<usize>()
-                .saturating_sub(usize::from(!terminated)),
-            rows,
+            rows: GridRows::new(rows, columns),
             columns,
-        };
-        table.within_caps().then_some(table)
+            bytes,
+        })
     }
 
     /// [`Self::from_rows`] of `lines`, each without its `\n`.
@@ -149,15 +167,31 @@ impl GridTable {
         Self::from_rows(first_line, rows, terminated)
     }
 
-    fn within_caps(&self) -> bool {
-        (1..=MAX_TABLE_COLUMNS).contains(&self.columns)
-            && self.columns * self.rows.len() <= MAX_TABLE_CELLS
-            && self.bytes <= MAX_TABLE_BYTES
-            && self.rows.iter().all(|row| row.cells.len() == self.columns)
-            && self
-                .rows
-                .get(1)
-                .is_some_and(|row| table_delimiter(&row.text).is_some())
+    /// Whether an edit that replaced the document lines `edited` with as
+    /// many and `delta` more changed body rows alone, and few enough, to
+    /// keep the rest of the table ([`Self::splice`]).
+    pub(super) fn can_splice(&self, edited: &Range<usize>, delta: isize) -> bool {
+        let lines = self.lines();
+        let new = edited.len().saturating_add_signed(delta);
+        edited.start >= lines.start + 2
+            && edited.end <= lines.end
+            && edited.len().max(new) <= MAX_SPLICED_ROWS
+            && within_caps(
+                self.rows.len().saturating_add_signed(delta),
+                self.columns,
+                0,
+            )
+    }
+
+    /// Puts rows still to be read ([`Self::replace_row`]) in the place of the
+    /// rows at the document lines `edited`: as many and `delta` more.
+    pub(super) fn splice(&mut self, edited: &Range<usize>, delta: isize) {
+        let rows = edited.start - self.first_line..edited.end - self.first_line;
+        let new = edited.len().saturating_add_signed(delta);
+        let removed: usize = self.rows.range(rows.clone()).map(GridRow::bytes).sum();
+        let unread = GridRow::unread();
+        self.bytes = (self.bytes + new * unread.bytes()).saturating_sub(removed);
+        self.rows.splice(rows, std::iter::repeat_n(unread, new));
     }
 
     /// Replaces the row at document line `line` with `text`, after an edit
@@ -176,7 +210,7 @@ impl GridTable {
             && bytes <= MAX_TABLE_BYTES
             && (index != 1 || table_delimiter(&new.text).is_some());
         if fits {
-            self.rows[index] = new;
+            self.rows.replace(index, new);
             self.bytes = bytes;
         }
         fits
@@ -196,7 +230,7 @@ impl GridTable {
 
     /// The rows: header, delimiter, then body rows.
     #[must_use]
-    pub(crate) fn rows(&self) -> &[GridRow] {
+    pub(crate) fn rows(&self) -> &GridRows {
         &self.rows
     }
 
@@ -222,8 +256,15 @@ impl GridTable {
     }
 
     pub(super) fn charged_bytes(&self) -> usize {
-        std::mem::size_of::<Self>()
-            + self.rows.iter().map(GridRow::charged_bytes).sum::<usize>()
-            + (self.rows.capacity() - self.rows.len()) * std::mem::size_of::<GridRow>()
+        std::mem::size_of::<Self>() + self.rows.charged_bytes()
     }
+}
+
+/// Whether a grid table may have this many rows, columns and bytes.
+#[must_use]
+pub(crate) fn within_caps(rows: usize, columns: usize, bytes: usize) -> bool {
+    (2..=MAX_TABLE_ROWS).contains(&rows)
+        && (1..=MAX_TABLE_COLUMNS).contains(&columns)
+        && rows * columns <= MAX_TABLE_CELLS
+        && bytes <= MAX_TABLE_BYTES
 }

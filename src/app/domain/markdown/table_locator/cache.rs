@@ -7,8 +7,9 @@
 //! range are a contiguous run found by binary search: a lookup or an edit
 //! visits only those (and an edit that moves lines, the ones after it).
 use super::find::{self, Found};
+use super::grid::MAX_ROW_BYTES;
 use super::lines::Lines;
-use super::{FenceIndex, FenceState, GridTable, Lookup, MAX_ROW_BYTES, look_around, read};
+use super::{FenceIndex, FenceState, GridTable, Lookup, look_around, read};
 use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
@@ -62,7 +63,7 @@ impl CachedTable {
     pub(super) fn is_top_level(&self, fences: &FenceIndex, lookup: &Lookup<'_>) -> bool {
         let lines = self.table.lines();
         let outside = |state| state == FenceState::Outside;
-        if !fences.states(lines.clone()).all(outside) {
+        if !fences.all_outside(lines.clone()) {
             return false;
         }
         let above = fences.states(self.paragraph..lines.start);
@@ -100,7 +101,7 @@ impl Lookup<'_> {
     /// Runs `check` on the document's lines around line `line`: with this
     /// lookup's slice if it reaches there, so that what it holds is not read
     /// again, else with none, so that nothing between is read.
-    fn at<R>(&self, line: usize, check: impl FnOnce(&mut Lines<'_>) -> R) -> R {
+    pub(super) fn at<R>(&self, line: usize, check: impl FnOnce(&mut Lines<'_>) -> R) -> R {
         if (self.slice.first_line..=self.slice.end_line()).contains(&line) {
             return check(&mut Lines::new(self));
         }
@@ -186,15 +187,14 @@ impl CachedTables {
     }
 
     /// Follows an edit that replaced the lines `edited` with as many and
-    /// `delta` more. True if it changed one line of a table and no line
-    /// count: then only that table's row, and tables that depend on it as a
-    /// line above them, are marked. Any other edit drops the tables it
+    /// `delta` more. True if it changed one line, or a few body rows, of one
+    /// table: then only that table's rows, and tables that depend on them as
+    /// lines above them, are marked. Any other edit drops the tables it
     /// touches, and marks those it touches the lines around.
     pub(super) fn note_edit(&mut self, edited: &Range<usize>, delta: isize) -> bool {
         let at = self.meeting(edited);
-        let in_row = delta == 0 && edited.len() == 1 && !at.is_empty();
-        let after = if in_row {
-            self.tables[at.start].mark_row(edited.start);
+        let in_rows = at.len() == 1 && self.change_rows(at.start, edited, delta);
+        let after = if in_rows {
             at.end
         } else {
             self.remove(at.clone());
@@ -205,7 +205,33 @@ impl CachedTables {
         if delta != 0 {
             self.shift_from(after, edited, delta);
         }
-        in_row
+        in_rows
+    }
+
+    /// Follows an edit of the lines `edited` in the table at index `at`, if
+    /// it is one that changes only rows of it: marks them to be read again.
+    fn change_rows(&mut self, at: usize, edited: &Range<usize>, delta: isize) -> bool {
+        let cached = &mut self.tables[at];
+        if delta == 0 && edited.len() == 1 {
+            cached.mark_row(edited.start);
+            return true;
+        }
+        if !cached.table.can_splice(edited, delta) {
+            return false;
+        }
+        edit_table(cached, &mut self.table_bytes, |table| {
+            table.splice(edited, delta);
+        });
+        cached.dirty.retain(|line| !edited.contains(line));
+        for line in &mut cached.dirty {
+            if *line >= edited.end {
+                *line = line.saturating_add_signed(delta);
+            }
+        }
+        cached
+            .dirty
+            .extend(edited.start..edited.end.saturating_add_signed(delta));
+        true
     }
 
     /// Marks the end of the table before index `at` if the line after it is
@@ -304,7 +330,7 @@ fn table_bytes(cached: &CachedTable) -> usize {
 }
 
 /// Changes the table of `cached` (copying it first if a layout shares it)
-/// and moves `total` by the change in its charge. O(rows of that table).
+/// and moves `total` by the change in its charge. O(blocks of that table).
 fn edit_table<R>(
     cached: &mut CachedTable,
     total: &mut usize,

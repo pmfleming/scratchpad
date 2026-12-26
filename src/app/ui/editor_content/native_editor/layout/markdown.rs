@@ -49,6 +49,7 @@ pub(super) fn slice_key(
         table_fences: index.layout_key(reach),
         pixels_per_point_bits: pixels_per_point.to_bits(),
         table_relief: memory_budget::relief_generation(BudgetCategory::MarkdownTables),
+        table_retries: fences.tables().retries(),
     })
 }
 

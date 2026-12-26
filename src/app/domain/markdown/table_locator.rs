@@ -13,18 +13,23 @@
 //! ([`LineCoverage`]) and the grid tables it found there. Edits arrive in
 //! order through [`TableLocator::apply_edit`], the fence index's edit log:
 //!
-//! - An edit that changes one line of a grid table and no line count marks
-//!   that row, one in the paragraph lines above a table (down from the line
-//!   that ends whatever is above them) marks that paragraph, and one of the
-//!   line after a table marks its end. The next lookup re-reads and re-checks
-//!   what is marked only.
-//! - Any other edit that touches a table drops it. Every edit forgets what
-//!   was examined as far away as a new grid table could reach. Later lines
-//!   move by the edit's line delta.
+//! - An edit that changes one line of a grid table, or a few of its body
+//!   rows, marks those rows, one in the paragraph lines above a table (down
+//!   from the line that ends whatever is above them) marks that paragraph,
+//!   and one of the line after a table marks its end. The next lookup
+//!   re-reads and re-checks what is marked only.
+//! - An edit in a long run of lines known to hold no grid, which leaves what
+//!   makes it so, has only its own lines looked at (see `tableless`).
+//! - Any other edit that touches a table drops it, and forgets what was
+//!   examined as far away as a new grid table could reach. Later lines move
+//!   by the edit's line delta.
 //!
 //! Bounds. A lookup reads the slice it is given and, only for a pipe line
 //! whose table may cross the slice edge, the lines around it (see `lines`),
-//! never more than the lines [`TABLE_REACH_LINES`] allows.
+//! as far as a table may reach ([`TABLE_REACH_LINES`]) and once: every line
+//! it read that decides others is remembered as examined. Lines that the
+//! disk has not delivered are not waited for: the lookup is then unfinished
+//! ([`TableLocator::retries`]) and tried again.
 //!
 //! Work. A lookup, and an edit inside a row, visit only the cached tables
 //! that meet their lines, and the memory charge is a running total kept as
@@ -37,10 +42,13 @@ mod find;
 mod grid;
 mod lines;
 mod read;
+mod rows;
+mod tableless;
 
-pub(crate) use grid::{
-    GridRow, GridTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
-};
+pub(crate) use grid::{GridRow, GridTable, MAX_TABLE_ROWS, within_caps};
+#[cfg(test)]
+pub(crate) use grid::{MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS};
+pub(crate) use rows::RowBlock;
 
 pub(super) use lines::{Kind, Lines};
 
@@ -51,15 +59,15 @@ use crate::app::memory_budget::{self, BudgetCategory};
 use cache::CachedTables;
 use coverage::LineCoverage;
 use find::MAX_CONTEXT_LINES;
+use grid::MAX_ROW_BYTES;
+use lines::AwaitedText;
 use std::ops::Range;
 use std::sync::Arc;
+use tableless::TablelessRuns;
 
 /// How many lines above or below a line can decide the tables it shows: a
 /// table's rows and the paragraph above it.
 pub(crate) const TABLE_REACH_LINES: usize = MAX_TABLE_ROWS + MAX_CONTEXT_LINES + 1;
-
-/// Most bytes one row may have: a longer line is in no grid table.
-const MAX_ROW_BYTES: usize = MAX_TABLE_BYTES;
 
 /// The visible slice a lookup is about: whole lines of the document.
 #[derive(Clone, Copy, Debug)]
@@ -74,6 +82,10 @@ pub(crate) struct SliceLines<'a> {
 pub(crate) struct TableLocator {
     coverage: LineCoverage,
     tables: CachedTables,
+    tableless: TablelessRuns,
+    /// What the last lookup went on without, if it did.
+    awaited: Option<AwaitedText>,
+    retries: u64,
     charged_bytes: usize,
 }
 
@@ -131,8 +143,15 @@ impl TableLocator {
         }
         let lines = slice.first_line..lookup.slice.end_line();
         self.refresh_marked(&lookup, &lines);
-        for gap in self.coverage.gaps(lines.clone()) {
-            self.examine(&lookup, gap);
+        let gaps = self.coverage.gaps(lines.clone());
+        if !gaps.is_empty() {
+            let mut awaited = self.awaited.take().unwrap_or_default();
+            awaited.missing = false;
+            for gap in gaps {
+                self.examine(&lookup, gap, &mut awaited);
+            }
+            self.retries += u64::from(awaited.missing);
+            self.awaited = awaited.missing.then_some(awaited);
         }
         self.charge();
         self.tables
@@ -155,7 +174,10 @@ impl TableLocator {
         if line > tree.metrics().newlines {
             return None; // past the document's last line
         }
-        if self.tables.holding(line).is_none() && self.coverage.gaps(line..line + 1).is_empty() {
+        if self.tables.holding(line).is_none()
+            && !self.tableless.has_changed()
+            && self.coverage.gaps(line..line + 1).is_empty()
+        {
             capacity_metrics::record_markdown_table_locator_call();
             return None; // examined, and in no grid table
         }
@@ -182,8 +204,7 @@ impl TableLocator {
             FenceEdit::Rescan { first_line } => {
                 self.tables
                     .drop_meeting(&(first_line.saturating_sub(1)..usize::MAX));
-                self.coverage
-                    .remove(first_line.saturating_sub(TABLE_REACH_LINES)..usize::MAX);
+                self.forget_examined(first_line.saturating_sub(TABLE_REACH_LINES)..usize::MAX);
             }
         }
         self.charge();
@@ -194,7 +215,16 @@ impl TableLocator {
     pub(crate) fn clear(&mut self) {
         self.tables.clear();
         self.coverage.clear();
+        self.tableless.clear();
+        self.awaited = None;
         self.charge();
+    }
+
+    /// How many lookups went on without text that was not in memory yet.
+    /// What was laid out before the last of them is to be laid out again.
+    #[must_use]
+    pub(crate) fn retries(&self) -> u64 {
+        self.retries
     }
 
     /// The grid tables it holds.
@@ -220,12 +250,25 @@ impl TableLocator {
     fn apply_lines_edit(&mut self, first: usize, removed_breaks: usize, new_lines: usize) {
         let edited = first..first + removed_breaks + 1;
         let delta = new_lines as isize - edited.len() as isize;
-        if self.tables.note_edit(&edited, delta) {
+        let in_table = self.tables.note_edit(&edited, delta);
+        let in_tableless = self.tableless.note_edit(&edited, delta);
+        if in_table || in_tableless {
+            if delta != 0 {
+                self.coverage.resize(&edited, delta);
+            }
             return;
         }
-        self.coverage
-            .remove(first.saturating_sub(TABLE_REACH_LINES)..edited.end + TABLE_REACH_LINES);
+        let far = first.saturating_sub(TABLE_REACH_LINES)..edited.end + TABLE_REACH_LINES;
+        self.coverage.remove(far.clone());
         self.coverage.shift_from(edited.end, delta);
+        let end = far.end.saturating_add_signed(delta);
+        self.tableless.forget(&(far.start..end));
+    }
+
+    /// Forgets what was examined in `lines`.
+    fn forget_examined(&mut self, lines: Range<usize>) {
+        self.tableless.forget(&lines);
+        self.coverage.remove(lines);
     }
 
     /// Re-checks what edits marked in the tables `lines` meets. A table that
@@ -234,18 +277,24 @@ impl TableLocator {
         for lines in self.tables.refresh_marked(lines, lookup) {
             self.forget_around(lines);
         }
+        if self.tableless.has_changed() {
+            let kind = |line| lookup.at(line, |lines| lines.kind(line));
+            for lines in self.tableless.take_broken(kind) {
+                self.forget_around(lines);
+            }
+        }
     }
 
-    /// Finds the grid tables that meet `gap` (lines of the
-    /// slice not examined yet) and marks `gap` examined.
-    fn examine(&mut self, lookup: &Lookup<'_>, gap: Range<usize>) {
+    /// Finds the grid tables that meet `gap` (lines of the slice not examined
+    /// yet) and marks `gap`, and what else that examined, as examined; up to
+    /// a line that depends on text that is awaited.
+    fn examine(&mut self, lookup: &Lookup<'_>, gap: Range<usize>, awaited: &mut AwaitedText) {
         if memory_budget::over_budget(BudgetCategory::MarkdownTables) {
             self.keep_only(&(lookup.slice.first_line..lookup.slice.end_line()));
             if memory_budget::over_budget(BudgetCategory::MarkdownTables) {
                 return; // nothing cached: these lines stay plain
             }
         }
-        let mut lines = Lines::new(lookup);
         let mut line = gap.start;
         while line < gap.end {
             if let Some(cached) = self.tables.holding(line) {
@@ -256,12 +305,19 @@ impl TableLocator {
                 line += 1;
                 continue;
             }
-            let region = find::region(&mut lines, line, gap.end);
+            let region = find::region(&mut Lines::awaiting(lookup, awaited), line, gap.end);
+            if awaited.missing {
+                self.coverage.insert(gap.start..line);
+                return;
+            }
+            line = region.examined.end;
+            self.coverage.insert(region.examined);
             for found in region.grids {
-                self.coverage.insert(found.table.lines());
                 self.tables.insert(found);
             }
-            line = region.end;
+            for run in region.tableless {
+                self.tableless.remember(run);
+            }
         }
         self.coverage.insert(gap);
     }
@@ -270,7 +326,7 @@ impl TableLocator {
     /// as another grid table could reach.
     fn forget_around(&mut self, lines: Range<usize>) {
         self.tables.drop_meeting(&lines);
-        self.coverage.remove(
+        self.forget_examined(
             lines.start.saturating_sub(TABLE_REACH_LINES)
                 ..lines.end.saturating_add(TABLE_REACH_LINES),
         );
@@ -280,6 +336,7 @@ impl TableLocator {
     fn keep_only(&mut self, lines: &Range<usize>) {
         self.tables.keep_only(lines);
         self.coverage.clear();
+        self.tableless.clear();
         for cached in self.tables.intersecting(lines) {
             self.coverage.insert(cached.table.lines());
         }

@@ -81,14 +81,16 @@ pub(super) struct Planned {
 struct Candidate {
     index: usize,
     columns: Result<ColumnLayout, usize>,
+    /// Its rows in the slice, counted from its first.
+    rows: Range<usize>,
     keys: Vec<u64>,
-    /// Cells of rows in the slice that are not laid out yet.
+    /// Cells of rows in the slice that are not laid out yet, and what looking
+    /// at the columns cost.
     unshaped: usize,
 }
 
 /// Decides which of the slice's tables are laid out as grids this frame.
 pub(super) fn plan(ui: &egui::Ui, font: &egui::FontId, request: &Plan<'_>) -> Planned {
-    let pixels_per_point = ui.ctx().pixels_per_point();
     let mut budget = FrameBudget::load(ui.ctx());
     let mut planned = Planned {
         columns: vec![None; request.tables.len()],
@@ -96,7 +98,7 @@ pub(super) fn plan(ui: &egui::Ui, font: &egui::FontId, request: &Plan<'_>) -> Pl
     };
     let (warm, cold): (Vec<Candidate>, Vec<Candidate>) = by_priority(request)
         .into_iter()
-        .map(|index| candidate(request, index, font, pixels_per_point))
+        .map(|index| candidate(ui, request, index, font))
         .partition(|candidate| candidate.columns.is_ok());
     for candidate in warm {
         budget.charge(candidate.unshaped);
@@ -106,7 +108,7 @@ pub(super) fn plan(ui: &egui::Ui, font: &egui::FontId, request: &Plan<'_>) -> Pl
         let missing = candidate.columns.err().unwrap_or_default();
         if budget.admit(missing + candidate.unshaped) {
             let table = request.tables[candidate.index].as_ref();
-            let columns = ColumnLayout::of(ui, table, font);
+            let columns = ColumnLayout::of(ui, table, &candidate.rows, font);
             planned.accept(candidate.index, Some(columns), candidate.keys);
         }
     }
@@ -122,17 +124,15 @@ impl Planned {
     }
 }
 
-fn candidate(
-    request: &Plan<'_>,
-    index: usize,
-    font: &egui::FontId,
-    pixels_per_point: f32,
-) -> Candidate {
+fn candidate(ui: &egui::Ui, request: &Plan<'_>, index: usize, font: &egui::FontId) -> Candidate {
+    let pixels_per_point = ui.ctx().pixels_per_point();
     let table = request.tables[index].as_ref();
     let slice = slice_rows(table, request.first_line, request.line_count);
     let first_row = (slice.start + request.first_line).saturating_sub(table.first_line());
-    let rows = table.rows().iter().skip(first_row).take(slice.len());
-    let keys: Vec<u64> = rows
+    let rows = first_row..first_row + slice.len();
+    let keys: Vec<u64> = table
+        .rows()
+        .range(rows.clone())
         .map(|row| text_key(row.text(), font, pixels_per_point))
         .collect();
     let drawn = request.drawn.map_or(&[][..], |parts| &parts.row_keys);
@@ -140,11 +140,13 @@ fn candidate(
         .iter()
         .filter(|key| drawn.binary_search(key).is_err())
         .count();
+    let cached = ColumnLayout::cached(ui, table, &rows, font);
     Candidate {
         index,
-        columns: ColumnLayout::cached(table, font, pixels_per_point),
+        columns: cached.columns,
+        rows,
         keys,
-        unshaped: unshaped * table.columns(),
+        unshaped: unshaped * table.columns() + cached.cost,
     }
 }
 

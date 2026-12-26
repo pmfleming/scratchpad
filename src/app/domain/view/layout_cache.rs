@@ -48,6 +48,9 @@ pub struct MarkdownLayoutKey {
     /// budget left no room for its grid tables shows them as plain source;
     /// it is laid out again once memory is freed, and not before.
     pub(crate) table_relief: u64,
+    /// Lookups of its grid tables that went on without text that was not in
+    /// memory yet: a slice laid out by one is laid out again.
+    pub(crate) table_retries: u64,
 }
 
 /// A six-character unwrapped proportional slice of revision 0, Markdown
