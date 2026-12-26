@@ -171,14 +171,6 @@ fn build_once(
         drawn: request.drawn,
     };
     let planned = budget::plan(ui, style.font_id, &plan);
-    eprintln!(
-        "PLAN {:?}",
-        planned
-            .columns
-            .iter()
-            .map(|c| c.is_some())
-            .collect::<Vec<_>>()
-    );
     let neighbours = empty_job(&style);
     let tables: Vec<(&GridTable, Option<ColumnLayout>)> = request
         .tables
