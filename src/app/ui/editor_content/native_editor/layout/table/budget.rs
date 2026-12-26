@@ -16,6 +16,10 @@
 //! so nothing around it moves) and becomes a grid on a following frame.
 //! Tables nearest the line the user is looking at go first.
 //!
+//! A large table's columns are estimated before any of that (see
+//! `estimate`), every cell once: only until a frame has estimated
+//! [`ESTIMATED_CELLS_PER_FRAME`] cells does it start on another such table.
+//!
 //! The budget is per frame, not per layout: the layout after input and
 //! every view drawn in the frame share it.
 use super::measure::{ColumnLayout, text_key};
@@ -35,6 +39,11 @@ pub(in crate::app::ui::editor_content::native_editor) const COLD_CELLS_PER_FRAME
 /// widths to measure whatever its size: ten rows of eight cells, more than
 /// a wheel step brings into the slice.
 pub(in crate::app::ui::editor_content::native_editor) const FORCED_ALLOWANCE: usize = 80;
+
+/// Cells whose glyph advances a frame adds up before it leaves further
+/// tables that need it to a later one: twenty blocks of rows, more than an
+/// edit changes.
+const ESTIMATED_CELLS_PER_FRAME: usize = 5_000;
 
 /// Where the user is looking, to order the tables by.
 #[derive(Clone, Debug)]
@@ -98,7 +107,7 @@ pub(super) fn plan(ui: &egui::Ui, font: &egui::FontId, request: &Plan<'_>) -> Pl
     };
     let (warm, cold): (Vec<Candidate>, Vec<Candidate>) = by_priority(request)
         .into_iter()
-        .map(|index| candidate(ui, request, index, font))
+        .map(|index| candidate(ui, request, index, font, &mut budget))
         .partition(|candidate| candidate.columns.is_ok());
     for candidate in warm {
         budget.charge(candidate.unshaped);
@@ -124,7 +133,13 @@ impl Planned {
     }
 }
 
-fn candidate(ui: &egui::Ui, request: &Plan<'_>, index: usize, font: &egui::FontId) -> Candidate {
+fn candidate(
+    ui: &egui::Ui,
+    request: &Plan<'_>,
+    index: usize,
+    font: &egui::FontId,
+    budget: &mut FrameBudget,
+) -> Candidate {
     let pixels_per_point = ui.ctx().pixels_per_point();
     let table = request.tables[index].as_ref();
     let slice = slice_rows(table, request.first_line, request.line_count);
@@ -140,13 +155,15 @@ fn candidate(ui: &egui::Ui, request: &Plan<'_>, index: usize, font: &egui::FontI
         .iter()
         .filter(|key| drawn.binary_search(key).is_err())
         .count();
-    let cached = ColumnLayout::cached(ui, table, &rows, font);
+    let may_add = budget.estimated < ESTIMATED_CELLS_PER_FRAME;
+    let cached = ColumnLayout::cached(ui, table, &rows, font, may_add);
+    budget.estimated += cached.added;
     Candidate {
         index,
+        unshaped: unshaped * table.columns() + cached.cost(),
         columns: cached.columns,
         rows,
         keys,
-        unshaped: unshaped * table.columns() + cached.cost,
     }
 }
 
@@ -176,6 +193,8 @@ struct FrameBudget {
     cells: usize,
     /// Tables with widths to measure laid out.
     cold_tables: usize,
+    /// Cells whose glyph advances were added up.
+    estimated: usize,
 }
 
 fn spent_id() -> egui::Id {
@@ -224,4 +243,16 @@ pub(in crate::app::ui::editor_content::native_editor) fn cold_cells_in_frame(
     ctx.data(|data| data.get_temp::<FrameBudget>(spent_id()))
         .filter(|spent| spent.frame == frame)
         .map_or(0, |spent| spent.cells)
+}
+
+/// Cells whose glyph advances were added up in frame number `frame`; see
+/// [`cold_cells_in_frame`].
+#[cfg(test)]
+pub(in crate::app::ui::editor_content::native_editor) fn estimated_cells_in_frame(
+    ctx: &egui::Context,
+    frame: u64,
+) -> usize {
+    ctx.data(|data| data.get_temp::<FrameBudget>(spent_id()))
+        .filter(|spent| spent.frame == frame)
+        .map_or(0, |spent| spent.estimated)
 }

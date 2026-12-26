@@ -294,6 +294,15 @@ fn a_large_table_on_screen_is_said_in_the_status_bar() {
             harness.run();
             harness
                 .get_by_label("This table has 6001 rows and 2 columns. Working in it may be slow.");
+            let state = harness.state_mut();
+            let tab = state.tab_manager.active_tab_mut().unwrap();
+            let id = tab.layout.active_view_id();
+            let view = tab.layout.view_mut(id).unwrap();
+            // Laid out, but above the first line in view.
+            view.visible_lines = 6_003..6_040;
+            assert!(super::model::large_table_text(view).is_none());
+            view.visible_lines = 0..40;
+            assert!(super::model::large_table_text(view).is_some());
         }
         app = test_app(root.path());
     }

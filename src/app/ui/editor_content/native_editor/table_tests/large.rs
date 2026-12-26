@@ -1,6 +1,7 @@
 //! Tables of thousands of cells: their columns are as wide as cells far
 //! outside the view need, no cell runs over a grid line, and a command that
 //! changes every row is one undo step after which the table is still drawn.
+use super::super::layout::estimated_cells_in_frame;
 use super::commands::{available, command, undo};
 use super::support::{
     Ed, SCALES, cells, line_start, metrics_guard, pipe_columns, proportional_grid,
@@ -56,6 +57,32 @@ fn no_cell_of_a_large_table_runs_over_a_grid_line() {
             pipes_of(&frame.galley, &format!("scale {scale}, line {top_line}"));
         }
     }
+}
+
+/// Two large tables that come into view together become grids one after the
+/// other: the columns of the second are not worked out in the same frame.
+#[test]
+fn the_columns_of_large_tables_are_worked_out_in_different_frames() {
+    let _metrics = metrics_guard();
+    super::super::forget_table_widths();
+    let text = format!("{}\n{}", table(2_000, 9), table(2_001, 9));
+    let mut ed = Ed::new(&text, true);
+    ed.top_line = 1_990;
+    ed.caret_at(line_start(&text, 1_995));
+    let mut estimated = Vec::new();
+    for _ in 0..4 {
+        let number = ed.ctx.cumulative_frame_nr();
+        let _ = ed.frame(Vec::new());
+        estimated.push(estimated_cells_in_frame(&ed.ctx, number));
+    }
+    let mut worked: Vec<usize> = estimated.into_iter().filter(|cells| *cells > 0).collect();
+    worked.sort_unstable();
+    assert_eq!(
+        worked,
+        [2_000 * 3, 2_001 * 3],
+        "each once, in a frame of its own"
+    );
+    assert_eq!(ed.parts().map_or(0, |parts| parts.tables.len()), 2);
 }
 
 /// The widths come from every row, not from those drawn: scrolling to the

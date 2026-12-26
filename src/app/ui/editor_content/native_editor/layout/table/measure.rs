@@ -49,8 +49,15 @@ pub(super) struct ColumnLayout {
 pub(super) struct CachedColumns {
     /// The columns, or how many widths are still to be measured.
     pub(super) columns: Result<ColumnLayout, usize>,
+    /// Cells whose glyph advances were added up to find out.
+    pub(super) added: usize,
+}
+
+impl CachedColumns {
     /// What finding out cost, in shaped cells.
-    pub(super) cost: usize,
+    pub(super) fn cost(&self) -> usize {
+        self.added.div_ceil(ADVANCES_PER_SHAPED_CELL)
+    }
 }
 
 impl ColumnLayout {
@@ -74,7 +81,7 @@ impl ColumnLayout {
             cells.for_each(|text| {
                 width(text);
             });
-            let widest = widest_cells(ui, table, shown, font).widest;
+            let widest = widest_cells(ui, table, shown, font, true).widest;
             return Self::from_widest(widest, pipe_width, pixels_per_point);
         }
         let mut widest = vec![0.0_f32; table.columns()];
@@ -93,19 +100,19 @@ impl ColumnLayout {
 
     /// The columns of `table`, whose rows `shown` are drawn, if every width
     /// they need is cached already; otherwise how many widths are still to be
-    /// measured. Shapes nothing.
+    /// measured. Shapes nothing; adds up glyph advances if it `may_add`.
     pub(super) fn cached(
         ui: &egui::Ui,
         table: &GridTable,
         shown: &Range<usize>,
         font: &egui::FontId,
+        may_add: bool,
     ) -> CachedColumns {
         let pixels_per_point = ui.ctx().pixels_per_point();
         let pipe_width = cached_width("|", font, pixels_per_point);
-        let (widest, missing, cost) = if is_large(table) {
-            let estimate = widest_cells(ui, table, shown, font);
-            let cost = estimate.cells.div_ceil(ADVANCES_PER_SHAPED_CELL);
-            (estimate.widest, estimate.missing, cost)
+        let (widest, missing, added) = if is_large(table) {
+            let estimate = widest_cells(ui, table, shown, font, may_add);
+            (estimate.widest, estimate.missing, estimate.cells)
         } else {
             let (widest, missing) = Self::cached_widest(table, font, pixels_per_point);
             (widest, missing, 0)
@@ -116,7 +123,7 @@ impl ColumnLayout {
             }
             _ => Err(missing + usize::from(pipe_width.is_none())),
         };
-        CachedColumns { columns, cost }
+        CachedColumns { columns, added }
     }
 
     /// The widest cell of each column of a small table among those whose width

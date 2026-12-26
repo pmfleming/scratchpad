@@ -38,7 +38,7 @@ mod rows;
 pub(in crate::app::ui::editor_content::native_editor) use budget::Focus;
 #[cfg(test)]
 pub(in crate::app::ui::editor_content::native_editor) use budget::{
-    COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in_frame,
+    COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in_frame, estimated_cells_in_frame,
 };
 pub(in crate::app::ui::editor_content::native_editor) use geometry::{
     caret_x, cell_rect, paint_grid,
@@ -171,6 +171,14 @@ fn build_once(
         drawn: request.drawn,
     };
     let planned = budget::plan(ui, style.font_id, &plan);
+    eprintln!(
+        "PLAN {:?}",
+        planned
+            .columns
+            .iter()
+            .map(|c| c.is_some())
+            .collect::<Vec<_>>()
+    );
     let neighbours = empty_job(&style);
     let tables: Vec<(&GridTable, Option<ColumnLayout>)> = request
         .tables

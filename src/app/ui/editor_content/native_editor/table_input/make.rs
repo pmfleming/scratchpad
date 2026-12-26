@@ -3,6 +3,7 @@
 //! was drawn for. Works out the edit afresh from the current text each time.
 use super::commands::{command_cell, replace_in_lines};
 use super::navigation::try_line_start;
+use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::domain::markdown::{
     DocumentFences, MadeTable, MakeTable, PointedLines, make_table, plain_text,
 };
@@ -15,7 +16,12 @@ pub(crate) fn can_make_table(
     view: &EditorViewState,
     fences: &mut DocumentFences,
 ) -> Option<bool> {
-    let pointed = pointed_lines(buffer, view)?;
+    // The open menu asks in every frame: it does not wait for the disk.
+    let shown = |tree: &PieceTreeLite, offset| {
+        let position = tree.shown_position(offset)?;
+        Some((position.line_index, position.column_index))
+    };
+    let pointed = pointed_lines(buffer, view, shown)?;
     fences.catch_up(buffer.document_mut());
     let revision = buffer.document_revision();
     fences.can_make_table(buffer.document().piece_tree(), revision, pointed)
@@ -29,7 +35,11 @@ pub(crate) fn make_table_at_caret(
     view: &mut EditorViewState,
     fences: &mut DocumentFences,
 ) -> bool {
-    let Some(pointed) = pointed_lines(buffer, view) else {
+    let read = |tree: &PieceTreeLite, offset| {
+        let line = tree.try_line_index_at_offset(offset).ok()?;
+        Some((line, offset - try_line_start(tree, line)?))
+    };
+    let Some(pointed) = pointed_lines(buffer, view, read) else {
         return false;
     };
     fences.catch_up(buffer.document_mut());
@@ -72,17 +82,21 @@ fn apply(buffer: &mut BufferState, view: &mut EditorViewState, made: MadeTable) 
 
 /// The selected lines if there are several (one that the selection only
 /// reaches the start of is not), else the caret's; `None` while the text
-/// cannot be edited.
-fn pointed_lines(buffer: &BufferState, view: &EditorViewState) -> Option<PointedLines> {
+/// cannot be edited. `position` says the line and column of an offset.
+fn pointed_lines(
+    buffer: &BufferState,
+    view: &EditorViewState,
+    position: impl Fn(&PieceTreeLite, usize) -> Option<(usize, usize)>,
+) -> Option<PointedLines> {
     if buffer.is_preparing_text() || buffer.is_loading_preview {
         return None;
     }
     let cursor = view.cursor_range?;
     let tree = buffer.document().piece_tree();
     let (start, end) = cursor.sorted_indices();
-    let first = tree.try_line_index_at_offset(start).ok()?;
-    let mut last = tree.try_line_index_at_offset(end).ok()?;
-    if last > first && try_line_start(tree, last)? == end {
+    let (first, _) = position(tree, start)?;
+    let (mut last, column) = position(tree, end)?;
+    if last > first && column == 0 {
         last -= 1;
     }
     Some(if last > first {

@@ -4,7 +4,8 @@ use super::{
 };
 use crate::app::app_state::ScratchpadApp;
 use crate::app::domain::{
-    BufferFreshness, BufferState, BufferViewStatus, EditorViewState, platform_default_line_ending,
+    BufferFreshness, BufferState, BufferViewStatus, EditorViewState, TableGeometry,
+    platform_default_line_ending,
 };
 use crate::app::services::settings_store::TabListPosition;
 use crate::app::theme::{TEXT_MUTED, TEXT_PRIMARY, text_primary};
@@ -290,10 +291,15 @@ fn line_count_label(line_count: usize) -> String {
 
 pub(super) const LARGE_TABLE_LABEL: &str = "Large table";
 
-/// The size of the first table the view draws that may be slow to work in.
-fn large_table_text(view: &EditorViewState) -> Option<String> {
+/// The size of the first table in view that may be slow to work in.
+pub(super) fn large_table_text(view: &EditorViewState) -> Option<String> {
     let (_, parts) = view.drawn_grids.as_ref()?;
-    let table = parts.tables.iter().find(|table| table.may_be_slow)?;
+    let in_view = |table: &TableGeometry| {
+        let first = table.first_line + table.first_row;
+        first < view.visible_lines.end && first + table.row_count() > view.visible_lines.start
+    };
+    let mut large = parts.tables.iter().filter(|table| table.may_be_slow);
+    let table = large.find(|table| in_view(table))?;
     Some(format!(
         "This table has {} rows and {} columns. Working in it may be slow.",
         // The header counts as a row; the line of dashes below it does not.

@@ -319,6 +319,7 @@ fn layout_slice(
         .tables
         .as_ref()
         .map(|parts| (buffer.document_revision(), Arc::clone(parts)));
+    view.visible_lines = context.visible.clone();
     Ok(context)
 }
 

@@ -25,7 +25,9 @@ use display_text::{
     display_text_slice, preview_text_slice,
 };
 #[cfg(test)]
-pub(super) use table::{COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in_frame};
+pub(super) use table::{
+    COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in_frame, estimated_cells_in_frame,
+};
 pub(super) use table::{caret_x, cell_rect, hit_test, paint_grid};
 
 /// Forgets the cached widths grid columns are measured with (first-display
@@ -59,6 +61,8 @@ pub(super) struct EditorGalleyContext {
     /// for. It does not when the caret jumped far away: the slice is then cut
     /// around the caret, and the viewport is still where it was.
     pub(super) covers_viewport: bool,
+    /// Document lines of the viewport.
+    pub(super) visible: std::ops::Range<usize>,
 }
 
 struct ViewportTextSlice<'a> {
@@ -225,6 +229,7 @@ impl ViewportTextSlice<'_> {
             top_offset: 0.0,
             markdown_lines: markdown_styled.then_some(self.start_line..self.end_line),
             covers_viewport: self.covers_viewport,
+            visible: self.visible,
         }
     }
 }

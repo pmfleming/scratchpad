@@ -57,17 +57,19 @@ pub(super) struct Estimate {
     pub(super) widest: Vec<f32>,
     /// Cells added up for it.
     pub(super) cells: usize,
-    /// Cells of the rows shown that are still to be shaped.
+    /// Cells of the rows shown that are still to be shaped; all of the table
+    /// if some were to be added up and may not be.
     pub(super) missing: usize,
 }
 
 /// The widest cell of each column of `table`, whose rows `shown` are to be
-/// drawn.
+/// drawn. `may_add`: cells not added up yet may be.
 pub(super) fn widest_cells(
     ui: &egui::Ui,
     table: &GridTable,
     shown: &Range<usize>,
     font: &egui::FontId,
+    may_add: bool,
 ) -> Estimate {
     let pixels_per_point = ui.ctx().pixels_per_point();
     CACHE.with_borrow_mut(|cache| {
@@ -83,12 +85,19 @@ pub(super) fn widest_cells(
             let rows = first_row..first_row + block.rows().len();
             first_row = rows.end;
             let block_key = (block.id(), key);
-            let mut widths = cache.take(block_key).unwrap_or_else(|| {
-                estimate.cells += rows.len() * table.columns();
-                let widths = advances.widest(block, table.columns());
-                memory_budget::record_alloc(BudgetCategory::MarkdownTables, charge(&widths));
-                widths
-            });
+            let mut widths = match cache.take(block_key) {
+                Some(widths) => widths,
+                None if !may_add => {
+                    estimate.missing = table.rows().len() * table.columns();
+                    break;
+                }
+                None => {
+                    estimate.cells += rows.len() * table.columns();
+                    let widths = advances.widest(block, table.columns());
+                    memory_budget::record_alloc(BudgetCategory::MarkdownTables, charge(&widths));
+                    widths
+                }
+            };
             let shown = shown.start.max(rows.start)..shown.end.min(rows.end);
             for row in shown.map(|row| &block.rows()[row - rows.start]) {
                 estimate.missing += widen(&mut widths, row, |text| {
