@@ -11,7 +11,7 @@
 //! The widths are kept per block of rows (see `domain::markdown::RowBlock`):
 //! typing in one cell adds up one block again, scrolling none.
 use super::measure::{cached_width, text_key};
-use crate::app::domain::markdown::{GridTable, RowBlock};
+use crate::app::domain::markdown::{GridRow, GridTable, RowBlock};
 use crate::app::memory_budget::{self, BudgetCategory};
 use eframe::egui;
 use rustc_hash::FxHashMap;
@@ -91,13 +91,9 @@ pub(super) fn widest_cells(
             });
             let shown = shown.start.max(rows.start)..shown.end.min(rows.end);
             for row in shown.map(|row| &block.rows()[row - rows.start]) {
-                for (column, width) in widths.iter_mut().enumerate() {
-                    let text = row.cell_text(column).unwrap_or_default();
-                    match cached_width(text, font, pixels_per_point) {
-                        Some(shaped) => *width = width.max(shaped),
-                        None => estimate.missing += 1,
-                    }
-                }
+                estimate.missing += widen(&mut widths, row, |text| {
+                    cached_width(text, font, pixels_per_point)
+                });
             }
             for (widest, width) in estimate.widest.iter_mut().zip(&widths) {
                 *widest = widest.max(*width);
@@ -106,6 +102,19 @@ pub(super) fn widest_cells(
         }
         estimate
     })
+}
+
+/// Makes `widths` those of the cells of `row` at least, as far as `shaped`
+/// knows them. Returns how many it does not know.
+fn widen(widths: &mut [f32], row: &GridRow, shaped: impl Fn(&str) -> Option<f32>) -> usize {
+    let mut unknown = 0;
+    for (column, width) in widths.iter_mut().enumerate() {
+        match shaped(row.cell_text(column).unwrap_or_default()) {
+            Some(shaped) => *width = width.max(shaped),
+            None => unknown += 1,
+        }
+    }
+    unknown
 }
 
 impl BlockWidths {

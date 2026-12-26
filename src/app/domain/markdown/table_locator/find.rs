@@ -97,30 +97,16 @@ pub(super) fn region(lines: &mut Lines<'_>, line: usize, until: usize) -> Region
         examined: paragraph..line,
         tableless: Vec::new(),
     };
-    let (mut place, mut at) = (Place::Open, paragraph);
-    while at < lines.count() && (at <= line || (at <= until && lines.kind(at) == Kind::Pipe)) {
+    let (mut place, mut at, mut whole) = (Place::Open, paragraph, true);
+    let goes_on = |lines: &mut Lines<'_>, at: usize| {
+        at < lines.count() && (at <= line || (at <= until && lines.kind(at) == Kind::Pipe))
+    };
+    while whole && goes_on(lines, at) {
         place = after(lines, place, at);
+        at += 1;
         if place == Place::Table {
-            let header = at - 1;
             place = Place::Open;
-            match grid_at(lines, header) {
-                Ok(table) => {
-                    at = table.lines().end;
-                    if header <= paragraph + MAX_CONTEXT_LINES {
-                        region.grids.push(Found { table, paragraph });
-                    }
-                }
-                Err(reason) => {
-                    let (end, whole) = table_end(lines, at + 1);
-                    region.add_tableless(header..end, &reason);
-                    at = end;
-                    if !whole {
-                        break;
-                    }
-                }
-            }
-        } else {
-            at += 1;
+            (at, whole) = region.add_table(lines, at - 2, paragraph);
         }
     }
     region.examined.end = at.max(line + 1);
@@ -137,10 +123,30 @@ impl Region {
         }
     }
 
-    fn add_tableless(&mut self, lines: Range<usize>, reason: &NoGrid) {
-        if let NoGrid::Lasting(reason) = *reason {
-            self.tableless.push(TablelessRun { lines, reason });
+    /// Adds the table whose header is line `header`, in the paragraph from
+    /// line `paragraph`. Returns its end, as [`table_end`] does.
+    fn add_table(
+        &mut self,
+        lines: &mut Lines<'_>,
+        header: usize,
+        paragraph: usize,
+    ) -> (usize, bool) {
+        let table = match grid_at(lines, header) {
+            Ok(table) => table,
+            Err(reason) => {
+                let (end, whole) = table_end(lines, header + 2);
+                if let NoGrid::Lasting(reason) = reason {
+                    let lines = header..end;
+                    self.tableless.push(TablelessRun { lines, reason });
+                }
+                return (end, whole);
+            }
+        };
+        let end = table.lines().end;
+        if header <= paragraph + MAX_CONTEXT_LINES {
+            self.grids.push(Found { table, paragraph });
         }
+        (end, true)
     }
 }
 

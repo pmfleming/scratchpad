@@ -177,25 +177,36 @@ impl<'a> Lines<'a> {
         if line >= self.lookup.line_count {
             return None;
         }
-        if line < first {
+        let read = if line < first {
             let index = first - 1 - line;
-            while self.above.len() <= index {
-                let top = first - self.above.len();
-                if !self.ready(top.saturating_sub(WINDOW_LINES)..top) {
-                    return None;
-                }
-                let read = read::lines_above(self.lookup.tree, top, WINDOW_LINES, WINDOW_CHARS)?;
-                self.above.extend(read);
-            }
-            return self
-                .above
-                .get(index)
-                .map(|read| (read.text.as_str(), read.whole));
-        }
-        if line < end {
+            self.read_above(first, index)?;
+            self.above.get(index)
+        } else if line < end {
             return slice.line(line).map(|text| (text, true));
+        } else {
+            self.read_below(end, line - end)?;
+            self.below.get(line - end)
+        };
+        read.map(|read| (read.text.as_str(), read.whole))
+    }
+
+    /// Reads lines above line `first`, the slice's first, until that at
+    /// `index` of [`Self::above`] is there.
+    fn read_above(&mut self, first: usize, index: usize) -> Option<()> {
+        while self.above.len() <= index {
+            let top = first - self.above.len();
+            if !self.ready(top.saturating_sub(WINDOW_LINES)..top) {
+                return None;
+            }
+            let read = read::lines_above(self.lookup.tree, top, WINDOW_LINES, WINDOW_CHARS)?;
+            self.above.extend(read);
         }
-        let index = line - end;
+        Some(())
+    }
+
+    /// Reads lines from line `end`, the first below the slice, until that at
+    /// `index` of [`Self::below`] is there.
+    fn read_below(&mut self, end: usize, index: usize) -> Option<()> {
         while self.below.len() <= index {
             let from = end + self.below.len();
             let to = from
@@ -207,9 +218,7 @@ impl<'a> Lines<'a> {
             let read = read::lines_below(self.lookup.tree, from..to, WINDOW_CHARS)?;
             self.below.extend(read);
         }
-        self.below
-            .get(index)
-            .map(|read| (read.text.as_str(), read.whole))
+        Some(())
     }
 
     /// The text of `line` if it is short enough to be a table's row.

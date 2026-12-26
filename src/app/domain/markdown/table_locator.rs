@@ -288,37 +288,48 @@ impl TableLocator {
     /// yet) and marks `gap`, and what else that examined, as examined; up to
     /// a line that depends on text that is awaited.
     fn examine(&mut self, lookup: &Lookup<'_>, gap: Range<usize>, awaited: &mut AwaitedText) {
-        if memory_budget::over_budget(BudgetCategory::MarkdownTables) {
-            self.keep_only(&(lookup.slice.first_line..lookup.slice.end_line()));
-            if memory_budget::over_budget(BudgetCategory::MarkdownTables) {
-                return; // nothing cached: these lines stay plain
-            }
+        if !self.has_room(lookup) {
+            return; // nothing cached: these lines stay plain
         }
         let mut line = gap.start;
         while line < gap.end {
-            if let Some(cached) = self.tables.holding(line) {
-                line = cached.table.lines().end;
-                continue;
-            }
-            if !lookup.slice.line(line).is_some_and(may_be_row) {
-                line += 1;
-                continue;
-            }
-            let region = find::region(&mut Lines::awaiting(lookup, awaited), line, gap.end);
-            if awaited.missing {
-                self.coverage.insert(gap.start..line);
-                return;
-            }
-            line = region.examined.end;
-            self.coverage.insert(region.examined);
-            for found in region.grids {
-                self.tables.insert(found);
-            }
-            for run in region.tableless {
-                self.tableless.remember(run);
-            }
+            line = if let Some(cached) = self.tables.holding(line) {
+                cached.table.lines().end
+            } else if lookup.slice.line(line).is_some_and(may_be_row) {
+                let region = find::region(&mut Lines::awaiting(lookup, awaited), line, gap.end);
+                if awaited.missing {
+                    self.coverage.insert(gap.start..line);
+                    return;
+                }
+                self.remember(region)
+            } else {
+                line + 1
+            };
         }
         self.coverage.insert(gap);
+    }
+
+    /// Whether the memory budget lets more be cached, if need be once all
+    /// but the slice's tables is forgotten.
+    fn has_room(&mut self, lookup: &Lookup<'_>) -> bool {
+        if !memory_budget::over_budget(BudgetCategory::MarkdownTables) {
+            return true;
+        }
+        self.keep_only(&(lookup.slice.first_line..lookup.slice.end_line()));
+        !memory_budget::over_budget(BudgetCategory::MarkdownTables)
+    }
+
+    /// Caches what `region` found. Returns the line after it.
+    fn remember(&mut self, region: find::Region) -> usize {
+        let end = region.examined.end;
+        self.coverage.insert(region.examined);
+        for found in region.grids {
+            self.tables.insert(found);
+        }
+        for run in region.tableless {
+            self.tableless.remember(run);
+        }
+        end
     }
 
     /// Drops the table on `lines` and forgets what was examined as far away

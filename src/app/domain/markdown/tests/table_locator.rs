@@ -584,24 +584,28 @@ fn the_byte_cap_counts_only_the_line_breaks_that_are_there() {
     let _metrics = metrics_guard();
     for nl in ["\n", "\r\n"] {
         for terminated in [true, false] {
-            for (bytes, grid) in [(MAX_TABLE_BYTES, true), (MAX_TABLE_BYTES + 1, false)] {
-                let text = table_at_the_end(bytes, nl, terminated);
-                let mut document = TextDocument::new(text);
-                let context = format!("{bytes} bytes, {nl:?}, terminated {terminated}");
-                let last = last_row(&document, terminated);
-                let mut fences = started(&mut document);
-                let slices = [2..3, 0..line_count(&document), last..last + 1];
-                // The rows are the same ones wherever the lookup starts.
-                for slice in slices.into_iter().take(if grid { 3 } else { 1 }) {
-                    fences.forget_tables();
-                    let tables = lookup(&mut fences, &document, slice.clone());
-                    assert_eq!(tables.len(), usize::from(grid), "{context}, {slice:?}");
-                    if let Some(table) = tables.first() {
-                        assert_eq!(table.bytes(), bytes, "{context}");
-                    }
-                }
-            }
+            assert_byte_cap(MAX_TABLE_BYTES, nl, terminated);
+            assert_byte_cap(MAX_TABLE_BYTES + 1, nl, terminated);
         }
+    }
+}
+
+fn assert_byte_cap(bytes: usize, nl: &str, terminated: bool) {
+    let grid = bytes <= MAX_TABLE_BYTES;
+    let mut document = TextDocument::new(table_at_the_end(bytes, nl, terminated));
+    let last = last_row(&document, terminated);
+    let mut fences = started(&mut document);
+    let slices = [2..3, 0..line_count(&document), last..last + 1];
+    // The rows are the same ones wherever the lookup starts.
+    for slice in slices.into_iter().take(if grid { 3 } else { 1 }) {
+        fences.forget_tables();
+        let tables = lookup(&mut fences, &document, slice.clone());
+        let found: Vec<usize> = tables.iter().map(|table| table.bytes()).collect();
+        let expected = if grid { vec![bytes] } else { Vec::new() };
+        assert_eq!(
+            found, expected,
+            "{nl:?}, terminated {terminated}, {slice:?}"
+        );
     }
 }
 

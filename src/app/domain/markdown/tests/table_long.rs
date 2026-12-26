@@ -120,24 +120,36 @@ fn edits_in_long_tables_give_the_tables_of_a_fresh_lookup() {
                 let line = (near + random.below(30)).min(line_count(&document) - 1);
                 random_edit(&mut document, line, &mut random);
             }
-            fences.catch_up(&mut document);
-            if fences.index().needs_scan() {
-                scan(fences.index_mut(), &document, 1 << 20);
-            }
-            let count = line_count(&document);
-            let start = (near + random.below(80)).min(count - 1);
-            let slice = start..(start + 40).min(count);
-            let actual = lookup(&mut fences, &document, slice.clone());
-            let mut fresh = started(&mut TextDocument::new(document.extract_text()));
-            let expected = lookup(&mut fresh, &document, slice.clone());
-            assert_eq!(
-                actual, expected,
-                "seed {seed}, step {step}, lines {slice:?}"
-            );
-            found += expected.len();
+            let start = near + random.below(80);
+            let tables = tables_of_a_fresh_lookup(&mut document, &mut fences, start);
+            found += tables.unwrap_or_else(|error| panic!("seed {seed}, step {step}: {error}"));
         }
     }
     assert!(found > 100, "{found} tables compared");
+}
+
+/// Looks 40 lines from line `start` up, with `fences` and afresh. How many
+/// tables both find, or how they differ.
+fn tables_of_a_fresh_lookup(
+    document: &mut TextDocument,
+    fences: &mut DocumentFences,
+    start: usize,
+) -> Result<usize, String> {
+    fences.catch_up(document);
+    if fences.index().needs_scan() {
+        scan(fences.index_mut(), document, 1 << 20);
+    }
+    let count = line_count(document);
+    let start = start.min(count - 1);
+    let slice = start..(start + 40).min(count);
+    let actual = lookup(fences, document, slice.clone());
+    let mut fresh = started(&mut TextDocument::new(document.extract_text()));
+    let expected = lookup(&mut fresh, document, slice.clone());
+    if actual == expected {
+        Ok(expected.len())
+    } else {
+        Err(format!("lines {slice:?}: {actual:?}, not {expected:?}"))
+    }
 }
 
 /// What `look` reads beyond the slices it is given.
