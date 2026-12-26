@@ -25,6 +25,10 @@ pub(crate) struct ScrollState {
 pub(crate) struct ScrollbarDragState {
     pub(crate) origin_pointer: Pos2,
     pub(crate) origin_offset: f32,
+    /// The largest offset seen during the drag. The content's height changes
+    /// as other rows are laid out; were the drag scaled by the current one,
+    /// a pointer held still could move the view back and forth.
+    pub(crate) max_offset: f32,
 }
 
 impl ScrollState {

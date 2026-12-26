@@ -4,6 +4,8 @@ mod awaited_text_tests;
 mod chrome;
 mod context_menu;
 mod decisions;
+#[cfg(test)]
+mod scroll_end_tests;
 mod scroll_frame;
 mod scroll_input;
 mod style;
@@ -17,10 +19,10 @@ use self::autoscroll::apply_selection_edge_autoscroll_intent;
 use self::chrome::{apply_tile_body_focus, handle_tile_click, paint_tile_border, paint_tile_frame};
 use self::decisions::{context_menu_attach_policy, scrollbar_visibility_for_drag_active};
 use self::scroll_frame::{
-    drain_pending_scroll_intents, editor_scroll_content_size, follow_text_moved_by_edit,
-    publish_scroll_manager_metrics, recover_unresolved_piece_anchor, scroll_offset_before_layout,
-    shift_by_lines_edited_above, sync_local_scroll_state, sync_programmatic_scroll_offset,
-    virtual_editor_content_height,
+    drain_pending_scroll_intents, editor_scroll_content_size, end_scroll_content,
+    follow_text_moved_by_edit, height_to_text_end, publish_scroll_manager_metrics,
+    recover_unresolved_piece_anchor, scroll_offset_before_layout, shift_by_lines_edited_above,
+    sync_local_scroll_state, sync_programmatic_scroll_offset, virtual_editor_content_height,
 };
 use self::scroll_input::{
     local_scroll_source, resolve_editor_scroll_offset_override, scrollbar_policy_from_egui,
@@ -30,7 +32,7 @@ use self::wide_canvas::WrappedCanvas;
 use crate::app::app_state::{ScratchpadApp, workspace};
 use crate::app::domain::markdown::DocumentFences;
 use crate::app::domain::{
-    BufferId, EditorViewState, MarkdownStyle, SplitPath, ViewId, WorkspaceTab,
+    BufferId, BufferState, EditorViewState, MarkdownStyle, SplitPath, ViewId, WorkspaceTab,
 };
 use crate::app::ui::editor_content::{
     self, EditorContentOutcome, EditorContentStyle, MarkdownLayout,
@@ -319,6 +321,7 @@ fn show_editor_scroll_area(
     let frame = prepare_editor_scroll_frame(ui, tab, request.view_id, &request.content_style);
     let previous_snapshot = frame.previous_snapshot;
     let word_wrap = request.content_style.text_edit.word_wrap;
+    let padding = editor_content::vertical_padding(request.content_style.editor_gutter);
     let canvas = frame.canvas;
     let scrollbar_x = if word_wrap && !canvas.scrolls_sideways {
         scrolling::ScrollbarPolicy::Hidden
@@ -354,11 +357,16 @@ fn show_editor_scroll_area(
             )
         });
 
-    let content_size = editor_scroll_content_size(
+    let mut content_size = editor_scroll_content_size(
         output.content_size,
         frame.virtual_content_height,
         word_wrap.then(|| canvas.width_for(&output)),
     );
+    if let Some((buffer, view)) = tab.buffer_and_view_mut(request.view_id) {
+        let top = output.state.offset.y;
+        let visible = egui::Rangef::new(top, top + output.inner_rect.height());
+        content_size.y = height_to_text_end(view, buffer, content_size.y, visible, padding);
+    }
     if selection_drag_active(
         ui,
         output.inner.interaction_response.as_ref(),
@@ -521,6 +529,7 @@ fn finish_editor_scroll_frame(
         let pane = output.inner_rect.width();
         wide_canvas::record(view, frame.canvas, content_size.x, pane);
         publish_scroll_manager_metrics(view, output.inner_rect, frame.row_height, content_size);
+        let past_end = end_scroll_content(ui, frame.scroll_id, output.state, content_size.y);
         let had_pending_intents = !view.pending_intents.is_empty();
         if output.did_scroll {
             view.clear_cursor_reveal();
@@ -534,21 +543,38 @@ fn finish_editor_scroll_frame(
         if had_pending_intents {
             sync_programmatic_scroll_offset(ui, view, buffer, frame.scroll_id, output.inner_rect);
         } else {
-            let scrollbar_requested_scroll_offset =
-                output.did_scroll.then_some(output.state.offset);
-            if let Some(offset) = resolve_editor_scroll_offset_override(
-                content_size,
-                output.inner_rect.size(),
-                frame.layout_requested_scroll_offset,
-                None,
-                scrollbar_requested_scroll_offset,
-            ) {
-                view.set_editor_pixel_offset_resolved(buffer, offset);
-            } else if frame.previous_snapshot.is_none() {
-                follow_text_moved_by_edit(ui, view, buffer, frame.scroll_id, output.state.offset);
-            }
+            settle_scroll_offset(ui, view, buffer, frame, output, past_end);
         }
         view.upgrade_scroll_anchor_to_piece(buffer);
+    }
+}
+
+/// Where the frame leaves a view that no caret or command moved: where the
+/// wheel, the scrollbar or a resize put it, but not past the text's end.
+fn settle_scroll_offset(
+    ui: &egui::Ui,
+    view: &mut EditorViewState,
+    buffer: &mut BufferState,
+    frame: &EditorScrollFrame<'_>,
+    output: &scrolling::ScrollAreaOutput<EditorContentOutcome>,
+    past_end: bool,
+) {
+    let extent = view.scroll.extent();
+    // A held scrollbar says where the view is. Following the text it was over
+    // instead, which other rows laid out above can move, would take the view
+    // off the pointer and back in turns.
+    let placed = output.did_scroll || output.scrollbar_held || past_end;
+    let moved_to = placed.then_some(output.state.offset);
+    if let Some(offset) = resolve_editor_scroll_offset_override(
+        egui::vec2(extent.max_line_width, extent.height),
+        output.inner_rect.size(),
+        frame.layout_requested_scroll_offset,
+        None,
+        moved_to,
+    ) {
+        view.set_editor_pixel_offset_resolved(buffer, offset);
+    } else if frame.previous_snapshot.is_none() {
+        follow_text_moved_by_edit(ui, view, buffer, frame.scroll_id, output.state.offset);
     }
 }
 

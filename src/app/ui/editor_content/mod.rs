@@ -84,6 +84,12 @@ fn editor_content_margin(gutter: i8, show_line_numbers: bool) -> egui::Margin {
     }
 }
 
+/// The room above and below the text in the scroll content.
+pub(crate) fn vertical_padding(editor_gutter: u8) -> f32 {
+    let gutter = i8::try_from(editor_gutter).unwrap_or(i8::MAX);
+    editor_content_margin(gutter, false).sum().y
+}
+
 /// `content_left` is the screen x of the scroll content's left edge (where
 /// the gutter starts); it moves with the sideways scroll offset.
 fn render_editor_body(

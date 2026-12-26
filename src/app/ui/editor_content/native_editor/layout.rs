@@ -338,12 +338,14 @@ fn viewport_text_slice<'b>(
     options: TextEditOptions<'_>,
     held: &mut TextPin,
 ) -> io::Result<ViewportTextSlice<'b>> {
-    let window = LineWindow::of_viewport(viewport, row_height, options.markdown.is_some());
+    let line_count = buffer.line_count().max(1);
+    let markdown = options.markdown.is_some();
+    let window = LineWindow::of_viewport(viewport, row_height, line_count, markdown);
     let SliceLines {
         first: start_line,
         last: end_line,
         covers_viewport,
-    } = window.slice_lines(cursor_line, buffer.line_count().max(1));
+    } = window.slice_lines(cursor_line, line_count);
     let tree = buffer.document().piece_tree();
     ready_or_awaited(tree.lines_ready(start_line..end_line, held))?;
     let mut pin = tree.pin_lines(start_line..end_line)?;
@@ -402,7 +404,16 @@ struct SliceLines {
 }
 
 impl LineWindow {
-    fn of_viewport(viewport: egui::Rect, row_height: f32, markdown: bool) -> Self {
+    /// The top is a line of the last viewport at most. Wrapped rows let a
+    /// view scroll farther than the lines alone reach; from there on every
+    /// slice starts at the same line, so the end of the text stays put
+    /// while the view scrolls to it.
+    fn of_viewport(
+        viewport: egui::Rect,
+        row_height: f32,
+        line_count: usize,
+        markdown: bool,
+    ) -> Self {
         let top = if row_height > 0.0 {
             (viewport.min.y.max(0.0) / row_height).floor() as usize
         } else {
@@ -412,7 +423,7 @@ impl LineWindow {
             super::interactions::viewport_line_capacity(viewport, row_height).unwrap_or(1);
         let overscan = visible.clamp(4, 24);
         Self {
-            top,
+            top: top.min(line_count.saturating_sub(visible)),
             visible,
             above: overscan,
             // A grid's hidden row takes no room (at most one line in three):
@@ -429,7 +440,9 @@ impl LineWindow {
     /// The lines of the viewport, and those up to a caret to reveal less than
     /// about a view above it (an arrow key, Page Up). For a caret farther
     /// away, up or down, only the lines around it: the viewport is about to
-    /// move there, and what lies between has no bound.
+    /// move there, and what lies between has no bound. For one in the last
+    /// viewport those are the lines of every view there, or the rows would
+    /// be elsewhere once the view has moved.
     fn slice_lines(&self, cursor_line: Option<usize>, line_count: usize) -> SliceLines {
         let last_line = line_count.saturating_sub(1);
         let view = SliceLines {
@@ -440,7 +453,9 @@ impl LineWindow {
         let Some(cursor_line) = cursor_line.filter(|line| *line <= last_line) else {
             return view;
         };
-        let above_cursor = cursor_line.saturating_sub(self.above);
+        let above_cursor = cursor_line
+            .min(line_count.saturating_sub(self.visible))
+            .saturating_sub(self.above);
         if (view.first..=view.last).contains(&cursor_line) {
             view
         } else if cursor_line < view.first && cursor_line + self.visible + self.below >= self.top {

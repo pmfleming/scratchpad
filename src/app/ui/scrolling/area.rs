@@ -30,6 +30,8 @@ pub(crate) struct ScrollAreaOutput<R> {
     pub(crate) inner_rect: Rect,
     pub(crate) content_size: Vec2,
     pub(crate) did_scroll: bool,
+    /// The vertical scrollbar was being dragged when the frame began.
+    pub(crate) scrollbar_held: bool,
 }
 
 /// Local replacement for `egui::ScrollArea` tailored to the editor.
@@ -115,6 +117,7 @@ impl ScrollArea {
         let mut scroll_phase_started_at = Instant::now();
         let mut state = ScrollState::load(ui, self.id);
         state.sanitize();
+        let scrollbar_held = state.scrollbar_drag[ScrollbarAxis::Y.index()].is_some();
         state.content_size = content_size_with_minimum(state.content_size, self.min_content_size);
         let outer_rect = ui.available_rect_before_wrap();
 
@@ -220,6 +223,7 @@ impl ScrollArea {
             inner_rect,
             content_size,
             did_scroll,
+            scrollbar_held,
         }
     }
 }

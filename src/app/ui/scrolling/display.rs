@@ -102,6 +102,13 @@ impl DisplaySnapshot {
             .flatten()
     }
 
+    /// Whether the rows go on to logical line `line` or beyond.
+    #[must_use]
+    pub(crate) fn reaches_line(&self, line: usize) -> bool {
+        let last = self.row_logical_lines.last().copied().flatten();
+        last.is_some_and(|last| last as usize >= line)
+    }
+
     #[must_use]
     pub(crate) fn row_top(&self, row: DisplayRow) -> Option<f32> {
         self.row_tops.get(row.0 as usize).copied()

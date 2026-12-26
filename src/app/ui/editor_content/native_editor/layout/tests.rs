@@ -6,7 +6,6 @@ use crate::app::domain::{
     BufferState, CursorRevealMode, EditorViewState, SearchReplacementPreview,
     SearchReplacementPreviewEntry,
 };
-use crate::app::ui::editor_content::extent;
 use crate::app::ui::editor_content::native_editor::{
     CharCursor, CursorRange, EditorHighlightStyle, TextEditOptions,
 };
@@ -16,11 +15,6 @@ use eframe::egui;
 fn editor_interaction_id_is_stable_per_view() {
     assert_eq!(editor_interaction_id(7), editor_interaction_id(7));
     assert_ne!(editor_interaction_id(7), editor_interaction_id(8));
-}
-
-#[test]
-fn eof_tail_does_not_create_blank_scroll_page() {
-    assert_eq!(extent::eof_tail_height(600.0, 20.0), 0.0);
 }
 
 #[test]
@@ -42,7 +36,7 @@ fn viewport_slice_ignores_offscreen_cursor_without_pending_reveal() {
 /// A view of 40 lines from line 1,000 of a document of 10,000 lines.
 fn window_of_forty_lines(markdown: bool) -> LineWindow {
     let viewport = egui::Rect::from_min_size(egui::pos2(0.0, 20_000.0), egui::vec2(800.0, 800.0));
-    LineWindow::of_viewport(viewport, 20.0, markdown)
+    LineWindow::of_viewport(viewport, 20.0, 10_000, markdown)
 }
 
 #[test]
@@ -62,7 +56,10 @@ fn a_slice_holds_the_viewport_and_a_caret_near_it_or_only_a_caret_far_away() {
         (Some(935), 911, 959, false),
         (Some(0), 0, 24, false),
         (Some(1_065), 1_041, 1_089, false),
-        (Some(9_999), 9_975, 9_999, false),
+        // In the last viewport: from where every view there starts.
+        (Some(9_999), 9_936, 9_999, false),
+        (Some(9_961), 9_936, 9_985, false),
+        (Some(9_959), 9_935, 9_983, false),
         // Not a line of the document.
         (Some(10_000), 976, 1064, true),
     ];
@@ -89,7 +86,10 @@ fn a_markdown_slice_has_more_lines_below() {
     );
     // 60 visible lines: half of them and one more, for hidden rows.
     let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 1_200.0));
-    assert_eq!(LineWindow::of_viewport(viewport, 20.0, true).below, 31);
+    assert_eq!(
+        LineWindow::of_viewport(viewport, 20.0, 10_000, true).below,
+        31
+    );
 }
 
 #[test]

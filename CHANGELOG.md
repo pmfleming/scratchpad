@@ -144,6 +144,8 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- A view scrolls to three blank rows below the last line and no farther; text that fits its pane does not scroll. In a file with long wrapped lines, or after much of its text was deleted, it could scroll on past the end until half of the pane or more was empty. Ctrl+End in such a file shows the last line, where it could stop well above it.
+- With the scrollbar held still in a file with long wrapped lines, the text no longer flickers between two places a few rows apart.
 - A slow disk no longer makes a document unavailable. Text that took longer than a quarter of a second to read (five seconds for a search) counted as unreadable until the document was opened again. Now it is waited for, and the status bar says "Waiting for the disk…" and afterwards how long that took. Only text that is really damaged makes a document read-only.
 - Text that cannot be read no longer ends the program when search lists a match in it, when a match is replaced or when it is selected. The result row says "Text unavailable" and nothing is replaced.
 - A document of an earlier session whose undo history cannot be read is marked as unreadable, as one of this session is, and its text and its new edits share one limit for the text kept in memory.

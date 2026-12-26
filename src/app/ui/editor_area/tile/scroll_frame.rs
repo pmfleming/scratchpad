@@ -225,6 +225,57 @@ pub(super) fn editor_scroll_content_size(
     )
 }
 
+/// The height of the scroll content, which ends at the text's end once the
+/// view is at the last lines. Farther up it is the tallest measured so far:
+/// a slice of long wrapped lines ends lower than the slices after it do.
+/// The rows drawn count even where the editor was measured before the input
+/// that moved the caret to them (Ctrl+End).
+pub(super) fn height_to_text_end(
+    view: &EditorViewState,
+    buffer: &BufferState,
+    content_height: f32,
+    visible: egui::Rangef,
+    padding: f32,
+) -> f32 {
+    let Some(snapshot) = view.latest_display_snapshot.as_ref() else {
+        return content_height;
+    };
+    let line_count = buffer.line_count().max(1);
+    let row_height = snapshot.row_height();
+    let text_height =
+        extent::scroll_content_height(line_count, row_height, visible.span(), Some(snapshot));
+    let at_last_lines = visible.max >= line_count as f32 * row_height;
+    if at_last_lines && snapshot.reaches_line(line_count - 1) {
+        text_height + padding
+    } else {
+        content_height.max(text_height + padding)
+    }
+}
+
+/// Ends the scroll content at `height`. Returns whether the view was drawn
+/// past that; it is then drawn again before it is shown.
+pub(super) fn end_scroll_content(
+    ui: &egui::Ui,
+    scroll_id: egui::Id,
+    drawn: scrolling::ScrollState,
+    height: f32,
+) -> bool {
+    if height == drawn.content_size.y {
+        return false;
+    }
+    let mut state = drawn;
+    state.content_size.y = height;
+    state.store(ui, scroll_id);
+    let past_end = drawn.offset.y > (height - drawn.viewport_size.y).max(0.0) + 0.5;
+    if past_end {
+        ui.ctx()
+            .request_discard("the view is past the end of the text");
+        // Passes run out when several panes ask.
+        ui.ctx().request_repaint();
+    }
+    past_end
+}
+
 fn editor_pixel_offset_resolved(
     view: &EditorViewState,
     buffer: &BufferState,
@@ -284,7 +335,6 @@ fn release_tracked_piece_anchor(view: &mut EditorViewState, buffer: &mut BufferS
 mod tests {
     use super::editor_scroll_content_size;
     use crate::app::domain::{BufferState, WorkspaceTab};
-    use crate::app::ui::editor_content::extent;
     use eframe::egui;
 
     #[test]
@@ -302,12 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn eof_tail_does_not_create_blank_scroll_page() {
-        assert_eq!(extent::eof_tail_height(600.0, 20.0), 0.0);
-    }
-
-    #[test]
-    fn virtual_content_height_excludes_blank_eof_page() {
+    fn virtual_content_height_has_only_the_tail_below_the_lines() {
         let text = (0..20)
             .map(|index| format!("line {index}"))
             .collect::<Vec<_>>()
@@ -322,6 +367,6 @@ mod tests {
             None,
         );
 
-        assert_eq!(height, 400.0);
+        assert_eq!(height, 460.0);
     }
 }

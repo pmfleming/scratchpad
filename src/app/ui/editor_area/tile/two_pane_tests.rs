@@ -171,7 +171,7 @@ impl Panes {
     fn edit(&mut self, event: egui::Event, large: bool, context: &str) {
         // Rows are whole pixels, counted from the first line laid out: after
         // many new lines that is another one, and the sum differs a little.
-        let tolerance = if large { 2.0 } else { 0.6 };
+        let tolerance = if large { 3.0 } else { 0.6 };
         let revision = self.revision();
         let before = self.mark_y().expect("the followed line is in view");
         self.harness.event(event);

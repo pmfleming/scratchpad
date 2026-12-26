@@ -23,7 +23,7 @@ pub(super) enum ScrollbarAxis {
 }
 
 impl ScrollbarAxis {
-    fn index(self) -> usize {
+    pub(super) fn index(self) -> usize {
         match self {
             Self::X => 0,
             Self::Y => 1,
@@ -327,6 +327,7 @@ fn start_scrollbar_drag(
     state.scrollbar_drag[geometry.axis_index] = Some(ScrollbarDragState {
         origin_pointer: pointer,
         origin_offset: initial_offset,
+        max_offset: geometry.max_offset,
     });
     state.offset[geometry.axis_index] = initial_offset;
 }
@@ -355,12 +356,13 @@ fn continue_scrollbar_drag(
     let Some(pointer) = pointer else {
         return;
     };
-    let Some(drag) = state.scrollbar_drag[geometry.axis_index] else {
+    let Some(drag) = &mut state.scrollbar_drag[geometry.axis_index] else {
         return;
     };
+    drag.max_offset = drag.max_offset.max(geometry.max_offset);
 
     let delta_offset = if geometry.track_extent > 0.0 {
-        axis.delta(pointer, drag.origin_pointer) / geometry.track_extent * geometry.max_offset
+        axis.delta(pointer, drag.origin_pointer) / geometry.track_extent * drag.max_offset
     } else {
         0.0
     };
