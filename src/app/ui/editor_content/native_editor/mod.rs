@@ -41,8 +41,8 @@ use painting::{
 };
 use std::sync::Arc;
 pub(crate) use table_input::{
-    MenuTableEdit, MenuTableOutcome, apply_table_command, table_commands_at_caret,
-    table_edit_from_menu,
+    MenuTableEdit, MenuTableOutcome, apply_table_command, can_make_table, make_table_at_caret,
+    table_commands_at_caret, table_edit_from_menu,
 };
 
 fn editor_focus_lock_filter() -> egui::EventFilter {

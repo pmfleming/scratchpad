@@ -28,6 +28,7 @@ mod line;
 mod table;
 mod table_commands;
 mod table_locator;
+mod table_make;
 
 #[cfg(test)]
 pub(crate) use self::{
@@ -63,6 +64,7 @@ pub(crate) use table_locator::{
     GridRow, GridTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_ROWS, SliceLines,
     TABLE_REACH_LINES,
 };
+pub(crate) use table_make::{MakeTable, PointedLines, make_table};
 
 /// The line's text without its line ending: a trailing `\n`, then a trailing
 /// `\r`, are removed. Text after an earlier `\n` is ignored.

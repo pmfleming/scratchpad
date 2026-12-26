@@ -8,7 +8,7 @@
 //! visits only those (and an edit that moves lines, the ones after it).
 use super::find::{self, Found};
 use super::lines::Lines;
-use super::{FenceIndex, FenceState, GridTable, Lookup, MAX_ROW_BYTES, SliceText, read};
+use super::{FenceIndex, FenceState, GridTable, Lookup, MAX_ROW_BYTES, look_around, read};
 use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
@@ -104,14 +104,7 @@ impl Lookup<'_> {
         if (self.slice.first_line..=self.slice.end_line()).contains(&line) {
             return check(&mut Lines::new(self));
         }
-        check(&mut Lines::new(&Lookup {
-            tree: self.tree,
-            line_count: self.line_count,
-            slice: SliceText {
-                first_line: line,
-                lines: Vec::new(),
-            },
-        }))
+        look_around(self.tree, line, check)
     }
 
     /// The text of the changed row at `line`: from the slice, or read beyond

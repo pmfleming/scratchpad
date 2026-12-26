@@ -112,7 +112,7 @@ impl GridTable {
     /// The table of `rows` starting at document line `first_line`, header row
     /// and delimiter row first, if they make a grid table. `terminated`: the
     /// last line has a line feed after it (it does not end the document).
-    pub(super) fn from_rows(
+    pub(in crate::app::domain::markdown) fn from_rows(
         first_line: usize,
         rows: Vec<GridRow>,
         terminated: bool,

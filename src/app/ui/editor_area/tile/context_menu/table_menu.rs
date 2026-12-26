@@ -3,6 +3,9 @@
 //! cell under the pointer first). A command that is not possible there
 //! (deleting the header row or the only column, or growing the table past a
 //! grid table's caps) is shown disabled.
+//!
+//! On other lines with a pipe it offers "Make this a table" instead, disabled
+//! where they cannot become a grid.
 use super::widgets::{EDITOR_CONTEXT_MENU_WIDTH, menu_action_button, set_menu_width, submenu_row};
 use crate::app::app_state::{
     ScratchpadApp,
@@ -42,16 +45,30 @@ const TABLE_MENU_ITEMS: [Option<(&str, &str, TableCommand)>; 7] = [
 ];
 
 /// The "Table" group and the separator after it, when the active view's
-/// caret is in a grid table; nothing otherwise (with Markdown off that is
-/// decided by one flag check).
+/// caret is in a grid table or its lines hold a pipe; nothing otherwise
+/// (with Markdown off that is decided by one flag check).
 pub(super) fn render_table_menu(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
-    let Some(commands) = workspace_editing::table_commands_in_active_view(app) else {
+    if let Some(commands) = workspace_editing::table_commands_in_active_view(app) {
+        submenu_row(ui, "Table", TABLE, |ui| {
+            render_table_menu_contents(ui, app, commands);
+        });
+    } else if let Some(possible) = workspace_editing::can_make_table_in_active_view(app) {
+        submenu_row(ui, "Table", TABLE, |ui| {
+            render_make_table(ui, app, possible);
+        });
+    } else {
         return;
-    };
-    submenu_row(ui, "Table", TABLE, |ui| {
-        render_table_menu_contents(ui, app, commands);
-    });
+    }
     ui.separator();
+}
+
+fn render_make_table(ui: &mut egui::Ui, app: &mut ScratchpadApp, possible: bool) {
+    set_menu_width(ui, EDITOR_CONTEXT_MENU_WIDTH);
+    if menu_action_button(ui, "Make this a table", Some(TABLE), possible) {
+        workspace_editing::make_table_in_active_view(app);
+        workspace::request_focus_for_active_view(app);
+        ui.close();
+    }
 }
 
 fn render_table_menu_contents(

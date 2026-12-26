@@ -23,6 +23,7 @@ use crate::app::domain::markdown::{
     CellIndex, CommandTarget, DocumentFences, GridTable, TableCommand, TableCommandSet,
 };
 use crate::app::domain::{BufferState, CharCursor, CursorRange, EditorViewState, PieceSource};
+use std::ops::Range;
 use std::sync::Arc;
 
 /// The commands available at the view's caret, or `None` when the caret is
@@ -54,15 +55,7 @@ pub(crate) fn apply_table_command(
     let Some((table, cell)) = command_cell(buffer, view, fences) else {
         return false;
     };
-    let Some(previous) = view.cursor_range else {
-        return false;
-    };
     let tree = buffer.document().piece_tree();
-    // The command rewrites rows of this (capped) table: holding them in
-    // memory lets the fence index classify each edit without a rescan.
-    let Ok(_rows) = tree.pin_lines(table.lines()) else {
-        return false;
-    };
     let target = CommandTarget {
         table: &table,
         terminated: has_line_after(&table, tree),
@@ -74,25 +67,11 @@ pub(crate) fn apply_table_command(
     let Some(start) = try_line_start(tree, table.first_line()) else {
         return false;
     };
-    let replacements: Vec<_> = edit
-        .replacements
-        .into_iter()
-        .rev()
-        .map(|(range, text)| (start + range.start..start + range.end, text))
-        .collect();
-    let next = CursorRange::one(CharCursor::new(start + edit.caret));
     let lines_before = tree.metrics().newlines;
-    let document = buffer.document_mut();
-    document.seal_history_group();
-    let applied = document
-        .replace_char_ranges_exact_with_source(&replacements, previous, next, PieceSource::Edit)
-        .is_ok();
-    document.seal_history_group();
-    if !applied {
+    let caret = start + edit.caret;
+    if !replace_in_lines(buffer, view, table.lines(), start, edit.replacements, caret) {
         return false;
     }
-    buffer.note_text_history_event(TextHistoryEvent::Edit);
-    view.set_cursor_range_anchored(buffer, next);
     if let Some((_, parts)) = view.drawn_grids.take() {
         let delta =
             buffer.document().piece_tree().metrics().newlines as isize - lines_before as isize;
@@ -104,6 +83,44 @@ pub(crate) fn apply_table_command(
         view.drawn_grids = Some((buffer.document_revision(), parts));
     }
     true
+}
+
+/// Applies `replacements` (ascending, in chars from char `start`, in the
+/// lines `lines`) as one undo step and puts the caret at `caret`. False,
+/// with nothing changed, if it fails.
+pub(super) fn replace_in_lines(
+    buffer: &mut BufferState,
+    view: &mut EditorViewState,
+    lines: Range<usize>,
+    start: usize,
+    replacements: Vec<(Range<usize>, String)>,
+    caret: usize,
+) -> bool {
+    let Some(previous) = view.cursor_range else {
+        return false;
+    };
+    // Holding the (few) lines in memory lets the fence index classify each
+    // edit without a rescan.
+    let Ok(_rows) = buffer.document().piece_tree().pin_lines(lines) else {
+        return false;
+    };
+    let replacements: Vec<_> = replacements
+        .into_iter()
+        .rev()
+        .map(|(range, text)| (start + range.start..start + range.end, text))
+        .collect();
+    let next = CursorRange::one(CharCursor::new(caret));
+    let document = buffer.document_mut();
+    document.seal_history_group();
+    let applied = document
+        .replace_char_ranges_exact_with_source(&replacements, previous, next, PieceSource::Edit)
+        .is_ok();
+    document.seal_history_group();
+    if applied {
+        buffer.note_text_history_event(TextHistoryEvent::Edit);
+        view.set_cursor_range_anchored(buffer, next);
+    }
+    applied
 }
 
 /// The table and cell of the view's caret, if the view drew that table as a

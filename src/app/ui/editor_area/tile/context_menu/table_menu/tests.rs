@@ -25,8 +25,16 @@ fn metrics_guard() -> crate::app::capacity_metrics::MetricsTestGuard {
 /// The app with one tab holding [`TEXT`], Markdown on or off, its fence
 /// index complete.
 fn harness(root: &std::path::Path, markdown: bool) -> Harness<'static, ScratchpadApp> {
+    harness_of(root, TEXT, markdown)
+}
+
+fn harness_of(
+    root: &std::path::Path,
+    text: &str,
+    markdown: bool,
+) -> Harness<'static, ScratchpadApp> {
     let mut app = test_app(root);
-    let mut buffer = BufferState::new("table.md".into(), TEXT.into(), None);
+    let mut buffer = BufferState::new("table.md".into(), text.into(), None);
     buffer.markdown = markdown;
     app.tab_manager.set_tabs(vec![WorkspaceTab::new(buffer)], 0);
     let mut harness = app_ui_harness(app);
@@ -157,6 +165,39 @@ fn the_menu_is_unchanged_with_markdown_off_and_outside_tables() {
     expected.push("Table".to_owned());
     expected.sort();
     assert_eq!(button_labels(&inside), expected, "in a cell: one more row");
+}
+
+/// Lines with pipes that are no grid: one item, that makes them one in one
+/// undo step, disabled where they cannot be.
+#[test]
+fn lines_with_pipes_can_be_made_a_table() {
+    let _metrics = metrics_guard();
+    let before = "Kit.\n| Name | Qty\n|---|---|\n| a |\nAfter.\n\n    code | x\n";
+    let after = "Kit.\n\n| Name | Qty |\n|---|---|\n| a |  |\n\nAfter.\n\n    code | x\n";
+    let root = tempfile::tempdir().unwrap();
+    let mut harness = harness_of(root.path(), before, true);
+    let open_table_menu = |harness: &mut Harness<'_, ScratchpadApp>, line| {
+        right_click_line(harness, line);
+        harness.get_by_label("Table").hover();
+        harness.run();
+    };
+    open_table_menu(&mut harness, 3);
+    harness.get_by_label("Make this a table").click();
+    harness.run();
+    assert_eq!(text(&harness), after);
+    assert!(harness.query_by_label("Undo").is_none(), "the menu closed");
+
+    open_table_menu(&mut harness, 2);
+    harness.get_by_label("Insert row below");
+    assert!(harness.query_by_label("Make this a table").is_none());
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(text(&harness), before, "one undo step");
+
+    let mut harness = harness_of(root.path(), "```\n| a |\n```\n", true);
+    open_table_menu(&mut harness, 1);
+    let item = harness.get_by_role_and_label(egui::Role::Button, "Make this a table");
+    assert!(item.accesskit_node().is_disabled());
 }
 
 /// Text the menu inserts with the caret in a grid cell follows table rules

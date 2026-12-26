@@ -1,10 +1,10 @@
 use super::super::markdown_fences::MarkdownFenceIndexes;
 use super::super::{ScratchpadApp, StatusDomain};
-use crate::app::domain::markdown::{TableCommand, TableCommandSet};
+use crate::app::domain::markdown::{DocumentFences, TableCommand, TableCommandSet};
 use crate::app::domain::{BufferState, CursorRevealMode, EditorViewState};
 use crate::app::ui::editor_content::native_editor::{
-    CharCursor, CursorRange, MenuTableEdit, MenuTableOutcome, apply_table_command,
-    cut_selected_text, delete_selected_text, select_all_cursor, selected_text,
+    CharCursor, CursorRange, MenuTableEdit, MenuTableOutcome, apply_table_command, can_make_table,
+    cut_selected_text, delete_selected_text, make_table_at_caret, select_all_cursor, selected_text,
     table_commands_at_caret, table_edit_from_menu,
 };
 
@@ -239,10 +239,12 @@ fn menu_table_edit(
     }
 }
 
-/// The row and column commands available at the active view's caret, or
-/// `None` when it is not in a grid table (always `None` with Markdown off,
-/// which costs one flag check).
-pub(crate) fn table_commands_in_active_view(app: &mut ScratchpadApp) -> Option<TableCommandSet> {
+/// Runs `act` on the active view of a file with Markdown on; `None` with
+/// Markdown off (which costs one flag check).
+fn in_active_markdown_view<R>(
+    app: &mut ScratchpadApp,
+    act: impl FnOnce(&mut BufferState, &mut EditorViewState, &mut DocumentFences) -> R,
+) -> Option<R> {
     let registry = &mut app.state.background_io.markdown_fences;
     let tab = app.tab_manager.active_tab_mut()?;
     let view_id = tab.layout.active_view_id;
@@ -251,7 +253,23 @@ pub(crate) fn table_commands_in_active_view(app: &mut ScratchpadApp) -> Option<T
         return None;
     }
     let fences = registry.get_mut(buffer.id)?;
-    table_commands_at_caret(buffer, view, fences)
+    Some(act(buffer, view, fences))
+}
+
+/// The row and column commands available at the active view's caret, or
+/// `None` when it is not in a grid table (always `None` with Markdown off).
+pub(crate) fn table_commands_in_active_view(app: &mut ScratchpadApp) -> Option<TableCommandSet> {
+    in_active_markdown_view(app, |buffer, view, fences| {
+        table_commands_at_caret(buffer, view, fences)
+    })?
+}
+
+/// Whether the lines at the active view's caret or selection can be made a
+/// table; `None` when they hold no pipe (always `None` with Markdown off).
+pub(crate) fn can_make_table_in_active_view(app: &mut ScratchpadApp) -> Option<bool> {
+    in_active_markdown_view(app, |buffer, view, fences| {
+        can_make_table(buffer, view, fences)
+    })?
 }
 
 /// Applies a row or column command to the grid table at the active view's
@@ -261,27 +279,36 @@ pub(crate) fn apply_table_command_in_active_view(
     app: &mut ScratchpadApp,
     command: TableCommand,
 ) -> bool {
+    edit_table_in_active_view(app, |buffer, view, fences| {
+        apply_table_command(buffer, view, fences, command)
+    })
+}
+
+/// Makes the lines at the active view's caret or selection a table, as one
+/// undo step. False, with nothing changed, if they cannot become one.
+pub(crate) fn make_table_in_active_view(app: &mut ScratchpadApp) -> bool {
+    edit_table_in_active_view(app, make_table_at_caret)
+}
+
+/// Runs `edit` on the active view and, if it changed the text, reveals the
+/// caret it left and ends the edit.
+fn edit_table_in_active_view(
+    app: &mut ScratchpadApp,
+    edit: impl FnOnce(&mut BufferState, &mut EditorViewState, &mut DocumentFences) -> bool,
+) -> bool {
     let active_tab_index = app.tab_manager.active_tab_index;
-    let next_selection = {
-        let registry = &mut app.state.background_io.markdown_fences;
-        let tab = &mut app.tab_manager.tabs.as_mut_slice()[active_tab_index];
-        let view_id = tab.layout.active_view_id;
-        let Some((buffer, view)) = tab.buffer_and_view_mut(view_id) else {
-            return false;
-        };
-        let Some(fences) = registry.get_mut(buffer.id).filter(|_| buffer.markdown) else {
-            return false;
-        };
-        if !apply_table_command(buffer, view, fences, command) {
-            return false;
+    let next_selection = in_active_markdown_view(app, |buffer, view, fences| {
+        if !edit(buffer, view, fences) {
+            return None;
         }
-        let Some(next_selection) = view.cursor_range else {
-            return false;
-        };
+        let next_selection = view.cursor_range?;
         view.set_pending_cursor_range_anchored(buffer, next_selection);
         view.request_cursor_reveal(CursorRevealMode::KeepVisible);
         buffer.active_selection = None;
-        next_selection
+        Some(next_selection)
+    });
+    let Some(next_selection) = next_selection.flatten() else {
+        return false;
     };
     finish_active_view_edit(app, active_tab_index, next_selection);
     true

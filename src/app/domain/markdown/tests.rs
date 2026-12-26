@@ -16,3 +16,4 @@ mod table_commands;
 mod table_gfm;
 mod table_locator;
 mod table_locator_scale;
+mod table_make;

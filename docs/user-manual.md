@@ -385,7 +385,8 @@ Only a strict table becomes a grid:
 Anything else is shown as plain text and edited as plain text: a grid hides its
 pipes, so it is only drawn when Scratchpad can also prove the rules below keep
 every row's cells; a ragged table, one over a limit or inside fenced code is
-left as you wrote it.
+left as you wrote it. **Make this a table** (below) turns such lines into a grid
+where that is possible.
 
 When several tables come into view at once (a jump into a part of the file with
 many tables, or a change of display scale), each frame draws only as many new
@@ -465,8 +466,18 @@ cell, or after a deletion into the cell beside the deleted one. The header row,
 the delimiter row and a table's only column cannot be deleted, a row cannot be
 inserted above the header row, and a command that would take the table over a
 limit (100 rows, 8 columns, 320 cells, 8 KiB) is shown disabled. Deleting the last
-body row leaves the header and delimiter rows, which are still a table. Outside a
-grid, and with Markdown off, the menu has no Table row.
+body row leaves the header and delimiter rows, which are still a table.
+
+On lines with a pipe that are not a grid, editor context menu > Table > Make this
+a table turns them into one. It takes the selected lines if the selection spans
+more than one, otherwise the lines with a pipe around the caret, and adds what is
+missing: a blank line above and below, the outer pipes, empty cells in short
+rows, and the delimiter row under the header. The header is the line above the
+delimiter row, or the first line if there is none. No text is removed (only
+blanks at the ends of rows and blank lines between selected rows), and it is one
+undo step. It is shown disabled where the lines cannot become a grid: in fenced
+code, HTML, indented in a list or a quote, or over a limit. On lines without a
+pipe, and with Markdown off, the menu has no Table row.
 
 ## Search and Replace
 

@@ -54,11 +54,13 @@
 //!   ([`TableInput::must_defer`]).
 mod commands;
 mod edit;
+mod make;
 pub(super) use edit::CellText;
 mod navigation;
 mod rows;
 
 pub(crate) use commands::{apply_table_command, table_commands_at_caret};
+pub(crate) use make::{can_make_table, make_table_at_caret};
 
 use super::CursorRange;
 use crate::app::domain::markdown::{DocumentFences, GridRow, GridTable};

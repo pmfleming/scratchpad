@@ -74,18 +74,17 @@ pub(super) fn region(lines: &mut Lines<'_>, line: usize, until: usize) -> Region
     while at < lines.count() && (at <= line || (at <= until && lines.kind(at) == Kind::Pipe)) {
         place = after(lines, place, at);
         if place == Place::Table {
-            let end = match grid_at(lines, at - 1) {
-                Some(table) => {
-                    let end = table.lines().end;
-                    if at - 1 <= paragraph + MAX_CONTEXT_LINES {
-                        region.grids.push(Found { table, paragraph });
-                    }
-                    end
-                }
+            let grid = grid_at(lines, at - 1);
+            place = Place::Open;
+            at = match &grid {
+                Some(table) => table.lines().end,
                 None => table_end(lines, at + 1, until),
             };
-            place = Place::Open;
-            at = end;
+            let near = |table: &GridTable| table.first_line() <= paragraph + MAX_CONTEXT_LINES;
+            let found = grid.filter(near);
+            region
+                .grids
+                .extend(found.map(|table| Found { table, paragraph }));
         } else {
             at += 1;
         }

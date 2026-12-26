@@ -42,6 +42,8 @@ pub(crate) use grid::{
     GridRow, GridTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
 };
 
+pub(super) use lines::{Kind, Lines};
+
 use super::{FenceEdit, FenceIndex, FenceState};
 use crate::app::capacity_metrics;
 use crate::app::domain::buffer::PieceTreeLite;
@@ -49,7 +51,6 @@ use crate::app::memory_budget::{self, BudgetCategory};
 use cache::CachedTables;
 use coverage::LineCoverage;
 use find::MAX_CONTEXT_LINES;
-use lines::Lines;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -312,6 +313,23 @@ impl Drop for TableLocator {
     fn drop(&mut self) {
         memory_budget::record_free(BudgetCategory::MarkdownTables, self.charged_bytes);
     }
+}
+
+/// Runs `look` on the document's lines around line `line`, read as far as it
+/// asks for them.
+pub(super) fn look_around<R>(
+    tree: &PieceTreeLite,
+    line: usize,
+    look: impl FnOnce(&mut Lines<'_>) -> R,
+) -> R {
+    look(&mut Lines::new(&Lookup {
+        tree,
+        line_count: tree.metrics().newlines + 1,
+        slice: SliceText {
+            first_line: line,
+            lines: Vec::new(),
+        },
+    }))
 }
 
 /// A line of a grid table starts with a pipe.

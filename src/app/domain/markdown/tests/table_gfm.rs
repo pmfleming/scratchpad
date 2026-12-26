@@ -78,7 +78,7 @@ fn compare(text: &str) -> usize {
 #[test]
 fn a_pipe_after_any_backslash_is_escaped() {
     let _metrics = metrics_guard();
-    assert_eq!(found("| a \\\\| b |\n|---|\n| 1 |\n").0, [0..3]);
+    assert_eq!(found("| a \\\\| b |\n|---|\n| 1 |\n").0, vec![0..3]);
     assert!(found("| a \\\\| b |\n|---|---|\n| 1 | 2 |\n").0.is_empty());
 }
 

@@ -12,7 +12,7 @@
 //! Lines beyond the slice are read in windows of at most [`WINDOW_LINES`]
 //! lines and [`WINDOW_CHARS`] chars, each with one range read, and only as
 //! far as the finder asks. A line too long to be a row is read as its start.
-use super::super::fence_line::{FenceLineScanner, LineClass, Tail};
+use super::super::fence_line::{FenceLineScanner, LineClass, Mark, Tail};
 use super::read::{self, ReadLine};
 use super::{Lookup, MAX_ROW_BYTES};
 use std::ops::ControlFlow;
@@ -26,7 +26,7 @@ const WINDOW_CHARS: usize = MAX_ROW_BYTES + 64;
 
 /// What a line is to the table finder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Kind {
+pub(in crate::app::domain::markdown) enum Kind {
     /// Starts with a pipe: a table row, or paragraph text.
     Pipe,
     /// A lone pipe: paragraph text, but no row, so it ends a table.
@@ -64,17 +64,24 @@ impl Kind {
         if class.blank() {
             return Self::Boundary;
         }
-        if let Some(mark) = class.marks().first() {
-            let interrupts = !mark.is_item() || mark.interrupts() || mark.may_be_underline();
-            return if mark.col() <= 3 && interrupts {
-                Self::Boundary
-            } else {
-                Self::Weak
-            };
+        match class.marks().first() {
+            Some(mark) => Self::of_mark(mark),
+            None if class.tail_col() > 3 => Self::Weak,
+            None => Self::of_tail(class),
         }
-        if class.tail_col() > 3 {
-            return Self::Weak;
+    }
+
+    /// The kind of a line that starts with the quote or list mark `mark`.
+    fn of_mark(mark: &Mark) -> Self {
+        let interrupts = !mark.is_item() || mark.interrupts() || mark.may_be_underline();
+        if mark.col() <= 3 && interrupts {
+            Self::Boundary
+        } else {
+            Self::Weak
         }
+    }
+
+    fn of_tail(class: &LineClass) -> Self {
         match class.tail() {
             Tail::Text if class.underline() => Self::Underline,
             Tail::Text => Self::Text,
@@ -84,7 +91,7 @@ impl Kind {
     }
 
     /// Ends a table it follows: `None` when that is not known.
-    pub(super) fn ends_table(self) -> Option<bool> {
+    pub(in crate::app::domain::markdown) fn ends_table(self) -> Option<bool> {
         match self {
             Self::Boundary | Self::Weak | Self::LonePipe => Some(true),
             Self::Pipe | Self::Text | Self::Underline => Some(false),
@@ -108,7 +115,7 @@ fn class_of(text: &str) -> Option<LineClass> {
 
 /// The document's lines as the finder sees them: those of the slice, and
 /// those read around it so far.
-pub(super) struct Lines<'a> {
+pub(in crate::app::domain::markdown) struct Lines<'a> {
     lookup: &'a Lookup<'a>,
     /// Lines read above the slice, the nearest first.
     above: Vec<ReadLine>,
@@ -126,7 +133,7 @@ impl<'a> Lines<'a> {
     }
 
     /// Lines of the document.
-    pub(super) fn count(&self) -> usize {
+    pub(in crate::app::domain::markdown) fn count(&self) -> usize {
         self.lookup.line_count
     }
 
@@ -169,12 +176,12 @@ impl<'a> Lines<'a> {
     }
 
     /// The text of `line` if it is short enough to be a table's row.
-    pub(super) fn row(&mut self, line: usize) -> Option<&str> {
+    pub(in crate::app::domain::markdown) fn row(&mut self, line: usize) -> Option<&str> {
         self.text(line)
             .and_then(|(text, whole)| (whole && text.len() <= MAX_ROW_BYTES).then_some(text))
     }
 
-    pub(super) fn kind(&mut self, line: usize) -> Kind {
+    pub(in crate::app::domain::markdown) fn kind(&mut self, line: usize) -> Kind {
         self.text(line)
             .map_or(Kind::Unknown, |(text, _)| Kind::of(text))
     }
