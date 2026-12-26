@@ -6,17 +6,123 @@
 //! The tables are sorted and never overlap, so the ones meeting a line
 //! range are a contiguous run found by binary search: a lookup or an edit
 //! visits only those (and an edit that moves lines, the ones after it).
-use super::GridTable;
+use super::find::{self, Found};
+use super::lines::Lines;
+use super::{FenceIndex, FenceState, GridTable, Lookup, MAX_ROW_BYTES, SliceText, read};
 use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
 
-/// A grid table with the rows single-line edits changed since it was read.
+/// A grid table, with what edits since it was read left to check.
 #[derive(Clone, Debug)]
 pub(super) struct CachedTable {
     pub(super) table: Arc<GridTable>,
+    /// See [`Found::paragraph`].
+    paragraph: usize,
     /// Document lines changed by single-line edits since the row was read.
-    pub(super) dirty: Vec<usize>,
+    dirty: Vec<usize>,
+    /// A line from the boundary to the header changed.
+    paragraph_dirty: bool,
+    /// The line after the table changed.
+    end_dirty: bool,
+}
+
+impl CachedTable {
+    fn new(found: Found) -> Self {
+        Self {
+            table: Arc::new(found.table),
+            paragraph: found.paragraph,
+            dirty: Vec::new(),
+            paragraph_dirty: false,
+            end_dirty: false,
+        }
+    }
+
+    /// Nothing is left to check.
+    pub(super) fn is_current(&self) -> bool {
+        self.dirty.is_empty() && !self.paragraph_dirty && !self.end_dirty
+    }
+
+    /// Marks row `line` as changed.
+    fn mark_row(&mut self, line: usize) {
+        if !self.dirty.contains(&line) {
+            self.dirty.push(line);
+        }
+    }
+
+    /// The boundary above the table's paragraph, line 0 if there is none.
+    fn boundary(&self) -> usize {
+        self.paragraph.saturating_sub(1)
+    }
+
+    /// Whether the table is top-level Markdown, all its lines known to be
+    /// outside fenced code, HTML blocks and containers. Lines right above it
+    /// that are not end what was open: it must start in a paragraph that
+    /// starts below them.
+    pub(super) fn is_top_level(&self, fences: &FenceIndex, lookup: &Lookup<'_>) -> bool {
+        let lines = self.table.lines();
+        let outside = |state| state == FenceState::Outside;
+        if !fences.states(lines.clone()).all(outside) {
+            return false;
+        }
+        let above = fences.states(self.paragraph..lines.start);
+        let other = above
+            .enumerate()
+            .filter(|(_, state)| !outside(*state))
+            .last();
+        other.is_none_or(|(index, _)| {
+            let first = self.paragraph + index + 1;
+            lookup.at(lines.start, |around| {
+                find::starts_from(around, first, lines.start)
+            })
+        })
+    }
+
+    /// Whether the marked lines around the table still make it one. The
+    /// lines are read from the slice if it reaches the table's edge.
+    fn check_edges(&mut self, lookup: &Lookup<'_>) -> bool {
+        let lines = self.table.lines();
+        if std::mem::take(&mut self.paragraph_dirty) {
+            let paragraph = lookup.at(lines.start, |around| {
+                find::paragraph_of(around, lines.start)
+            });
+            match paragraph {
+                Some(paragraph) => self.paragraph = paragraph,
+                None => return false,
+            }
+        }
+        !std::mem::take(&mut self.end_dirty)
+            || lookup.at(lines.end, |around| find::ends_at(around, lines.end))
+    }
+}
+
+impl Lookup<'_> {
+    /// Runs `check` on the document's lines around line `line`: with this
+    /// lookup's slice if it reaches there, so that what it holds is not read
+    /// again, else with none, so that nothing between is read.
+    fn at<R>(&self, line: usize, check: impl FnOnce(&mut Lines<'_>) -> R) -> R {
+        if (self.slice.first_line..=self.slice.end_line()).contains(&line) {
+            return check(&mut Lines::new(self));
+        }
+        check(&mut Lines::new(&Lookup {
+            tree: self.tree,
+            line_count: self.line_count,
+            slice: SliceText {
+                first_line: line,
+                lines: Vec::new(),
+            },
+        }))
+    }
+
+    /// The text of the changed row at `line`: from the slice, or read beyond
+    /// it. `None` for a line longer than a row may be, which is rejected
+    /// before it is read, copied or parsed.
+    fn row_text(&self, line: usize) -> Option<Cow<'_, str>> {
+        match self.slice.line(line) {
+            Some(text) => (text.len() <= MAX_ROW_BYTES).then_some(Cow::Borrowed(text)),
+            None => read::line_text(self.tree, line, MAX_ROW_BYTES).map(Cow::Owned),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -57,20 +163,12 @@ impl CachedTables {
         self.intersecting(&(line..line + 1)).first()
     }
 
-    pub(super) fn holding_mut(&mut self, line: usize) -> Option<&mut CachedTable> {
-        let at = self.meeting(&(line..line + 1));
-        self.tables[at].first_mut()
-    }
-
-    /// Adds `table`, dropping any table it overlaps.
-    pub(super) fn insert(&mut self, table: GridTable) {
-        let lines = table.lines();
+    /// Adds a table, dropping any it overlaps.
+    pub(super) fn insert(&mut self, found: Found) {
+        let lines = found.table.lines();
         let at = self.meeting(&lines);
         self.remove(at.clone());
-        let cached = CachedTable {
-            table: Arc::new(table),
-            dirty: Vec::new(),
-        };
+        let cached = CachedTable::new(found);
         self.table_bytes += table_bytes(&cached);
         self.tables.insert(at.start, cached);
     }
@@ -94,11 +192,58 @@ impl CachedTables {
         self.table_bytes = 0;
     }
 
-    /// Moves the tables that start after line `after` by `delta` lines.
-    pub(super) fn shift_after(&mut self, after: usize, delta: isize) {
-        let from = self
-            .tables
-            .partition_point(|cached| cached.table.first_line() <= after);
+    /// Follows an edit that replaced the lines `edited` with as many and
+    /// `delta` more. True if it changed one line of a table and no line
+    /// count: then only that table's row, and tables that depend on it as a
+    /// line above them, are marked. Any other edit drops the tables it
+    /// touches, and marks those it touches the lines around.
+    pub(super) fn note_edit(&mut self, edited: &Range<usize>, delta: isize) -> bool {
+        let at = self.meeting(edited);
+        let in_row = delta == 0 && edited.len() == 1 && !at.is_empty();
+        let after = if in_row {
+            self.tables[at.start].mark_row(edited.start);
+            at.end
+        } else {
+            self.remove(at.clone());
+            at.start
+        };
+        self.mark_end_before(at.start, edited);
+        self.mark_paragraphs(after, edited);
+        if delta != 0 {
+            self.shift_from(after, edited, delta);
+        }
+        in_row
+    }
+
+    /// Marks the end of the table before index `at` if the line after it is
+    /// one of `edited`.
+    fn mark_end_before(&mut self, at: usize, edited: &Range<usize>) {
+        if let Some(cached) = at
+            .checked_sub(1)
+            .and_then(|index| self.tables.get_mut(index))
+            && edited.contains(&cached.table.lines().end)
+        {
+            cached.end_dirty = true;
+        }
+    }
+
+    /// Marks the paragraphs above tables that hold one of the lines `edited`, among the
+    /// tables from index `from` on, which start after them. A later table's
+    /// paragraph starts no earlier.
+    fn mark_paragraphs(&mut self, from: usize, edited: &Range<usize>) {
+        for cached in &mut self.tables[from..] {
+            super::visit();
+            if cached.boundary() >= edited.end {
+                break;
+            }
+            cached.paragraph_dirty = true;
+            cached.paragraph = cached.paragraph.min(edited.start);
+        }
+    }
+
+    /// Moves the tables from index `from` on by `delta` lines, after an edit
+    /// of the lines `edited` above them.
+    fn shift_from(&mut self, from: usize, edited: &Range<usize>, delta: isize) {
         for cached in &mut self.tables[from..] {
             super::visit();
             match Arc::get_mut(&mut cached.table) {
@@ -106,20 +251,23 @@ impl CachedTables {
                 // Shared with a layout: copied, which may change its charge.
                 None => edit_table(cached, &mut self.table_bytes, |table| table.shift(delta)),
             }
+            if cached.boundary() >= edited.end {
+                cached.paragraph = cached.paragraph.saturating_add_signed(delta);
+            }
             for line in &mut cached.dirty {
                 *line = line.saturating_add_signed(delta);
             }
         }
     }
 
-    /// Re-reads, through `row_text`, the rows single-line edits changed in
-    /// the tables that have a line in `lines`. Returns the lines of each
-    /// table one of whose rows no longer keeps it a grid (left in place for
-    /// the caller to forget, with what was examined around it).
-    pub(super) fn refresh_dirty_rows<'t>(
+    /// Re-reads the rows edits changed in the tables that have a line in
+    /// `lines`, and re-checks the lines around them that edits changed.
+    /// Returns the lines of each table that is no longer a grid (left in
+    /// place for the caller to forget, with what was examined around it).
+    pub(super) fn refresh_marked(
         &mut self,
         lines: &Range<usize>,
-        mut row_text: impl FnMut(usize) -> Option<Cow<'t, str>>,
+        lookup: &Lookup<'_>,
     ) -> Vec<Range<usize>> {
         let at = self.meeting(lines);
         let Self {
@@ -129,15 +277,15 @@ impl CachedTables {
         let mut broken = Vec::new();
         for cached in &mut tables[at] {
             super::visit();
-            for line in std::mem::take(&mut cached.dirty) {
-                let text = row_text(line);
-                let kept = edit_table(cached, table_bytes, |table| {
+            let rows = std::mem::take(&mut cached.dirty);
+            let kept = rows.into_iter().all(|line| {
+                let text = lookup.row_text(line);
+                edit_table(cached, table_bytes, |table| {
                     text.is_some_and(|text| table.replace_row(line, &text))
-                });
-                if !kept {
-                    broken.push(cached.table.lines());
-                    break;
-                }
+                })
+            });
+            if !(kept && cached.check_edges(lookup)) {
+                broken.push(cached.table.lines());
             }
         }
         broken

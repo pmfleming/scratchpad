@@ -98,10 +98,8 @@ impl GridRow {
     }
 }
 
-/// A table shown as a grid: a whole block of lines (a blank line or the
-/// start of the document above it, a blank line or the end below it) whose
-/// first line is a header row, second a delimiter row, and every line a
-/// strict row with the same number of cells, within the caps.
+/// A table shown as a grid: a table (see `find`) whose every line is a strict
+/// row with the same number of cells, within the caps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GridTable {
     first_line: usize,
@@ -111,22 +109,18 @@ pub(crate) struct GridTable {
 }
 
 impl GridTable {
-    /// The table in `lines` (each without its `\n`) starting at document
-    /// line `first_line`, if those lines make a grid table. `terminated`:
-    /// the last line has a line feed after it (it does not end the document).
-    pub(in crate::app::domain::markdown) fn from_lines(
+    /// The table of `rows` starting at document line `first_line`, header row
+    /// and delimiter row first, if they make a grid table. `terminated`: the
+    /// last line has a line feed after it (it does not end the document).
+    pub(super) fn from_rows(
         first_line: usize,
-        lines: &[&str],
+        rows: Vec<GridRow>,
         terminated: bool,
     ) -> Option<Self> {
-        capacity_metrics::record_markdown_parse_lines(lines.len());
-        if !(2..=MAX_TABLE_ROWS).contains(&lines.len()) {
+        capacity_metrics::record_markdown_parse_lines(rows.len());
+        if !(2..=MAX_TABLE_ROWS).contains(&rows.len()) {
             return None;
         }
-        let rows = lines
-            .iter()
-            .map(|line| GridRow::parse(line))
-            .collect::<Option<Vec<_>>>()?;
         let columns = rows.first()?.cells.len();
         let table = Self {
             first_line,
@@ -139,6 +133,20 @@ impl GridTable {
             columns,
         };
         table.within_caps().then_some(table)
+    }
+
+    /// [`Self::from_rows`] of `lines`, each without its `\n`.
+    #[cfg(test)]
+    pub(in crate::app::domain::markdown) fn from_lines(
+        first_line: usize,
+        lines: &[&str],
+        terminated: bool,
+    ) -> Option<Self> {
+        let rows = lines
+            .iter()
+            .map(|line| GridRow::parse(line))
+            .collect::<Option<Vec<_>>>()?;
+        Self::from_rows(first_line, rows, terminated)
     }
 
     fn within_caps(&self) -> bool {
@@ -218,23 +226,4 @@ impl GridTable {
             + self.rows.iter().map(GridRow::charged_bytes).sum::<usize>()
             + (self.rows.capacity() - self.rows.len()) * std::mem::size_of::<GridRow>()
     }
-}
-
-/// Spaces and tabs only (or nothing): a line that ends a block.
-pub(super) fn is_blank(line: &str) -> bool {
-    line.bytes()
-        .all(|byte| matches!(byte, b' ' | b'\t' | b'\r'))
-}
-
-/// Most chars (besides a `\r` before its `\n`) the blank line around a grid
-/// may hold. A read beyond the slice takes in 64 chars more than a table may
-/// hold, so it always sees the whole of such a line with its line break;
-/// longer blank lines keep the table plain source. Whether a block is a grid
-/// then follows from the document alone, not from how much of it a lookup's
-/// slice held, and so does a cached "not a grid".
-pub(super) const MAX_BOUNDARY_CHARS: usize = 62;
-
-/// Whether `line`, blank, may end a grid's block (see [`MAX_BOUNDARY_CHARS`]).
-pub(super) fn is_short_boundary(line: &str) -> bool {
-    line.strip_suffix('\r').unwrap_or(line).len() <= MAX_BOUNDARY_CHARS
 }

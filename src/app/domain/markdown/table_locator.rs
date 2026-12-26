@@ -3,9 +3,10 @@
 //! One locator per document with Markdown on, kept with its fence index in
 //! [`DocumentFences`](super::DocumentFences) and shared by every view of the
 //! document. Display asks it which tables a laid-out slice holds; input asks
-//! it whether a line is in one. A table is a grid only when all of
-//! [`GridTable`]'s rules hold for the current text and every one of its
-//! lines is known to be outside a fence; anything else is plain source.
+//! it whether a line is in one. What a table is follows GitHub Flavored
+//! Markdown (see `find`); it is a grid only when all of
+//! [`GridTable`]'s rules hold for the current text and every one of its lines
+//! is known to be outside a fence. Anything else is plain source.
 //!
 //! Caching. Results, negative ones included, are kept for the current text:
 //! the locator remembers which line ranges it has fully examined
@@ -13,15 +14,17 @@
 //! order through [`TableLocator::apply_edit`], the fence index's edit log:
 //!
 //! - An edit that changes one line of a grid table and no line count marks
-//!   that row; the next lookup re-reads and re-checks that row only.
-//! - Any other edit drops the tables whose block it touches (a table depends
-//!   on its lines and the blank lines around them) and forgets what it
-//!   examined within [`MAX_TABLE_ROWS`] lines of the edit, the farthest a new
-//!   grid table could reach. Later lines move by the edit's line delta.
+//!   that row, one in the paragraph lines above a table (down from the line
+//!   that ends whatever is above them) marks that paragraph, and one of the
+//!   line after a table marks its end. The next lookup re-reads and re-checks
+//!   what is marked only.
+//! - Any other edit that touches a table drops it. Every edit forgets what
+//!   was examined as far away as a new grid table could reach. Later lines
+//!   move by the edit's line delta.
 //!
-//! Bounds. A lookup reads the slice it is given and, only for a block that
-//! crosses the slice edge and is a grid table so far, the rest of that block
-//! (see `read`), never more than a grid table's caps.
+//! Bounds. A lookup reads the slice it is given and, only for a pipe line
+//! whose table may cross the slice edge, the lines around it (see `lines`),
+//! never more than the lines [`TABLE_REACH_LINES`] allows.
 //!
 //! Work. A lookup, and an edit inside a row, visit only the cached tables
 //! that meet their lines, and the memory charge is a running total kept as
@@ -30,7 +33,9 @@
 //! tables after it.
 mod cache;
 mod coverage;
+mod find;
 mod grid;
+mod lines;
 mod read;
 
 pub(crate) use grid::{
@@ -43,11 +48,17 @@ use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::memory_budget::{self, BudgetCategory};
 use cache::CachedTables;
 use coverage::LineCoverage;
-use grid::{is_blank, is_short_boundary};
-use read::Budget;
-use std::borrow::Cow;
+use find::MAX_CONTEXT_LINES;
+use lines::Lines;
 use std::ops::Range;
 use std::sync::Arc;
+
+/// How many lines above or below a line can decide the tables it shows: a
+/// table's rows and the paragraph above it.
+pub(crate) const TABLE_REACH_LINES: usize = MAX_TABLE_ROWS + MAX_CONTEXT_LINES + 1;
+
+/// Most bytes one row may have: a longer line is in no grid table.
+const MAX_ROW_BYTES: usize = MAX_TABLE_BYTES;
 
 /// The visible slice a lookup is about: whole lines of the document.
 #[derive(Clone, Copy, Debug)]
@@ -118,7 +129,7 @@ impl TableLocator {
             return Vec::new();
         }
         let lines = slice.first_line..lookup.slice.end_line();
-        self.refresh_dirty_rows(&lookup, &lines);
+        self.refresh_marked(&lookup, &lines);
         for gap in self.coverage.gaps(lines.clone()) {
             self.examine(&lookup, gap);
         }
@@ -126,7 +137,7 @@ impl TableLocator {
         self.tables
             .intersecting(&lines)
             .iter()
-            .filter(|cached| outside_fences(fences, &cached.table))
+            .filter(|cached| cached.is_top_level(fences, &lookup))
             .map(|cached| Arc::clone(&cached.table))
             .collect()
     }
@@ -149,7 +160,7 @@ impl TableLocator {
         }
         let text = match self.cached_row_text(line) {
             Some(text) => text,
-            None => read::line_text(tree, line, MAX_TABLE_BYTES)?,
+            None => read::line_text(tree, line, MAX_ROW_BYTES)?,
         };
         let slice = SliceLines {
             text: &text,
@@ -171,7 +182,7 @@ impl TableLocator {
                 self.tables
                     .drop_meeting(&(first_line.saturating_sub(1)..usize::MAX));
                 self.coverage
-                    .remove(first_line.saturating_sub(MAX_TABLE_ROWS)..usize::MAX);
+                    .remove(first_line.saturating_sub(TABLE_REACH_LINES)..usize::MAX);
             }
         }
         self.charge();
@@ -206,40 +217,25 @@ impl TableLocator {
     }
 
     fn apply_lines_edit(&mut self, first: usize, removed_breaks: usize, new_lines: usize) {
-        if removed_breaks == 0
-            && new_lines == 1
-            && let Some(cached) = self.tables.holding_mut(first)
-        {
-            if !cached.dirty.contains(&first) {
-                cached.dirty.push(first);
-            }
+        let edited = first..first + removed_breaks + 1;
+        let delta = new_lines as isize - edited.len() as isize;
+        if self.tables.note_edit(&edited, delta) {
             return;
         }
-        let old_end = first + removed_breaks;
-        let delta = new_lines as isize - 1 - removed_breaks as isize;
-        self.tables
-            .drop_meeting(&(first.saturating_sub(1)..old_end + 2));
         self.coverage
-            .remove(first.saturating_sub(MAX_TABLE_ROWS)..old_end + 1 + MAX_TABLE_ROWS);
-        self.coverage.shift_from(old_end + 1, delta);
-        if delta != 0 {
-            self.tables.shift_after(old_end, delta);
-        }
+            .remove(first.saturating_sub(TABLE_REACH_LINES)..edited.end + TABLE_REACH_LINES);
+        self.coverage.shift_from(edited.end, delta);
     }
 
-    /// Re-reads the rows single-line edits changed in the tables `lines`
-    /// meets. A row that no longer keeps its table a grid drops the table
-    /// and what was examined around it.
-    fn refresh_dirty_rows(&mut self, lookup: &Lookup<'_>, lines: &Range<usize>) {
-        let broken = self
-            .tables
-            .refresh_dirty_rows(lines, |line| dirty_row_text(lookup, line));
-        for lines in broken {
+    /// Re-checks what edits marked in the tables `lines` meets. A table that
+    /// is no longer a grid is dropped with what was examined around it.
+    fn refresh_marked(&mut self, lookup: &Lookup<'_>, lines: &Range<usize>) {
+        for lines in self.tables.refresh_marked(lines, lookup) {
             self.forget_around(lines);
         }
     }
 
-    /// Finds the grid tables of the blocks that meet `gap` (lines of the
+    /// Finds the grid tables that meet `gap` (lines of the
     /// slice not examined yet) and marks `gap` examined.
     fn examine(&mut self, lookup: &Lookup<'_>, gap: Range<usize>) {
         if memory_budget::over_budget(BudgetCategory::MarkdownTables) {
@@ -248,28 +244,23 @@ impl TableLocator {
                 return; // nothing cached: these lines stay plain
             }
         }
+        let mut lines = Lines::new(lookup);
         let mut line = gap.start;
         while line < gap.end {
-            if let Some(end) = self
-                .tables
-                .holding(line)
-                .map(|cached| cached.table.lines().end)
-            {
-                line = end;
+            if let Some(cached) = self.tables.holding(line) {
+                line = cached.table.lines().end;
                 continue;
             }
-            if lookup.slice.line(line).is_none_or(is_blank) {
+            if !lookup.slice.line(line).is_some_and(may_be_row) {
                 line += 1;
                 continue;
             }
-            let block = block_in_slice(&lookup.slice, line);
-            if let Some(table) = locate_block(lookup, block.clone()) {
-                let lines = table.lines();
-                self.coverage.insert(lines.clone());
-                self.tables.insert(table);
-                line = line.max(lines.end);
+            let region = find::region(&mut lines, line, gap.end);
+            for found in region.grids {
+                self.coverage.insert(found.table.lines());
+                self.tables.insert(found);
             }
-            line = line.max(block.end);
+            line = region.end;
         }
         self.coverage.insert(gap);
     }
@@ -279,7 +270,8 @@ impl TableLocator {
     fn forget_around(&mut self, lines: Range<usize>) {
         self.tables.drop_meeting(&lines);
         self.coverage.remove(
-            lines.start.saturating_sub(MAX_TABLE_ROWS)..lines.end.saturating_add(MAX_TABLE_ROWS),
+            lines.start.saturating_sub(TABLE_REACH_LINES)
+                ..lines.end.saturating_add(TABLE_REACH_LINES),
         );
     }
 
@@ -298,7 +290,7 @@ impl TableLocator {
         let cached = self
             .tables
             .holding(line)
-            .filter(|cached| cached.dirty.is_empty())?;
+            .filter(|cached| cached.is_current())?;
         let row = cached.table.row_at_line(line)?;
         let ending = if row.crlf() { "\r" } else { "" };
         Some(format!("{}{ending}", row.text()))
@@ -322,92 +314,9 @@ impl Drop for TableLocator {
     }
 }
 
-/// The block (maximal run of non-blank lines) of the slice holding the
-/// non-blank slice line `line`, clipped to the slice.
-fn block_in_slice(slice: &SliceText<'_>, line: usize) -> Range<usize> {
-    let mut start = line;
-    while start > slice.first_line && slice.line(start - 1).is_some_and(|text| !is_blank(text)) {
-        start -= 1;
-    }
-    let mut end = line + 1;
-    while slice.line(end).is_some_and(|text| !is_blank(text)) {
-        end += 1;
-    }
-    start..end
-}
-
-/// The grid table of the block whose slice part is `block`, if it is one.
-/// The block continues beyond the slice when it reaches a slice edge that
-/// is not a document edge; those lines are read only when the slice part is
-/// all strict rows within the caps.
-fn locate_block(lookup: &Lookup<'_>, block: Range<usize>) -> Option<GridTable> {
-    let slice = &lookup.slice;
-    let inside: Vec<&str> = block.clone().filter_map(|line| slice.line(line)).collect();
-    // The document's last line has no line feed after it.
-    let ends_document = block.end == lookup.line_count;
-    let mut budget = Budget {
-        rows: MAX_TABLE_ROWS.checked_sub(inside.len())?,
-        bytes: MAX_TABLE_BYTES.checked_sub(
-            inside
-                .iter()
-                .map(|line| line.len() + 1)
-                .sum::<usize>()
-                .saturating_sub(usize::from(ends_document)),
-        )?,
-    };
-    if inside.iter().any(|line| GridRow::parse(line).is_none()) {
-        return None;
-    }
-    // The blank lines around the block that the slice holds; the reads
-    // beyond it check theirs.
-    let bounds = [block.start.checked_sub(1), Some(block.end)];
-    if bounds
-        .into_iter()
-        .flatten()
-        .filter_map(|line| slice.line(line))
-        .any(|line| !is_short_boundary(line))
-    {
-        return None;
-    }
-    let above = if block.start == slice.first_line && block.start > 0 {
-        read::block_above(lookup.tree, block.start, budget)?
-    } else {
-        Vec::new()
-    };
-    budget.rows -= above.len();
-    budget.bytes = budget
-        .bytes
-        .checked_sub(above.iter().map(|line| line.len() + 1).sum())?;
-    let below = if block.end == slice.end_line() && block.end < lookup.line_count {
-        read::block_below(lookup.tree, block.end, lookup.line_count, budget)?
-    } else {
-        Vec::new()
-    };
-    let lines: Vec<&str> = above
-        .iter()
-        .map(String::as_str)
-        .chain(inside)
-        .chain(below.iter().map(String::as_str))
-        .collect();
-    let first_line = block.start - above.len();
-    let terminated = first_line + lines.len() < lookup.line_count;
-    GridTable::from_lines(first_line, &lines, terminated)
-}
-
-/// The text of a dirty row at `line`: from the slice, or read beyond it.
-/// `None` for a line longer than a whole table may be, which is rejected
-/// before it is read, copied or parsed.
-fn dirty_row_text<'s>(lookup: &'s Lookup<'_>, line: usize) -> Option<Cow<'s, str>> {
-    match lookup.slice.line(line) {
-        Some(text) => (text.len() <= MAX_TABLE_BYTES).then_some(Cow::Borrowed(text)),
-        None => read::line_text(lookup.tree, line, MAX_TABLE_BYTES).map(Cow::Owned),
-    }
-}
-
-fn outside_fences(fences: &FenceIndex, table: &GridTable) -> bool {
-    fences
-        .states(table.lines())
-        .all(|state| state == FenceState::Outside)
+/// A line of a grid table starts with a pipe.
+fn may_be_row(line: &str) -> bool {
+    line.starts_with('|')
 }
 
 #[cfg(test)]

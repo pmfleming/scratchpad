@@ -1,0 +1,181 @@
+//! What one line means to the table finder, and the reads of the lines it
+//! needs beyond the visible slice.
+//!
+//! A line is judged by its text alone, the same way wherever the text comes
+//! from: a line that starts with a pipe is a candidate row, any other is
+//! classified as the fence scanner classifies it, from its first
+//! [`PROBE_BYTES`] bytes. A line these do not decide is [`Kind::Unknown`],
+//! which leaves the tables that depend on it plain source. So whether a
+//! table is a grid follows from the document alone, not from how much of it
+//! a lookup's slice held.
+//!
+//! Lines beyond the slice are read in windows of at most [`WINDOW_LINES`]
+//! lines and [`WINDOW_CHARS`] chars, each with one range read, and only as
+//! far as the finder asks. A line too long to be a row is read as its start.
+use super::super::fence_line::{FenceLineScanner, LineClass, Tail};
+use super::read::{self, ReadLine};
+use super::{Lookup, MAX_ROW_BYTES};
+use std::ops::ControlFlow;
+
+/// Bytes of a line that may decide its class.
+pub(super) const PROBE_BYTES: usize = 256;
+/// Most lines one window read holds.
+const WINDOW_LINES: usize = 128;
+/// Most chars one window read holds: a longest row and its line break fit.
+const WINDOW_CHARS: usize = MAX_ROW_BYTES + 64;
+
+/// What a line is to the table finder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    /// Starts with a pipe: a table row, or paragraph text.
+    Pipe,
+    /// A lone pipe: paragraph text, but no row, so it ends a table.
+    LonePipe,
+    /// Paragraph text, or a row of a table without outer pipes.
+    Text,
+    /// `===` or `--`: it ends a paragraph as a heading; otherwise text.
+    Underline,
+    /// Ends a paragraph and a table: a blank line, or the start of a block
+    /// that may interrupt a paragraph.
+    Boundary,
+    /// Continues a paragraph, but ends a table and starts a block of its own
+    /// anywhere else: a list item that may not interrupt a paragraph, an
+    /// HTML block of kind 7, indented code.
+    Weak,
+    /// Its text does not say (or was not read).
+    Unknown,
+}
+
+impl Kind {
+    pub(super) fn of(text: &str) -> Self {
+        if let Some(rest) = text.strip_prefix('|') {
+            let lone = rest
+                .bytes()
+                .all(|byte| matches!(byte, b' ' | b'\t' | b'\r'));
+            return if lone { Self::LonePipe } else { Self::Pipe };
+        }
+        class_of(text).map_or(Self::Unknown, |class| Self::of_class(&class))
+    }
+
+    fn of_class(class: &LineClass) -> Self {
+        if class.overflow() || class.lone_cr() {
+            return Self::Unknown;
+        }
+        if class.blank() {
+            return Self::Boundary;
+        }
+        if let Some(mark) = class.marks().first() {
+            let interrupts = !mark.is_item() || mark.interrupts() || mark.may_be_underline();
+            return if mark.col() <= 3 && interrupts {
+                Self::Boundary
+            } else {
+                Self::Weak
+            };
+        }
+        if class.tail_col() > 3 {
+            return Self::Weak;
+        }
+        match class.tail() {
+            Tail::Text if class.underline() => Self::Underline,
+            Tail::Text => Self::Text,
+            Tail::Html if class.html().is_none_or(|html| html.kind == 7) => Self::Weak,
+            Tail::Blank | Tail::Fence | Tail::Heading | Tail::Break | Tail::Html => Self::Boundary,
+        }
+    }
+
+    /// Ends a table it follows: `None` when that is not known.
+    pub(super) fn ends_table(self) -> Option<bool> {
+        match self {
+            Self::Boundary | Self::Weak | Self::LonePipe => Some(true),
+            Self::Pipe | Self::Text | Self::Underline => Some(false),
+            Self::Unknown => None,
+        }
+    }
+}
+
+/// The class of the line `text`, if its first bytes decide it.
+fn class_of(text: &str) -> Option<LineClass> {
+    let whole = text.len() <= PROBE_BYTES;
+    let probe = &text[..text.floor_char_boundary(PROBE_BYTES)];
+    let mut scanner = FenceLineScanner::wanting(0);
+    let _ = scanner.feed(probe.as_bytes(), |_| ControlFlow::Continue(0));
+    if whole {
+        Some(scanner.finish_line())
+    } else {
+        scanner.decided()
+    }
+}
+
+/// The document's lines as the finder sees them: those of the slice, and
+/// those read around it so far.
+pub(super) struct Lines<'a> {
+    lookup: &'a Lookup<'a>,
+    /// Lines read above the slice, the nearest first.
+    above: Vec<ReadLine>,
+    /// Lines read below the slice, in order.
+    below: Vec<ReadLine>,
+}
+
+impl<'a> Lines<'a> {
+    pub(super) fn new(lookup: &'a Lookup<'a>) -> Self {
+        Self {
+            lookup,
+            above: Vec::new(),
+            below: Vec::new(),
+        }
+    }
+
+    /// Lines of the document.
+    pub(super) fn count(&self) -> usize {
+        self.lookup.line_count
+    }
+
+    /// The text of `line` without its `\n`, read if it is not at hand, and
+    /// whether that is all of it: only the start of a line longer than a
+    /// window is read. `None` past the document's end, or if a read fails.
+    fn text(&mut self, line: usize) -> Option<(&str, bool)> {
+        let slice = &self.lookup.slice;
+        let (first, end) = (slice.first_line, slice.end_line());
+        if line >= self.lookup.line_count {
+            return None;
+        }
+        if line < first {
+            let index = first - 1 - line;
+            while self.above.len() <= index {
+                let top = first - self.above.len();
+                let read = read::lines_above(self.lookup.tree, top, WINDOW_LINES, WINDOW_CHARS)?;
+                self.above.extend(read);
+            }
+            return self
+                .above
+                .get(index)
+                .map(|read| (read.text.as_str(), read.whole));
+        }
+        if line < end {
+            return slice.line(line).map(|text| (text, true));
+        }
+        let index = line - end;
+        while self.below.len() <= index {
+            let from = end + self.below.len();
+            let to = from
+                .saturating_add(WINDOW_LINES)
+                .min(self.lookup.line_count);
+            let read = read::lines_below(self.lookup.tree, from..to, WINDOW_CHARS)?;
+            self.below.extend(read);
+        }
+        self.below
+            .get(index)
+            .map(|read| (read.text.as_str(), read.whole))
+    }
+
+    /// The text of `line` if it is short enough to be a table's row.
+    pub(super) fn row(&mut self, line: usize) -> Option<&str> {
+        self.text(line)
+            .and_then(|(text, whole)| (whole && text.len() <= MAX_ROW_BYTES).then_some(text))
+    }
+
+    pub(super) fn kind(&mut self, line: usize) -> Kind {
+        self.text(line)
+            .map_or(Kind::Unknown, |(text, _)| Kind::of(text))
+    }
+}

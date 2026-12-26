@@ -112,8 +112,15 @@ fn anything_not_proven_stays_plain_source() {
         ("leading blank", "| a |\n|---|\n  | 1 |\n".to_owned()),
         ("trailing blank", "| a |\n|---|\n| 1 | \n".to_owned()),
         ("no delimiter", "| a |\n| b |\n| c |\n".to_owned()),
-        ("paragraph above", format!("intro\n{TABLE}")),
         ("text below", format!("{TABLE}more text\n")),
+        (
+            "a paragraph's second delimiter row",
+            format!("a\n|---|---|\n{TABLE}"),
+        ),
+        ("a table in a table", format!("a | b\n---|---\n{TABLE}")),
+        ("a list item's paragraph", format!("- item\n{TABLE}")),
+        ("a quote's paragraph", format!("> quote\n{TABLE}")),
+        ("an HTML block", format!("<div>\n{TABLE}")),
         ("escaped closing pipe", "| a |\n|---|\n| 1 \\|\n".to_owned()),
         (
             "rows over the cap",
@@ -135,6 +142,122 @@ fn anything_not_proven_stays_plain_source() {
     ] {
         assert!(text.len() <= 8 * 1024);
         assert_eq!(grids(&text), [0]);
+    }
+}
+
+/// A table needs no blank line above it, and ends where another block does.
+#[test]
+fn a_table_starts_in_a_paragraph_and_ends_at_the_next_block() {
+    let _metrics = metrics_guard();
+    for (above, first) in [
+        ("intro\n", 1),
+        ("two\nlines\n", 2),
+        ("# heading\n", 1),
+        ("a | b\n", 1),
+        ("| note |\n", 1),
+        ("title\n===\n", 2),
+        ("---\n", 1),
+        ("```\ncode\n```\n", 3),
+        ("- item\n\ntext\n", 3),
+        ("text\n2. no list\n", 2),
+    ] {
+        let below = ["", "\n", "\ntext\n", "# heading\n", "> quote\n", "- item\n"];
+        let below = below
+            .into_iter()
+            .chain(["2. item\n", "```\ncode\n", "***\n", "<p>\n"]);
+        for below in below.chain(["    code\n"]) {
+            let text = format!("{above}{TABLE}{below}");
+            assert_eq!(grids(&text), [first], "{text:?}");
+        }
+    }
+    // A table directly after another's end.
+    assert_eq!(
+        grids(&format!("{TABLE}# h\n{TABLE}text\n\n{TABLE}")),
+        [0, 11]
+    );
+}
+
+/// The paragraph above a table is read back so far and no further, and a
+/// line too long to tell what it is leaves the table plain source.
+#[test]
+fn the_paragraph_above_a_table_is_bounded() {
+    let _metrics = metrics_guard();
+    for (lines, grid) in [(100, true), (101, false)] {
+        let text = format!("\n{}{TABLE}", "text\n".repeat(lines));
+        let first = lines + 1;
+        for slice in [0..first + 5, first..first + 1, first + 3..first + 4] {
+            let expected = if grid { vec![first] } else { Vec::new() };
+            assert_eq!(
+                grids_in(&text, slice.clone()),
+                expected,
+                "{lines}, {slice:?}"
+            );
+        }
+    }
+    for (above, grid) in [("word ", true), (" ", false), ("-", false)] {
+        let text = format!("{}\n{TABLE}", above.repeat(20_000));
+        for slice in [0..5, 1..2, 3..4] {
+            let found = !grids_in(&text, slice.clone()).is_empty();
+            assert_eq!(found, grid, "20,000 times {above:?}, {slice:?}");
+        }
+    }
+}
+
+/// Edits of the lines around a table re-check those lines alone: the table
+/// is not read again.
+#[test]
+fn typing_next_to_a_table_does_not_read_it() {
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
+    let text = format!(
+        "one\ntwo\n| h | v |\n|---|---|\n{}# end\n",
+        numbered_rows(40)
+    );
+    let mut document = TextDocument::new(text);
+    let mut fences = started(&mut document);
+    let count = line_count(&document);
+    assert_eq!(lookup(&mut fences, &document, 0..count).len(), 1);
+    // (line, typed, a grid afterwards)
+    for (line, typed, grid) in [
+        (1, "x", true),
+        (0, "y\n", true),
+        (0, "\n", true),
+        (46, "#", true),
+        (46, "\n", true),
+        (2, "a | b\n", true),
+        (1, "|\n", true),
+    ] {
+        let at = document.piece_tree().line_lookup(line).0;
+        document.insert_direct(at, typed);
+        fences.catch_up(&mut document);
+        if fences.index().needs_scan() {
+            scan(fences.index_mut(), &document, 1 << 20);
+        }
+        let before = capacity_metrics_snapshot();
+        let count = line_count(&document);
+        let tables = lookup(&mut fences, &document, 0..count);
+        let after = capacity_metrics_snapshot();
+        assert_eq!(tables.len(), usize::from(grid), "{typed:?} at {line}");
+        assert_eq!(tables, tables_of(&mut document.clone()));
+        assert!(
+            after.markdown_parse_count == before.markdown_parse_count,
+            "{typed:?} at {line} parsed rows"
+        );
+    }
+    // Text right below the table is a row of it; a block's start is not.
+    let end = line_count(&document) - 3;
+    for (line, typed, grid) in [
+        (end, "text\n", false),
+        (end, "# ", true),
+        (2, "|---|\n", false),
+    ] {
+        let at = document.piece_tree().line_lookup(line).0;
+        document.insert_direct(at, typed);
+        fences.catch_up(&mut document);
+        scan(fences.index_mut(), &document, 1 << 20);
+        let count = line_count(&document);
+        let tables = lookup(&mut fences, &document, 0..count);
+        assert_eq!(tables.len(), usize::from(grid), "{typed:?}");
+        assert_eq!(tables, tables_of(&mut document.clone()));
     }
 }
 
@@ -305,6 +428,10 @@ const PIECES: &[&str] = &[
     "```\n",
     "| 1 | 2 |\n",
     "\n\n| h | i |\n|---|---|\n| 1 | 2 |\n\n",
+    "text\n",
+    "\n# heading\n",
+    "\n2. item\n",
+    "\n| h | i |\n|---|---|\n",
 ];
 
 /// After every edit of a scripted random sequence, lookups through the
@@ -502,7 +629,7 @@ fn bytes_read(
 }
 
 /// A row that edits made longer than a whole table may be: a lookup that
-/// reaches it never reads more of it than a table may hold, whether it is a
+/// reaches it never reads more of it than a window holds, whether it is a
 /// dirty row outside the slice (single-line edits grew it to 32 KB) or the
 /// caret's line (160 KiB, not cached): that one is rejected from its
 /// length, without reading any of it.
@@ -540,7 +667,7 @@ fn an_oversized_row_is_rejected_without_reading_it() {
             !fences.grid_tables(tree, slice).is_empty()
         });
         assert!(
-            bytes <= 2 * MAX_TABLE_BYTES as u64 + 4096,
+            bytes <= 5 * MAX_TABLE_BYTES as u64,
             "the dirty row was read: {bytes} bytes"
         );
         document.insert_direct(row_start + 2, &"x".repeat(160 * 1024));
@@ -566,7 +693,8 @@ fn grids_in(text: &str, lines: Range<usize>) -> Vec<usize> {
 /// Reproduced case: a lookup whose slice ended at a table could not see the
 /// end of the very long blank line below it, cached "no grid", and a later
 /// lookup of the whole document found none either, though a fresh one did.
-/// A grid's blank lines are bounded now, so every lookup gives one answer.
+/// So many bytes of a line decide what it is, however it is read, so every
+/// lookup gives one answer.
 #[test]
 fn a_tables_status_does_not_depend_on_the_slice_that_first_saw_it() {
     let _metrics = metrics_guard();
@@ -589,12 +717,12 @@ fn a_tables_status_does_not_depend_on_the_slice_that_first_saw_it() {
     assert_eq!((narrow, whole), (1, 1));
 }
 
-/// The blank line around a grid may hold 62 chars (a `\r` besides), above
+/// The blank line around a grid may hold 256 bytes (its `\r` included), above
 /// or below, whether the lookup's slice holds it or reads it.
 #[test]
-fn a_grid_s_blank_lines_hold_at_most_62_chars() {
+fn a_grid_s_blank_lines_hold_at_most_256_bytes() {
     let _metrics = metrics_guard();
-    for (spaces, nl, grid) in [(62, "\n", true), (63, "\n", false), (62, "\r\n", true)] {
+    for (spaces, nl, grid) in [(256, "\n", true), (257, "\n", false), (255, "\r\n", true)] {
         let blank = " ".repeat(spaces);
         let below = format!("|a|{nl}|-|{nl}{blank}{nl}after");
         let above = format!("before{nl}{blank}{nl}|a|{nl}|-|");

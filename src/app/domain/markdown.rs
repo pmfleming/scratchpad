@@ -61,6 +61,7 @@ pub(crate) use table::{TableCell, table_delimiter, table_row};
 pub use table_commands::{CellIndex, CommandTarget, TableCommand, TableCommandSet};
 pub(crate) use table_locator::{
     GridRow, GridTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_ROWS, SliceLines,
+    TABLE_REACH_LINES,
 };
 
 /// The line's text without its line ending: a trailing `\n`, then a trailing

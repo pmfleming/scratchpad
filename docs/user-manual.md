@@ -372,12 +372,14 @@ undo, find) goes to the same place in the header row.
 
 Only a strict table becomes a grid:
 
-- a blank line (or the start or end of the file) above and below it, of at most
-  62 spaces and tabs;
+- it ends at a blank line, at the end of the file or where a heading, list,
+  quote or other block starts: text right below a table is one of its rows, as
+  on GitHub, and leaves it plain. Text right above a table is fine (up to 100
+  lines without a blank one);
 - a header row, then a delimiter row (`---`, `:--`, `:-:` or `--:` in each cell);
 - every row starts and ends with a pipe, with nothing before or after, and has
   the same number of cells;
-- outside fenced code, once the background pass has reached it;
+- outside fenced code, HTML blocks, lists and quotes, once the background pass has reached it;
 - at most 100 rows, 8 columns, 320 cells and 8 KiB of text.
 
 Anything else is shown as plain text and edited as plain text: a grid hides its

@@ -15,7 +15,7 @@ use super::{DisplayTextMap, ViewportTextSlice};
 use crate::app::capacity_metrics;
 use crate::app::domain::MarkdownLayoutKey;
 use crate::app::domain::markdown::{
-    FenceIndex, FenceState, GridRow, GridTable, InlineKind, InlineSpans, MAX_TABLE_ROWS,
+    FenceIndex, FenceState, GridRow, GridTable, InlineKind, InlineSpans, TABLE_REACH_LINES,
     heading_level, may_hold_spans,
 };
 use crate::app::memory_budget::{self, BudgetCategory};
@@ -29,7 +29,7 @@ pub(super) type SliceKey = MarkdownLayoutKey;
 /// The Markdown part of a slice's layout cache key: `None` with Markdown off
 /// and for a long-line window, which starts mid-line and so cannot tell a
 /// heading from text that only looks like one. A grid table in the slice
-/// may reach [`MAX_TABLE_ROWS`] lines beyond it, and its columns are aligned
+/// may reach [`TABLE_REACH_LINES`] lines beyond it, and its columns are aligned
 /// for one scale, so the key covers those too, and the table budget's
 /// relief (see [`MarkdownLayoutKey::table_relief`]).
 pub(super) fn slice_key(
@@ -42,7 +42,7 @@ pub(super) fn slice_key(
     let fences = markdown.fences.try_borrow().ok()?;
     let index = fences.index();
     let reach =
-        lines.start.saturating_sub(MAX_TABLE_ROWS)..lines.end.saturating_add(MAX_TABLE_ROWS);
+        lines.start.saturating_sub(TABLE_REACH_LINES)..lines.end.saturating_add(TABLE_REACH_LINES);
     Some(MarkdownLayoutKey {
         style: markdown.style,
         fences: index.layout_key(lines),

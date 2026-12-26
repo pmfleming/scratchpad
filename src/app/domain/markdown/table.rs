@@ -106,6 +106,35 @@ pub(crate) fn table_delimiter(line: &str) -> Option<TableDelimiter> {
     Some(TableDelimiter { row, alignments })
 }
 
+/// The cells of the paragraph line or row `line` (GFM): the parts between its
+/// unescaped pipes, outer pipes aside. A line without a pipe is one cell; a lone pipe is none.
+#[must_use]
+pub(super) fn row_cells(line: &str) -> usize {
+    let content = super::line_content(line).trim_matches([' ', '\t']);
+    let bytes = content.as_bytes();
+    let pipes = memchr::memchr_iter(b'|', bytes)
+        .filter(|&index| index == 0 || bytes.get(index - 1) != Some(&b'\\'))
+        .count();
+    let leading = bytes.first() == Some(&b'|');
+    let trailing = content.ends_with('|') && !content.ends_with("\\|");
+    (pipes + 1).saturating_sub(usize::from(leading) + usize::from(trailing))
+}
+
+/// The cells of the delimiter row in `line`, if it is one, with or without
+/// outer pipes, or any pipe.
+#[must_use]
+pub(super) fn delimiter_cells(line: &str) -> Option<usize> {
+    let content = super::line_content(line);
+    let possible = |byte: &u8| matches!(byte, b'|' | b'-' | b':' | b' ' | b'\t');
+    if !content.as_bytes().iter().all(possible) {
+        return None;
+    }
+    match table_delimiter(content) {
+        Some(delimiter) => Some(delimiter.alignments.len()),
+        None => delimiter_alignment(content).map(|_| 1),
+    }
+}
+
 fn delimiter_alignment(cell: &str) -> Option<ColumnAlignment> {
     let cell = cell.trim_matches([' ', '\t']);
     let (left, cell) = cell

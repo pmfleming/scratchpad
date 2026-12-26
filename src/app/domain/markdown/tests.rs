@@ -13,5 +13,6 @@ mod scan;
 mod support;
 mod table;
 mod table_commands;
+mod table_gfm;
 mod table_locator;
 mod table_locator_scale;
