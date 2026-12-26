@@ -279,11 +279,7 @@ pub(super) fn long_paragraph(
             break;
         }
         if here.is_delimiter && end > first && reason == Reason::NoDelimiter {
-            let header = lines.row(end - 1).map(row_cells);
-            if lines.row(end).and_then(delimiter_cells) == header {
-                return None;
-            }
-            reason = Reason::Misfit(end);
+            reason = misfit(lines, end)?;
         }
         bytes += lines.bytes(end);
         end += 1;
@@ -292,6 +288,13 @@ pub(super) fn long_paragraph(
         lines: first..end,
         reason,
     })
+}
+
+/// That the delimiter row at `line` does not fit the row above it, if so.
+fn misfit(lines: &mut Lines<'_>, line: usize) -> Option<Reason> {
+    let header = lines.row(line - 1).map(row_cells);
+    let fits = lines.row(line).and_then(delimiter_cells) == header;
+    (!fits).then_some(Reason::Misfit(line))
 }
 
 /// Why no boundary was found above a line.

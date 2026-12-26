@@ -80,30 +80,25 @@ pub(super) fn widest_cells(
             cells: 0,
             missing: 0,
         };
+        let shaped = |text: &str| cached_width(text, font, pixels_per_point);
         let mut first_row = 0;
         for block in table.rows().blocks() {
             let rows = first_row..first_row + block.rows().len();
             first_row = rows.end;
             let block_key = (block.id(), key);
-            let mut widths = match cache.take(block_key) {
-                Some(widths) => widths,
-                None if !may_add => {
-                    estimate.missing = table.rows().len() * table.columns();
-                    break;
-                }
-                None => {
-                    estimate.cells += rows.len() * table.columns();
-                    let widths = advances.widest(block, table.columns());
-                    memory_budget::record_alloc(BudgetCategory::MarkdownTables, charge(&widths));
-                    widths
-                }
-            };
-            let shown = shown.start.max(rows.start)..shown.end.min(rows.end);
-            for row in shown.map(|row| &block.rows()[row - rows.start]) {
-                estimate.missing += widen(&mut widths, row, |text| {
-                    cached_width(text, font, pixels_per_point)
-                });
+            let known = cache.take(block_key);
+            if known.is_none() && !may_add {
+                estimate.missing = table.rows().len() * table.columns();
+                break;
             }
+            let mut widths = known.unwrap_or_else(|| {
+                estimate.cells += rows.len() * table.columns();
+                advances.new_widths(block, table.columns())
+            });
+            let shown = shown.start.max(rows.start)..shown.end.min(rows.end);
+            let shown = shown.map(|row| &block.rows()[row - rows.start]);
+            let missing = shown.map(|row| widen(&mut widths, row, shaped));
+            estimate.missing += missing.sum::<usize>();
             for (widest, width) in estimate.widest.iter_mut().zip(&widths) {
                 *widest = widest.max(*width);
             }
@@ -172,6 +167,13 @@ fn release(blocks: &FxHashMap<BlockKey, Widths>) {
 }
 
 impl Advances<'_> {
+    /// The widths to keep for `block`, added up now.
+    fn new_widths(&self, block: &RowBlock, columns: usize) -> Widths {
+        let widths = self.widest(block, columns);
+        memory_budget::record_alloc(BudgetCategory::MarkdownTables, charge(&widths));
+        widths
+    }
+
     /// The widest cell of each column of `block`.
     fn widest(&self, block: &RowBlock, columns: usize) -> Widths {
         let mut widest = vec![0.0_f32; columns].into_boxed_slice();

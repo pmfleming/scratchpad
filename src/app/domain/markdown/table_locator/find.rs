@@ -83,15 +83,10 @@ enum Place {
 /// a pipe, down to the end of the table that holds it, or of its run of such
 /// lines (as far as line `until`).
 pub(super) fn region(lines: &mut Lines<'_>, line: usize, until: usize) -> Region {
-    let paragraph = match paragraph_above(lines, line, MAX_LINES_ABOVE) {
+    let paragraph = match paragraph_to_search(lines, line) {
         Ok(paragraph) => paragraph,
-        Err(above) => {
-            return Region::of(without_boundary(lines, line, above));
-        }
+        Err(run) => return Region::of(run),
     };
-    if let Some(run) = long_paragraph(lines, paragraph, line) {
-        return Region::of(run);
-    }
     let mut region = Region {
         grids: Vec::new(),
         examined: paragraph..line,
@@ -114,6 +109,14 @@ pub(super) fn region(lines: &mut Lines<'_>, line: usize, until: usize) -> Region
     }
     region.examined.end = at.max(line + 1);
     region
+}
+
+/// The first line of the paragraph above `line` that a table may start in,
+/// or the run around `line` that is known to hold none.
+fn paragraph_to_search(lines: &mut Lines<'_>, line: usize) -> Result<usize, TablelessRun> {
+    let paragraph = paragraph_above(lines, line, MAX_LINES_ABOVE)
+        .map_err(|above| without_boundary(lines, line, above))?;
+    long_paragraph(lines, paragraph, line).map_or(Ok(paragraph), Err)
 }
 
 impl Region {
