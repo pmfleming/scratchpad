@@ -299,9 +299,9 @@ fn a_large_table_on_screen_is_said_in_the_status_bar() {
             let id = tab.layout.active_view_id();
             let view = tab.layout.view_mut(id).unwrap();
             // Laid out, but above the first line in view.
-            view.visible_lines = 6_003..6_040;
+            view.layout_cache.note_visible_lines(6_003..6_040);
             assert!(super::model::large_table_text(view).is_none());
-            view.visible_lines = 0..40;
+            view.layout_cache.note_visible_lines(0..40);
             assert!(super::model::large_table_text(view).is_some());
         }
         app = test_app(root.path());

@@ -294,9 +294,10 @@ pub(super) const LARGE_TABLE_LABEL: &str = "Large table";
 /// The size of the first table in view that may be slow to work in.
 pub(super) fn large_table_text(view: &EditorViewState) -> Option<String> {
     let (_, parts) = view.drawn_grids.as_ref()?;
+    let visible = view.layout_cache.visible_lines();
     let in_view = |table: &TableGeometry| {
         let first = table.first_line + table.first_row;
-        first < view.visible_lines.end && first + table.row_count() > view.visible_lines.start
+        first < visible.end && first + table.row_count() > visible.start
     };
     let mut large = parts.tables.iter().filter(|table| table.may_be_slow);
     let table = large.find(|table| in_view(table))?;

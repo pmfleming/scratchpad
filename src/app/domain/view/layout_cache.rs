@@ -120,6 +120,9 @@ struct Drawn {
     line_numbers: LineNumberGalleys,
     /// What there is of the text that the next layout waits for.
     awaited_text: TextPin,
+    /// With Markdown on: the document lines in view (a layout holds some
+    /// above and below them, too).
+    visible_lines: std::ops::Range<usize>,
 }
 
 /// A copy (the view split) shares the galleys and the fonts they were laid
@@ -180,6 +183,17 @@ impl LayoutCache {
     /// Where the band under fenced code lies on the galley last painted.
     pub(crate) fn code_band(&mut self) -> &mut CodeBandRows {
         &mut self.drawn().code_band
+    }
+
+    /// The document lines in view when the view was last laid out with
+    /// Markdown on; none before that.
+    pub(crate) fn visible_lines(&self) -> std::ops::Range<usize> {
+        let drawn = self.drawn.as_ref();
+        drawn.map_or(0..0, |drawn| drawn.visible_lines.clone())
+    }
+
+    pub(crate) fn note_visible_lines(&mut self, lines: std::ops::Range<usize>) {
+        self.drawn().visible_lines = lines;
     }
 
     /// The gutter's line numbers as last laid out.
