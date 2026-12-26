@@ -4,7 +4,9 @@ use super::support::{metrics_guard, scan, started, store_document};
 use crate::app::app_state::test_support::Lcg;
 use crate::app::capacity_metrics::capacity_metrics_snapshot;
 use crate::app::domain::TextDocument;
-use crate::app::domain::markdown::{DocumentFences, GridTable, PointedLines, SliceLines};
+use crate::app::domain::markdown::{
+    DocumentFences, GridTable, MAX_TABLE_BYTES, PointedLines, SliceLines,
+};
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::sync::Arc;
@@ -194,6 +196,163 @@ fn typing_in_a_long_run_that_is_no_grid_reads_only_around_the_caret() {
             assert!(read < 1024, "{typed:?} read {read} bytes");
         }
     }
+}
+
+/// A table with more text than a grid may have is read again only once that
+/// may have changed: not for a key, nor for each step scrolled up in it.
+#[test]
+fn a_table_over_the_byte_cap_is_not_read_for_every_key() {
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
+    let mut text = String::from("intro\n\n| a |\n|---|\n");
+    for row in 0..3_000 {
+        let _ = writeln!(text, "| {row} {} |", "x".repeat(3_000));
+    }
+    text.push_str("\nend");
+    let mut document = TextDocument::new(text);
+    let mut fences = started(&mut document);
+    assert!(lookup(&mut fences, &document, 700..740).is_empty());
+    for line in [720, 720, 721, 722, 722] {
+        let info = document.piece_tree().line_info(line);
+        document.insert_direct(info.start_char + 3, "y");
+        let read = bytes_read(|| {
+            fences.catch_up(&mut document);
+            assert!(lookup(&mut fences, &document, 700..740).is_empty());
+        });
+        assert!(read < 64 * 1024, "line {line}: read {read} bytes");
+    }
+    // The lines too far below its header to be part of a grid.
+    assert!(lookup(&mut fences, &document, 2_980..2_990).is_empty());
+    let read = bytes_read(|| {
+        for start in (2_950..2_980).rev() {
+            assert!(lookup(&mut fences, &document, start..start + 10).is_empty());
+        }
+    });
+    assert!(read < 1024, "scrolling up read {read} bytes");
+    // Under the cap it is a grid at once.
+    for rows in 0..5 {
+        let tree = document.piece_tree();
+        let lines = 1_000..1_060;
+        let range = tree.line_info(lines.start).start_char..tree.line_info(lines.end).start_char;
+        document.delete_char_range_direct(range);
+        fences.catch_up(&mut document);
+        if fences.index().needs_scan() {
+            scan(fences.index_mut(), &document, 1 << 20);
+        }
+        let mut fresh = started(&mut TextDocument::new(document.extract_text()));
+        let slice = 700..740;
+        let grids = lookup(&mut fences, &document, slice.clone()).len();
+        assert_eq!(grids, lookup(&mut fresh, &document, slice).len(), "{rows}");
+    }
+    assert_eq!(lookup(&mut fences, &document, 700..740).len(), 1);
+}
+
+/// The row that keeps a long table from being a grid can be typed in without
+/// reading the others, until it fits them.
+#[test]
+fn mending_the_one_ragged_row_of_a_long_table() {
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
+    let text = format!("intro\n\n{}\nend", table(1_500, None));
+    let mut document = TextDocument::new(text);
+    let mut fences = started(&mut document);
+    let line = 1_002;
+    let info = document.piece_tree().line_info(line);
+    let end = info.start_char + info.char_len;
+    document.delete_char_range_direct(end - 1..end);
+    fences.catch_up(&mut document);
+    let slice = 980..1_020;
+    assert!(lookup(&mut fences, &document, slice.clone()).is_empty());
+    for typed in ["x", " ", "y"] {
+        document.insert_direct(end - 1, typed);
+        let read = bytes_read(|| {
+            fences.catch_up(&mut document);
+            assert!(lookup(&mut fences, &document, slice.clone()).is_empty());
+        });
+        assert!(read < 1024, "{typed:?} read {read} bytes");
+    }
+    document.insert_direct(end + 2, "|");
+    fences.catch_up(&mut document);
+    let grids = lookup(&mut fences, &document, slice);
+    assert_eq!(grids.len(), 1);
+    assert_eq!(grids[0].lines(), 2..1_502);
+}
+
+/// Neither finding a table nor the open menu reads or builds more than a
+/// table may hold, however many lines with pipes there are.
+#[test]
+fn no_more_is_read_than_a_table_may_hold() {
+    let _metrics = crate::app::capacity_metrics::metrics_test_guard();
+    // Above the lines, above those again (once), and below them.
+    let most = 3 * u64::try_from(MAX_TABLE_BYTES + (1 << 20)).unwrap();
+    for (line, count) in [
+        (format!("| {} |\n", "x".repeat(4_000)), 8_000),
+        ("| a | b |\n".to_owned(), 300_000),
+    ] {
+        let mut document = TextDocument::new(line.repeat(count));
+        let mut fences = started(&mut document);
+        for at in [250, count / 2] {
+            let read = bytes_read(|| {
+                assert!(lookup(&mut fences, &document, at..at + 40).is_empty());
+            });
+            assert!(read <= most, "a lookup at {at} read {read} bytes");
+        }
+        for pointed in [
+            PointedLines::Caret(count / 2),
+            PointedLines::Selected(0..count),
+        ] {
+            let mut answer = None;
+            let read = bytes_read(|| {
+                answer = fences.can_make_table(document.piece_tree(), 1, pointed.clone());
+            });
+            assert_eq!(answer, Some(false), "{pointed:?}");
+            assert!(read <= most, "{pointed:?} read {read} bytes");
+        }
+    }
+}
+
+/// An edited row and the lines around a table are not waited for either, and
+/// trying again does not keep more and more text in memory.
+#[test]
+fn an_edited_row_the_disk_has_not_delivered_is_read_later() {
+    let _metrics = metrics_guard();
+    let stored = store_document(&format!("intro\n\n{}\nend", table(20_000, None)));
+    let mut document = stored.document;
+    let mut fences = started(&mut document);
+    let slice = 10_000..10_040;
+    let text = "| r9998 | é |\n| r9999 | é |";
+    let seen = SliceLines {
+        text,
+        first_line: 10_000,
+    };
+    assert_eq!(lookup(&mut fences, &document, slice).len(), 1);
+    let at = document.piece_tree().line_info(15_000).start_char + 3;
+    document.insert_direct(at, "x");
+    document.insert_direct(0, "x");
+    fences.catch_up(&mut document);
+    let tree = document.piece_tree();
+    let store = tree.store().unwrap();
+    store.set_limits(16 * 1024 * 1024, 0);
+    store.set_limits(16 * 1024 * 1024, 4 * 1024 * 1024);
+    store.hurry_frames_for_test();
+    let disk = store.disk_answers_for_test();
+    let silent = disk.write().unwrap();
+    assert!(fences.grid_tables(tree, seen).is_empty(), "not known yet");
+    assert!(fences.tables().retries() > 0);
+    fences.grid_tables(tree, seen);
+    let held = fences.tables().held_bodies();
+    for _ in 0..200 {
+        fences.grid_tables(tree, seen);
+    }
+    assert!(
+        fences.tables().held_bodies() <= held,
+        "{held} held at first"
+    );
+    drop(silent);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while fences.grid_tables(tree, seen).is_empty() {
+        assert!(std::time::Instant::now() < deadline, "the row is delivered");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(fences.tables().held_bodies(), 0);
 }
 
 /// Rows that are not in memory are not waited for: the lookup answers that

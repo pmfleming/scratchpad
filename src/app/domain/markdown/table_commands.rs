@@ -18,8 +18,9 @@
 //! - The header row, the delimiter row and the only column cannot be
 //!   deleted. Deleting the last body row leaves a header-only table, which
 //!   is still a grid.
-//! - A command that would take the table over a cap (rows, columns, cells or
-//!   bytes) is not available: it is never applied and then shown as source.
+//! - A command that would take the table over a cap (rows, columns, cells,
+//!   bytes, or bytes of a row) is not available: it is never applied and then
+//!   shown as source.
 //! - The caret goes into the new row's or column's cell, between its two
 //!   spaces. After a deletion it goes to the end of the content of the
 //!   neighbouring cell: in the row below (else above; the header row for the
@@ -162,9 +163,10 @@ impl TableCommand {
                     .then_some(Plan::InsertRow { after })
             }
             Self::InsertColumnLeft | Self::InsertColumnRight => {
-                let added = NEW_CELL.len() * (rows - 1) + delimiter_cell(table, cell.column).len();
+                let delimiter = delimiter_cell(table, cell.column).len();
                 let right = self == Self::InsertColumnRight;
-                within_caps(rows, columns + 1, table.bytes() + added)
+                table
+                    .has_room_for_column(NEW_CELL.len(), delimiter)
                     .then_some(Plan::InsertColumn { right })
             }
             Self::DeleteRow => (cell.row >= 2).then_some(Plan::DeleteRow),

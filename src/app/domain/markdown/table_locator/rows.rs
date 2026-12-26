@@ -23,6 +23,8 @@ pub(crate) struct RowBlock {
     id: u64,
     rows: Vec<GridRow>,
     charged_bytes: usize,
+    /// Bytes of its longest line.
+    longest: usize,
 }
 
 impl RowBlock {
@@ -31,6 +33,7 @@ impl RowBlock {
             id: 0,
             rows,
             charged_bytes: 0,
+            longest: 0,
         };
         block.changed();
         block
@@ -51,6 +54,8 @@ impl RowBlock {
     fn changed(&mut self) {
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         self.id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let bytes = self.rows.iter().map(GridRow::line_bytes);
+        self.longest = bytes.max().unwrap_or_default();
         let spare = self.rows.capacity() - self.rows.len();
         self.charged_bytes = std::mem::size_of::<Self>()
             + self.rows.iter().map(GridRow::charged_bytes).sum::<usize>()
@@ -109,6 +114,12 @@ impl GridRows {
     /// The blocks, in order.
     pub(crate) fn blocks(&self) -> impl Iterator<Item = &RowBlock> {
         self.blocks.iter().map(AsRef::as_ref)
+    }
+
+    /// Bytes of the longest line.
+    pub(super) fn longest(&self) -> usize {
+        let blocks = self.blocks.iter().map(|block| block.longest);
+        blocks.max().unwrap_or_default()
     }
 
     /// The block holding row `row`, and the row's index in it.

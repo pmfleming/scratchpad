@@ -18,16 +18,19 @@
 //! - A blank line is added above unless a blank line or another block is
 //!   there, and below unless the table ends there already.
 //! - Lines in code or HTML, indented lines of a list item or a quote, and
-//!   lines that would not make a grid (over a cap) are refused.
+//!   lines that would not make a grid (over a cap) are refused, the latter
+//!   without reading or building more than a grid may hold.
 //!
 //! "Make this plain text" is the opposite ([`plain_text`]): it puts a
 //! backslash before the first pipe of the delimiter row, which leaves every
 //! Markdown program a paragraph that reads the same. "Make this a table"
-//! takes that backslash away again.
+//! takes that backslash away again, from lines without a delimiter row, and
+//! leaves text right above as it was.
 use super::cell_edit::empty_row;
 use super::table::{delimiter_cells, row_cells, table_delimiter};
 use super::table_locator::{
-    AwaitedText, GridRow, GridTable, Kind, Lines, MAX_TABLE_ROWS, look_around,
+    AwaitedText, GridRow, GridTable, Kind, Lines, MAX_TABLE_BYTES, MAX_TABLE_ROWS, look_around,
+    paragraph_of, within_caps,
 };
 use super::{FenceIndex, FenceLayoutKey, FenceState};
 use crate::app::domain::buffer::PieceTreeLite;
@@ -135,7 +138,11 @@ fn make_table_awaiting(
         PointedLines::Selected(lines) => lines.start,
     };
     look_around(tree, near, awaited, |lines| {
-        let pointed = pointed_lines(lines, pointed)?;
+        let pointed = match candidate_lines(lines, pointed) {
+            Candidates::NoPipe => return None,
+            Candidates::TooMuch => return Some(MakeTable::Refused),
+            Candidates::Lines(lines) => lines,
+        };
         let edit = Rows::read(lines, pointed).and_then(|rows| rows.into_table(lines, fences));
         Some(edit.map_or(MakeTable::Refused, MakeTable::Possible))
     })
@@ -173,7 +180,7 @@ impl Makeable {
         if let Some((_, answer)) = self.answer.as_ref().filter(|(of, _)| *of == key) {
             return *answer;
         }
-        self.awaited.missing = false;
+        let _held = self.awaited.retry();
         let made = make_table_awaiting(tree, fences, &key.pointed, Some(&mut self.awaited));
         if self.awaited.missing {
             return Some(false);
@@ -188,32 +195,95 @@ impl Makeable {
 /// Most lines looked at: a table's rows, each with a blank line after it.
 const MAX_LINES: usize = 2 * MAX_TABLE_ROWS;
 
-/// The lines `pointed` names, if one of them holds a pipe. More than a
-/// table may have if there are.
-fn pointed_lines(lines: &mut Lines<'_>, pointed: &PointedLines) -> Option<Range<usize>> {
+/// The lines that may become a table.
+enum Candidates {
+    /// None of those pointed at holds a pipe.
+    NoPipe,
+    /// They are more lines or text than a table may have.
+    TooMuch,
+    Lines(Range<usize>),
+}
+
+/// What a table still has room for.
+struct Room {
+    lines: usize,
+    bytes: usize,
+}
+
+impl Room {
+    /// For `lines` lines of a table.
+    fn of(lines: usize) -> Self {
+        let bytes = MAX_TABLE_BYTES;
+        Self { lines, bytes }
+    }
+
+    /// Whether there is room for line `line`, which is then taken.
+    fn take(&mut self, lines: &mut Lines<'_>, line: usize) -> bool {
+        let left = (
+            self.lines.checked_sub(1),
+            self.bytes.checked_sub(lines.bytes(line)),
+        );
+        let (Some(lines), Some(bytes)) = left else {
+            return false;
+        };
+        *self = Self { lines, bytes };
+        true
+    }
+}
+
+/// The lines `pointed` names.
+fn candidate_lines(lines: &mut Lines<'_>, pointed: &PointedLines) -> Candidates {
     match pointed {
-        PointedLines::Selected(selected) => {
-            let within = selected.start..selected.end.min(selected.start + MAX_LINES);
-            within
-                .into_iter()
-                .any(|line| holds_pipe(lines, line))
-                .then(|| selected.clone())
+        PointedLines::Selected(selected) => selected_lines(lines, selected),
+        PointedLines::Caret(line) => lines_around(lines, *line),
+    }
+}
+
+/// `selected`, of which as much is looked at for a pipe as a table may have:
+/// the first line alone of more lines than that, which are refused anyway.
+fn selected_lines(lines: &mut Lines<'_>, selected: &Range<usize>) -> Candidates {
+    if selected.len() > MAX_LINES {
+        return if holds_pipe(lines, selected.start) {
+            Candidates::TooMuch
+        } else {
+            Candidates::NoPipe
+        };
+    }
+    let mut room = Room::of(MAX_LINES);
+    for line in selected.clone() {
+        if holds_pipe(lines, line) {
+            return Candidates::Lines(selected.clone());
         }
-        PointedLines::Caret(line) => {
-            if !holds_pipe(lines, *line) {
-                return None;
-            }
-            let row = |lines: &mut Lines<'_>, line: usize| {
-                holds_pipe(lines, line) && lines.kind(line) != Kind::Boundary
-            };
-            let first = (line.saturating_sub(MAX_LINES)..*line)
-                .rev()
-                .take_while(|&above| row(lines, above))
-                .last();
-            let end = (line + 1..line + 1 + MAX_LINES).find(|&below| !row(lines, below));
-            Some(first.unwrap_or(*line)..end.unwrap_or(line + 1 + MAX_LINES))
+        if !room.take(lines, line) {
+            break;
         }
     }
+    Candidates::NoPipe
+}
+
+/// The run of lines with a pipe around `line`.
+fn lines_around(lines: &mut Lines<'_>, line: usize) -> Candidates {
+    if !holds_pipe(lines, line) {
+        return Candidates::NoPipe;
+    }
+    let goes_on = |lines: &mut Lines<'_>, line: usize| {
+        holds_pipe(lines, line) && lines.kind(line) != Kind::Boundary
+    };
+    let mut room = Room::of(MAX_TABLE_ROWS);
+    let (mut first, mut end) = (line, line + 1);
+    while first > 0 && goes_on(lines, first - 1) {
+        first -= 1;
+        if !room.take(lines, first) {
+            return Candidates::TooMuch;
+        }
+    }
+    while goes_on(lines, end) {
+        if !room.take(lines, end) {
+            return Candidates::TooMuch;
+        }
+        end += 1;
+    }
+    Candidates::Lines(first..end)
 }
 
 fn holds_pipe(lines: &mut Lines<'_>, line: usize) -> bool {
@@ -240,8 +310,8 @@ struct Source {
     ends_with_cr: bool,
     /// Chars of blanks before its content.
     indent: usize,
-    /// Chars before its content: the blanks, and the backslash of a delimiter
-    /// row made plain text.
+    /// Chars before its content: the blanks, and the backslash taken away
+    /// ([`Self::take_escape`]).
     lead: usize,
     content: String,
     line: usize,
@@ -251,16 +321,25 @@ impl Source {
     fn read(text: &str, line: usize) -> Self {
         let indented = text.trim_start_matches(BLANKS);
         let indent = text.len() - indented.len();
-        let written = indented.trim_end_matches(BLANKS);
-        let content = plain_delimiter(written).unwrap_or(written);
         Self {
             chars: text.chars().count(),
             ends_with_cr: text.ends_with('\r'),
             indent,
-            lead: indent + written.len() - content.len(),
-            content: content.to_owned(),
+            lead: indent,
+            content: indented.trim_end_matches(BLANKS).to_owned(),
             line,
         }
+    }
+
+    /// Makes it the delimiter row it was before [`plain_text`], if it was one.
+    fn take_escape(&mut self) -> bool {
+        let row = plain_delimiter(&self.content).map(str::to_owned);
+        let taken = row.is_some();
+        if let Some(row) = row {
+            self.lead += ESCAPE.len();
+            self.content = row;
+        }
+        taken
     }
 
     fn is_blank(&self) -> bool {
@@ -284,17 +363,46 @@ struct Rows {
     sources: Vec<Source>,
     /// The index of the delimiter row, if there is one.
     delimiter: Option<usize>,
+    /// It was made plain text before.
+    restored: bool,
     ending: &'static str,
+}
+
+/// The delimiter row of `sources`, which lost its backslash if none is one as
+/// written.
+fn restored_delimiter(sources: &mut [Source]) -> Option<usize> {
+    let mut plain = Vec::new();
+    for (index, row) in sources.iter_mut().enumerate() {
+        if row.take_escape() {
+            plain.push(index);
+        }
+    }
+    let first = *plain.first()?;
+    // At the top it is the header if the next row was one, too.
+    let mut rows = (0..sources.len()).filter(|&index| !sources[index].is_blank());
+    let second = (rows.next() == Some(first)).then(|| rows.next()).flatten();
+    Some(second.filter(|row| plain.contains(row)).unwrap_or(first))
+}
+
+/// Whether the line break of the only line `line` follows that of the line
+/// above it, which ends with `\r\n`: it has none of its own.
+fn follows_crlf(lines: &mut Lines<'_>, line: usize) -> bool {
+    line > 0
+        && line + 1 == lines.count()
+        && lines
+            .row(line - 1)
+            .is_some_and(|above| above.ends_with('\r'))
 }
 
 impl Rows {
     fn read(lines: &mut Lines<'_>, pointed: Range<usize>) -> Option<Self> {
-        if pointed.len() > MAX_LINES {
-            return None;
-        }
-        let mut crlf = false;
+        let mut room = Room::of(MAX_LINES);
+        let mut crlf = follows_crlf(lines, pointed.start);
         let mut sources = Vec::with_capacity(pointed.len());
         for line in pointed {
+            if !room.take(lines, line) {
+                return None;
+            }
             let text = lines.row(line)?;
             crlf |= text.ends_with('\r');
             sources.push(Source::read(text, line));
@@ -302,9 +410,10 @@ impl Rows {
         while sources.last().is_some_and(Source::is_blank) {
             sources.pop();
         }
-        let delimiter = sources
+        let written = sources
             .iter()
             .position(|row| delimiter_cells(&row.content).is_some());
+        let delimiter = written.or_else(|| restored_delimiter(&mut sources));
         let above = &sources[..delimiter.unwrap_or(sources.len())];
         // The header: the last row above the delimiter row, or the first.
         let mut rows = above.iter().enumerate().filter(|(_, row)| !row.is_blank());
@@ -317,8 +426,32 @@ impl Rows {
         Some(Self {
             sources,
             delimiter: delimiter.map(|index| index - first),
+            restored: written.is_none() && delimiter.is_some(),
             ending: if crlf { "\r\n" } else { "\n" },
         })
+    }
+
+    /// Whether the table needs no blank line above its first line `first`:
+    /// it stands apart, or is one again that needed none before.
+    fn may_follow(&self, lines: &mut Lines<'_>, fences: &FenceIndex, first: usize) -> bool {
+        first == 0
+            || stands_apart(lines, fences, first)
+            || (self.restored
+                && delimiter_cells(&self.sources[0].content).is_none()
+                && state_of(fences, first) == FenceState::Outside
+                && paragraph_of(lines, first).is_some())
+    }
+
+    /// The columns the table gets, if it may have that many cells.
+    fn columns(&self) -> Option<usize> {
+        let rows = self.sources.iter().filter(|row| !row.is_blank());
+        let added = usize::from(self.delimiter.is_none_or(|index| index == 0));
+        let columns = rows
+            .clone()
+            .map(|row| row_cells(&row.content))
+            .max()?
+            .max(1);
+        within_caps(rows.count() + added, columns, 0).then_some(columns)
     }
 
     /// The edit, if the lines are top-level text and the rows make a grid.
@@ -328,20 +461,15 @@ impl Rows {
         if !self.sources.iter().all(|row| may_leave(fences, row)) {
             return None;
         }
-        let blank_above = first > 0 && !stands_apart(lines, fences, first);
+        let blank_above = !self.may_follow(lines, fences, first);
         let blank_below = end < lines.count() && lines.kind(end).ends_table() != Some(true);
-        let columns = self
-            .sources
-            .iter()
-            .map(|row| row_cells(&row.content))
-            .max()?;
         let mut made = Making {
             table: MadeTable {
                 lines: first..end,
                 pieces: Vec::new(),
             },
             rows: Vec::with_capacity(self.sources.len() + 1),
-            columns: columns.max(1),
+            columns: self.columns()?,
             ending: self.ending,
             start: 0,
         };
@@ -398,20 +526,24 @@ impl Making {
         if place.blank_above {
             before.push_str(self.ending);
         }
+        let crlf = self.ending == "\r\n";
         if place.header_missing {
             let header = empty_row(self.columns);
             before.push_str(&header);
             before.push_str(self.ending);
-            self.rows.push(header);
+            self.add_line(header, crlf);
         }
         before.push_str(opening);
-        self.rows.push(format!("{opening}{}{closing}", row.content));
+        self.add_line(
+            format!("{opening}{}{closing}", row.content),
+            row.ends_with_cr,
+        );
         let mut after = closing;
         if place.delimiter_missing {
             let delimiter = format!("|{}", " --- |".repeat(self.columns));
             after.push_str(self.ending);
             after.push_str(&delimiter);
-            self.rows.push(delimiter);
+            self.add_line(delimiter, crlf);
         }
         if place.blank_below {
             after.push_str(self.ending);
@@ -422,6 +554,14 @@ impl Making {
         let line_end = start + row.chars - usize::from(row.ends_with_cr);
         let content_end = content + row.content.chars().count();
         self.table.push(content_end..line_end, after, false);
+    }
+
+    /// Adds a line of the table, for [`Self::finish`].
+    fn add_line(&mut self, mut row: String, crlf: bool) {
+        if crlf {
+            row.push('\r');
+        }
+        self.rows.push(row);
     }
 
     /// The edit, if it changes something and the rows make a grid.

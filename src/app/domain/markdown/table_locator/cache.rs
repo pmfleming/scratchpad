@@ -8,8 +8,8 @@
 //! visits only those (and an edit that moves lines, the ones after it).
 use super::find::{self, Found};
 use super::grid::MAX_ROW_BYTES;
-use super::lines::Lines;
-use super::{FenceIndex, FenceState, GridTable, Lookup, look_around, read};
+use super::lines::{AwaitedText, Lines};
+use super::{FenceIndex, FenceState, GridTable, LineClass, Lookup, look_around, read};
 use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
@@ -56,11 +56,26 @@ impl CachedTable {
         self.paragraph.saturating_sub(1)
     }
 
+    /// Whether an edit of the lines `edited` makes the header, with text
+    /// right above it, a delimiter row: that text then starts a table, or
+    /// none can start below it.
+    fn header_joins_paragraph(&self, edited: &Range<usize>, new: &[LineClass]) -> bool {
+        let header = self.table.first_line();
+        edited.start == header
+            && self.paragraph < header
+            && new.first().is_some_and(LineClass::delimiter_row)
+    }
+
     /// Whether the table is top-level Markdown, all its lines known to be
     /// outside fenced code, HTML blocks and containers. Lines right above it
     /// that are not end what was open: it must start in a paragraph that
     /// starts below them.
-    pub(super) fn is_top_level(&self, fences: &FenceIndex, lookup: &Lookup<'_>) -> bool {
+    pub(super) fn is_top_level(
+        &self,
+        fences: &FenceIndex,
+        lookup: &Lookup<'_>,
+        awaited: &mut AwaitedText,
+    ) -> bool {
         let lines = self.table.lines();
         let outside = |state| state == FenceState::Outside;
         if !fences.all_outside(lines.clone()) {
@@ -73,27 +88,62 @@ impl CachedTable {
             .last();
         other.is_none_or(|(index, _)| {
             let first = self.paragraph + index + 1;
-            lookup.at(lines.start, |around| {
+            lookup.at(lines.start, awaited, |around| {
                 find::starts_from(around, first, lines.start)
             })
         })
     }
 
-    /// Whether the marked lines around the table still make it one. The
-    /// lines are read from the slice if it reaches the table's edge.
-    fn check_edges(&mut self, lookup: &Lookup<'_>) -> bool {
+    /// Reads the marked rows again, and checks the marked lines around the
+    /// table; `total` moves with its charge. False if they no longer make it
+    /// a grid. What depends on text that is awaited stays marked.
+    fn refresh(
+        &mut self,
+        lookup: &Lookup<'_>,
+        awaited: &mut AwaitedText,
+        total: &mut usize,
+    ) -> bool {
+        while let Some(&line) = self.dirty.last() {
+            let text = lookup.row_text(line, awaited);
+            if awaited.missing {
+                return true;
+            }
+            let kept = edit_table(self, total, |table| {
+                text.is_some_and(|text| table.replace_row(line, &text))
+            });
+            if !kept {
+                return false;
+            }
+            self.dirty.pop();
+        }
+        self.check_edges(lookup, awaited)
+    }
+
+    /// The part of [`Self::refresh`] about the lines around the table. They
+    /// are read from the slice if it reaches the table's edge.
+    fn check_edges(&mut self, lookup: &Lookup<'_>, awaited: &mut AwaitedText) -> bool {
         let lines = self.table.lines();
-        if std::mem::take(&mut self.paragraph_dirty) {
-            let paragraph = lookup.at(lines.start, |around| {
+        if self.paragraph_dirty {
+            let paragraph = lookup.at(lines.start, awaited, |around| {
                 find::paragraph_of(around, lines.start)
             });
-            match paragraph {
-                Some(paragraph) => self.paragraph = paragraph,
-                None => return false,
+            if awaited.missing {
+                return true;
             }
+            let Some(paragraph) = paragraph else {
+                return false;
+            };
+            self.paragraph = paragraph;
+            self.paragraph_dirty = false;
         }
-        !std::mem::take(&mut self.end_dirty)
-            || lookup.at(lines.end, |around| find::ends_at(around, lines.end))
+        if !self.end_dirty {
+            return true;
+        }
+        let ends = lookup.at(lines.end, awaited, |around| {
+            find::ends_at(around, lines.end)
+        });
+        self.end_dirty = awaited.missing;
+        ends || awaited.missing
     }
 }
 
@@ -101,20 +151,25 @@ impl Lookup<'_> {
     /// Runs `check` on the document's lines around line `line`: with this
     /// lookup's slice if it reaches there, so that what it holds is not read
     /// again, else with none, so that nothing between is read.
-    pub(super) fn at<R>(&self, line: usize, check: impl FnOnce(&mut Lines<'_>) -> R) -> R {
+    pub(super) fn at<R>(
+        &self,
+        line: usize,
+        awaited: &mut AwaitedText,
+        check: impl FnOnce(&mut Lines<'_>) -> R,
+    ) -> R {
         if (self.slice.first_line..=self.slice.end_line()).contains(&line) {
-            return check(&mut Lines::new(self));
+            return check(&mut Lines::awaiting(self, awaited));
         }
-        look_around(self.tree, line, None, check)
+        look_around(self.tree, line, Some(awaited), check)
     }
 
     /// The text of the changed row at `line`: from the slice, or read beyond
     /// it. `None` for a line longer than a row may be, which is rejected
     /// before it is read, copied or parsed.
-    fn row_text(&self, line: usize) -> Option<Cow<'_, str>> {
+    fn row_text(&self, line: usize, awaited: &mut AwaitedText) -> Option<Cow<'_, str>> {
         match self.slice.line(line) {
             Some(text) => (text.len() <= MAX_ROW_BYTES).then_some(Cow::Borrowed(text)),
-            None => read::line_text(self.tree, line, MAX_ROW_BYTES).map(Cow::Owned),
+            None => read::line_text(self.tree, line, MAX_ROW_BYTES, Some(awaited)).map(Cow::Owned),
         }
     }
 }
@@ -186,14 +241,21 @@ impl CachedTables {
         self.table_bytes = 0;
     }
 
-    /// Follows an edit that replaced the lines `edited` with as many and
-    /// `delta` more. True if it changed one line, or a few body rows, of one
-    /// table: then only that table's rows, and tables that depend on them as
-    /// lines above them, are marked. Any other edit drops the tables it
-    /// touches, and marks those it touches the lines around.
-    pub(super) fn note_edit(&mut self, edited: &Range<usize>, delta: isize) -> bool {
+    /// Follows an edit that replaced the lines `edited` with those of the
+    /// classes `new`, `delta` more. True if it changed one line, or a few
+    /// body rows, of one table: then only that table's rows, and tables that
+    /// depend on them as lines above them, are marked. Any other edit drops
+    /// the tables it touches, and marks those it touches the lines around.
+    pub(super) fn note_edit(
+        &mut self,
+        edited: &Range<usize>,
+        new: &[LineClass],
+        delta: isize,
+    ) -> bool {
         let at = self.meeting(edited);
-        let in_rows = at.len() == 1 && self.change_rows(at.start, edited, delta);
+        let in_rows = at.len() == 1
+            && !self.tables[at.start].header_joins_paragraph(edited, new)
+            && self.change_rows(at.start, edited, delta);
         let after = if in_rows {
             at.end
         } else {
@@ -287,6 +349,7 @@ impl CachedTables {
         &mut self,
         lines: &Range<usize>,
         lookup: &Lookup<'_>,
+        awaited: &mut AwaitedText,
     ) -> Vec<Range<usize>> {
         let at = self.meeting(lines);
         let Self {
@@ -296,14 +359,7 @@ impl CachedTables {
         let mut broken = Vec::new();
         for cached in &mut tables[at] {
             super::visit();
-            let rows = std::mem::take(&mut cached.dirty);
-            let kept = rows.into_iter().all(|line| {
-                let text = lookup.row_text(line);
-                edit_table(cached, table_bytes, |table| {
-                    text.is_some_and(|text| table.replace_row(line, &text))
-                })
-            });
-            if !(kept && cached.check_edges(lookup)) {
+            if !cached.refresh(lookup, awaited, table_bytes) {
                 broken.push(cached.table.lines());
             }
         }

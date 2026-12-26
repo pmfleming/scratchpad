@@ -33,12 +33,12 @@ use std::ops::Range;
 pub(super) const MAX_CONTEXT_LINES: usize = 100;
 
 /// Most lines between a line of a table and the boundary above it.
-const MAX_LINES_ABOVE: usize = MAX_TABLE_ROWS + MAX_CONTEXT_LINES;
+pub(super) const MAX_LINES_ABOVE: usize = MAX_TABLE_ROWS + MAX_CONTEXT_LINES;
 
 /// Most bytes looked at between a line and the boundary above it: more than
 /// a table and the lines between its header and that boundary may have (of a
 /// longer line than a row its start alone is read).
-const MAX_BYTES_ABOVE: usize = MAX_TABLE_BYTES + MAX_CONTEXT_LINES * MAX_ROW_BYTES;
+pub(super) const MAX_BYTES_ABOVE: usize = MAX_TABLE_BYTES + MAX_CONTEXT_LINES * MAX_ROW_BYTES;
 
 /// A grid table and the lines that decided it.
 pub(super) struct Found {
@@ -86,10 +86,10 @@ pub(super) fn region(lines: &mut Lines<'_>, line: usize, until: usize) -> Region
     let paragraph = match paragraph_above(lines, line, MAX_LINES_ABOVE) {
         Ok(paragraph) => paragraph,
         Err(above) => {
-            return Region::of(without_boundary(lines, line, above, MAX_LINES_ABOVE));
+            return Region::of(without_boundary(lines, line, above));
         }
     };
-    if let Some(run) = long_paragraph(lines, paragraph, line, MAX_LINES_ABOVE) {
+    if let Some(run) = long_paragraph(lines, paragraph, line) {
         return Region::of(run);
     }
     let mut region = Region {
@@ -108,6 +108,9 @@ pub(super) fn region(lines: &mut Lines<'_>, line: usize, until: usize) -> Region
             place = Place::Open;
             (at, whole) = region.add_table(lines, at - 2, paragraph);
         }
+    }
+    if place == Place::Paragraph && at > until {
+        at -= 1; // the line below it, not looked at, may make it a header
     }
     region.examined.end = at.max(line + 1);
     region
@@ -135,7 +138,11 @@ impl Region {
             Ok(table) => table,
             Err(reason) => {
                 let (end, whole) = table_end(lines, header + 2);
-                if let NoGrid::Lasting(reason) = reason {
+                if let NoGrid::Lasting(mut reason) = reason {
+                    if let Reason::Bytes { over, .. } = &mut reason {
+                        let bytes: usize = (header..end).map(|line| lines.bytes(line) + 1).sum();
+                        *over = bytes.saturating_sub(MAX_TABLE_BYTES + 2);
+                    }
                     let lines = header..end;
                     self.tableless.push(TablelessRun { lines, reason });
                 }
@@ -152,7 +159,10 @@ impl Region {
 
 /// The first line of the paragraph `header` is in now, if a table that
 /// starts there still does: no line above makes it part of another table.
-pub(super) fn paragraph_of(lines: &mut Lines<'_>, header: usize) -> Option<usize> {
+pub(in crate::app::domain::markdown) fn paragraph_of(
+    lines: &mut Lines<'_>,
+    header: usize,
+) -> Option<usize> {
     let paragraph = paragraph_above(lines, header, MAX_CONTEXT_LINES + 1).ok()?;
     (header <= paragraph + MAX_CONTEXT_LINES && starts_from(lines, paragraph, header))
         .then_some(paragraph)
@@ -195,13 +205,13 @@ fn paragraph_above(lines: &mut Lines<'_>, line: usize, reach: usize) -> Result<u
         }
         bytes += lines.bytes(above);
         if bytes > MAX_BYTES_ABOVE {
-            return Err(Unbounded::TooMuchText);
+            return Err(Unbounded::TooFar(above));
         }
     }
     if line <= reach {
         Ok(0)
     } else {
-        Err(Unbounded::TooManyLines(first))
+        Err(Unbounded::TooFar(first))
     }
 }
 
@@ -243,16 +253,19 @@ fn grid_at(lines: &mut Lines<'_>, header: usize) -> Result<GridTable, NoGrid> {
         let Some(row) = lines.row(line).and_then(GridRow::parse) else {
             break;
         };
-        bytes += row.text().len();
-        if bytes > MAX_TABLE_BYTES {
-            return Err(NoGrid::Unsure);
+        bytes += row.bytes();
+        // The last line of the document may have no line break.
+        if bytes > MAX_TABLE_BYTES + 1 {
+            let (over, last) = (0, header);
+            return Err(NoGrid::Lasting(Reason::Bytes { over, last }));
         }
         rows.push(row);
         line += 1;
     }
     if !ends_at(lines, line) {
         let reason = if rows.len() < MAX_TABLE_ROWS {
-            Reason::Row(line)
+            let columns = rows.first().map_or(0, |row| row.cells().len());
+            Reason::Row { line, columns }
         } else {
             Reason::Size
         };
@@ -271,7 +284,10 @@ fn lasting_flaw(header: usize, rows: &[GridRow]) -> Option<Reason> {
     let columns = rows.first()?.cells().len();
     let ragged = rows.iter().position(|row| row.cells().len() != columns);
     match ragged {
-        Some(row) => Some(Reason::Row(header + row)),
+        Some(row) => Some(Reason::Row {
+            line: header + row,
+            columns,
+        }),
         None => (!within_caps(rows.len(), columns, 0)).then_some(Reason::Size),
     }
 }

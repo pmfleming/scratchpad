@@ -3,8 +3,8 @@
 use super::support::{metrics_guard, random_pieces, started};
 use crate::app::domain::TextDocument;
 use crate::app::domain::markdown::{
-    MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MakeTable, PointedLines, SliceLines, make_table, plain_text,
-    table_delimiter,
+    MAX_ROW_BYTES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MakeTable, PointedLines, SliceLines,
+    make_table, plain_text, table_delimiter,
 };
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 use std::ops::Range;
@@ -227,6 +227,54 @@ fn a_table_made_plain_text_is_no_table_until_it_is_made_one_again() {
             assert_eq!(again, Some(Ok((table.to_owned(), 2))), "{plain:?}, {line}");
         }
     }
+}
+
+/// What was made plain text comes back as it was, whatever it looks like and
+/// whatever is above it; a backslash that belongs to the text stays.
+#[test]
+fn only_what_was_made_plain_text_loses_its_backslash() {
+    let _metrics = metrics_guard();
+    let dashes = "|---|\n|---|\n| x |\n";
+    let (plain, _) = made_plain(dashes, 0);
+    assert_eq!(plain, "\\|---|\n\\|---|\n| x |\n");
+    let again = made(&plain, &PointedLines::Caret(2), 0);
+    assert_eq!(again, Some(Ok((dashes.to_owned(), 0))));
+    for (text, expected) in [
+        (
+            "intro\n| a | b‸ |\n\\|---|---|\n| 1 | 2 |\n",
+            "intro\n| a | b‸ |\n|---|---|\n| 1 | 2 |\n",
+        ),
+        (
+            "- item\n\\|---|---|\n| 1 | 2‸ |\n",
+            "- item\n\n|  |  |\n|---|---|\n| 1 | 2‸ |\n",
+        ),
+        (
+            "a|b\n---|---\n\\|---|---|‸\n",
+            "| a|b |\n| ---|--- |\n| \\|---|---|‸\n",
+        ),
+        // The line breaks of the lines above, where it has none.
+        ("x\r\na | ‸b", "x\r\n\r\n| a | ‸b |\r\n| --- | --- |"),
+    ] {
+        assert_eq!(at_caret(text), expected, "{text:?}");
+    }
+}
+
+/// What is made is a grid under every cap, and what is not is refused before
+/// its rows are built.
+#[test]
+fn rows_over_a_cap_are_refused() {
+    let _metrics = metrics_guard();
+    let long = |bytes: usize| format!("a | {}‸\n1 | 2\n", "x".repeat(bytes - 4));
+    // Two bytes before it and two behind.
+    assert_ne!(at_caret(&long(MAX_ROW_BYTES - 4)), "refused");
+    assert_eq!(at_caret(&long(MAX_ROW_BYTES - 3)), "refused");
+    let crlf = long(MAX_ROW_BYTES - 4).replace('\n', "\r\n");
+    assert_eq!(at_caret(&crlf), "refused");
+    let wide = "|".repeat(MAX_ROW_BYTES);
+    let started = std::time::Instant::now();
+    let text = format!("{wide}‸\n{}", "|x|\n".repeat(MAX_TABLE_ROWS - 2));
+    assert_eq!(at_caret(&text), "refused");
+    assert!(started.elapsed().as_secs() < 20, "no cells were built");
 }
 
 const PIECES: &[&str] = &[

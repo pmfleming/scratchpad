@@ -45,21 +45,23 @@ mod read;
 mod rows;
 mod tableless;
 
-pub(crate) use grid::{GridRow, GridTable, MAX_TABLE_ROWS, within_caps};
+pub(crate) use grid::{
+    GridRow, GridTable, MAX_ROW_BYTES, MAX_TABLE_BYTES, MAX_TABLE_ROWS, within_caps,
+};
 #[cfg(test)]
-pub(crate) use grid::{MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS};
+pub(crate) use grid::{MAX_TABLE_CELLS, MAX_TABLE_COLUMNS};
 pub(crate) use rows::RowBlock;
 
+pub(super) use find::paragraph_of;
 pub(super) use lines::{AwaitedText, Kind, Lines};
 
-use super::{FenceEdit, FenceIndex, FenceState};
+use super::{FenceEdit, FenceIndex, FenceState, LineClass};
 use crate::app::capacity_metrics;
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::memory_budget::{self, BudgetCategory};
 use cache::CachedTables;
 use coverage::LineCoverage;
 use find::MAX_CONTEXT_LINES;
-use grid::MAX_ROW_BYTES;
 use std::ops::Range;
 use std::sync::Arc;
 use tableless::{Changed, TablelessRuns};
@@ -141,24 +143,25 @@ impl TableLocator {
             return Vec::new();
         }
         let lines = slice.first_line..lookup.slice.end_line();
-        self.refresh_marked(&lookup, &lines);
-        let gaps = self.coverage.gaps(lines.clone());
-        if !gaps.is_empty() {
-            let mut awaited = self.awaited.take().unwrap_or_default();
-            awaited.missing = false;
-            for gap in gaps {
-                self.examine(&lookup, gap, &mut awaited);
-            }
-            self.retries += u64::from(awaited.missing);
-            self.awaited = awaited.missing.then_some(awaited);
+        let mut awaited = self.awaited.take().unwrap_or_default();
+        let _held = awaited.retry();
+        self.refresh_marked(&lookup, &lines, &mut awaited);
+        for gap in self.coverage.gaps(lines.clone()) {
+            self.examine(&lookup, gap, &mut awaited);
         }
         self.charge();
-        self.tables
+        let grids = self
+            .tables
             .intersecting(&lines)
             .iter()
-            .filter(|cached| cached.is_top_level(fences, &lookup))
+            .filter(|cached| {
+                cached.is_current() && cached.is_top_level(fences, &lookup, &mut awaited)
+            })
             .map(|cached| Arc::clone(&cached.table))
-            .collect()
+            .collect();
+        self.retries += u64::from(awaited.missing);
+        self.awaited = awaited.missing.then_some(awaited);
+        grids
     }
 
     /// The grid table holding document line `line`, if any: what input asks
@@ -182,7 +185,7 @@ impl TableLocator {
         }
         let text = match self.cached_row_text(line) {
             Some(text) => text,
-            None => read::line_text(tree, line, MAX_ROW_BYTES)?,
+            None => read::line_text(tree, line, MAX_ROW_BYTES, None)?,
         };
         let slice = SliceLines {
             text: &text,
@@ -199,7 +202,7 @@ impl TableLocator {
                 removed_breaks,
                 ref new_lines,
                 ..
-            } => self.apply_lines_edit(first_line, removed_breaks, new_lines.len()),
+            } => self.apply_lines_edit(first_line, removed_breaks, new_lines),
             FenceEdit::Rescan { first_line } => {
                 self.tables
                     .drop_meeting(&(first_line.saturating_sub(1)..usize::MAX));
@@ -232,6 +235,12 @@ impl TableLocator {
         self.tables.len()
     }
 
+    /// Texts kept in memory for a lookup that is to be tried again.
+    #[cfg(test)]
+    pub(crate) fn held_bodies(&self) -> usize {
+        self.awaited.as_ref().map_or(0, AwaitedText::held_bodies)
+    }
+
     /// Bytes this locator charges to the memory budget.
     #[cfg(test)]
     #[must_use]
@@ -246,14 +255,18 @@ impl TableLocator {
         self.coverage.charged_bytes() + self.tables.recounted_bytes()
     }
 
-    fn apply_lines_edit(&mut self, first: usize, removed_breaks: usize, new_lines: usize) {
+    fn apply_lines_edit(&mut self, first: usize, removed_breaks: usize, new: &[LineClass]) {
         let edited = first..first + removed_breaks + 1;
-        let delta = new_lines as isize - edited.len() as isize;
-        let in_table = self.tables.note_edit(&edited, delta);
+        let delta = new.len() as isize - edited.len() as isize;
+        let in_table = self.tables.note_edit(&edited, new, delta);
         let in_tableless = self.tableless.note_edit(&edited, delta);
         if in_table || in_tableless {
             if delta != 0 {
                 self.coverage.resize(&edited, delta);
+            }
+            let ends_paragraph = |line| Kind::of_class(line) == Kind::Boundary;
+            if delta != 0 || new.iter().any(ends_paragraph) {
+                self.forget_below_table(first);
             }
             return;
         }
@@ -264,6 +277,15 @@ impl TableLocator {
         self.tableless.forget(&(far.start..end));
     }
 
+    /// Forgets what was examined right below the table that has line `line`:
+    /// how far a table there is from the boundary above it has changed.
+    fn forget_below_table(&mut self, line: usize) {
+        if let Some(cached) = self.tables.holding(line) {
+            let end = cached.table.lines().end;
+            self.coverage.remove(end..end + MAX_CONTEXT_LINES + 2);
+        }
+    }
+
     /// Forgets what was examined in `lines`.
     fn forget_examined(&mut self, lines: Range<usize>) {
         self.tableless.forget(&lines);
@@ -272,12 +294,20 @@ impl TableLocator {
 
     /// Re-checks what edits marked in the tables `lines` meets. A table that
     /// is no longer a grid is dropped with what was examined around it.
-    fn refresh_marked(&mut self, lookup: &Lookup<'_>, lines: &Range<usize>) {
-        for lines in self.tables.refresh_marked(lines, lookup) {
+    fn refresh_marked(
+        &mut self,
+        lookup: &Lookup<'_>,
+        lines: &Range<usize>,
+        awaited: &mut AwaitedText,
+    ) {
+        for lines in self.tables.refresh_marked(lines, lookup, awaited) {
             self.forget_around(lines);
         }
         if self.tableless.has_changed() {
-            let look = |line| lookup.at(line, |lines| Changed::of(lines, line));
+            let look = |line| {
+                let changed = lookup.at(line, awaited, |lines| Changed::with_cells(lines, line));
+                (!awaited.missing).then_some(changed)
+            };
             for lines in self.tableless.take_broken(look) {
                 self.forget_around(lines);
             }

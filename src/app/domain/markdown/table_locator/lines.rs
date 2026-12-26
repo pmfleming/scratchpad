@@ -16,8 +16,8 @@ use super::super::fence_line::{FenceLineScanner, LineClass, Mark, Tail};
 use super::Lookup;
 use super::grid::MAX_ROW_BYTES;
 use super::read::{self, ReadLine};
-use crate::app::domain::buffer::TextPin;
-use std::ops::ControlFlow;
+use crate::app::domain::buffer::{PieceTreeLite, TextPin};
+use std::ops::{ControlFlow, Range};
 
 /// Bytes of a line that may decide its class.
 pub(super) const PROBE_BYTES: usize = 256;
@@ -49,17 +49,22 @@ pub(in crate::app::domain::markdown) enum Kind {
 }
 
 impl Kind {
-    pub(super) fn of(text: &str) -> Self {
-        if let Some(rest) = text.strip_prefix('|') {
-            let lone = rest
-                .bytes()
-                .all(|byte| matches!(byte, b' ' | b'\t' | b'\r'));
-            return if lone { Self::LonePipe } else { Self::Pipe };
+    /// `whole`: `text` is all of the line.
+    pub(super) fn of(text: &str, whole: bool) -> Self {
+        let indent = text.bytes().take(4).take_while(|byte| *byte == b' ');
+        let indent = indent.count();
+        if indent < 4 && text.as_bytes().get(indent) == Some(&b'|') {
+            match is_blank(text, indent + 1, whole) {
+                Some(true) => return Self::LonePipe,
+                None => return Self::Unknown,
+                Some(false) if indent == 0 => return Self::Pipe,
+                Some(false) => {}
+            }
         }
         class_of(text).map_or(Self::Unknown, |class| Self::of_class(&class))
     }
 
-    fn of_class(class: &LineClass) -> Self {
+    pub(super) fn of_class(class: &LineClass) -> Self {
         if class.overflow() || class.lone_cr() {
             return Self::Unknown;
         }
@@ -102,6 +107,18 @@ impl Kind {
     }
 }
 
+/// Whether the line `text` is blank from byte `from` on. Of a line longer
+/// than a row only so much counts as is read of it wherever it is: `None`
+/// when that does not say.
+fn is_blank(text: &str, from: usize, whole: bool) -> Option<bool> {
+    let known = whole && text.len() <= MAX_ROW_BYTES;
+    let read = if known { text.len() } else { PROBE_BYTES };
+    let blank = text.as_bytes()[from..read.min(text.len()).max(from)]
+        .iter()
+        .all(|byte| matches!(byte, b' ' | b'\t' | b'\r'));
+    (known || !blank).then_some(blank)
+}
+
 /// The class of the line `text`, if its first bytes decide it.
 fn class_of(text: &str) -> Option<LineClass> {
     let whole = text.len() <= PROBE_BYTES;
@@ -134,6 +151,32 @@ pub(in crate::app::domain::markdown) struct AwaitedText {
     held: TextPin,
 }
 
+impl AwaitedText {
+    /// Starts another try. Returns what the last one kept in memory, to be
+    /// let go of after this one, which keeps what it finds there.
+    pub(in crate::app::domain::markdown) fn retry(&mut self) -> TextPin {
+        self.missing = false;
+        std::mem::take(&mut self.held)
+    }
+
+    #[cfg(test)]
+    pub(super) fn held_bodies(&self) -> usize {
+        self.held.held_bodies()
+    }
+
+    /// Whether what is read to find `lines` is in memory.
+    pub(super) fn has_lines(&mut self, tree: &PieceTreeLite, lines: Range<usize>) -> bool {
+        self.missing = self.missing || !tree.lines_ready(lines, &mut self.held);
+        !self.missing
+    }
+
+    /// Whether the text of the chars `range` is in memory.
+    pub(super) fn has_text(&mut self, tree: &PieceTreeLite, range: Range<usize>) -> bool {
+        self.missing = self.missing || !tree.range_ready(range, &mut self.held);
+        !self.missing
+    }
+}
+
 impl<'a> Lines<'a> {
     pub(super) fn new(lookup: &'a Lookup<'a>) -> Self {
         Self {
@@ -151,16 +194,6 @@ impl<'a> Lines<'a> {
             awaited: Some(awaited),
             ..Self::new(lookup)
         }
-    }
-
-    /// Whether `lines` can be read now.
-    fn ready(&mut self, lines: std::ops::Range<usize>) -> bool {
-        let Some(awaited) = self.awaited.as_deref_mut() else {
-            return true;
-        };
-        let ready = !awaited.missing && self.lookup.tree.lines_ready(lines, &mut awaited.held);
-        awaited.missing |= !ready;
-        ready
     }
 
     /// Lines of the document.
@@ -195,10 +228,9 @@ impl<'a> Lines<'a> {
     fn read_above(&mut self, first: usize, index: usize) -> Option<()> {
         while self.above.len() <= index {
             let top = first - self.above.len();
-            if !self.ready(top.saturating_sub(WINDOW_LINES)..top) {
-                return None;
-            }
-            let read = read::lines_above(self.lookup.tree, top, WINDOW_LINES, WINDOW_CHARS)?;
+            let awaited = self.awaited.as_deref_mut();
+            let most = (WINDOW_LINES, WINDOW_CHARS);
+            let read = read::lines_above(self.lookup.tree, top, most, awaited)?;
             self.above.extend(read);
         }
         Some(())
@@ -212,10 +244,8 @@ impl<'a> Lines<'a> {
             let to = from
                 .saturating_add(WINDOW_LINES)
                 .min(self.lookup.line_count);
-            if !self.ready(from..to) {
-                return None;
-            }
-            let read = read::lines_below(self.lookup.tree, from..to, WINDOW_CHARS)?;
+            let awaited = self.awaited.as_deref_mut();
+            let read = read::lines_below(self.lookup.tree, from..to, WINDOW_CHARS, awaited)?;
             self.below.extend(read);
         }
         Some(())
@@ -227,13 +257,19 @@ impl<'a> Lines<'a> {
             .and_then(|(text, whole)| (whole && text.len() <= MAX_ROW_BYTES).then_some(text))
     }
 
-    /// Bytes of `line` that were read.
-    pub(super) fn bytes(&mut self, line: usize) -> usize {
-        self.text(line).map_or(0, |(text, _)| text.len())
+    /// Bytes of `line`; of one longer than a row, what is read to know it.
+    pub(in crate::app::domain::markdown) fn bytes(&mut self, line: usize) -> usize {
+        self.text(line).map_or(0, |(text, _)| {
+            if text.len() > MAX_ROW_BYTES {
+                PROBE_BYTES
+            } else {
+                text.len()
+            }
+        })
     }
 
     pub(in crate::app::domain::markdown) fn kind(&mut self, line: usize) -> Kind {
         self.text(line)
-            .map_or(Kind::Unknown, |(text, _)| Kind::of(text))
+            .map_or(Kind::Unknown, |(text, whole)| Kind::of(text, whole))
     }
 }

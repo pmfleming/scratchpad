@@ -2,9 +2,10 @@
 //! goes, and when a command is available.
 use super::support::metrics_guard;
 use crate::app::domain::markdown::{
-    CellIndex, CommandTarget, GridTable, MAX_TABLE_BYTES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
-    TableCommand,
+    CellIndex, CommandTarget, GridTable, MAX_ROW_BYTES, MAX_TABLE_BYTES, MAX_TABLE_COLUMNS,
+    MAX_TABLE_ROWS, TableCommand,
 };
+use std::fmt::Write as _;
 
 use TableCommand::{
     DeleteColumn, DeleteRow, InsertColumnLeft, InsertColumnRight, InsertRowAbove, InsertRowBelow,
@@ -281,10 +282,19 @@ fn grid_text(rows: usize, columns: usize) -> String {
     text
 }
 
-/// A header, a delimiter and one body row, `bytes` bytes in all.
+/// Rows of [`table_of_bytes`].
+const ROWS: usize = 2_000;
+/// Bytes a new column adds to it.
+const COLUMN_BYTES: usize = 3 * (ROWS - 1) + 4;
+
+/// A table of [`ROWS`] rows, `bytes` bytes in all.
 fn table_of_bytes(bytes: usize) -> String {
-    let filler = "x".repeat(bytes - 29);
-    format!("| A | B |\n|---|---|\n| {filler} | y |\n")
+    let mut text = String::from("| A | B |\n|---|---|\n");
+    for row in 2..ROWS {
+        let filler = (bytes - text.len()) / (ROWS - row) - 9;
+        let _ = writeln!(text, "| {} | y |", "x".repeat(filler));
+    }
+    text
 }
 
 fn available(text: &str, command: TableCommand) -> bool {
@@ -331,11 +341,35 @@ fn a_command_that_would_pass_a_cap_is_not_available() {
     let cases = [
         (MAX_TABLE_BYTES - 8, InsertRowBelow, true),
         (MAX_TABLE_BYTES - 7, InsertRowBelow, false),
-        (MAX_TABLE_BYTES - 10, InsertColumnRight, true),
-        (MAX_TABLE_BYTES - 9, InsertColumnLeft, false),
+        (MAX_TABLE_BYTES - COLUMN_BYTES, InsertColumnRight, true),
+        (MAX_TABLE_BYTES - COLUMN_BYTES + 1, InsertColumnLeft, false),
         (MAX_TABLE_BYTES, DeleteColumn, true),
     ];
     assert_byte_caps(table_of_bytes, &cases);
+}
+
+/// A column is not inserted where it would make a row longer than a row of a
+/// grid may be, its `\r` included.
+#[test]
+fn a_column_that_makes_a_row_too_long_is_not_available() {
+    let _metrics = metrics_guard();
+    for (nl, ending) in [("\n", 0), ("\r\n", 1)] {
+        for (bytes, fits) in [(MAX_ROW_BYTES - 3, true), (MAX_ROW_BYTES - 2, false)] {
+            let filler = "x".repeat(bytes - ending - 2);
+            let text = format!("|a|{nl}|---|{nl}|{filler}|{nl}");
+            let table = table(&text);
+            let target = CommandTarget {
+                table: &table,
+                terminated: true,
+                cell: CellIndex { row: 0, column: 0 },
+            };
+            let available = TableCommand::available(&target);
+            for command in [InsertColumnLeft, InsertColumnRight] {
+                assert_eq!(available.contains(command), fits, "{bytes}, {nl:?}");
+            }
+            assert!(available.contains(InsertRowBelow));
+        }
+    }
 }
 
 /// An unterminated last row has no line break to count: a table of exactly
@@ -354,8 +388,8 @@ fn the_byte_cap_of_an_unterminated_table_counts_no_last_line_break() {
     let cases = [
         (MAX_TABLE_BYTES - 8, InsertRowBelow, true),
         (MAX_TABLE_BYTES - 7, InsertRowBelow, false),
-        (MAX_TABLE_BYTES - 10, InsertColumnRight, true),
-        (MAX_TABLE_BYTES - 9, InsertColumnLeft, false),
+        (MAX_TABLE_BYTES - COLUMN_BYTES, InsertColumnRight, true),
+        (MAX_TABLE_BYTES - COLUMN_BYTES + 1, InsertColumnLeft, false),
     ];
     assert_byte_caps(unterminated, &cases);
 }

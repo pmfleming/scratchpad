@@ -21,7 +21,7 @@ const SMOOTH_COLUMNS: usize = 32;
 const SMOOTH_CELLS: usize = 20_000;
 const SMOOTH_BYTES: usize = 1024 * 1024;
 /// Most bytes one row may have: a longer line is in no grid table.
-pub(super) const MAX_ROW_BYTES: usize = 8 * 1024;
+pub(crate) const MAX_ROW_BYTES: usize = 8 * 1024;
 /// Most rows an edit may put into a table that stays the same table: more
 /// are read as any new table is.
 const MAX_SPLICED_ROWS: usize = 64;
@@ -110,8 +110,13 @@ impl GridRow {
     /// table takes one off for a last row that ends the document without a
     /// line feed. An edit that changes that adds or takes away the empty line
     /// behind the table, for which the locator reads the table again.
-    fn bytes(&self) -> usize {
-        self.text.len() + usize::from(self.crlf) + 1
+    pub(super) fn bytes(&self) -> usize {
+        self.line_bytes() + 1
+    }
+
+    /// Bytes of the line without its `\n`, which [`MAX_ROW_BYTES`] is about.
+    pub(super) fn line_bytes(&self) -> usize {
+        self.text.len() + usize::from(self.crlf)
     }
 
     pub(super) fn charged_bytes(&self) -> usize {
@@ -150,7 +155,8 @@ impl GridTable {
             .map(GridRow::bytes)
             .sum::<usize>()
             .saturating_sub(usize::from(!terminated));
-        let grid = rows.iter().all(|row| row.cells.len() == columns)
+        let fits = |row: &GridRow| row.cells.len() == columns && row.line_bytes() <= MAX_ROW_BYTES;
+        let grid = rows.iter().all(fits)
             && table_delimiter(&rows.get(1)?.text).is_some()
             && within_caps(rows.len(), columns, bytes);
         grid.then(|| Self {
@@ -259,10 +265,22 @@ impl GridTable {
         self.bytes
     }
 
+    /// Whether the table stays a grid with `cell` bytes more in every row,
+    /// `delimiter` in the delimiter row, for one more column.
+    #[must_use]
+    pub(crate) fn has_room_for_column(&self, cell: usize, delimiter: usize) -> bool {
+        let rows = self.rows.len();
+        let bytes = self.bytes + cell * (rows - 1) + delimiter;
+        within_caps(rows, self.columns + 1, bytes)
+            && self.rows.longest() + cell <= MAX_ROW_BYTES
+            && self.rows[1].line_bytes() + delimiter <= MAX_ROW_BYTES
+    }
+
     /// Whether the table is so large that working in it may be slow.
     #[must_use]
     pub(crate) fn may_be_slow(&self) -> bool {
-        let rows = self.rows.len();
+        // The delimiter row is no row to the user.
+        let rows = self.rows.len() - 1;
         rows > SMOOTH_ROWS
             || self.columns > SMOOTH_COLUMNS
             || rows * self.columns > SMOOTH_CELLS
