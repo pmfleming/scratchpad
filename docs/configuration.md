@@ -234,6 +234,9 @@ save_file = "ctrl+s"
 increase_font_size = "ctrl+equals, ctrl+plus"
 reset_zoom = "ctrl+0"
 toggle_line_numbers = "ctrl+9"
+format_bold = "ctrl+b"
+format_italic = "ctrl+i"
+insert_link = "ctrl+k"
 split_tile = "ctrl+alt+enter"
 ```
 

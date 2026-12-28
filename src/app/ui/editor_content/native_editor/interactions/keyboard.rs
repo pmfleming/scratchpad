@@ -164,9 +164,12 @@ fn handle_keyboard_events_with(
             continue;
         };
         let scrubber_visibility = scrubber_visibility_for_event(&event);
-        let mut outcome = pass.rules.tables().map_or(TableOutcome::Plain, |tables| {
-            table::dispatch(ui, &mut event, tables, buffer, view)
-        });
+        let mut outcome = TableOutcome::Plain;
+        if let Some(key) = writing::format_key(ui.ctx(), &event) {
+            outcome = writing::format(key, pass.rules.fences(), buffer, view);
+        } else if let Some(tables) = pass.rules.tables() {
+            outcome = table::dispatch(ui, &mut event, tables, buffer, view);
+        }
         if matches!(outcome, TableOutcome::Plain) {
             outcome =
                 writing::dispatch(&event, pass.rules.fences(), pass.indentation, buffer, view);

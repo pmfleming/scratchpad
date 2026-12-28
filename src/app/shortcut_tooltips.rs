@@ -35,6 +35,22 @@ impl RuntimeShortcuts {
             .find_map(|(candidate, bindings)| (*candidate == action).then_some(bindings.as_ref()))
             .unwrap_or_default()
     }
+
+    /// The actions a key event is bound to.
+    fn actions(
+        &self,
+        modifiers: egui::Modifiers,
+        key: egui::Key,
+    ) -> impl Iterator<Item = ShortcutAction> {
+        self.bindings
+            .iter()
+            .filter(move |(_, bindings)| {
+                bindings.iter().any(|binding| {
+                    binding.key == key && key_event_matches_binding(modifiers, *binding)
+                })
+            })
+            .map(|(action, _)| *action)
+    }
 }
 
 impl Default for RuntimeShortcuts {
@@ -97,11 +113,19 @@ pub(crate) fn is_app_shortcut(
     key: egui::Key,
 ) -> bool {
     let runtime = runtime_shortcuts(ctx);
-    runtime.bindings.iter().any(|(_, bindings)| {
-        bindings
-            .iter()
-            .any(|binding| binding.key == key && key_event_matches_binding(modifiers, *binding))
-    })
+    let mut actions = runtime.actions(modifiers, key);
+    actions.any(|action| !action.acts_in_editor())
+}
+
+/// The action of a key event that the editor takes itself.
+pub(crate) fn editor_action(
+    ctx: &egui::Context,
+    modifiers: egui::Modifiers,
+    key: egui::Key,
+) -> Option<ShortcutAction> {
+    let runtime = runtime_shortcuts(ctx);
+    let mut actions = runtime.actions(modifiers, key);
+    actions.find(|action| action.acts_in_editor())
 }
 
 #[must_use]

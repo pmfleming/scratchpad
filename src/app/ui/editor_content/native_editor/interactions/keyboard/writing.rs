@@ -1,12 +1,60 @@
 //! Keys that go by the line they are pressed on, outside a table cell:
 //! Enter goes on with its indentation and, with Markdown on, its list, and
-//! Tab moves its list item in or out.
-use super::super::super::{editing, table_input::TableOutcome};
+//! Tab moves its list item in or out. The formatting keys are here as well.
+use super::super::super::{CursorRange, editing, table_input::TableOutcome};
 use super::{IndentationInput, PressedKeyEvent, RelevantInputEvent};
 use crate::app::domain::buffer::BULK_TEXT_BYTES;
-use crate::app::domain::markdown::DocumentFences;
+use crate::app::domain::markdown::{DocumentFences, Emphasis};
 use crate::app::domain::{BufferState, EditorViewState};
+use crate::app::shortcut_keymap::ShortcutAction;
 use eframe::egui;
+
+/// The formatting key `event` is, if any.
+pub(super) fn format_key(
+    ctx: &egui::Context,
+    event: &RelevantInputEvent,
+) -> Option<ShortcutAction> {
+    let RelevantInputEvent::Key(PressedKeyEvent { key, modifiers }) = *event else {
+        return None;
+    };
+    crate::app::shortcut_tooltips::editor_action(ctx, modifiers, key)
+}
+
+/// Formats the selection. Does nothing with Markdown off (no `fences`).
+pub(super) fn format(
+    key: ShortcutAction,
+    fences: Option<&mut DocumentFences>,
+    buffer: &mut BufferState,
+    view: &mut EditorViewState,
+) -> TableOutcome {
+    let cursor = view.cursor_range.unwrap_or_default();
+    let next = fences.and_then(|fences| match key {
+        ShortcutAction::FormatBold => {
+            editing::apply_emphasis(buffer, &cursor, fences, Emphasis::Strong)
+        }
+        ShortcutAction::FormatItalic => {
+            editing::apply_emphasis(buffer, &cursor, fences, Emphasis::Italic)
+        }
+        ShortcutAction::InsertLink => editing::apply_link(buffer, &cursor, fences),
+        _ => None,
+    });
+    done(next, buffer, view)
+}
+
+/// Puts the caret at `next`, if the key did something.
+fn done(
+    next: Option<CursorRange>,
+    buffer: &mut BufferState,
+    view: &mut EditorViewState,
+) -> TableOutcome {
+    if let Some(next) = next {
+        view.ime_preedit = None;
+        view.set_cursor_range_anchored(buffer, next);
+    }
+    TableOutcome::Done {
+        changed: next.is_some(),
+    }
+}
 
 /// Applies `event` if it is such a key. `fences`: with Markdown on.
 pub(super) fn dispatch(
@@ -41,11 +89,5 @@ pub(super) fn dispatch(
         }
         _ => return TableOutcome::Plain,
     };
-    if let Some(next) = next {
-        view.ime_preedit = None;
-        view.set_cursor_range_anchored(buffer, next);
-    }
-    TableOutcome::Done {
-        changed: next.is_some(),
-    }
+    done(next, buffer, view)
 }

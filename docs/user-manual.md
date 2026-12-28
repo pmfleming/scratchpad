@@ -347,6 +347,21 @@ where Markdown would otherwise not take the item for a nested one.
 Inside a fenced code block Enter only keeps the indentation, and in a table it
 goes to the cell below.
 
+### Bold, italic and links while typing
+
+- `Ctrl + B` and `Ctrl + I` put bold (`**`) or italic (`*`) markers around the
+  selection, and take them away if it has them. Several selected lines are
+  marked one by one, without their list, quote or heading markers.
+- Without a selection they act on the word the caret is in. Elsewhere they put
+  a pair of markers around the caret; type the text, and press the key again to
+  go on after the closing marker.
+- `Ctrl + K` makes a link of the selection or the word, with the caret between
+  the parentheses for its address. Over a selected address the caret goes where
+  the text of the link belongs.
+
+Each is one undo step. The keys work with Markdown on, in table cells too, and
+not in fenced code; change them in Settings (see *Customizing app shortcuts*).
+
 ### Fenced code blocks
 
 With Markdown on, the lines of a fenced code block, from the opening ` ``` ` or
@@ -978,6 +993,8 @@ Display and layout (generic desktop profile):
 - `Ctrl + -`: zoom out on the active pane.
 - `Ctrl + 0`: reset active-pane zoom.
 - `Ctrl + 9`: toggle line numbers.
+- `Ctrl + B` / `Ctrl + I`: bold / italic, with Markdown on.
+- `Ctrl + K`: make a link, with Markdown on.
 
 Hyprland tile bindings:
 
@@ -1051,6 +1068,9 @@ increase_font_size = "ctrl+equals, ctrl+plus"
 decrease_font_size = "ctrl+minus"
 reset_zoom = "ctrl+0"
 toggle_line_numbers = "ctrl+9"
+format_bold = "ctrl+b"
+format_italic = "ctrl+i"
+insert_link = "ctrl+k"
 close_tab = "ctrl+w"
 promote_tile_to_tab = "ctrl+t"
 promote_tab_files_to_tabs = "ctrl+shift+t"

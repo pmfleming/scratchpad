@@ -1,0 +1,120 @@
+//! The formatting keys through the editor, with Markdown on.
+use super::support::{Ed, metrics_guard};
+use eframe::egui::{Key, Modifiers};
+
+/// An editor over `text`, selected from `[` to `]` or with the caret at `|`.
+fn editor(text: &str, markdown: bool) -> Ed {
+    let find = |mark| {
+        text.chars()
+            .filter(|&ch| ch != '[')
+            .position(|ch| ch == mark)
+    };
+    let start = text.chars().position(|ch| ch == '[');
+    let mut ed = Ed::new(
+        &text.replace(['[', ']', '|'], "").replace('¦', "|"),
+        markdown,
+    );
+    ed.settle();
+    match start {
+        Some(start) => ed.select(start, find(']').unwrap()),
+        None => ed.caret_at(find('|').unwrap()),
+    }
+    ed
+}
+
+/// Ctrl as Linux and Windows report it.
+const CTRL: Modifiers = Modifiers {
+    ctrl: true,
+    command: true,
+    ..Modifiers::NONE
+};
+
+fn shown(ed: &Ed) -> String {
+    let selection = ed.selection();
+    let mut text: Vec<char> = ed.text().replace('|', "¦").chars().collect();
+    if selection.is_empty() {
+        text.insert(selection.start, '|');
+    } else {
+        text.insert(selection.end, ']');
+        text.insert(selection.start, '[');
+    }
+    text.into_iter().collect()
+}
+
+#[test]
+fn a_formatting_key_is_one_undo_step_and_undone_by_the_same_key() {
+    let _guard = metrics_guard();
+    for (key, text, after) in [
+        (Key::B, "a [word] b", "a **[word]** b"),
+        (Key::I, "a [word] b", "a *[word]* b"),
+        (
+            Key::B,
+            "- [one\n- two]\n\ntext",
+            "- **[one**\n- **two]**\n\ntext",
+        ),
+        (Key::B, "[# head\ntext]", "[# **head**\n**text]**"),
+        (Key::B, "wo|rd", "**wo|rd**"),
+        (Key::B, "a |", "a **|**"),
+        (Key::B, "é [漢😀] b", "é **[漢😀]** b"),
+        (
+            Key::I,
+            "¦ a ¦ b ¦\n¦---¦---¦\n¦ [c] ¦ d ¦",
+            "¦ a ¦ b ¦\n¦---¦---¦\n¦ *[c]* ¦ d ¦",
+        ),
+    ] {
+        let mut ed = editor(text, true);
+        let depth = ed.undo_depth();
+        ed.press_with(key, CTRL);
+        assert_eq!(shown(&ed), after, "{text:?}");
+        assert_eq!(ed.undo_depth(), depth + 1, "{text:?}");
+        ed.press_with(key, CTRL);
+        assert_eq!(shown(&ed), text, "back from {after:?}");
+    }
+}
+
+#[test]
+fn typing_goes_on_past_the_closing_marker() {
+    let _guard = metrics_guard();
+    let mut ed = editor("a |", true);
+    ed.press_with(Key::B, CTRL);
+    ed.type_text("word");
+    ed.press_with(Key::B, CTRL);
+    ed.type_text(" b");
+    assert_eq!(shown(&ed), "a **word** b|");
+}
+
+#[test]
+fn the_link_key_goes_to_what_is_missing() {
+    let _guard = metrics_guard();
+    for (text, after) in [
+        ("a [word] b", "a <word>(|) b"),
+        ("a wo|rd b", "a <word>(|) b"),
+        ("a | b", "a <|>() b"),
+        ("[https://a.b]", "<|>(https://a.b)"),
+    ] {
+        let mut ed = editor(text, true);
+        ed.press_with(Key::K, CTRL);
+        let shown = shown(&ed).replace('[', "<").replace(']', ">");
+        assert_eq!(shown, after, "{text:?}");
+    }
+}
+
+#[test]
+fn the_keys_leave_code_table_structure_and_plain_text_alone() {
+    let _guard = metrics_guard();
+    for (text, markdown) in [
+        ("```\n[word]\n```", true),
+        ("¦ [a ¦ b] ¦\n¦---¦---¦\n¦ c ¦ d ¦", true),
+        ("a [   ] b", true),
+        ("a [word] b", false),
+        ("x\n|", false),
+    ] {
+        for key in [Key::B, Key::I, Key::K] {
+            let mut ed = editor(text, markdown);
+            let depth = ed.undo_depth();
+            ed.press_with(key, CTRL);
+            assert_eq!(shown(&ed), text);
+            assert_eq!(ed.undo_depth(), depth);
+        }
+    }
+}

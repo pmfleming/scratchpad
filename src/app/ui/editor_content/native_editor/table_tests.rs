@@ -18,6 +18,7 @@ mod eviction;
 mod exits;
 mod fallthrough;
 mod fonts;
+mod formatting;
 mod geometry;
 mod grid_lines;
 mod hidden_caret;

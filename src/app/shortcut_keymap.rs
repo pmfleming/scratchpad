@@ -34,6 +34,9 @@ pub(crate) enum ShortcutAction {
     DecreaseFontSize,
     ResetZoom,
     ToggleLineNumbers,
+    FormatBold,
+    FormatItalic,
+    InsertLink,
     CloseTab,
     PromoteTileToTab,
     PromoteTabFilesToTabs,
@@ -66,6 +69,16 @@ impl ShortcutAction {
         }
         all
     };
+
+    /// Whether the editor with the focus takes the key itself, in turn with
+    /// the text typed around it.
+    #[must_use]
+    pub(crate) fn acts_in_editor(self) -> bool {
+        matches!(
+            self,
+            Self::FormatBold | Self::FormatItalic | Self::InsertLink
+        )
+    }
 
     #[must_use]
     pub(crate) fn config_key(self) -> &'static str {
@@ -244,6 +257,21 @@ const DEFINITIONS: &[ShortcutDefinition] = &[
         ShortcutAction::ToggleLineNumbers,
         "toggle_line_numbers",
         &[KeyBinding::new(CTRL, Key::Num9)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::FormatBold,
+        "format_bold",
+        &[KeyBinding::new(CTRL, Key::B)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::FormatItalic,
+        "format_italic",
+        &[KeyBinding::new(CTRL, Key::I)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::InsertLink,
+        "insert_link",
+        &[KeyBinding::new(CTRL, Key::K)],
     ),
     ShortcutDefinition::new(
         ShortcutAction::CloseTab,

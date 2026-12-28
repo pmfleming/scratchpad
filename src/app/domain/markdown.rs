@@ -18,6 +18,7 @@
 
 mod cell_edit;
 mod document_fences;
+mod emphasis;
 mod fence_edit;
 mod fence_index;
 mod fence_line;
@@ -25,6 +26,7 @@ mod fence_machine;
 mod fence_scan;
 mod inline;
 mod line;
+mod link;
 mod list_line;
 mod table;
 mod table_commands;
@@ -45,6 +47,10 @@ pub(crate) use cell_edit::{
     widen_over_escapes,
 };
 pub(crate) use document_fences::DocumentFences;
+pub(crate) use emphasis::{
+    AtCaret, Emphasis, InSelection, MarkerEdit, emphasis_at_caret, emphasis_in, trimmed,
+    word_around,
+};
 pub(crate) use fence_edit::{EditedSpan, FenceEdit};
 pub(crate) use fence_index::{
     FenceEntry, FenceIndex, FenceIndexStatus, FenceLayoutKey, FenceState,
@@ -60,8 +66,10 @@ pub(crate) use fence_scan::{
 pub(crate) use inline::MAX_INLINE_MATCHES;
 pub(crate) use inline::{InlineKind, InlineSpans, may_hold_spans};
 pub(crate) use line::{FenceChar, FenceMarker, heading_level};
+pub(crate) use link::{address, escaped_label};
 pub(crate) use list_line::{
-    Continuation, columns, continuation, indentation, indentation_of, item_width, may_open_fence,
+    Continuation, columns, content_start, continuation, indentation, indentation_of, item_width,
+    may_open_fence,
 };
 pub(crate) use table::{TableCell, table_delimiter, table_row};
 pub use table_commands::{CellIndex, CommandTarget, TableCommand, TableCommandSet};

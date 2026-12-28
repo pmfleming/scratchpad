@@ -7,8 +7,10 @@ use crate::app::domain::{BufferState, PieceSource};
 use crate::app::services::settings_store::IndentationStyle;
 use std::borrow::Cow;
 
+mod format;
 mod line_break;
 mod list_nesting;
+pub(super) use format::{apply_emphasis, apply_link};
 pub(super) use line_break::apply_line_break;
 pub(super) use list_nesting::apply_list_nesting;
 

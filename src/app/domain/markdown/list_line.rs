@@ -83,6 +83,21 @@ pub(crate) fn item_width(line: &str) -> Option<usize> {
     Some(item.marker.len() + gap)
 }
 
+/// Where the text of `line` starts, past its indentation and the markers of a
+/// quote, a list item and a heading.
+pub(crate) fn content_start(line: &str) -> usize {
+    let quote = quote_end(line);
+    let start = Item::at(line, quote).map_or(quote, |item| item.content);
+    let start = start + indentation(&line[start..]).len();
+    let text = line[start..].trim_start_matches('#');
+    let hashes = line.len() - start - text.len();
+    if (1..=6).contains(&hashes) && text.starts_with([' ', '\t']) {
+        start + hashes + indentation(text).len()
+    } else {
+        start
+    }
+}
+
 /// The end of the `>` markers `head` starts with, and of the space after the
 /// last one; 0 without any.
 fn quote_end(head: &str) -> usize {
@@ -175,7 +190,7 @@ fn next_marker(marker: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Continuation, columns, continuation, indentation_of, item_width};
+    use super::{Continuation, columns, content_start, continuation, indentation_of, item_width};
 
     #[test]
     fn a_line_continues_what_the_one_before_it_is() {
@@ -239,6 +254,21 @@ mod tests {
         assert_eq!(next("1986. A year"), Continuation::Starts(String::new()));
         assert_eq!(next("1. One"), Continuation::Starts("2. ".to_owned()));
         assert_eq!(next("- a"), Continuation::Starts("- ".to_owned()));
+    }
+
+    #[test]
+    fn the_text_of_a_line_starts_past_its_markers() {
+        for (line, text) in [
+            ("text", "text"),
+            ("  text", "text"),
+            ("- [x] done", "done"),
+            ("> 1. # head", "head"),
+            ("### head", "head"),
+            ("#tag", "#tag"),
+            ("* * *", "* * *"),
+        ] {
+            assert_eq!(&line[content_start(line)..], text);
+        }
     }
 
     #[test]
