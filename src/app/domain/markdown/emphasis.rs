@@ -232,19 +232,20 @@ fn with(content: &Range<usize>, emphasis: Emphasis) -> [MarkerEdit; 2] {
 
 /// `edits` of `text` without a marker put where the same one goes.
 fn merged(text: &str, edits: Vec<MarkerEdit>) -> Vec<MarkerEdit> {
+    // Whether `put` puts the marker that `gone` takes away.
+    let same = |put: &MarkerEdit, gone: &MarkerEdit| {
+        put.0.is_empty() && gone.1.is_empty() && text[gone.0.clone()] == *put.1
+    };
     let mut merged: Vec<MarkerEdit> = Vec::with_capacity(edits.len());
-    for (range, new) in edits {
-        if let Some((last, last_new)) = merged.last()
-            && last.end == range.start
-        {
-            let opens = new.is_empty() && text[range.clone()] == **last_new;
-            let closes = last_new.is_empty() && text[last.clone()] == *new;
-            if opens && last.is_empty() || closes && range.is_empty() {
-                merged.pop();
-                continue;
-            }
+    for edit in edits {
+        let undoes = merged.last().is_some_and(|last| {
+            last.0.end == edit.0.start && (same(last, &edit) || same(&edit, last))
+        });
+        if undoes {
+            merged.pop();
+        } else {
+            merged.push(edit);
         }
-        merged.push((range, new));
     }
     merged
 }

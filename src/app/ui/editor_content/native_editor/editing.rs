@@ -69,10 +69,7 @@ impl InputRead {
         let tree = buffer.document().piece_tree();
         let mut pin = pin_ready_range(tree, selection)?;
         if self.line {
-            let line = tree.try_line_index_at_offset(start)?;
-            ready_or_awaited(tree.lines_ready(line..line, &mut TextPin::default()))?;
-            pin.extend(tree.pin_lines(line..line)?);
-            pin.extend(pin_ready_range(tree, line_break::line_head(tree, start)?)?);
+            pin.extend(pin_line_head(tree, start)?);
         }
         if self.indent {
             if indentation_needs_preparation(buffer, cursor) {
@@ -82,6 +79,15 @@ impl InputRead {
         }
         Ok(Some(pin))
     }
+}
+
+/// Keeps the start of the line `caret` is in in memory once it is there.
+fn pin_line_head(tree: &PieceTreeLite, caret: usize) -> std::io::Result<TextPin> {
+    let line = tree.try_line_index_at_offset(caret)?;
+    ready_or_awaited(tree.lines_ready(line..line, &mut TextPin::default()))?;
+    let mut pin = tree.pin_lines(line..line)?;
+    pin.extend(pin_ready_range(tree, line_break::line_head(tree, caret)?)?);
+    Ok(pin)
 }
 
 /// Keeps the text of `range` in memory once all of it is there.

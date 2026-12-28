@@ -100,15 +100,7 @@ fn pointer(ui: &egui::Ui, response: &egui::Response) -> Option<Pointer> {
     let clicked = response.clicked();
     ui.input(|input| {
         let down = input.pointer.primary_down();
-        let release = input.events.iter().rev().find_map(|event| match event {
-            egui::Event::PointerButton {
-                button: egui::PointerButton::Primary,
-                pressed: false,
-                modifiers,
-                ..
-            } => Some(*modifiers),
-            _ => None,
-        });
+        let release = input.events.iter().rev().find_map(released_with);
         // The key may go up in the same frame as the button.
         let modifiers = release.unwrap_or(input.modifiers);
         let opens = modifiers.command && !modifiers.shift && !modifiers.alt;
@@ -128,6 +120,19 @@ fn pointer(ui: &egui::Ui, response: &egui::Response) -> Option<Pointer> {
             clicked: release.is_some() && clicked,
         })
     })
+}
+
+/// The keys held as the primary button went up, if `event` is that.
+fn released_with(event: &egui::Event) -> Option<egui::Modifiers> {
+    match event {
+        egui::Event::PointerButton {
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers,
+            ..
+        } => Some(*modifiers),
+        _ => None,
+    }
 }
 
 /// The char of the document drawn at `pos`, if one is.

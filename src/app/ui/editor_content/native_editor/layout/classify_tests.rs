@@ -54,16 +54,17 @@ fn scanned_fences(buffer: &mut BufferState, steps: Option<usize>) -> DocumentFen
 
 /// How a span's kind is written in the expected lists.
 fn kind_name(kind: MarkdownKind) -> &'static str {
-    match kind {
-        MarkdownKind::Heading => "H",
-        MarkdownKind::Code => "Code",
-        MarkdownKind::Fence => "Fence",
-        MarkdownKind::Marker => "M",
-        MarkdownKind::Strong => "S",
-        MarkdownKind::Italic => "I",
-        MarkdownKind::InlineCode => "C",
-        MarkdownKind::Link => "L",
-    }
+    let names = [
+        (MarkdownKind::Heading, "H"),
+        (MarkdownKind::Code, "Code"),
+        (MarkdownKind::Fence, "Fence"),
+        (MarkdownKind::Marker, "M"),
+        (MarkdownKind::Strong, "S"),
+        (MarkdownKind::Italic, "I"),
+        (MarkdownKind::InlineCode, "C"),
+        (MarkdownKind::Link, "L"),
+    ];
+    names.into_iter().find(|(of, _)| *of == kind).unwrap().1
 }
 
 #[test]
