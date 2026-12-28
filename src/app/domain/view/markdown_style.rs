@@ -12,6 +12,9 @@ const BAND_WEIGHT: f32 = 0.07;
 /// How far code text moves from the text toward the background.
 const CODE_SOFTENING: f32 = 0.15;
 
+/// How far the hue of a link is from that of a heading.
+const LINK_TURN: f32 = -0.17;
+
 /// How Markdown is drawn in a view. Part of the layout cache key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct MarkdownStyle {
@@ -21,7 +24,9 @@ pub(crate) struct MarkdownStyle {
     pub(crate) strong_color: Color32,
     /// Code spans and fenced code.
     pub(crate) code_color: Color32,
-    /// Emphasis and code delimiters, and fence lines.
+    /// The text of a link, underlined too.
+    pub(crate) link_color: Color32,
+    /// Emphasis and code delimiters, addresses, and fence lines.
     pub(crate) marker_color: Color32,
     /// The band under fenced code and the chip under a code span.
     pub(crate) code_background: Color32,
@@ -39,6 +44,12 @@ impl MarkdownStyle {
             heading_color: heading,
             strong_color: ensure_contrast(
                 hue_turned(heading, 0.5),
+                text,
+                &on_background,
+                TEXT_CONTRAST,
+            ),
+            link_color: ensure_contrast(
+                hue_turned(heading, LINK_TURN),
                 text,
                 &on_background,
                 TEXT_CONTRAST,
@@ -76,7 +87,7 @@ impl MarkdownStyle {
     #[cfg(test)]
     #[must_use]
     pub(crate) fn text_contrast(&self, background: Color32) -> f32 {
-        [self.strong_color, self.code_color]
+        [self.strong_color, self.link_color, self.code_color]
             .into_iter()
             .map(|color| crate::app::color_contrast::contrast_ratio(background, color))
             .fold(f32::INFINITY, f32::min)

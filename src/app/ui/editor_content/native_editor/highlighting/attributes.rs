@@ -1,7 +1,7 @@
 //! What the Markdown attributes of a segment change in its format: the
-//! slant of emphasis, the chip under a code span, and the code font of
-//! fenced code. The slant and the chip move no character: the slant only
-//! skews the glyphs, and the chip is a background without side margins
+//! slant of emphasis, the chip under a code span, the line under a link, and
+//! the code font of fenced code. All but the last move no character: the
+//! slant only skews the glyphs, and the chip is a background without side margins
 //! (egui gives side margins room in the row). The code font changes the
 //! advances of fenced lines only, and keeps their rows one editor row high.
 use super::sweep::Attrs;
@@ -10,6 +10,8 @@ use eframe::egui;
 
 /// Corner radius of a code span's chip, in points.
 const CHIP_RADIUS: u8 = 3;
+/// Width of the line under a link's text, in points.
+const LINK_LINE: f32 = 1.0;
 
 /// What fenced code is laid out in: the code family at the editor's size,
 /// each row as high as an editor row.
@@ -48,6 +50,9 @@ pub(super) fn decorate(
     code: Option<&CodeFont>,
 ) {
     format.italics = attrs.italic();
+    if attrs.underlined() {
+        format.underline = egui::Stroke::new(LINK_LINE, format.color);
+    }
     if let Some(markdown) = markdown.filter(|_| attrs.chip())
         && format.background == egui::Color32::TRANSPARENT
     {

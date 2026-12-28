@@ -100,6 +100,67 @@ fn the_link_key_goes_to_what_is_missing() {
 }
 
 #[test]
+fn a_link_is_kept_whole() {
+    let _guard = metrics_guard();
+    let ed = |text: &str, select: &str, key| {
+        let mut ed = Ed::new(text, true);
+        ed.settle();
+        let start = text[..text.find(select).unwrap()].chars().count();
+        ed.select(start, start + select.chars().count());
+        if select == "caret" {
+            ed.caret_at(start + 1);
+        }
+        ed.press_with(key, CTRL);
+        let selected: String = ed.text().chars().skip(ed.selection().start).collect();
+        let selected = selected
+            .chars()
+            .take(ed.selection().len())
+            .collect::<String>();
+        (ed.text(), selected)
+    };
+    let link = "é [one two](https://a.b/c) d";
+    for (text, select, key, after, selected) in [
+        (
+            link,
+            "a.b",
+            Key::B,
+            "é **[one two](https://a.b/c)** d",
+            "a.b",
+        ),
+        (
+            link,
+            "two",
+            Key::B,
+            "é [one **two**](https://a.b/c) d",
+            "two",
+        ),
+        (link, "two", Key::K, link, "https://a.b/c"),
+        (link, "a.b", Key::K, link, "https://a.b/c"),
+        (link, "é [one", Key::K, link, "é [one"),
+        (
+            "see https://caret.b/c",
+            "caret",
+            Key::I,
+            "see *https://caret.b/c*",
+            "",
+        ),
+        (
+            "see https://a.b/c",
+            "a.b",
+            Key::K,
+            "see https://a.b/c",
+            "a.b",
+        ),
+    ] {
+        assert_eq!(
+            ed(text, select, key),
+            (after.into(), selected.into()),
+            "{text} {select}"
+        );
+    }
+}
+
+#[test]
 fn the_keys_leave_code_table_structure_and_plain_text_alone() {
     let _guard = metrics_guard();
     for (text, markdown) in [
@@ -142,6 +203,7 @@ fn an_address_pasted_over_text_makes_a_link_of_it() {
         ("[one\ntwo]", "https://a.b/c|"),
         ("[https://old.org]", "https://a.b/c|"),
         ("a `[word]` b", "a `https://a.b/c|` b"),
+        ("see https://o.[ld]/x", "see https://o.https://a.b/c|/x"),
         ("```\n[word]\n```", "```\nhttps://a.b/c|\n```"),
     ] {
         assert_eq!(paste(text, to), after, "{text:?}");

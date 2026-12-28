@@ -11,8 +11,8 @@
 //! line by line as CommonMark reads it; lines in containers, HTML blocks and
 //! anything that cannot be proven are `Unknown` (plain text), and a lone
 //! carriage return makes the rest unknown (the rules are in `fence_machine`).
-//! Inline: code spans and emphasis, each on one line (`inline`).
-//! Setext headings, links and other inline syntax are not recognised.
+//! Inline: code spans, emphasis and links, each on one line (`inline`).
+//! Setext headings and other inline syntax are not recognised.
 //!
 //! [`DocumentSnapshot`]: crate::app::domain::DocumentSnapshot
 
@@ -66,7 +66,9 @@ pub(crate) use fence_scan::{
 pub(crate) use inline::MAX_INLINE_MATCHES;
 pub(crate) use inline::{InlineKind, InlineSpans, may_hold_spans};
 pub(crate) use line::{FenceChar, FenceMarker, heading_level};
-pub(crate) use link::{address, escaped_label, link_to};
+pub(crate) use link::{
+    address, address_at, escaped_label, link_around, link_to, links_in, touches_link,
+};
 pub(crate) use list_line::{
     Continuation, columns, content_start, continuation, indentation, indentation_of, item_width,
     may_open_fence,

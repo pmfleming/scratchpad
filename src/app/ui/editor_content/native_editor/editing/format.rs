@@ -6,8 +6,9 @@ use super::line_break::{LineKind, line_kind};
 use super::{apply_edits, selected_line_starts};
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::domain::markdown::{
-    AtCaret, DocumentFences, Emphasis, InSelection, MarkerEdit, address, content_start,
-    emphasis_at_caret, emphasis_in, escaped_label, link_to, touches_code, trimmed, word_around,
+    AtCaret, DocumentFences, Emphasis, InSelection, MarkerEdit, address, address_at, content_start,
+    emphasis_at_caret, emphasis_in, escaped_label, link_around, link_to, touches_code,
+    touches_link, trimmed, word_around,
 };
 use crate::app::domain::{BufferState, PieceSource};
 use std::borrow::Cow;
@@ -94,7 +95,8 @@ fn apply_to_selection(
 }
 
 /// Makes a link of the selection or of the word at the caret, and leaves the
-/// caret where its address or, if that is there, its text is to go.
+/// caret where its address or, if that is there, its text is to go. In a
+/// link, selects its address.
 pub(in crate::app::ui::editor_content::native_editor) fn apply_link(
     buffer: &mut BufferState,
     cursor: &CursorRange,
@@ -110,7 +112,17 @@ pub(in crate::app::ui::editor_content::native_editor) fn apply_link(
     } else {
         trimmed(&piece.text, piece.selected.clone())?
     };
+    if let Some(link) = link_around(&piece.text, &text) {
+        // Its address is selected, for another to be typed or pasted.
+        return Some(CursorRange {
+            primary: CharCursor::new(piece.char_at(link.address.end)),
+            secondary: CharCursor::new(piece.char_at(link.address.start)),
+        });
+    }
     let selected = &piece.text[text.clone()];
+    if address(selected).is_none() && touches_link(&piece.text, &text) {
+        return None;
+    }
     let (link, caret) = if selected.is_empty() {
         ("[]()".to_owned(), 1)
     } else if address(selected).is_some() {
@@ -141,7 +153,8 @@ pub(in crate::app::ui::editor_content::native_editor) fn apply_link_paste(
     };
     let text = trimmed(&piece.text, piece.selected.clone())?;
     let label = &piece.text[text.clone()];
-    if address(label).is_some() || touches_code(&piece.text, &text) {
+    let kept = touches_code(&piece.text, &text) || touches_link(&piece.text, &text);
+    if address(label).is_some() || kept {
         return None;
     }
     let link = link_to(label, to);
@@ -149,6 +162,18 @@ pub(in crate::app::ui::editor_content::native_editor) fn apply_link_paste(
     let next = caret_at(range.start + link.chars().count());
     let edits = &mut [(range, Cow::Owned(link))];
     apply_edits(buffer, edits, (*cursor, next), PieceSource::Paste).then_some(next)
+}
+
+/// Where the link that holds char `index` of the document leads.
+pub(in crate::app::ui::editor_content::native_editor) fn link_address_at(
+    buffer: &mut BufferState,
+    fences: &mut DocumentFences,
+    index: usize,
+) -> Option<String> {
+    let at = CursorRange::one(CharCursor::new(index));
+    let pieces = selected_pieces(buffer, &at, fences)?;
+    let piece = pieces.first()?;
+    address_at(&piece.text, piece.selected.start).map(Cow::into_owned)
 }
 
 /// The lines of the selection that can be formatted, without the markers

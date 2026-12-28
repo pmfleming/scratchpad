@@ -319,16 +319,27 @@ own:
 - Nothing inside a code span is emphasis. A code span ends at the next run of
   exactly as many backticks; a run longer than 32 backticks is plain.
 - Unmatched or ambiguous runs stay as they are.
-- Links, images and HTML are not recognised; their characters can take part in
-  emphasis like any other text.
+- Links by reference (`[text][name]`) and HTML are not recognised; their
+  characters can take part in emphasis like any other text.
 - At most 32 runs may wait to be closed on a line (the rest of that line stays
-  plain), and at most 128 emphasis and code spans are styled on one line.
+  plain), and at most 128 emphasis spans, code spans and links are styled on one line.
   Text made of little else can reach a second limit, 4,096 in the lines laid
   out at once.
 
 Nothing on a fenced line is emphasis or a heading. Lines in list items and block
 quotes are styled like the others; lines of indented code (four spaces past the
 text they follow) and of HTML blocks are not.
+
+### Links
+
+The text of a link is coloured and underlined, and the rest of it dimmed:
+`[text](address)`, `![text](address)`, `<https://address>`, and an address that
+stands in the text by itself (`https://`, `http://` or `mailto:`). The full stop
+or bracket after such an address is not taken for a part of it.
+
+Rest the pointer on a link to see where it leads. Ctrl+click opens a web page
+in the browser and a mail address in the mail program, and leaves the caret
+where it is; other addresses, such as those of files, are only shown.
 
 ### Lists and quotes while typing
 
@@ -357,8 +368,7 @@ goes to the cell below.
   go on after the closing marker.
 - `Ctrl + K` makes a link of the selection or the word, with the caret between
   the parentheses for its address. Over a selected address the caret goes where
-  the text of the link belongs.
-
+  the text of the link belongs. In a link it selects the address.
 - Paste an address (`https://`, `http://` or `mailto:`) over selected text to
   make a link of the text. Over text in code, another address or several lines
   it is pasted as it is.

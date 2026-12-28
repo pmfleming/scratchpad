@@ -1,5 +1,5 @@
 //! The Markdown spans of a laid-out slice: headings, fenced code, and the
-//! code spans and emphasis of the other lines.
+//! code spans, emphasis and links of the other lines.
 //!
 //! Runs only when the view has Markdown on (`TextEditOptions::markdown`), and
 //! classifies only on a layout cache miss, in one pass over the slice's
@@ -242,6 +242,7 @@ impl<'a> Classifier<'a> {
                 InlineKind::Code => MarkdownKind::InlineCode,
                 InlineKind::Strong => MarkdownKind::Strong,
                 InlineKind::Italic => MarkdownKind::Italic,
+                InlineKind::Link => MarkdownKind::Link,
             };
             let range = chars.of(span.bytes.start)..chars.of(span.bytes.end);
             self.spans.push(MarkdownSpan {

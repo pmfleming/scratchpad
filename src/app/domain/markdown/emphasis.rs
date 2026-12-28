@@ -2,6 +2,7 @@
 //! table. Pure over `&str`; places are bytes of the text given.
 
 use super::inline::{InlineKind, InlineSpans};
+use super::link::{Link, links_in};
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +65,10 @@ pub(crate) fn emphasis_at_caret(text: &str, caret: usize, emphasis: Emphasis) ->
         let length = marker.len();
         return AtCaret::Edits(vec![(caret - length..caret + length, "")]);
     }
+    let whole = with_whole_links(text, caret..caret);
+    if !whole.is_empty() {
+        return AtCaret::Edits(with(&whole, emphasis).into());
+    }
     match word_around(text, caret) {
         Some(word) => AtCaret::Edits(with(&word, emphasis).into()),
         None => AtCaret::Opens,
@@ -81,6 +86,7 @@ pub(crate) fn emphasis_in(
     if let Some(content) = enclosing(&spans, &selected, emphasis) {
         return Some(InSelection::On(without(&content, emphasis).into()));
     }
+    selected = with_whole_links(text, selected);
     // Spans that are partly selected are taken in whole.
     let mut inner = Vec::new();
     for (span, kind) in &spans {
@@ -135,6 +141,23 @@ pub(crate) fn touches_code(text: &str, range: &Range<usize>) -> bool {
     spans(text).iter().any(|(span, kind)| {
         *kind == InlineKind::Code && span.start < range.end && range.start < span.end
     })
+}
+
+/// `range` and all of each link it is in more than the text of: a marker in
+/// an address would change where it leads.
+fn with_whole_links(text: &str, mut range: Range<usize>) -> Range<usize> {
+    for Link {
+        whole,
+        shown,
+        address,
+    } in links_in(text)
+    {
+        let in_text = shown != address && shown.start <= range.start && range.end <= shown.end;
+        if !in_text && whole.start < range.end && range.start < whole.end {
+            range = range.start.min(whole.start)..range.end.max(whole.end);
+        }
+    }
+    range
 }
 
 /// The code spans and the text of the emphasised ones.

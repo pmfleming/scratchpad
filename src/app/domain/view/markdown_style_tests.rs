@@ -24,6 +24,8 @@ fn derived_colours_are_distinct_and_keep_their_contrast() {
         );
         assert_ne!(style.strong_color, heading, "{case}");
         assert_ne!(style.strong_color, text, "{case}");
+        assert_ne!(style.link_color, heading, "{case}");
+        assert_ne!(style.link_color, style.strong_color, "{case}");
         assert_ne!(style.code_background, background, "{case}");
         println!(
             "{case}: strong {:?} {:.1}:1, code {:?} {:.1}:1, marker {:?} {marker:.1}:1, band {:?}",

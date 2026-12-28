@@ -35,7 +35,7 @@ use eframe::egui;
 pub(crate) use interactions::column_drag::holds_column;
 use interactions::{
     KeyboardInputRequest, MouseInteractionRequest, column_drag, handle_keyboard_events,
-    handle_mouse_interaction, page_jump_rows, queue_input, sync_view_cursor_before_render,
+    handle_mouse_interaction, links, page_jump_rows, queue_input, sync_view_cursor_before_render,
 };
 use layout::{
     allocate_editor_rect, build_editor_galley, editor_viewport_height, is_awaited,
@@ -514,11 +514,12 @@ fn process_editor_input(
     }
 }
 
-/// Lets the pointer resize a table's column, or else act on the text;
+/// Lets the pointer resize a table's column, open a link, or else act on
+/// the text;
 /// whether a column's width changed.
 fn handle_pointer(
     ui: &mut egui::Ui,
-    buffer: &BufferState,
+    buffer: &mut BufferState,
     view: &mut EditorViewState,
     request: &EditorInputRequest<'_>,
 ) -> bool {
@@ -534,7 +535,22 @@ fn handle_pointer(
             pane_width: layout::viewport_width(ui, request.viewport),
         },
     );
-    if !column_drag.taken {
+    let on_link = !column_drag.on_line
+        && !column_drag.taken
+        && links::handle(
+            ui,
+            buffer,
+            &links::LinkRequest {
+                response: request.response,
+                galley: request.galley,
+                offset: galley_screen_offset(request.galley, request.galley_pos),
+                options: request.options,
+                char_offset_base: request.char_offset_base,
+                display_map: request.display_map,
+                tables: request.tables,
+            },
+        );
+    if !column_drag.taken && !on_link {
         handle_mouse_interaction(
             ui,
             view,

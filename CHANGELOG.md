@@ -6,6 +6,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Added
 
+- Links in a Markdown tab are coloured and underlined, and their addresses are dimmed: `[text](address)`, `<address>` and plain `https://` addresses. Rest the pointer on one to see where it leads; Ctrl+click opens web and mail addresses. Ctrl+K in a link selects its address.
 - Pasting a web or mail address over selected text in a Markdown tab makes a link of the text. The address is pasted as it is over text in code, over another address, and over several lines.
 - Formatting keys for Markdown tabs: Ctrl+B makes the selection or the word at the caret bold and Ctrl+I italic, and the same key takes the markers away again. At the end of bold text the key puts the caret past the closing marker. Ctrl+K makes a link of the selection or word, with the caret where the address goes. They work in table cells, do nothing in fenced code, and can be changed under `[shortcuts]` as `format_bold`, `format_italic` and `insert_link`.
 - Tab in a Markdown list item, wherever the caret is in it, puts the item under the one above it, and Shift+Tab takes it back out. A selection of items moves as a whole and keeps its nesting. The step is the indentation set in Settings, made wider or narrower where Markdown would not take the item for a nested one.

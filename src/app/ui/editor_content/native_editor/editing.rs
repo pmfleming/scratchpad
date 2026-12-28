@@ -10,7 +10,7 @@ use std::borrow::Cow;
 mod format;
 mod line_break;
 mod list_nesting;
-pub(super) use format::{apply_emphasis, apply_link, apply_link_paste};
+pub(super) use format::{apply_emphasis, apply_link, apply_link_paste, link_address_at};
 pub(super) use line_break::apply_line_break;
 pub(super) use list_nesting::apply_list_nesting;
 

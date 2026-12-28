@@ -321,11 +321,17 @@ fn segment_colors(
             style.highlight.passive_background(),
         ),
         Some(HighlightKind::Heading) => (style.heading_color, egui::Color32::TRANSPARENT),
-        Some(kind @ (HighlightKind::Marker | HighlightKind::Code | HighlightKind::Strong)) => (
+        Some(
+            kind @ (HighlightKind::Marker
+            | HighlightKind::Link
+            | HighlightKind::Code
+            | HighlightKind::Strong),
+        ) => (
             style
                 .markdown
                 .map_or(style.text_color, |markdown| match kind {
                     HighlightKind::Marker => markdown.marker_color,
+                    HighlightKind::Link => markdown.link_color,
                     HighlightKind::Code => markdown.code_color,
                     _ => markdown.strong_color,
                 }),

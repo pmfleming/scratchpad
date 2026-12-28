@@ -1,4 +1,4 @@
-//! Inline Markdown on one line: code spans, emphasis and strong emphasis.
+//! Inline Markdown on one line: code spans, emphasis, strong emphasis and links.
 //!
 //! Pure over `&str`, like the line classifiers. The editor styles what this
 //! finds without moving a character, so the scanner is strict and stays on
@@ -9,6 +9,9 @@
 //! - `*` and `_` runs open and close emphasis by the CommonMark rules: the
 //!   flanking test, `_` not inside a word, the rule of three, and the
 //!   delimiter stack (so `**a *b* c**` nests and `***a***` is both).
+//! - `[text](address "title")`, `![text](address)`, `<address>` and a bare
+//!   `https://`, `http://` or `mailto:` address are links; nothing inside an
+//!   address is emphasis.
 //! - A backslash before an ASCII punctuation character makes it literal.
 //! - Unmatched or ambiguous runs stay literal.
 //!
@@ -24,15 +27,17 @@
 //!   text is literal.
 //! - Punctuation is ASCII punctuation and every non-ASCII character that is
 //!   neither alphanumeric nor whitespace (so combining marks count too).
-//! - Links, autolinks and raw HTML are not recognised: their characters
-//!   take part in emphasis as ordinary text.
+//! - Links by reference (`[text][name]`) and raw HTML are not recognised:
+//!   their characters take part in emphasis as ordinary text.
+//! - Emphasis that opens before a link may close in its text.
 //!
 //! Every pass is linear in the text's bytes: a backtick run that found no
 //! closer is remembered by its length, and each closer looks at no more than
 //! the waiting runs above the bottom its kind already failed at.
+use super::link::{self, Link};
 use std::ops::Range;
 
-/// Matches (emphasis or code spans) one line may hold, the cells of a table
+/// Matches (emphasis, code spans or links) one line may hold, the cells of a table
 /// row together; past it, the rest of the line is literal. Per line, so a
 /// line is styled the same whichever lines are laid out with it.
 pub(crate) const MAX_INLINE_MATCHES: usize = 128;
@@ -56,6 +61,8 @@ pub(crate) enum InlineKind {
     Strong,
     /// The text between the delimiters of emphasis.
     Italic,
+    /// The text of a link, or its address where it has no text.
+    Link,
 }
 
 /// A span of the scanned text, in bytes of the line it was scanned from.
@@ -68,6 +75,8 @@ pub(crate) struct InlineSpan {
 /// The spans found so far on a line, and the room left for more.
 pub(crate) struct InlineSpans {
     pub(crate) spans: Vec<InlineSpan>,
+    /// A link that others are in comes after them.
+    pub(crate) links: Vec<Link>,
     /// Matches a line may hold.
     line_limit: usize,
     /// Matches the lines scanned with this value may still hold together.
@@ -76,6 +85,7 @@ pub(crate) struct InlineSpans {
     line_room: usize,
     matches_left: usize,
     openers: Vec<Delimiter>,
+    brackets: Vec<Bracket>,
 }
 
 impl Default for InlineSpans {
@@ -97,11 +107,13 @@ impl InlineSpans {
         let room = line.min(slice);
         Self {
             spans: Vec::new(),
+            links: Vec::new(),
             line_limit: line,
             slice_left: slice,
             line_room: room,
             matches_left: room,
             openers: Vec::new(),
+            brackets: Vec::new(),
         }
     }
 
@@ -109,6 +121,7 @@ impl InlineSpans {
     /// vectors keep their memory.
     pub(crate) fn begin_line(&mut self) {
         self.spans.clear();
+        self.links.clear();
         let used = self.line_room - self.matches_left;
         self.slice_left = self.slice_left.saturating_sub(used);
         self.line_room = self.line_limit.min(self.slice_left);
@@ -122,14 +135,16 @@ impl InlineSpans {
             return;
         }
         self.openers.clear();
+        self.brackets.clear();
         let mut scanner = Scanner {
             text,
             base,
             out: self,
             bottoms: [0; 12],
             no_closer: [false; MAX_CODE_RUN + 1],
+            fuel: text.len() * 4,
         };
-        scanner.run();
+        scanner.run(link::may_hold_links(text));
     }
 
     fn push(&mut self, bytes: Range<usize>, kind: InlineKind) {
@@ -151,10 +166,31 @@ impl InlineSpans {
     }
 }
 
-/// Whether `text` holds a byte that can start a span (a backtick, `*` or `_`):
-/// text without one has none.
+/// Whether `text` holds a byte that can start a span (a backtick, `*` or `_`)
+/// or what a link has: text without them has no span.
 pub(crate) fn may_hold_spans(text: &str) -> bool {
-    memchr::memchr3(b'`', b'*', b'_', text.as_bytes()).is_some()
+    memchr::memchr3(b'`', b'*', b'_', text.as_bytes()).is_some() || link::may_hold_links(text)
+}
+
+/// The first byte of `bytes` that can start or end a span.
+fn next_mark(bytes: &[u8], links: bool) -> Option<usize> {
+    if !links {
+        return memchr::memchr3(b'`', b'*', b'_', bytes);
+    }
+    bytes.iter().position(|byte| {
+        matches!(
+            byte,
+            b'`' | b'*' | b'_' | b'[' | b']' | b'<' | b'h' | b'H' | b'm' | b'M'
+        )
+    })
+}
+
+/// A `[` that may be where a link starts.
+#[derive(Clone, Copy, Debug)]
+struct Bracket {
+    at: usize,
+    /// Emphasis runs that waited before it.
+    openers: usize,
 }
 
 /// A run of `*` or `_`, shrinking as its characters are matched: an opener
@@ -198,14 +234,16 @@ struct Scanner<'a> {
     bottoms: [usize; 12],
     /// Backtick run lengths with no run of the same length further on.
     no_closer: [bool; MAX_CODE_RUN + 1],
+    /// Bytes that may still be read for addresses that turn out to be none.
+    fuel: usize,
 }
 
 impl Scanner<'_> {
-    fn run(&mut self) {
+    fn run(&mut self, links: bool) {
         let bytes = self.text.as_bytes();
         let mut at = 0;
         while self.out.matches_left > 0 {
-            let Some(found) = memchr::memchr3(b'`', b'*', b'_', &bytes[at..]) else {
+            let Some(found) = next_mark(&bytes[at..], links) else {
                 return;
             };
             let start = at + found;
@@ -213,11 +251,19 @@ impl Scanner<'_> {
                 at = start + 1;
                 continue;
             }
-            let end = run_end(bytes, start);
             at = match bytes[start] {
-                b'`' => self.code_span(start, end),
-                _ if self.delimiter(start, end) => end,
-                _ => return,
+                b'`' => self.code_span(start, run_end(bytes, start)),
+                b'*' | b'_' => {
+                    let end = run_end(bytes, start);
+                    if !self.delimiter(start, end) {
+                        return;
+                    }
+                    end
+                }
+                b'[' => self.open_bracket(start),
+                b']' => self.close_bracket(start),
+                b'<' => self.address_in_angles(start),
+                _ => self.bare_address(start),
             };
         }
     }
@@ -241,6 +287,96 @@ impl Scanner<'_> {
         self.out
             .push(base + start..base + close + length, InlineKind::Code);
         close + length
+    }
+
+    fn open_bracket(&mut self, at: usize) -> usize {
+        let brackets = &mut self.out.brackets;
+        if brackets.len() == MAX_OPEN_DELIMITERS {
+            brackets.remove(0);
+        }
+        let openers = self.out.openers.len();
+        brackets.push(Bracket { at, openers });
+        at + 1
+    }
+
+    /// A `]` at `at`: the end of its link, or of itself when it ends the text
+    /// of none.
+    fn close_bracket(&mut self, at: usize) -> usize {
+        let Some(open) = self.out.brackets.pop() else {
+            return at + 1;
+        };
+        let bytes = self.text.as_bytes();
+        if bytes.get(at + 1) != Some(&b'(') || self.fuel == 0 {
+            return at + 1;
+        }
+        let (address, end) = match link::destination(self.text, at + 2) {
+            Ok(found) => found,
+            Err(read) => {
+                self.fuel = self.fuel.saturating_sub(read);
+                return at + 1;
+            }
+        };
+        let image = open.at > 0 && bytes[open.at - 1] == b'!';
+        if !image {
+            // A link has no other link in its text, but may have an image.
+            self.out.brackets.clear();
+        }
+        self.drop_openers(open.openers);
+        let text = open.at + 1..at;
+        let shown = if text.is_empty() {
+            address.clone()
+        } else {
+            text
+        };
+        self.push_link(open.at..end, shown, address);
+        end
+    }
+
+    /// A `<` at `at`: the end of the address in angle brackets, or its own.
+    fn address_in_angles(&mut self, at: usize) -> usize {
+        let Some(address) = link::in_angles(self.text, at + 1) else {
+            return at + 1;
+        };
+        let end = address.end + 1;
+        self.push_link(at..end, address.clone(), address);
+        end
+    }
+
+    /// The end of the address that starts at `at`, or of its first letter.
+    fn bare_address(&mut self, at: usize) -> usize {
+        let Some(end) = link::bare_address(self.text, at) else {
+            return at + 1;
+        };
+        self.push_link(at..end, at..end, at..end);
+        end
+    }
+
+    /// Records the link `whole`, all of it a marker but for `shown`.
+    fn push_link(&mut self, whole: Range<usize>, shown: Range<usize>, address: Range<usize>) {
+        let base = self.base;
+        let placed = |range: Range<usize>| base + range.start..base + range.end;
+        let out = &mut *self.out;
+        out.matches_left -= 1;
+        for marker in [whole.start..shown.start, shown.end..whole.end] {
+            if !marker.is_empty() {
+                out.push(placed(marker), InlineKind::Marker);
+            }
+        }
+        out.push(placed(shown.clone()), InlineKind::Link);
+        out.links.push(Link {
+            whole: placed(whole),
+            shown: placed(shown),
+            address: placed(address),
+        });
+    }
+
+    /// Drops the waiting runs from `index` on.
+    fn drop_openers(&mut self, index: usize) {
+        self.out.openers.truncate(index);
+        let waiting = self.out.openers.len();
+        for bottom in &mut self.bottoms {
+            *bottom = (*bottom).min(waiting);
+        }
     }
 
     /// An emphasis run at `start..end`: closes what it can, then waits as
@@ -299,15 +435,10 @@ impl Scanner<'_> {
         let content = opener.end..closer.start;
         opener.end -= used;
         closer.start += used;
-        if opener.len() == 0 {
-            self.out.openers.pop();
-        }
+        let waiting = index + usize::from(opener.len() > 0);
         self.out
             .push_emphasis(self.base + content.start..self.base + content.end, used);
-        let waiting = self.out.openers.len();
-        for bottom in &mut self.bottoms {
-            *bottom = (*bottom).min(waiting);
-        }
+        self.drop_openers(waiting);
     }
 }
 

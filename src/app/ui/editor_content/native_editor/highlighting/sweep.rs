@@ -17,8 +17,10 @@ pub(in crate::app::ui::editor_content::native_editor) enum HighlightKind {
     Selection,
     SearchActive,
     SearchPassive,
-    /// Delimiters of emphasis and code spans: dimmed.
+    /// Delimiters of emphasis and code spans, and all of a link but its
+    /// text: dimmed.
     Marker,
+    Link,
     Heading,
     /// Code spans and fenced code.
     Code,
@@ -26,11 +28,12 @@ pub(in crate::app::ui::editor_content::native_editor) enum HighlightKind {
 }
 
 /// Indexed by `HighlightKind as usize`.
-const HIGHLIGHT_PRIORITY: [HighlightKind; 7] = [
+const HIGHLIGHT_PRIORITY: [HighlightKind; 8] = [
     HighlightKind::Selection,
     HighlightKind::SearchActive,
     HighlightKind::SearchPassive,
     HighlightKind::Marker,
+    HighlightKind::Link,
     HighlightKind::Heading,
     HighlightKind::Code,
     HighlightKind::Strong,
@@ -43,16 +46,18 @@ pub(in crate::app::ui::editor_content::native_editor) struct Attrs(u8);
 const ITALIC: usize = 0;
 const CHIP: usize = 1;
 const MONO: usize = 2;
+const UNDERLINE: usize = 3;
 
 const KINDS: usize = HIGHLIGHT_PRIORITY.len();
 /// What the slots after the kinds set: attributes, and for a line of fenced
 /// code or a fence line a colour too (such a line holds no other Markdown
 /// span, so only a selection or search highlight, ahead of it, competes).
-const LINE_AND_ATTRIBUTE_SLOTS: [(Option<HighlightKind>, u8); 4] = [
+const LINE_AND_ATTRIBUTE_SLOTS: [(Option<HighlightKind>, u8); 5] = [
     (None, 1 << ITALIC),
     (None, 1 << CHIP),
     (Some(HighlightKind::Code), 1 << MONO),
     (Some(HighlightKind::Marker), 1 << MONO),
+    (None, 1 << UNDERLINE),
 ];
 const SLOTS: usize = KINDS + LINE_AND_ATTRIBUTE_SLOTS.len();
 
@@ -65,6 +70,11 @@ impl Attrs {
     /// A code span: drawn on a chip.
     pub(in crate::app::ui::editor_content::native_editor) fn chip(self) -> bool {
         self.0 & 1 << CHIP != 0
+    }
+
+    /// A link's text: drawn underlined.
+    pub(in crate::app::ui::editor_content::native_editor) fn underlined(self) -> bool {
+        self.0 & 1 << UNDERLINE != 0
     }
 
     /// Fenced code: drawn in the code font, one editor row high.
@@ -81,7 +91,7 @@ pub(in crate::app::ui::editor_content::native_editor) struct SegmentStyle {
 }
 
 impl SegmentStyle {
-    /// Whether a Markdown attribute (slant, chip, code font) applies.
+    /// Whether a Markdown attribute (slant, chip, underline, code font) applies.
     pub(in crate::app::ui::editor_content::native_editor) fn has_attributes(self) -> bool {
         self.attrs != Attrs::default()
     }
@@ -98,12 +108,14 @@ pub(in crate::app::ui::editor_content::native_editor) enum MarkdownKind {
     Code,
     /// A fence line (opening or closing).
     Fence,
-    /// Delimiters of emphasis or of a code span.
+    /// Delimiters of emphasis or of a code span, and a link's address.
     Marker,
     Strong,
     Italic,
     /// A code span, its backticks included.
     InlineCode,
+    /// The text of a link.
+    Link,
 }
 
 /// A Markdown span of a slice, in display chars.
@@ -125,6 +137,7 @@ impl MarkdownKind {
             Self::Heading => &[HighlightKind::Heading as usize],
             Self::Marker => &[HighlightKind::Marker as usize],
             Self::Strong => &[HighlightKind::Strong as usize],
+            Self::Link => &[HighlightKind::Link as usize, KINDS + 4],
             Self::Italic => &[KINDS],
             Self::InlineCode => &[HighlightKind::Code as usize, KINDS + 1],
             Self::Code => &[KINDS + 2],

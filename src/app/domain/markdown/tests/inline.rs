@@ -1,10 +1,10 @@
 //! The inline scanner: code spans and emphasis on one line, and the fence
 //! lines the index tells from the code between them.
 use super::support::{metrics_guard, scanned};
-use crate::app::domain::markdown::{InlineKind, InlineSpans};
+use crate::app::domain::markdown::{InlineKind, InlineSpans, address_at, links_in};
 
 /// The spans of `line`, by start (the longer first), as `K(text)`: `M`
-/// marker, `C` code span, `S` strong, `I` italic.
+/// marker, `C` code span, `S` strong, `I` italic, `L` link.
 fn spans(line: &str, matches: usize) -> String {
     let mut found = InlineSpans::with_capacity(matches);
     found.scan(line, 0);
@@ -18,6 +18,7 @@ fn spans(line: &str, matches: usize) -> String {
                 InlineKind::Code => 'C',
                 InlineKind::Strong => 'S',
                 InlineKind::Italic => 'I',
+                InlineKind::Link => 'L',
             };
             format!("{kind}({})", &line[span.bytes.clone()])
         })
@@ -50,6 +51,106 @@ fn emphasis_and_code_spans_follow_commonmark_on_one_line() {
     ] {
         assert_eq!(spans(line, usize::MAX), expected, "{line:?}");
     }
+}
+
+#[test]
+fn links_are_found_with_nothing_in_their_addresses() {
+    for (line, expected) in [
+        ("a [b c](d) e", "M([) L(b c) M(](d))"),
+        (
+            "[a](https://b/_c_/*d*)",
+            "M([) L(a) M(](https://b/_c_/*d*))",
+        ),
+        ("[a](b (c)) d)", "M([) L(a) M(](b (c)))"),
+        ("[a](b(c)d) e)", "M([) L(a) M(](b(c)d))"),
+        ("[a](<b c>)", "M([) L(a) M(](<b c>))"),
+        ("[a](b \"c)\") d", "M([) L(a) M(](b \"c)\"))"),
+        ("[a [b] c](d)", "M([) L(a [b] c) M(](d))"),
+        ("[a [b](c) d](e)", "M([) L(b) M(](c))"),
+        ("[](a)", "M([]() L(a) M())"),
+        ("![a](b.png)", "M([) L(a) M(](b.png))"),
+        ("[![a](b)](c)", "M([) L(![a](b)) M([) L(a) M(](b)) M(](c))"),
+        ("**[a](b)**", "M(**) S([a](b)) M([) L(a) M(](b)) M(**)"),
+        ("[a *b* c](d)", "M([) L(a *b* c) M(*) I(b) M(*) M(](d))"),
+        ("[a *b](c) d*", "M([) L(a *b) M(](c))"),
+        ("[`]`](a)", "M([) C(`]`) L(`]`) M(`) M(`) M(](a))"),
+        ("<https://a.b/_c_>", "M(<) L(https://a.b/_c_) M(>)"),
+        ("see https://a.b/_c_/d.", "L(https://a.b/_c_/d)"),
+        ("(HTTP://a.b/c_(d))", "L(HTTP://a.b/c_(d))"),
+        (
+            "**https://a.b**",
+            "M(**) L(https://a.b) S(https://a.b) M(**)",
+        ),
+        ("見https://a.b/c。次", "L(https://a.b/c)"),
+        ("to mailto:me@a.b, now", "L(mailto:me@a.b)"),
+        (
+            "[https://a.b](c)",
+            "M([) L(https://a.b) L(https://a.b) M(](c))",
+        ),
+    ] {
+        assert_eq!(spans(line, usize::MAX), expected, "{line:?}");
+    }
+    for line in [
+        "[a] (b)",
+        "[a][b]",
+        "[a](b c)",
+        "[a](b",
+        "[a](b \"c)",
+        "\\[a](b)",
+        "[a\\](b)",
+        "a](b)",
+        "- [x] done",
+        "`[a](b)`",
+        "https://",
+        "xhttps://a.b",
+        "http//a.b",
+        "note: a//b",
+        "mailto:me",
+        "<b>",
+        "a::b",
+    ] {
+        assert_eq!(links_in(line), [], "{line:?}");
+    }
+}
+
+#[test]
+fn a_link_leads_to_its_address() {
+    for (line, needle, address) in [
+        ("a [b](https://c/d) e", "b", Some("https://c/d")),
+        ("a [b](https://c/d) e", "/d", Some("https://c/d")),
+        ("a [b](https://c/d) e", " e", None),
+        ("a [b](c\\_d) e", "b", Some("c_d")),
+        ("[![a](b)](c)", "a", Some("c")),
+        ("[a]()", "a", None),
+        ("é https://b.c.", "b", Some("https://b.c")),
+    ] {
+        let at = line.find(needle).unwrap();
+        assert_eq!(address_at(line, at).as_deref(), address, "{line:?}");
+    }
+}
+
+#[test]
+fn text_built_to_be_slow_to_scan_for_links_is_not() {
+    let start = std::time::Instant::now();
+    for part in [
+        "[",
+        "]",
+        "](",
+        "[a](",
+        "[a](b ",
+        "[a](\"",
+        "[a](<",
+        "<",
+        "<https://",
+        "https://",
+        "[a](b \"",
+        "![",
+        "[*",
+        "http://a(",
+    ] {
+        links_in(&format!("{} [a](b)", part.repeat(200_000 / part.len())));
+    }
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
 }
 
 #[test]

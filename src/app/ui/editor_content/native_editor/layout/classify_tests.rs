@@ -62,6 +62,7 @@ fn kind_name(kind: MarkdownKind) -> &'static str {
         MarkdownKind::Strong => "S",
         MarkdownKind::Italic => "I",
         MarkdownKind::InlineCode => "C",
+        MarkdownKind::Link => "L",
     }
 }
 
