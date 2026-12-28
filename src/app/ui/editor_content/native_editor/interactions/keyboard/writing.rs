@@ -84,15 +84,15 @@ pub(super) fn dispatch(
     if cursor.as_sorted_char_range().len() >= BULK_TEXT_BYTES / 4 {
         return TableOutcome::Plain;
     }
+    let step = (indentation.style, indentation.width);
     let next = match (key, fences) {
         (egui::Key::Enter, fences) if modifiers.is_none() => {
-            editing::apply_line_break(buffer, &cursor, fences)
+            editing::apply_line_break(buffer, &cursor, fences, step)
         }
         (egui::Key::Tab, Some(fences)) if modifiers.is_none() || modifiers.shift_only() => {
             if editing::indentation_needs_preparation(buffer, &cursor) {
                 return TableOutcome::Plain;
             }
-            let step = (indentation.style, indentation.width);
             let outdent = modifiers.shift;
             match editing::apply_list_nesting(buffer, &cursor, fences, outdent, step) {
                 None => return TableOutcome::Plain,

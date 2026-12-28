@@ -101,7 +101,7 @@ pub(in crate::app::ui::editor_content::native_editor) fn apply_list_nesting(
     let from = lines[0].columns;
     let to = if outdent {
         let limit = lines.iter().map(|line| line.columns).min()?;
-        outdented(above, from, usize::from(width)).max(from - limit)
+        outdented(above, from, (style, usize::from(width))).max(from - limit)
     } else {
         indented(above, from, own_width, (style, usize::from(width)))
     };
@@ -120,10 +120,7 @@ pub(in crate::app::ui::editor_content::native_editor) fn apply_list_nesting(
 
 /// The list items above `line`, the nearest first, as far as their list may
 /// go: columns and marker width of each.
-fn items_above(
-    tree: &PieceTreeLite,
-    line: usize,
-) -> impl Iterator<Item = (usize, usize)> + Clone + '_ {
+fn items_above(tree: &PieceTreeLite, line: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
     (line.saturating_sub(LINES_ABOVE)..line)
         .rev()
         .map_while(|line| LineStart::read(tree, line).ok())
@@ -132,13 +129,18 @@ fn items_above(
 }
 
 /// Columns of an item `from` columns in once it is under the item above it:
-/// as far as the settings say, but where Markdown takes it for nested.
+/// as far as the settings say, but where Markdown takes it for nested. With
+/// no item to go under it stays: more indentation would make code of it.
 fn indented(
-    mut above: impl Iterator<Item = (usize, usize)>,
+    above: impl Iterator<Item = (usize, usize)>,
     from: usize,
     own_width: usize,
     (style, width): (IndentationStyle, usize),
 ) -> usize {
+    let mut above = above.peekable();
+    if above.peek().is_none_or(|&(columns, _)| columns < from) {
+        return from;
+    }
     let sibling = above.find(|&(columns, _)| columns <= from);
     let text = sibling
         .filter(|&(columns, _)| columns == from)
@@ -151,9 +153,17 @@ fn indented(
 
 /// Columns of an item `from` columns in once it is beside the item it was
 /// under.
-fn outdented(mut above: impl Iterator<Item = (usize, usize)>, from: usize, width: usize) -> usize {
+fn outdented(
+    mut above: impl Iterator<Item = (usize, usize)>,
+    from: usize,
+    (style, width): (IndentationStyle, usize),
+) -> usize {
     let parent = above.find(|&(columns, _)| columns < from);
-    parent.map_or(from.saturating_sub(width), |(columns, _)| columns)
+    let step = match style {
+        IndentationStyle::TabCharacter => columns("\t"),
+        IndentationStyle::Spaces => width,
+    };
+    parent.map_or(from.saturating_sub(step), |(columns, _)| columns)
 }
 
 /// `cursor` after `edits` of the indentation of lines, the last line first.

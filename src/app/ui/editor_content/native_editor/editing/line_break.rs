@@ -2,12 +2,13 @@
 //! Markdown list or quote, with its markers.
 
 use super::super::types::{CharCursor, CursorRange};
-use super::apply_replacement;
+use super::{apply_list_nesting, apply_replacement};
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::domain::markdown::{
     Continuation, DocumentFences, FenceState, continuation, indentation, may_open_fence,
 };
 use crate::app::domain::{BufferState, PieceSource};
+use crate::app::services::settings_store::IndentationStyle;
 use std::borrow::Cow;
 use std::ops::Range;
 
@@ -25,15 +26,17 @@ pub(super) fn line_head(tree: &PieceTreeLite, caret: usize) -> std::io::Result<R
 }
 
 /// Replaces the selection with a line break and what the next line starts
-/// with. `fences`: Markdown is on. `None`, with nothing changed, when the
-/// text cannot be read.
+/// with. An item without text goes one level out instead, and the list ends
+/// after the last. `fences`: Markdown is on. `None`, with nothing changed,
+/// when the text cannot be read.
 pub(in crate::app::ui::editor_content::native_editor) fn apply_line_break(
     buffer: &mut BufferState,
     cursor: &CursorRange,
-    fences: Option<&mut DocumentFences>,
+    mut fences: Option<&mut DocumentFences>,
+    step: (IndentationStyle, u8),
 ) -> Option<CursorRange> {
     let (start, end) = cursor.sorted_indices();
-    let lines = fences.map(|fences| {
+    let lines = fences.as_deref_mut().map(|fences| {
         fences.catch_up(buffer.document_mut());
         let tree = buffer.document().piece_tree();
         let line = tree.try_line_index_at_offset(start).ok();
@@ -50,6 +53,13 @@ pub(in crate::app::ui::editor_content::native_editor) fn apply_line_break(
             continuation(&head, ends, kind == LineKind::Text)
         }
     };
+    if matches!(next, Continuation::Leaves { from: 0 })
+        && !indentation(&head).is_empty()
+        && let Some(fences) = fences
+        && let Some(next) = apply_list_nesting(buffer, cursor, fences, true, step)
+    {
+        return Some(next);
+    }
     let (range, text) = match next {
         Continuation::Starts(lead) => {
             let ending = buffer.document().preferred_line_ending_str();

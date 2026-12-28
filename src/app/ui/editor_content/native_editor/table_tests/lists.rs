@@ -31,6 +31,9 @@ fn enter_goes_on_with_the_line_as_one_undo_step() {
         ("- a\n  - b|", "- a\n  - b\n  - |"),
         ("- a\n- |", "- a\n|"),
         ("- a\n- |b", "- a\n- \n- |b"),
+        // An empty item goes one level out.
+        ("- a\n    - |", "- a\n- |"),
+        ("- a\n  1. b\n     - |\n", "- a\n  1. b\n  - |\n"),
         ("text\n1986. A year|", "text\n1986. A year\n|"),
         ("  text|", "  text\n  |"),
         ("  |  text", "  \n  |  text"),
@@ -147,6 +150,10 @@ fn tab_outside_of_list_items_is_the_plain_one() {
         ("```\n- a|\n```", "```\n- a |\n```"),
         ("> - a|", "> - a   |"),
         ("* * *|", "* * *   |"),
+        // Nothing is above it to go under.
+        ("- a|\n- b", "- a|\n- b"),
+        ("- a\n  - b\n\ntext\n\n- c|", "- a\n  - b\n\ntext\n\n- c|"),
+        ("- a\n    - b|", "- a\n    - b|"),
     ] {
         let mut ed = editor(text, true);
         ed.press(&[Key::Tab]);
@@ -179,4 +186,9 @@ fn the_step_follows_the_settings_as_far_as_markdown_does() {
         ed.press_with(Key::Tab, Modifiers::SHIFT);
         assert_eq!(shown(&ed), text, "{spaces:?} back from {nested:?}");
     }
+    // A tab is one step out, however few columns the setting has.
+    let mut ed = editor("\t- b|", true);
+    ed.spaces = None;
+    ed.press_with(Key::Tab, Modifiers::SHIFT);
+    assert_eq!(shown(&ed), "- b|");
 }
