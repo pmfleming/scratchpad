@@ -7,7 +7,7 @@ use super::line_break::{LineKind, line_kind};
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::domain::markdown::{
     AtCaret, DocumentFences, Emphasis, InSelection, MarkerEdit, address, address_at, content_start,
-    emphasis_at_caret, emphasis_in, escaped_label, link_around, link_to, touches_code,
+    emphasis_at_caret, emphasis_in, escaped_label, is_in_code, link_around, link_to, touches_code,
     touches_link, trimmed, widen_over_escapes, word_around,
 };
 use crate::app::domain::{BufferState, PieceSource};
@@ -102,10 +102,7 @@ pub(in crate::app::ui::editor_content::native_editor) fn apply_link(
     cursor: &CursorRange,
     fences: &mut DocumentFences,
 ) -> Option<CursorRange> {
-    let pieces = selected_pieces(buffer, cursor, fences)?;
-    let [piece] = pieces.as_slice() else {
-        return None;
-    };
+    let piece = &selected_piece(buffer, cursor, fences)?;
     let at = piece.selected.start;
     let text = if cursor.is_empty() {
         word_around(&piece.text, at).unwrap_or(at..at)
@@ -120,13 +117,14 @@ pub(in crate::app::ui::editor_content::native_editor) fn apply_link(
         });
     }
     let selected = &piece.text[text.clone()];
-    if address(selected).is_none() && touches_link(&piece.text, &text) {
+    let is_address = address(selected).is_some();
+    if is_in_code(&piece.text, &text) || !is_address && touches_link(&piece.text, &text) {
         return None;
     }
     let (link, caret) = if selected.is_empty() {
         ("[]()".to_owned(), 1)
-    } else if address(selected).is_some() {
-        (format!("[]({selected})"), 1)
+    } else if is_address {
+        (link_to("", selected), 1)
     } else {
         let label = escaped_label(selected);
         let caret = label.chars().count() + 3;
@@ -147,10 +145,7 @@ pub(in crate::app::ui::editor_content::native_editor) fn apply_link_paste(
     pasted: &str,
 ) -> Option<CursorRange> {
     let to = address(pasted).filter(|_| !cursor.is_empty())?;
-    let pieces = selected_pieces(buffer, cursor, fences)?;
-    let [piece] = pieces.as_slice() else {
-        return None;
-    };
+    let piece = &selected_piece(buffer, cursor, fences)?;
     // The line break after it would be left behind.
     if cursor.sorted_indices().1 > piece.char_at(piece.text.len()) {
         return None;
@@ -175,9 +170,30 @@ pub(in crate::app::ui::editor_content::native_editor) fn link_address_at(
     index: usize,
 ) -> Option<String> {
     let at = CursorRange::one(CharCursor::new(index));
-    let pieces = selected_pieces(buffer, &at, fences)?;
-    let piece = pieces.first()?;
+    let piece = selected_piece(buffer, &at, fences)?;
     address_at(&piece.text, piece.selected.start).map(Cow::into_owned)
+}
+
+/// The piece of a selection that is on one line.
+fn selected_piece(
+    buffer: &mut BufferState,
+    cursor: &CursorRange,
+    fences: &mut DocumentFences,
+) -> Option<Piece> {
+    let (first, last) = selected_lines(buffer.document().piece_tree(), cursor)?;
+    if first != last {
+        return None;
+    }
+    selected_pieces(buffer, cursor, fences)?.pop()
+}
+
+/// The first and the last line with a selected character.
+fn selected_lines(tree: &PieceTreeLite, cursor: &CursorRange) -> Option<(usize, usize)> {
+    let (start, end) = cursor.sorted_indices();
+    let first = tree.try_line_index_at_offset(start).ok()?;
+    let last = tree.try_line_index_at_offset(end).ok()?;
+    let at_start = last > first && tree.try_line_info(last).ok()?.start_char == end;
+    Some((first, last - usize::from(at_start)))
 }
 
 /// The lines of the selection that can be formatted, without the markers
@@ -194,11 +210,7 @@ fn selected_pieces(
     fences.catch_up(buffer.document_mut());
     let tree = buffer.document().piece_tree();
     let _pin = tree.pin_range(start..end).ok()?;
-    let first = tree.try_line_index_at_offset(start).ok()?;
-    let mut last = tree.try_line_index_at_offset(end).ok()?;
-    if last > first && tree.try_line_info(last).ok()?.start_char == end {
-        last -= 1;
-    }
+    let (first, last) = selected_lines(tree, cursor)?;
     if last - first >= MAX_LINES {
         return None;
     }

@@ -166,19 +166,7 @@ fn handle_keyboard_events_with(
             continue;
         };
         let scrubber_visibility = scrubber_visibility_for_event(&event);
-        let mut outcome = TableOutcome::Plain;
-        if let Some(action) = action {
-            outcome = writing::format(action, pass.rules.fences(), buffer, view);
-        } else if let Some(pasted) = writing::paste_link(&event, pass.rules.fences(), buffer, view)
-        {
-            outcome = pasted;
-        } else if let Some(tables) = pass.rules.tables() {
-            outcome = table::dispatch(ui, &mut event, tables, buffer, view);
-        }
-        if matches!(outcome, TableOutcome::Plain) {
-            outcome =
-                writing::dispatch(&event, pass.rules.fences(), pass.indentation, buffer, view);
-        }
+        let outcome = pass.dispatch(ui, (&mut event, action), buffer, view);
         changed |= finish_event(
             ui,
             event,
@@ -202,6 +190,29 @@ fn handle_keyboard_events_with(
 }
 
 impl KeyboardPass<'_> {
+    /// Applies `event` by the rules for writing and tables, if one is for it.
+    fn dispatch(
+        &mut self,
+        ui: &egui::Ui,
+        (event, action): (&mut RelevantInputEvent, Option<ShortcutAction>),
+        buffer: &mut BufferState,
+        view: &mut EditorViewState,
+    ) -> TableOutcome {
+        if let Some(action) = action {
+            return writing::format(action, self.rules.fences(), buffer, view);
+        }
+        if let Some(pasted) = writing::paste_link(event, self.rules.fences(), buffer, view) {
+            return pasted;
+        }
+        if let Some(tables) = self.rules.tables() {
+            let outcome = table::dispatch(ui, event, tables, buffer, view);
+            if !matches!(outcome, TableOutcome::Plain) {
+                return outcome;
+            }
+        }
+        writing::dispatch(event, self.rules.fences(), self.indentation, buffer, view)
+    }
+
     fn must_defer(&mut self, buffer: &mut BufferState, view: &EditorViewState) -> bool {
         self.rules
             .tables()

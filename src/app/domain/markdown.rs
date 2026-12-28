@@ -48,8 +48,8 @@ pub(crate) use cell_edit::{
 };
 pub(crate) use document_fences::DocumentFences;
 pub(crate) use emphasis::{
-    AtCaret, Emphasis, InSelection, MarkerEdit, emphasis_at_caret, emphasis_in, touches_code,
-    trimmed, word_around,
+    AtCaret, Emphasis, InSelection, MarkerEdit, emphasis_at_caret, emphasis_in, is_in_code,
+    touches_code, trimmed, word_around,
 };
 pub(crate) use fence_edit::{EditedSpan, FenceEdit};
 pub(crate) use fence_index::{

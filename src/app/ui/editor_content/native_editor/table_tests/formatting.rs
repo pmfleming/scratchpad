@@ -56,6 +56,7 @@ fn a_formatting_key_is_one_undo_step_and_undone_by_the_same_key() {
         (Key::B, "wo|rd", "**wo|rd**"),
         (Key::B, "a |", "a **|**"),
         (Key::B, "é [漢😀] b", "é **[漢😀]** b"),
+        (Key::B, "a `wo|rd` b", "a **`wo|rd`** b"),
         (
             Key::I,
             "¦ a ¦ b ¦\n¦---¦---¦\n¦ [c] ¦ d ¦",
@@ -91,6 +92,8 @@ fn the_link_key_goes_to_what_is_missing() {
         ("a wo|rd b", "a <word>(|) b"),
         ("a | b", "a <|>() b"),
         ("[https://a.b]", "<|>(https://a.b)"),
+        ("[https://a.b/c)]", "<|>(https://a.b/c%29)"),
+        ("a `wo|rd` b", "a `wo|rd` b"),
     ] {
         let mut ed = editor(text, true);
         ed.press_with(Key::K, CTRL);
@@ -206,6 +209,7 @@ fn an_address_pasted_over_text_makes_a_link_of_it() {
         // Pasted as it is.
         ("a | b", "a https://a.b/c| b"),
         ("[one\ntwo]", "https://a.b/c|"),
+        ("[```\ncode\n```\ntwo]", "https://a.b/c|"),
         ("[one\n]two", "https://a.b/c|two"),
         ("[https://old.org]", "https://a.b/c|"),
         ("a `[word]` b", "a `https://a.b/c|` b"),

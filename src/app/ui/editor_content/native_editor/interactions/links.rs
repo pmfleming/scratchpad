@@ -1,11 +1,13 @@
 //! The pointer on a Markdown link: where it leads is shown beside the
 //! pointer, and Ctrl+click opens it.
 use super::super::{editing, hidden_rows};
+use crate::app::domain::buffer::DocumentRevision;
 use crate::app::domain::markdown::address;
 use crate::app::domain::{BufferState, PartedLayout};
 use crate::app::ui::editor_content::native_editor::TextEditOptions;
 use crate::app::ui::editor_content::native_editor::layout::{CellHit, DisplayTextMap, hit_test};
 use eframe::egui;
+use std::sync::Arc;
 
 /// Chars of an address that are shown.
 const SHOWN_CHARS: usize = 300;
@@ -47,24 +49,46 @@ pub(in crate::app::ui::editor_content::native_editor) fn handle(
     let Some(index) = char_at(request, pointer.pos) else {
         return false;
     };
+    let revision = buffer.document().revision_key();
     let Ok(mut fences) = markdown.fences.try_borrow_mut() else {
         return false;
     };
-    let Some(leads_to) = editing::link_address_at(buffer, &mut fences, index) else {
+    let look = || editing::link_address_at(buffer, &mut fences, index);
+    let place = (revision, index);
+    let Some(leads_to) = looked_up(ui, request.response.id, place, look) else {
         return false;
     };
-    let can_open = address(&leads_to).is_some();
-    if !pointer.opens || !can_open {
-        if !pointer.down {
-            show(request.response, &leads_to, can_open);
-        }
-        return false;
+    let opens = address(&leads_to);
+    if !pointer.down {
+        show(request.response, &leads_to, opens.is_some());
     }
+    let Some(opens) = opens.filter(|_| pointer.opens) else {
+        return false;
+    };
     ui.set_cursor_icon(egui::CursorIcon::PointingHand);
     if pointer.clicked {
-        ui.open_url(egui::OpenUrl::new_tab(&leads_to));
+        ui.open_url(egui::OpenUrl::new_tab(opens));
     }
     true
+}
+
+/// What `look` finds at `place`, a char of the document at a revision. The
+/// line is not read again while the pointer rests there.
+fn looked_up(
+    ui: &egui::Ui,
+    editor: egui::Id,
+    place: (DocumentRevision, usize),
+    look: impl FnOnce() -> Option<String>,
+) -> Option<Arc<str>> {
+    type Found = ((DocumentRevision, usize), Option<Arc<str>>);
+    let id = editor.with("link");
+    let last = ui.data(|data| data.get_temp::<Found>(id));
+    if let Some((_, found)) = last.filter(|(at, _)| *at == place) {
+        return found;
+    }
+    let found = look().map(Arc::from);
+    ui.data_mut(|data| data.insert_temp::<Found>(id, (place, found.clone())));
+    found
 }
 
 /// `None` when no link is to be looked for: the pointer is elsewhere, or
@@ -146,7 +170,11 @@ fn show(response: &egui::Response, leads_to: &str, can_open: bool) {
         );
         ui.label(shown);
         if can_open {
-            ui.weak("Ctrl+click to open");
+            ui.weak(if cfg!(target_os = "macos") {
+                "Cmd+click to open"
+            } else {
+                "Ctrl+click to open"
+            });
         }
     });
 }

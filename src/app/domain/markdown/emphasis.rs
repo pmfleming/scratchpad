@@ -65,6 +65,9 @@ pub(crate) fn emphasis_at_caret(text: &str, caret: usize, emphasis: Emphasis) ->
         let length = marker.len();
         return AtCaret::Edits(vec![(caret - length..caret + length, "")]);
     }
+    if let Some(code) = code_around(&spans, &(caret..caret)) {
+        return AtCaret::Edits(with(&code, emphasis).into());
+    }
     let whole = with_whole_links(text, caret..caret);
     if !whole.is_empty() {
         return AtCaret::Edits(with(&whole, emphasis).into());
@@ -110,7 +113,7 @@ pub(crate) fn emphasis_in(
     inner.push(close);
     // An opening marker before one that goes, a closing one after it.
     inner.sort_by_key(|(range, _)| (range.start, range.end));
-    Some(InSelection::Off(merged(inner)))
+    Some(InSelection::Off(merged(text, inner)))
 }
 
 /// `[from, to)` of the word `at` is inside of, not at an end of.
@@ -141,6 +144,21 @@ pub(crate) fn touches_code(text: &str, range: &Range<usize>) -> bool {
     spans(text).iter().any(|(span, kind)| {
         *kind == InlineKind::Code && span.start < range.end && range.start < span.end
     })
+}
+
+/// Whether `range` is in a code span of `text`, and not all of it.
+pub(crate) fn is_in_code(text: &str, range: &Range<usize>) -> bool {
+    code_around(&spans(text), range).is_some()
+}
+
+/// The code span, its backticks counted, that has `range` inside of it.
+fn code_around(spans: &[(Range<usize>, InlineKind)], range: &Range<usize>) -> Option<Range<usize>> {
+    let holds = |span: &Range<usize>| span.start < range.end && range.start < span.end;
+    let within = |span: &Range<usize>| span.start <= range.start && range.end <= span.end;
+    let code = spans.iter().filter(|(_, kind)| *kind == InlineKind::Code);
+    let mut code = code.map(|(span, _)| span);
+    code.find(|span| holds(span) && within(span) && *span != range)
+        .cloned()
 }
 
 /// `range` and all of each link it is in more than the text of: a marker in
@@ -212,19 +230,21 @@ fn with(content: &Range<usize>, emphasis: Emphasis) -> [MarkerEdit; 2] {
     ]
 }
 
-/// `edits` without a marker put where the same one goes.
-fn merged(edits: Vec<MarkerEdit>) -> Vec<MarkerEdit> {
+/// `edits` of `text` without a marker put where the same one goes.
+fn merged(text: &str, edits: Vec<MarkerEdit>) -> Vec<MarkerEdit> {
     let mut merged: Vec<MarkerEdit> = Vec::with_capacity(edits.len());
-    for (range, text) in edits {
-        if let Some((last, last_text)) = merged.last_mut() {
-            let opens = last.start == last.end && last.end == range.start && text.is_empty();
-            let closes = range.is_empty() && last.end == range.start && last_text.is_empty();
-            if opens || closes {
+    for (range, new) in edits {
+        if let Some((last, last_new)) = merged.last()
+            && last.end == range.start
+        {
+            let opens = new.is_empty() && text[range.clone()] == **last_new;
+            let closes = last_new.is_empty() && text[last.clone()] == *new;
+            if opens && last.is_empty() || closes && range.is_empty() {
                 merged.pop();
                 continue;
             }
         }
-        merged.push((range, text));
+        merged.push((range, new));
     }
     merged
 }
@@ -258,6 +278,9 @@ mod tests {
             ("a **[word]** b", Strong, true, "a word b"),
             ("a [**word**] b", Strong, true, "a word b"),
             ("a __[word]__ b", Strong, true, "a word b"),
+            ("__a[__ b]", Strong, false, "**a b**"),
+            ("[a __b]__", Strong, false, "**a b**"),
+            ("_a[_ b]", Italic, false, "*a b*"),
             ("**one [two] three**", Strong, true, "one two three"),
             ("**[word]**", Italic, false, "***word***"),
             ("***[word]***", Italic, true, "**word**"),
