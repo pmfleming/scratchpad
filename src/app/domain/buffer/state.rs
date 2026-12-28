@@ -704,6 +704,14 @@ impl BufferState {
         self.saved_text.as_deref().map(SavedText::digest)
     }
 
+    /// Whether the document has a path where no file has been yet.
+    pub(crate) fn awaits_first_save(&self) -> bool {
+        self.path.is_some()
+            && self.observed_disk_missing
+            && self.observed_disk_digest.is_none()
+            && self.saved_text.is_none()
+    }
+
     /// Every change of the saved text goes through here.
     pub(crate) fn set_saved_text(&mut self, saved: Option<SavedText>) {
         self.saved_text = saved.map(Box::new);

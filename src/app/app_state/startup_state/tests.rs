@@ -4,7 +4,8 @@ use super::{
 };
 use crate::app::{
     app_state::test_support::wait_for_background_io,
-    domain::{BufferState, WorkspaceTab},
+    domain::{BufferFreshness, BufferState, WorkspaceTab},
+    services::file_controller::FileController,
 };
 use std::path::Path;
 
@@ -129,6 +130,110 @@ fn startup_file_targets_and_explicit_restore_override_saved_preferences() {
             }
         }
     }
+}
+
+/// Launches with `path` on the command line, going on with the last session.
+fn launch_with(root: &Path, path: &Path, target: StartupOpenTarget) -> ScratchpadApp {
+    let options = StartupOptions {
+        files: vec![path.to_owned()],
+        open_target: target,
+        open_target_explicit: true,
+        ..StartupOptions::default()
+    };
+    launch(root, StartupExecution::Background, false, None, options)
+}
+
+#[test]
+fn a_name_without_a_file_opens_empty_and_the_first_save_makes_the_file() {
+    for target in [
+        StartupOpenTarget::SeparateTabs,
+        StartupOpenTarget::ActiveTab,
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("new.md");
+        let mut app = launch_with(root.path(), &path, target);
+        assert!(!path.exists(), "nothing is written before a save");
+
+        let (index, _) = app.tab_manager.find_tab_by_path(&path).unwrap();
+        let buffer = app.tab_manager.tabs[index].active_buffer();
+        assert_eq!(
+            (buffer.name.as_str(), buffer.text().as_str()),
+            ("new.md", "")
+        );
+        assert!(!buffer.is_dirty);
+
+        assert!(!FileController::save_file_at(&mut app, index) || !path.exists());
+        wait_for_background_io(&mut app);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
+        let buffer = app.tab_manager.tabs[index].active_buffer();
+        assert!(!buffer.awaits_first_save());
+    }
+}
+
+#[test]
+fn a_name_that_cannot_be_a_new_file_is_a_failed_open() {
+    let root = tempfile::tempdir().unwrap();
+    for name in ["no folder/new.md", "new.md/"] {
+        let app = launch_with(
+            root.path(),
+            &root.path().join(name),
+            StartupOpenTarget::SeparateTabs,
+        );
+        let mut buffers = app.tab_manager.tabs.iter().flat_map(WorkspaceTab::buffers);
+        assert!(buffers.all(|buffer| buffer.path.is_none()), "{name}");
+    }
+}
+
+#[test]
+fn a_file_without_its_first_save_keeps_its_path_and_text_over_a_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("new.md");
+    let mut app = launch_with(root.path(), &path, StartupOpenTarget::SeparateTabs);
+    let (index, _) = app.tab_manager.find_tab_by_path(&path).unwrap();
+    let buffer = app.tab_manager.tabs[index].active_buffer_mut();
+    buffer.replace_text("draft".to_owned());
+    buffer.mark_dirty_after_local_edit();
+    let sessions = &app.state.persistence.session_store;
+    sessions
+        .persist(&app.tab_manager.tabs, index, 18.0, false)
+        .unwrap();
+    drop(app);
+
+    let options = StartupOptions::default();
+    let mut app = launch(
+        root.path(),
+        StartupExecution::Blocking,
+        false,
+        None,
+        options,
+    );
+    let (index, _) = app.tab_manager.find_tab_by_path(&path).unwrap();
+    let buffer = app.tab_manager.tabs[index].active_buffer();
+    assert_eq!(
+        (buffer.name.as_str(), buffer.text().as_str()),
+        ("new.md", "draft")
+    );
+    FileController::save_file_at(&mut app, index);
+    wait_for_background_io(&mut app);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "draft");
+}
+
+#[test]
+fn a_file_that_appears_before_the_first_save_is_not_overwritten() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("new.md");
+    let mut app = launch_with(root.path(), &path, StartupOpenTarget::SeparateTabs);
+    let (index, _) = app.tab_manager.find_tab_by_path(&path).unwrap();
+    let buffer = app.tab_manager.tabs[index].active_buffer_mut();
+    buffer.replace_text("mine".to_owned());
+    buffer.mark_dirty_after_local_edit();
+    std::fs::write(&path, "theirs").unwrap();
+    FileController::save_file_at(&mut app, index);
+    wait_for_background_io(&mut app);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "theirs");
+    let buffer = app.tab_manager.tabs[index].active_buffer();
+    assert_eq!(buffer.text(), "mine");
+    assert_eq!(buffer.freshness, BufferFreshness::ConflictOnDisk);
 }
 
 #[test]

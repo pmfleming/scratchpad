@@ -115,30 +115,39 @@ impl FileController {
         Self::handle_external_paths(app, paths, Self::open_selected_paths_async);
     }
 
+    pub(crate) fn open_paths_here_async(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
+        Self::handle_external_paths(app, paths, Self::open_selected_paths_here_async);
+    }
+
+    /// Opens the files of a command line, where a name without a file stands
+    /// for a new one, as in all `open_external` functions.
     pub(crate) fn open_external_paths(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
-        Self::handle_external_paths(app, paths, Self::open_selected_paths_background_blocking);
+        Self::open_external_paths_async(app, paths);
+        app.wait_for_background_io_idle();
     }
 
     pub(crate) fn open_external_paths_async(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
-        Self::handle_external_paths(app, paths, Self::open_selected_paths_async);
+        Self::handle_external_paths(app, paths, |app, paths| {
+            Self::open_selected_paths_impl(app, paths, true);
+        });
     }
 
     pub(crate) fn open_external_paths_here(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
-        Self::handle_external_paths(
-            app,
-            paths,
-            Self::open_selected_paths_here_background_blocking,
-        );
+        Self::open_external_paths_here_async(app, paths);
+        app.wait_for_background_io_idle();
     }
 
     pub(crate) fn open_external_paths_here_async(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
-        Self::handle_external_paths(app, paths, Self::open_selected_paths_here_async);
+        Self::handle_external_paths(app, paths, |app, paths| {
+            Self::open_selected_paths_here_impl(app, paths, true);
+        });
     }
 
     /// Blocking open used by tests that need the files installed on return.
     #[cfg(test)]
     pub(crate) fn open_paths(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
-        Self::handle_external_paths(app, paths, Self::open_selected_paths_background_blocking);
+        Self::open_paths_async(app, paths);
+        app.wait_for_background_io_idle();
     }
 
     pub(crate) fn open_external_paths_into_tab(
@@ -196,24 +205,12 @@ impl FileController {
         open_paths(app, paths);
     }
 
-    fn open_selected_paths_background_blocking(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
-        Self::open_selected_paths_async(app, paths);
-        app.wait_for_background_io_idle();
-    }
-
-    pub(super) fn open_selected_paths_here_background_blocking(
-        app: &mut ScratchpadApp,
-        paths: Vec<PathBuf>,
-    ) {
-        Self::open_selected_paths_here_async(app, paths);
-        app.wait_for_background_io_idle();
-    }
-
     pub(super) fn open_selected_paths_async(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
-        Self::open_selected_paths_impl(app, paths);
+        Self::open_selected_paths_impl(app, paths, false);
     }
 
-    fn open_selected_paths_impl(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
+    /// `or_new`: a name without a file opens as an empty document.
+    fn open_selected_paths_impl(app: &mut ScratchpadApp, paths: Vec<PathBuf>, or_new: bool) {
         Self::prepare_to_open_paths(app);
         let batch = Self::prepare_open_batch(
             app,
@@ -254,6 +251,7 @@ impl FileController {
                     duplicate_count,
                     ..OpenBatchSummary::default()
                 },
+                or_new,
             }),
         );
     }
@@ -309,6 +307,7 @@ impl FileController {
                     duplicate_count,
                     ..OpenBatchSummary::default()
                 },
+                or_new: false,
             }),
         );
     }
@@ -491,6 +490,15 @@ impl FileController {
         }
     }
 
+    /// Says that the document just opened has no file yet: a name that was
+    /// mistyped opens like one that is meant to be new.
+    fn new_file_message(app: &ScratchpadApp) -> Option<String> {
+        let buffer = app.tab_manager.active_tab()?.active_buffer();
+        buffer
+            .awaits_first_save()
+            .then(|| format!("{} is a new file. Saving creates it.", buffer.name))
+    }
+
     fn apply_open_summary(app: &mut ScratchpadApp, summary: OpenBatchSummary) {
         Self::apply_open_status(
             app,
@@ -500,7 +508,8 @@ impl FileController {
                 summary.failure_count,
                 summary.artifact_count,
                 summary.last_artifact_warning.clone(),
-            ),
+            )
+            .or_else(|| Self::new_file_message(app)),
             summary.failure_count > 0 || summary.artifact_count > 0,
             summary.log_message(),
         );
@@ -512,17 +521,12 @@ impl FileController {
         action: PendingOpenTabsAction,
         results: Vec<LoadedPathResult>,
     ) {
-        let mut summary = action.accumulator;
+        let mut action = action;
         for loaded in results {
-            Self::process_open_tab_result(app, open_files, &mut summary, loaded);
+            Self::process_open_tab_result(app, open_files, &mut action.accumulator, loaded);
         }
 
-        Self::finalize_open_tabs(
-            app,
-            PendingOpenTabsAction {
-                accumulator: summary,
-            },
-        );
+        Self::finalize_open_tabs(app, action);
     }
 
     /// Streaming entry point: consume one `LoadedPathResult` from a partial

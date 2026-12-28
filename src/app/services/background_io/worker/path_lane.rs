@@ -308,6 +308,15 @@ fn load_one_with_context(request: PathLoadRequest, mut context: ImportContext) -
             bind_loaded_to_store(&mut loaded, &store);
             loaded
         }
+        PathLoadRequest::OrNew(request) => {
+            let mut loaded = load_one_with_context(*request, context);
+            if loaded.result.is_err()
+                && let Some(new) = FileService::new_file_buffer(&loaded.path)
+            {
+                loaded.result = Ok(new);
+            }
+            loaded
+        }
         PathLoadRequest::Observed {
             path,
             materialize,

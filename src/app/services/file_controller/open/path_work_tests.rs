@@ -64,6 +64,7 @@ fn shell_open(app: &mut ScratchpadApp, paths: &[PathBuf]) -> PathProbes {
     reserve(app, paths);
     let action = PendingOpenTabsAction {
         accumulator: OpenBatchSummary::default(),
+        or_new: false,
     };
     FileController::apply_async_cold_file_shells_result(app, action, shells, None);
     probe_counts::take()

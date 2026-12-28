@@ -22,6 +22,15 @@ enum OpenHerePathOutcome {
 
 impl FileController {
     pub(super) fn open_selected_paths_here_async(app: &mut ScratchpadApp, paths: Vec<PathBuf>) {
+        Self::open_selected_paths_here_impl(app, paths, false);
+    }
+
+    /// `or_new`: a name without a file opens as an empty document.
+    pub(super) fn open_selected_paths_here_impl(
+        app: &mut ScratchpadApp,
+        paths: Vec<PathBuf>,
+        or_new: bool,
+    ) {
         Self::prepare_to_open_paths(app);
         let anchor_view_id = app
             .tab_manager
@@ -62,6 +71,7 @@ impl FileController {
                 migrated_count: summary.migrated_count,
                 failure_count: summary.failure_count,
                 anchor_view_id,
+                or_new,
             }),
         );
     }

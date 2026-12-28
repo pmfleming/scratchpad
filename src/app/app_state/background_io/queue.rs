@@ -156,6 +156,11 @@ impl ScratchpadApp {
         }
         let leaf = self.path_load_leaf(&action, paths.len());
         let base = self.reload_preparation_base(&action);
+        let or_new = match &action {
+            PendingBackgroundAction::OpenTabs(open) => open.or_new,
+            PendingBackgroundAction::OpenHere(open) => open.or_new,
+            _ => false,
+        };
         let request_id = self.state.background_io.allocate_background_request_id();
         self.state
             .background_io
@@ -165,6 +170,9 @@ impl ScratchpadApp {
             .into_iter()
             .map(|path| {
                 let mut request = leaf.request(path);
+                if or_new {
+                    request = PathLoadRequest::OrNew(Box::new(request));
+                }
                 if let Some((base, source)) = &base {
                     request = PathLoadRequest::Reconcile {
                         base: Box::new(base.clone()),

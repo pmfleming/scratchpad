@@ -78,6 +78,10 @@ fn restore_reopened_with_context(
                 buffer.observed_disk_missing = false;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                buffer.set_path(Some(path));
+                if buffer.awaits_first_save() {
+                    continue;
+                }
                 buffer.recover_as_untitled("recovered");
             }
             Err(error) => {

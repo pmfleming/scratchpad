@@ -101,6 +101,7 @@ fn background_wait_reports_timeout_instead_of_claiming_completion() {
         999,
         PendingBackgroundAction::OpenTabs(PendingOpenTabsAction {
             accumulator: crate::app::services::file_controller::OpenBatchSummary::default(),
+            or_new: false,
         }),
     );
     assert!(!app.wait_for_background_io_idle_timeout(timeout));
@@ -195,6 +196,7 @@ fn partial_open_tabs_result_keeps_action_until_terminal_result() {
         3,
         PendingBackgroundAction::OpenTabs(PendingOpenTabsAction {
             accumulator: crate::app::services::file_controller::OpenBatchSummary::default(),
+            or_new: false,
         }),
     );
 

@@ -29,6 +29,8 @@ pub(crate) struct PendingOpenTabsAction {
     /// multiple `PathsLoaded { is_partial: true }` messages. Finalized when
     /// the terminating `is_partial: false` message arrives.
     pub(crate) accumulator: OpenBatchSummary,
+    /// Names without a file open as empty documents.
+    pub(crate) or_new: bool,
 }
 
 pub(crate) struct PendingRetainedOpenAction {
@@ -44,6 +46,8 @@ pub(crate) struct PendingOpenHereAction {
     pub(crate) migrated_count: usize,
     pub(crate) failure_count: usize,
     pub(crate) anchor_view_id: Option<ViewId>,
+    /// Names without a file open as empty documents.
+    pub(crate) or_new: bool,
 }
 
 pub(crate) struct PendingStartupRestoreAction {

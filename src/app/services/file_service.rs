@@ -247,6 +247,24 @@ impl FileService {
         Self::build_buffer_with_digest(path, file_content, disk_state, digest)
     }
 
+    /// An empty document for `path`, where no file is yet but one can be made.
+    pub(crate) fn new_file_buffer(path: &Path) -> Option<BufferState> {
+        let absent = std::fs::symlink_metadata(path)
+            .is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+        let path = std::path::absolute(path).ok()?;
+        let names_a_folder = path
+            .as_os_str()
+            .to_string_lossy()
+            .ends_with(std::path::is_separator);
+        if !absent || names_a_folder || !path.parent()?.is_dir() {
+            return None;
+        }
+        let name = path.file_name()?.to_string_lossy().into_owned();
+        let mut buffer = BufferState::new(name, String::new(), Some(path));
+        buffer.observed_disk_missing = true;
+        Some(buffer)
+    }
+
     fn build_buffer_with_digest(
         path: &Path,
         file_content: FileContent,

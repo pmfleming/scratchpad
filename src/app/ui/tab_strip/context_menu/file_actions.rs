@@ -151,7 +151,7 @@ fn open_recent_file(app: &mut ScratchpadApp, path: PathBuf) {
     match app.state.app_settings.file_open_disposition() {
         FileOpenDisposition::NewTab => FileController::open_paths_async(app, vec![path]),
         FileOpenDisposition::CurrentTab => {
-            FileController::open_external_paths_here_async(app, vec![path]);
+            FileController::open_paths_here_async(app, vec![path]);
         }
     }
 }

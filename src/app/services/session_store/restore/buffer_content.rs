@@ -36,6 +36,11 @@ impl RestoredBufferContent {
                 .as_ref()
                 .zip(buffer.disk_content_digest.as_ref())
                 .is_some_and(|(observed, baseline)| observed != baseline);
+        let awaits_first_save = missing
+            && buffer.observed_disk_missing
+            && buffer.observed_disk_digest.is_none()
+            && buffer.disk_content_digest.is_none();
+        let missing = missing && !awaits_first_save;
         if missing {
             buffer.pending_disk_observation = !buffer.observed_disk_missing;
             buffer.observed_disk_missing = true;

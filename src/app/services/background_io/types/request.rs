@@ -21,6 +21,8 @@ pub(crate) enum PathLoadRequest {
         store: crate::app::services::chunk_store::ChunkStoreHandle,
         request: Box<Self>,
     },
+    /// The inner request, or an empty document where there is no such file.
+    OrNew(Box<Self>),
     Standard(PathBuf),
     Observed {
         path: PathBuf,
@@ -42,7 +44,8 @@ impl PathLoadRequest {
         match self {
             Self::Cancelable { request, .. }
             | Self::Reconcile { request, .. }
-            | Self::Bound { request, .. } => request.path(),
+            | Self::Bound { request, .. }
+            | Self::OrNew(request) => request.path(),
             Self::Standard(path)
             | Self::Observed { path, .. }
             | Self::WithEncoding { path, .. }

@@ -359,6 +359,7 @@ fn a_cold_split_does_not_bring_a_second_owner_of_a_file_in_its_batch() {
     ];
     let action = crate::app::app_state::PendingOpenTabsAction {
         accumulator: OpenBatchSummary::default(),
+        or_new: false,
     };
     FileController::apply_async_cold_file_shells_result(&mut app, action, shells, None);
     assert_eq!(app.tab_manager.tabs.len(), 4);

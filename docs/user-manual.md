@@ -99,6 +99,11 @@ scratchpad /here "notes/a.txt"
 scratchpad /addto:active /files:"notes/a.txt","notes/b.txt"
 ```
 
+A name that has no file yet opens as an empty document of that name when its
+folder exists. The status bar says that the file is new, and the first save
+creates it. If a file of that name appears in the meantime, saving asks before
+anything is overwritten.
+
 `/clean` cannot be combined with `/addto:index:N` because there is no restored
 tab index to target.
 
