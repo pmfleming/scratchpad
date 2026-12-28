@@ -186,6 +186,23 @@ fn bench_case_insensitive(c: &mut Criterion) {
     }
 }
 
+/// Search that ignores accents, over the same texts.
+fn bench_ignoring_accents(c: &mut Criterion) {
+    let options = SearchOptions {
+        match_case: false,
+        ignore_accents: true,
+        ..plain_options()
+    };
+    let program = SearchProgram::compile(QUERY, options).expect("valid search query");
+    let mut group = c.benchmark_group("search_ignoring_accents");
+    for (name, text) in &case_insensitive_texts() {
+        group.bench_with_input(BenchmarkId::from_parameter(name), text, |b, text| {
+            b.iter(|| black_box(count_matches(black_box(text), black_box(&program))));
+        });
+    }
+    group.finish();
+}
+
 criterion_group! {
     name = benches;
     config = Criterion::default().sample_size(10);
@@ -196,6 +213,7 @@ criterion_group! {
         bench_all_tabs_completion,
         bench_all_tabs_first_response,
         bench_file_names,
-        bench_case_insensitive
+        bench_case_insensitive,
+        bench_ignoring_accents
 }
 criterion_main!(benches);
