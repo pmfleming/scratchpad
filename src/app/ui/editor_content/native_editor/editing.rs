@@ -8,7 +8,9 @@ use crate::app::services::settings_store::IndentationStyle;
 use std::borrow::Cow;
 
 mod line_break;
+mod list_nesting;
 pub(super) use line_break::apply_line_break;
+pub(super) use list_nesting::apply_list_nesting;
 
 /// Read requirements collected without cloning events or holding egui's input
 /// lock while pinning storage. Every input event is inspected once.

@@ -168,7 +168,8 @@ fn handle_keyboard_events_with(
             table::dispatch(ui, &mut event, tables, buffer, view)
         });
         if matches!(outcome, TableOutcome::Plain) {
-            outcome = writing::dispatch(&event, pass.rules.fences(), buffer, view);
+            outcome =
+                writing::dispatch(&event, pass.rules.fences(), pass.indentation, buffer, view);
         }
         changed |= finish_event(
             ui,

@@ -6,6 +6,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Added
 
+- Tab in a Markdown list item, wherever the caret is in it, puts the item under the one above it, and Shift+Tab takes it back out. A selection of items moves as a whole and keeps its nesting. The step is the indentation set in Settings, made wider or narrower where Markdown would not take the item for a nested one.
 - Enter starts the next line with the indentation of the current one, in every document; Shift+Enter makes a plain line break. In a Markdown tab Enter also goes on with a list or quote: it repeats the bullet or quote mark, counts a numbered item up and starts a task with an empty box. Enter in an empty item ends the list. Fenced code only keeps its indentation.
 - The caret, Backspace and Delete treat an emoji, a flag, or a letter with separate accents as one character, however many parts it is stored as, in table cells too. A click never puts the caret inside one. A Windows line ending is also stepped over and deleted whole.
 - A file named on the command line that does not exist yet opens as an empty document of that name, and the first save creates it. Until then nothing is written; the status bar says that the file is new. The folder has to exist. The document keeps its path when Scratchpad is closed and started again before the first save.

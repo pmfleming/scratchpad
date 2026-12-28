@@ -7,6 +7,7 @@ use crate::app::domain::{
 };
 use crate::app::services::chunk_store::ImportContext;
 use crate::app::services::session_store::SessionStore;
+use crate::app::services::settings_store::IndentationStyle;
 use crate::app::ui::scrolling::DisplaySnapshot;
 use eframe::egui;
 use std::cell::RefCell;
@@ -38,6 +39,8 @@ pub(super) struct Ed {
     pub(super) viewport: egui::Vec2,
     pub(super) word_wrap: bool,
     pub(super) right_to_left: bool,
+    /// Spaces a Tab takes; `None`: a tab character.
+    pub(super) spaces: Option<u8>,
     /// The first line of the viewport.
     pub(super) top_line: usize,
     /// Rows scrolled past `top_line` (a fraction of a row).
@@ -102,6 +105,7 @@ impl Ed {
             viewport: egui::vec2(700.0, 800.0),
             word_wrap: true,
             right_to_left: false,
+            spaces: None,
             top_line: 0,
             top_rows: 0.0,
             line_changes: None,
@@ -184,6 +188,7 @@ impl Ed {
             zoom,
             word_wrap,
             right_to_left,
+            spaces,
             viewport,
             top_line,
             top_rows,
@@ -198,6 +203,10 @@ impl Ed {
             ui.set_min_size(viewport.size());
             ui.set_width(viewport.width());
             let mut options = editor_options(font, fences.as_ref(), *word_wrap, *right_to_left);
+            if let Some(width) = *spaces {
+                options.indentation_style = IndentationStyle::Spaces;
+                options.indentation_width = width;
+            }
             options.line_changes = line_changes.as_ref();
             options.unzoomed_font_size = font.size / *zoom;
             super::super::render_editor_text_edit(ui, buffer, view, options, Some(viewport));

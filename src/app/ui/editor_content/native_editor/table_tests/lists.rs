@@ -1,4 +1,4 @@
-//! Enter in lists, quotes, code and plain text, with Markdown on.
+//! Enter and Tab in lists, quotes, code and plain text, with Markdown on.
 use super::support::{Ed, metrics_guard};
 use eframe::egui::{Key, Modifiers};
 
@@ -6,6 +6,7 @@ use eframe::egui::{Key, Modifiers};
 fn editor(text: &str, markdown: bool) -> Ed {
     let caret = text.chars().position(|ch| ch == '|').unwrap();
     let mut ed = Ed::new(&text.replacen('|', "", 1), markdown);
+    ed.spaces = Some(4);
     ed.settle();
     ed.caret_at(caret);
     ed
@@ -94,4 +95,88 @@ fn without_markdown_and_with_shift_there_are_no_lists() {
     let mut ed = editor("  - a|", true);
     ed.press_with(Key::Enter, Modifiers::SHIFT);
     assert_eq!(shown(&ed), "  - a\n|");
+}
+
+#[test]
+fn tab_puts_an_item_under_the_one_above_and_shift_tab_back() {
+    let _guard = metrics_guard();
+    for (text, nested) in [
+        // By the setting (4 columns), where Markdown takes that for nested.
+        ("- a\n- b|", "- a\n    - b|"),
+        ("- a\n- |", "- a\n    - |"),
+        ("1. a\n2. b|c", "1. a\n    2. b|c"),
+        ("- a\n|- b", "- a\n    |- b"),
+        ("100. a\n101. b|", "100. a\n     101. b|"),
+        ("- a\n    - b\n    - c|", "- a\n    - b\n        - c|"),
+        ("- a\r\n- b|\r\n", "- a\r\n    - b|\r\n"),
+    ] {
+        let mut ed = editor(text, true);
+        let depth = ed.undo_depth();
+        ed.press(&[Key::Tab]);
+        assert_eq!(shown(&ed), nested, "{text:?}");
+        assert_eq!(ed.undo_depth(), depth + 1);
+        ed.press_with(Key::Tab, Modifiers::SHIFT);
+        assert_eq!(shown(&ed), text, "back from {nested:?}");
+    }
+}
+
+#[test]
+fn selected_items_move_by_one_step_and_no_farther_than_the_edge() {
+    let _guard = metrics_guard();
+    let list = "- a\n- b\n  - c\n\n  ```\n  code\n  ```\n\n- d\ntext";
+    let mut ed = editor(&format!("|{list}"), true);
+    let end = list.find("text").unwrap();
+    ed.select(4, end);
+    ed.press(&[Key::Tab]);
+    let nested = "- a\n    - b\n      - c\n\n      ```\n      code\n      ```\n\n    - d\ntext";
+    assert_eq!(ed.text(), nested);
+    assert_eq!(ed.selection(), 8..nested.find("text").unwrap());
+    ed.press_with(Key::Tab, Modifiers::SHIFT);
+    assert_eq!(ed.text(), list);
+    // As the app does in the background after the fence lines changed.
+    ed.set_markdown(true);
+    ed.press_with(Key::Tab, Modifiers::SHIFT);
+    assert_eq!(ed.text(), list, "the shallowest item is at the edge");
+}
+
+#[test]
+fn tab_outside_of_list_items_is_the_plain_one() {
+    let _guard = metrics_guard();
+    for (text, after) in [
+        ("a|", "a   |"),
+        ("```\n- a|\n```", "```\n- a |\n```"),
+        ("> - a|", "> - a   |"),
+        ("* * *|", "* * *   |"),
+    ] {
+        let mut ed = editor(text, true);
+        ed.press(&[Key::Tab]);
+        assert_eq!(shown(&ed), after, "{text:?}");
+    }
+    let mut ed = editor("- a|", false);
+    ed.press(&[Key::Tab]);
+    assert_eq!(shown(&ed), "- a |");
+    let mut ed = editor("|- a\ntext", true);
+    ed.select(0, 8);
+    ed.press(&[Key::Tab]);
+    assert_eq!(ed.text(), "    - a\n    text", "text is no part of a list");
+}
+
+#[test]
+fn the_step_follows_the_settings_as_far_as_markdown_does() {
+    let _guard = metrics_guard();
+    for (spaces, text, nested) in [
+        (Some(2), "- a\n- b|", "- a\n  - b|"),
+        (Some(2), "1. a\n2. b|", "1. a\n   2. b|"),
+        (Some(8), "- a\n- b|", "- a\n     - b|"),
+        (None, "- a\n- b|", "- a\n\t- b|"),
+        (None, "- a\n\t- b\n\t- c|", "- a\n\t- b\n\t\t- c|"),
+        (Some(4), "- a\n\t- b\n\t- c|", "- a\n\t- b\n\t\t- c|"),
+    ] {
+        let mut ed = editor(text, true);
+        ed.spaces = spaces;
+        ed.press(&[Key::Tab]);
+        assert_eq!(shown(&ed), nested, "{spaces:?} {text:?}");
+        ed.press_with(Key::Tab, Modifiers::SHIFT);
+        assert_eq!(shown(&ed), text, "{spaces:?} back from {nested:?}");
+    }
 }

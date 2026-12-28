@@ -338,6 +338,12 @@ empty box. A quote goes on with its `>`. Enter in an item or quote line that is
 still empty takes its marker away instead, which ends the list. With text right
 of the caret, Enter splits the item in two. Shift+Enter starts a plain line.
 
+Tab in an item, wherever the caret is, moves it one level in, under the item
+above it; Shift+Tab moves it back out, never past the left edge. Select several
+items to move them together: the ones nested in them come along, code blocks and
+indented text included. The step is the indentation from Settings, adjusted
+where Markdown would otherwise not take the item for a nested one.
+
 Inside a fenced code block Enter only keeps the indentation, and in a table it
 goes to the cell below.
 
