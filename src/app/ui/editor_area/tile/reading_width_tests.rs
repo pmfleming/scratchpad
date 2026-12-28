@@ -93,6 +93,25 @@ fn the_text_in_view_stays_there() {
 }
 
 #[test]
+fn a_click_beside_the_column_is_on_the_line_next_to_it() {
+    let mut pane = Pane::new("first line\nsecond line\nthird line", false);
+    toggle(&mut pane);
+    let y = pane.rect().top() + pane.row_height() * 1.5;
+    for (x, caret) in [
+        (pane.rect().left() + 8.0, 11),
+        (pane.rect().right() - 60.0, 22),
+    ] {
+        let at = egui::pos2(x, y);
+        pane.point_at(at);
+        pane.button(at, true);
+        pane.button(at, false);
+        pane.harness.run_steps(2);
+        let cursor = pane.view().cursor_range.unwrap();
+        assert_eq!(cursor.sorted_indices(), (caret, caret), "at {x}");
+    }
+}
+
+#[test]
 fn it_needs_word_wrap() {
     let mut pane = Pane::new(&text(20), false);
     toggle(&mut pane);

@@ -137,6 +137,10 @@ fn render_editor_body(
     text_edit.content_x_offset = body_rect.left() - lane.left;
     let mut viewport = body_viewport(style.viewport, lane.left, body_rect);
     if let Some((viewport, column)) = viewport.as_mut().zip(lane.column) {
+        text_edit.pointer_x = style.viewport.map(|pane| {
+            let width = pane.width();
+            egui::Rangef::new(lane.left, lane.left + width)
+        });
         viewport.max.x = viewport.max.x.min(viewport.min.x + column);
     }
     render_editor_text_edit(ui, buffer, view, text_edit, viewport)

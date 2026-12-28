@@ -63,6 +63,9 @@ pub(crate) struct TextEditOptions<'a> {
     /// line-number gutter and padding before it. Scroll offsets count from
     /// the content's edge, so caret reveals add it.
     pub(crate) content_x_offset: f32,
+    /// The screen x range that takes clicks and drags for the text when it is
+    /// wider than the editor: at reading width, that of the pane.
+    pub(crate) pointer_x: Option<egui::Rangef>,
     /// How a view that is not scrolled is laid out where its text is.
     pub(crate) still: Option<StillView>,
 }
@@ -153,6 +156,7 @@ impl<'a> TextEditOptions<'a> {
             markdown: None,
             line_changes: None,
             content_x_offset: 0.0,
+            pointer_x: None,
             still: None,
         }
     }

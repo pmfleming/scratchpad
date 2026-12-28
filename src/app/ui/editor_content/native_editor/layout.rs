@@ -760,18 +760,25 @@ pub(super) fn allocate_editor_rect(
     total_content_height: f32,
     viewport: Option<egui::Rect>,
 ) -> (egui::Rect, egui::Response) {
-    let response = widget_ids::allocate_exact_interact(
+    let width = editor_desired_width(ui, context, options.word_wrap, viewport);
+    let rect = egui::Rect::from_min_size(
+        ui.available_rect_before_wrap().min,
+        editor_desired_size(ui, width, total_content_height),
+    );
+    let mut takes_pointer = rect;
+    if let Some(x) = options.pointer_x {
+        takes_pointer.min.x = rect.min.x.min(x.min);
+        takes_pointer.max.x = rect.max.x.max(x.max);
+    }
+    let response = widget_ids::interact(
         ui,
-        editor_desired_size(
-            ui,
-            editor_desired_width(ui, context, options.word_wrap, viewport),
-            total_content_height,
-        ),
+        takes_pointer,
         editor_interaction_id(view_id),
         egui::Sense::click_and_drag(),
         "native_editor",
     );
-    (response.rect, response)
+    ui.advance_cursor_after_rect(rect);
+    (rect, response)
 }
 
 /// The editor's place while its text is awaited: as large as it was last, or
