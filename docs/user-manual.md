@@ -123,6 +123,8 @@ Core editing commands:
 - `Alt + Backspace`: classic undo shortcut.
 - `Backspace`: delete backward or delete the selection.
 - `Delete`: delete forward or delete the selection.
+  Both keys, and the arrows, take an emoji, a flag or a letter with its
+  accents as one character.
 - `Ctrl + Backspace`: delete the previous word.
 - `Ctrl + Delete` / `Alt + Delete`: delete the next word.
 - `Tab`: indent using the configured spaces or tab-character style.

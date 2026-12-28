@@ -7,10 +7,11 @@ enum CharClass {
     Word,
 }
 
+/// An accent stored apart from its letter belongs to the word.
 fn classify(ch: char) -> CharClass {
     if ch.is_whitespace() {
         CharClass::Whitespace
-    } else if ch.is_alphanumeric() || ch == '_' {
+    } else if ch.is_alphanumeric() || matches!(ch, '_' | '\u{300}'..='\u{36f}') {
         CharClass::Word
     } else {
         CharClass::Punctuation

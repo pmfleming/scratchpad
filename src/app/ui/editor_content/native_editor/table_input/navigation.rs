@@ -1,6 +1,7 @@
 //! Caret movement inside a grid table: Left, Right, word movement, Home,
 //! End, Up and Down (see the parent module for the rules).
 use super::super::CursorRange;
+use super::super::characters::{next_in, previous_in};
 use super::super::tall_lines::CellRows;
 use super::super::word_boundary::{word_left_in, word_right_in};
 use super::{CellCaret, DrawnRows, Motion, TableOutcome};
@@ -110,7 +111,7 @@ fn left(caret: &CellCaret, word: bool, tree: &PieceTreeLite) -> Step {
             let chars: Vec<char> = caret.grid_row().text().chars().collect();
             word_left_in(&chars, caret.caret).max(cell.start)
         } else {
-            caret.caret - 1
+            previous_in(caret.grid_row().text(), caret.caret).max(cell.start)
         };
         return Step::To(caret_in_cell(caret.at(target)));
     }
@@ -144,7 +145,7 @@ fn right(caret: &CellCaret, word: bool, tree: &PieceTreeLite) -> Step {
             let chars: Vec<char> = caret.grid_row().text().chars().collect();
             word_right_in(&chars, caret.caret).min(cell.end)
         } else {
-            caret.caret + 1
+            next_in(caret.grid_row().text(), caret.caret).min(cell.end)
         };
         return Step::To(caret_in_cell(caret.at(target)));
     }

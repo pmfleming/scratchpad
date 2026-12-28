@@ -1,4 +1,4 @@
-use super::super::{CharCursor, CursorRange, hidden_rows, word_boundary};
+use super::super::{CharCursor, CursorRange, characters, hidden_rows, word_boundary};
 use super::MouseInteractionRequest;
 use crate::app::domain::{EditorViewState, PartedLayout};
 use crate::app::ui::editor_content::native_editor::layout::{CellHit, DisplayTextMap, hit_test};
@@ -297,11 +297,12 @@ fn pointer_selection(
         || hidden_rows::cursor_at(context.galley, local, context.tables),
         CellHit::cursor,
     );
-    let char_cursor = char_cursor_with_offset(
+    let mut char_cursor = char_cursor_with_offset(
         cursor_at_pointer,
         context.char_offset_base,
         context.display_map,
     );
+    char_cursor.index = characters::boundary_at(context.piece_tree, char_cursor.index);
     let cell = hit.map(|hit| {
         context.char_offset_base + hit.cell.start..context.char_offset_base + hit.cell.end
     });

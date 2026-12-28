@@ -1,3 +1,4 @@
+use super::characters;
 use super::tall_lines::TallGalley;
 use super::types::{CharCursor, CursorRange};
 use super::word_boundary;
@@ -239,14 +240,19 @@ fn tall_page_target(
     (beyond.unwrap_or(to), Some(x))
 }
 
+/// `cursor` in the document, never inside a character.
 fn clamped(request: &CursorMovementRequest<'_>, cursor: egui::text::CCursor) -> CharCursor {
-    clamp_char_cursor(
+    let cursor = clamp_char_cursor(
         request.galley,
         request.total_chars,
         cursor,
         request.char_offset_base,
         request.display_map,
-    )
+    );
+    CharCursor {
+        index: characters::boundary_at(request.piece_tree, cursor.index),
+        ..cursor
+    }
 }
 
 fn horizontal_goal_for_document_movement(
@@ -267,20 +273,25 @@ fn horizontal_movement_target(
     context: HorizontalMovementContext<'_>,
 ) -> Option<egui::text::CCursor> {
     let wordwise = is_wordwise_movement(context.modifiers);
+    let index = context.current_index;
     let word_boundary = match (context.key, wordwise) {
         (egui::Key::ArrowLeft, false) => {
-            return Some(
-                context
-                    .galley
-                    .cursor_left_one_character(context.egui_cursor),
-            );
+            let (galley, cursor) = (context.galley, context.egui_cursor);
+            let previous = characters::previous(context.piece_tree, index);
+            return Some(if previous + 1 >= index {
+                galley.cursor_left_one_character(cursor)
+            } else {
+                past_character(&context, previous)
+            });
         }
         (egui::Key::ArrowRight, false) => {
-            return Some(
-                context
-                    .galley
-                    .cursor_right_one_character(context.egui_cursor),
-            );
+            let (galley, cursor) = (context.galley, context.egui_cursor);
+            let next = characters::next(context.piece_tree, index);
+            return Some(if next <= index + 1 {
+                galley.cursor_right_one_character(cursor)
+            } else {
+                past_character(&context, next)
+            });
         }
         (egui::Key::ArrowLeft, true) => {
             word_boundary::find_word_boundary_left(context.piece_tree, context.current_index)
@@ -296,6 +307,20 @@ fn horizontal_movement_target(
         context.slice_chars,
         context.display_map,
     ))
+}
+
+/// The caret after a step over a character of several chars, on the row that
+/// a step over one char prefers.
+fn past_character(context: &HorizontalMovementContext<'_>, index: usize) -> egui::text::CCursor {
+    egui::text::CCursor {
+        prefer_next_row: true,
+        ..local_cursor_for_document_index(
+            index,
+            context.char_offset_base,
+            context.slice_chars,
+            context.display_map,
+        )
+    }
 }
 
 fn visual_row_movement_target(

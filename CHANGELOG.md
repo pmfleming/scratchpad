@@ -6,6 +6,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Added
 
+- The caret, Backspace and Delete treat an emoji, a flag, or a letter with separate accents as one character, however many parts it is stored as, in table cells too. A click never puts the caret inside one. A Windows line ending is also stepped over and deleted whole.
 - A file named on the command line that does not exist yet opens as an empty document of that name, and the first save creates it. Until then nothing is written; the status bar says that the file is new. The folder has to exist. The document keeps its path when Scratchpad is closed and started again before the first save.
 - `--help`, `-h`, `--version` and `-V` work on the command line beside `/help` and `/version`; they were taken for file names. An unknown argument that starts with a dash is now reported, unless a file has that name, and `--` makes files of all arguments after it.
 - Search has a fifth scope, **Closed** (Alt+5): it searches the last text of the documents that are no longer open, notes that were never saved included, the latest closed first. A row shows the line, the document and when it was closed; Enter or a click opens the document with the match selected. Matches appear while the search goes on. At most 50 are listed for a document and 2,000 in all, and Replace is not offered. A file that changed on disk since is opened at the match it has now.

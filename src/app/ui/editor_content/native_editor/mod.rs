@@ -1,4 +1,5 @@
 mod change_strip;
+mod characters;
 mod code_band;
 mod cursor;
 mod editing;

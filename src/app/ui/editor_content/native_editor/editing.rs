@@ -1,3 +1,4 @@
+use super::characters;
 use super::layout::ready_or_awaited;
 use super::types::{CharCursor, CursorRange};
 use super::word_boundary;
@@ -149,7 +150,7 @@ pub(super) fn apply_backspace(
     let delete_start = if is_wordwise_modifier(modifiers) {
         word_boundary::find_word_boundary_left(buffer.document().piece_tree(), start)
     } else {
-        start - 1
+        characters::previous(buffer.document().piece_tree(), start)
     };
 
     apply_char_delete(buffer, cursor, delete_start, start, false)
@@ -172,7 +173,7 @@ pub(super) fn apply_delete(
     let delete_end = if is_wordwise_modifier(modifiers) {
         word_boundary::find_word_boundary_right(buffer.document().piece_tree(), start)
     } else {
-        start + 1
+        characters::next(buffer.document().piece_tree(), start)
     }
     .min(total);
 
@@ -585,6 +586,23 @@ mod tests {
         assert_eq!(buffer.text(), "ab");
         assert_eq!(next.primary.index, 1);
         assert!(next.primary.prefer_next_row);
+    }
+
+    #[test]
+    fn a_character_of_several_chars_is_deleted_whole_and_undone_whole() {
+        let family = "👩\u{200d}👩\u{200d}👧";
+        let none = egui::Modifiers::default();
+        for character in [family, "e\u{301}", "🇳🇱", "\r\n"] {
+            let text = format!("a{character}b");
+            let end = 1 + character.chars().count();
+            let mut buffer = buffer(&text);
+            let next = apply_backspace(&mut buffer, &cursor(end), &none).unwrap();
+            assert_eq!((buffer.text().as_str(), next), ("ab", cursor(1)));
+            assert_eq!(buffer.undo_last_text_operation(), Some(cursor(end)));
+            assert_eq!(buffer.text(), text);
+            let next = apply_delete(&mut buffer, &cursor(1), &none).unwrap();
+            assert_eq!((buffer.text().as_str(), next.primary.index), ("ab", 1));
+        }
     }
 
     #[test]
