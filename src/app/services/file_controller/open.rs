@@ -493,7 +493,7 @@ impl FileController {
 
     /// Says that the document just opened has no file yet: a name that was
     /// mistyped opens like one that is meant to be new.
-    fn new_file_message(app: &ScratchpadApp) -> Option<String> {
+    pub(super) fn new_file_message(app: &ScratchpadApp) -> Option<String> {
         let buffer = app.tab_manager.active_tab()?.active_buffer();
         buffer
             .awaits_first_save()

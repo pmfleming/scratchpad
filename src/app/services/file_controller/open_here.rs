@@ -332,7 +332,9 @@ impl FileController {
     fn apply_open_here_summary(app: &mut ScratchpadApp, summary: OpenHereBatchSummary) {
         Self::apply_open_status(
             app,
-            summary.status_message(),
+            summary
+                .status_message()
+                .or_else(|| Self::new_file_message(app)),
             summary.failure_count > 0 || summary.artifact_count > 0,
             summary.log_message(),
         );

@@ -235,6 +235,24 @@ fn storage_warning_is_visible_in_settings_and_empty_workspaces_at_narrow_width()
 }
 
 #[test]
+fn a_document_whose_file_does_not_exist_yet_is_a_new_file() {
+    use crate::app::app_state::test_support::{buffer_mut, note, test_app_with_tabs};
+    let root = tempfile::tempdir().unwrap();
+    let tab = WorkspaceTab::new(note("new.md", ""));
+    let mut app = test_app_with_tabs(root.path(), vec![tab]);
+    let buffer = buffer_mut(&mut app);
+    buffer.path = Some(root.path().join("new.md"));
+    buffer.observed_disk_missing = true;
+    let label = |app: &crate::app::app_state::ScratchpadApp| {
+        let details = super::collect_active_status_details(app, true).unwrap();
+        details.disk.label
+    };
+    assert_eq!(label(&app), "New file");
+    buffer_mut(&mut app).is_dirty = true;
+    assert_eq!(label(&app), "Unsaved edits");
+}
+
+#[test]
 fn an_unchanged_line_is_looked_through_once_and_an_unreadable_one_is_no_panic() {
     use crate::app::app_state::test_support::{buffer_mut, note, test_app_with_tabs};
     use crate::app::domain::buffer::take_tab_character_scans;

@@ -354,6 +354,7 @@ fn disk_state_label(buffer: &BufferState) -> String {
 
     match buffer.freshness {
         BufferFreshness::InSync if buffer.is_dirty => "Unsaved edits".to_owned(),
+        BufferFreshness::InSync if buffer.awaits_first_save() => "New file".to_owned(),
         BufferFreshness::InSync => "Saved".to_owned(),
         BufferFreshness::AutoReloaded => "Changed on disk".to_owned(),
         BufferFreshness::StaleOnDisk => "Changed on disk; reload failed".to_owned(),
