@@ -6,6 +6,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Added
 
+- Pasting a web or mail address over selected text in a Markdown tab makes a link of the text. The address is pasted as it is over text in code, over another address, and over several lines.
 - Formatting keys for Markdown tabs: Ctrl+B makes the selection or the word at the caret bold and Ctrl+I italic, and the same key takes the markers away again. At the end of bold text the key puts the caret past the closing marker. Ctrl+K makes a link of the selection or word, with the caret where the address goes. They work in table cells, do nothing in fenced code, and can be changed under `[shortcuts]` as `format_bold`, `format_italic` and `insert_link`.
 - Tab in a Markdown list item, wherever the caret is in it, puts the item under the one above it, and Shift+Tab takes it back out. A selection of items moves as a whole and keeps its nesting. The step is the indentation set in Settings, made wider or narrower where Markdown would not take the item for a nested one.
 - Enter starts the next line with the indentation of the current one, in every document; Shift+Enter makes a plain line break. In a Markdown tab Enter also goes on with a list or quote: it repeats the bullet or quote mark, counts a numbered item up and starts a task with an empty box. Enter in an empty item ends the list. Fenced code only keeps its indentation.

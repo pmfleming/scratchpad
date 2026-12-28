@@ -41,6 +41,22 @@ pub(super) fn format(
     done(next, buffer, view)
 }
 
+/// Makes a link of the selected text when an address is pasted over it.
+/// `None`: the event is something else.
+pub(super) fn paste_link(
+    event: &RelevantInputEvent,
+    fences: Option<&mut DocumentFences>,
+    buffer: &mut BufferState,
+    view: &mut EditorViewState,
+) -> Option<TableOutcome> {
+    let (RelevantInputEvent::Paste(text), Some(fences)) = (event, fences) else {
+        return None;
+    };
+    let cursor = view.cursor_range.unwrap_or_default();
+    let next = editing::apply_link_paste(buffer, &cursor, fences, text)?;
+    Some(done(Some(next), buffer, view))
+}
+
 /// Puts the caret at `next`, if the key did something.
 fn done(
     next: Option<CursorRange>,

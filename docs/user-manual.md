@@ -359,6 +359,10 @@ goes to the cell below.
   the parentheses for its address. Over a selected address the caret goes where
   the text of the link belongs.
 
+- Paste an address (`https://`, `http://` or `mailto:`) over selected text to
+  make a link of the text. Over text in code, another address or several lines
+  it is pasted as it is.
+
 Each is one undo step. The keys work with Markdown on, in table cells too, and
 not in fenced code; change them in Settings (see *Customizing app shortcuts*).
 

@@ -118,3 +118,40 @@ fn the_keys_leave_code_table_structure_and_plain_text_alone() {
         }
     }
 }
+
+#[test]
+fn an_address_pasted_over_text_makes_a_link_of_it() {
+    let _guard = metrics_guard();
+    let paste = |text: &str, pasted: &str| {
+        let mut ed = editor(text, true);
+        let depth = ed.undo_depth();
+        ed.send(vec![eframe::egui::Event::Paste(pasted.to_owned())]);
+        assert_eq!(ed.undo_depth(), depth + 1);
+        shown(&ed).replace('[', "<").replace(']', ">")
+    };
+    let to = "https://a.b/c";
+    for (text, after) in [
+        ("a [word] b", "a <word>(https://a.b/c)| b"),
+        ("a[ two words ]b", "a <two words>(https://a.b/c)| b"),
+        (
+            "¦ a ¦ b ¦\n¦---¦---¦\n¦ [c] ¦ d ¦",
+            "¦ a ¦ b ¦\n¦---¦---¦\n¦ <c>(https://a.b/c)| ¦ d ¦",
+        ),
+        // Pasted as it is.
+        ("a | b", "a https://a.b/c| b"),
+        ("[one\ntwo]", "https://a.b/c|"),
+        ("[https://old.org]", "https://a.b/c|"),
+        ("a `[word]` b", "a `https://a.b/c|` b"),
+        ("```\n[word]\n```", "```\nhttps://a.b/c|\n```"),
+    ] {
+        assert_eq!(paste(text, to), after, "{text:?}");
+    }
+    assert_eq!(
+        paste("a [word] b", "https://a.b\n"),
+        "a <word>(https://a.b)| b"
+    );
+    assert_eq!(paste("a [word] b", "not an address"), "a not an address| b");
+    let mut plain = editor("a [word] b", false);
+    plain.send(vec![eframe::egui::Event::Paste(to.to_owned())]);
+    assert_eq!(plain.text(), "a https://a.b/c b");
+}

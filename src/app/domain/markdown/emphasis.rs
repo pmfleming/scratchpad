@@ -130,6 +130,13 @@ pub(crate) fn trimmed(text: &str, range: Range<usize>) -> Option<Range<usize>> {
     (!selected.is_empty()).then(|| start..start + selected.len())
 }
 
+/// Whether a part of `range` is in a code span of `text`.
+pub(crate) fn touches_code(text: &str, range: &Range<usize>) -> bool {
+    spans(text).iter().any(|(span, kind)| {
+        *kind == InlineKind::Code && span.start < range.end && range.start < span.end
+    })
+}
+
 /// The code spans and the text of the emphasised ones.
 fn spans(text: &str) -> Vec<(Range<usize>, InlineKind)> {
     let mut spans = InlineSpans::default();

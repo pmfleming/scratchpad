@@ -7,7 +7,7 @@ use super::{apply_edits, selected_line_starts};
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::domain::markdown::{
     AtCaret, DocumentFences, Emphasis, InSelection, MarkerEdit, address, content_start,
-    emphasis_at_caret, emphasis_in, escaped_label, trimmed, word_around,
+    emphasis_at_caret, emphasis_in, escaped_label, link_to, touches_code, trimmed, word_around,
 };
 use crate::app::domain::{BufferState, PieceSource};
 use std::borrow::Cow;
@@ -123,6 +123,32 @@ pub(in crate::app::ui::editor_content::native_editor) fn apply_link(
     let range = piece.char_at(text.start)..piece.char_at(text.end);
     let next = caret_at(range.start + caret);
     apply(buffer, cursor, vec![(range, Cow::Owned(link))], next)
+}
+
+/// Makes a link to `pasted` of the selected text. `None`: `pasted` is no
+/// address, or the selection cannot be the text of a link, and it is to be
+/// pasted as it is.
+pub(in crate::app::ui::editor_content::native_editor) fn apply_link_paste(
+    buffer: &mut BufferState,
+    cursor: &CursorRange,
+    fences: &mut DocumentFences,
+    pasted: &str,
+) -> Option<CursorRange> {
+    let to = address(pasted).filter(|_| !cursor.is_empty())?;
+    let pieces = selected_pieces(buffer, cursor, fences)?;
+    let [piece] = pieces.as_slice() else {
+        return None;
+    };
+    let text = trimmed(&piece.text, piece.selected.clone())?;
+    let label = &piece.text[text.clone()];
+    if address(label).is_some() || touches_code(&piece.text, &text) {
+        return None;
+    }
+    let link = link_to(label, to);
+    let range = piece.char_at(text.start)..piece.char_at(text.end);
+    let next = caret_at(range.start + link.chars().count());
+    let edits = &mut [(range, Cow::Owned(link))];
+    apply_edits(buffer, edits, (*cursor, next), PieceSource::Paste).then_some(next)
 }
 
 /// The lines of the selection that can be formatted, without the markers

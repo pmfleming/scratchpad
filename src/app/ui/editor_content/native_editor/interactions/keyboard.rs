@@ -167,6 +167,9 @@ fn handle_keyboard_events_with(
         let mut outcome = TableOutcome::Plain;
         if let Some(key) = writing::format_key(ui.ctx(), &event) {
             outcome = writing::format(key, pass.rules.fences(), buffer, view);
+        } else if let Some(pasted) = writing::paste_link(&event, pass.rules.fences(), buffer, view)
+        {
+            outcome = pasted;
         } else if let Some(tables) = pass.rules.tables() {
             outcome = table::dispatch(ui, &mut event, tables, buffer, view);
         }

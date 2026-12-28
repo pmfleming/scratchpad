@@ -48,8 +48,8 @@ pub(crate) use cell_edit::{
 };
 pub(crate) use document_fences::DocumentFences;
 pub(crate) use emphasis::{
-    AtCaret, Emphasis, InSelection, MarkerEdit, emphasis_at_caret, emphasis_in, trimmed,
-    word_around,
+    AtCaret, Emphasis, InSelection, MarkerEdit, emphasis_at_caret, emphasis_in, touches_code,
+    trimmed, word_around,
 };
 pub(crate) use fence_edit::{EditedSpan, FenceEdit};
 pub(crate) use fence_index::{
@@ -66,7 +66,7 @@ pub(crate) use fence_scan::{
 pub(crate) use inline::MAX_INLINE_MATCHES;
 pub(crate) use inline::{InlineKind, InlineSpans, may_hold_spans};
 pub(crate) use line::{FenceChar, FenceMarker, heading_level};
-pub(crate) use link::{address, escaped_label};
+pub(crate) use link::{address, escaped_label, link_to};
 pub(crate) use list_line::{
     Continuation, columns, content_start, continuation, indentation, indentation_of, item_width,
     may_open_fence,
