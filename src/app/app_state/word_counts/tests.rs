@@ -43,7 +43,7 @@ impl Fixture {
     /// The text and the selection were left alone for long enough.
     fn pause(&mut self) {
         let counts = &mut self.app.state.background_io.word_counts;
-        counts.since = counts.since.map(|since| since - PAUSE);
+        counts.since = counts.since.and_then(|since| since.checked_sub(PAUSE));
     }
 
     fn serve(&mut self, request: BackgroundIoRequest) {
@@ -94,7 +94,9 @@ fn the_document_and_the_selection_are_counted_after_a_pause() {
     // A document that was not looked at before is counted at once.
     let sent = f.frame();
     assert_eq!(sent.len(), 1);
-    sent.into_iter().for_each(|request| f.serve(request));
+    for request in sent {
+        f.serve(request);
+    }
     assert_eq!(f.label().unwrap(), "Words: 3");
 
     f.insert("zero ");

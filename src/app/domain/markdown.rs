@@ -66,9 +66,9 @@ pub(crate) use fence_scan::{
 pub(crate) use inline::MAX_INLINE_MATCHES;
 pub(crate) use inline::{InlineKind, InlineSpans, may_hold_spans};
 pub(crate) use line::{FenceChar, FenceMarker, heading_level};
-pub(crate) use link::{
-    address, address_at, escaped_label, link_around, link_to, links_in, touches_link,
-};
+#[cfg(test)]
+pub(crate) use link::links_in;
+pub(crate) use link::{address, address_at, escaped_label, link_around, link_to, touches_link};
 pub(crate) use list_line::{
     Continuation, columns, content_start, continuation, indentation, indentation_of, item_width,
     may_open_fence,

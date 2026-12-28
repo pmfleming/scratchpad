@@ -224,35 +224,33 @@ fn selected_pieces(
         }
         let kind = line_kind(fences, tree, line);
         if matches!(kind, LineKind::Text | LineKind::Other) {
-            pieces.extend(piece_of(tree, fences, line, start..end)?);
+            pieces.extend(piece_of(tree, fences, line, start..end).ok()?);
         }
     }
     Some(pieces)
 }
 
-/// The part of `line` that `selected`, chars of the document, is in. The
-/// inner `None`: none that can be formatted.
+/// The part of `line` that `selected`, chars of the document, is in. `None`:
+/// none that can be formatted.
 fn piece_of(
     tree: &PieceTreeLite,
     fences: &mut DocumentFences,
     line: usize,
     selected: Range<usize>,
-) -> Option<Option<Piece>> {
-    let info = tree.try_line_info(line).ok()?;
-    let text = tree
-        .try_extract_range(info.start_char..info.start_char + info.char_len)
-        .ok()?;
+) -> std::io::Result<Option<Piece>> {
+    let info = tree.try_line_info(line)?;
+    let text = tree.try_extract_range(info.start_char..info.start_char + info.char_len)?;
     let text = text.trim_end_matches(['\r', '\n']);
     let local = |index: usize| index.saturating_sub(info.start_char);
     let selected = local(selected.start)..local(selected.end);
     if let Some(table) = fences.table_at_line(tree, line) {
         if splits_escape(text, selected.clone()) {
-            return Some(None);
+            return Ok(None);
         }
-        let row = table.rows().get(line - table.first_line())?;
+        let row = table.rows().get(line - table.first_line());
         let cell = row
-            .cells()
-            .iter()
+            .into_iter()
+            .flat_map(|row| row.cells())
             .map(|cell| cell.chars.clone())
             .find(|cell| cell.start <= selected.start && selected.end <= cell.end);
         let piece = cell.map(|cell| Piece {
@@ -260,7 +258,7 @@ fn piece_of(
             text: text.chars().skip(cell.start).take(cell.len()).collect(),
             selected: selected.start - cell.start..selected.end - cell.start,
         });
-        return Some(piece.map(in_bytes));
+        return Ok(piece.map(in_bytes));
     }
     let mut piece = in_bytes(Piece {
         start: info.start_char,
@@ -272,7 +270,7 @@ fn piece_of(
         let start = piece.selected.start.max(content);
         piece.selected = start..piece.selected.end.max(start);
     }
-    Some(Some(piece))
+    Ok(Some(piece))
 }
 
 /// Whether an end of `selected`, chars of a table row, is between a pipe and

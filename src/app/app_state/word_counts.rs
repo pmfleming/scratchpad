@@ -143,8 +143,9 @@ impl ScratchpadApp {
             return;
         };
         let waited = counts.since.map_or(PAUSE, |since| since.elapsed());
-        if waited < PAUSE {
-            ctx.request_repaint_after(PAUSE - waited);
+        let left = PAUSE.saturating_sub(waited);
+        if !left.is_zero() {
+            ctx.request_repaint_after(left);
             return;
         }
         let superseded = Arc::<AtomicBool>::default();
