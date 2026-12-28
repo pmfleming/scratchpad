@@ -104,28 +104,41 @@ pub(crate) fn action(
     )
 }
 
-/// Returns true when an editor key event belongs to the active app keymap.
-/// Reserving exact effective bindings prevents editor navigation/editing from
-/// also firing when a platform default or user override invokes an app action.
+/// Whose a key event in the editor is by the active keymap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KeyOwner {
+    /// Reserving the exact bindings of the app keeps editor navigation and
+    /// editing from firing as well.
+    App,
+    /// An action the editor takes itself.
+    Editor(ShortcutAction),
+    Unbound,
+}
+
+pub(crate) fn key_owner(
+    ctx: &egui::Context,
+    modifiers: egui::Modifiers,
+    key: egui::Key,
+) -> KeyOwner {
+    let runtime = runtime_shortcuts(ctx);
+    let mut owner = KeyOwner::Unbound;
+    for action in runtime.actions(modifiers, key) {
+        if !action.acts_in_editor() {
+            return KeyOwner::App;
+        }
+        if owner == KeyOwner::Unbound {
+            owner = KeyOwner::Editor(action);
+        }
+    }
+    owner
+}
+
 pub(crate) fn is_app_shortcut(
     ctx: &egui::Context,
     modifiers: egui::Modifiers,
     key: egui::Key,
 ) -> bool {
-    let runtime = runtime_shortcuts(ctx);
-    let mut actions = runtime.actions(modifiers, key);
-    actions.any(|action| !action.acts_in_editor())
-}
-
-/// The action of a key event that the editor takes itself.
-pub(crate) fn editor_action(
-    ctx: &egui::Context,
-    modifiers: egui::Modifiers,
-    key: egui::Key,
-) -> Option<ShortcutAction> {
-    let runtime = runtime_shortcuts(ctx);
-    let mut actions = runtime.actions(modifiers, key);
-    actions.find(|action| action.acts_in_editor())
+    key_owner(ctx, modifiers, key) == KeyOwner::App
 }
 
 #[must_use]

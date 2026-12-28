@@ -8,6 +8,8 @@ use super::KeyboardInputRequest;
 use crate::app::domain::markdown::DocumentFences;
 use crate::app::domain::{BufferState, EditorViewState, ImePreeditState, PieceSource};
 use crate::app::services::settings_store::IndentationStyle;
+use crate::app::shortcut_keymap::ShortcutAction;
+use crate::app::shortcut_tooltips::{KeyOwner, key_owner};
 use eframe::egui;
 
 #[derive(Clone, Copy)]
@@ -152,7 +154,7 @@ fn handle_keyboard_events_with(
     let mut changed = false;
     let mut deferring = false;
 
-    for raw in events {
+    for (raw, action) in events {
         // Table rules never act on a grid laid out before another edit of
         // this frame: the rest of the frame's events wait for the next one.
         deferring = deferring || pass.must_defer(buffer, view);
@@ -165,8 +167,8 @@ fn handle_keyboard_events_with(
         };
         let scrubber_visibility = scrubber_visibility_for_event(&event);
         let mut outcome = TableOutcome::Plain;
-        if let Some(key) = writing::format_key(ui.ctx(), &event) {
-            outcome = writing::format(key, pass.rules.fences(), buffer, view);
+        if let Some(action) = action {
+            outcome = writing::format(action, pass.rules.fences(), buffer, view);
         } else if let Some(pasted) = writing::paste_link(&event, pass.rules.fences(), buffer, view)
         {
             outcome = pasted;
@@ -416,10 +418,15 @@ pub(in crate::app::ui::editor_content::native_editor) fn queue_input(
     ui: &egui::Ui,
     view: &mut EditorViewState,
 ) {
-    view.deferred_editor_events = relevant_input_events(ui, view);
+    let events = relevant_input_events(ui, view);
+    view.deferred_editor_events = events.into_iter().map(|(event, _)| event).collect();
 }
 
-fn relevant_input_events(ui: &egui::Ui, view: &mut EditorViewState) -> Vec<egui::Event> {
+/// The events for the editor, each with the action of its keymap it is bound to.
+fn relevant_input_events(
+    ui: &egui::Ui,
+    view: &mut EditorViewState,
+) -> Vec<(egui::Event, Option<ShortcutAction>)> {
     // Move committed text out of egui's focused input stream. Cloning a large
     // paste here would consume the frame budget before preparation even starts.
     let mut raw = std::mem::take(&mut view.deferred_editor_events);
@@ -445,8 +452,17 @@ fn relevant_input_events(ui: &egui::Ui, view: &mut EditorViewState) -> Vec<egui:
     }));
     // Runtime keymap lookups take the same egui context lock, so run them only
     // after the input lock has been released.
-    raw.retain(|event|!matches!(event,egui::Event::Key {key,modifiers,..} if crate::app::shortcut_tooltips::is_app_shortcut(ui.ctx(),*modifiers,*key)));
-    raw
+    let with_action = |event: egui::Event| {
+        let egui::Event::Key { key, modifiers, .. } = event else {
+            return Some((event, None));
+        };
+        match key_owner(ui.ctx(), modifiers, key) {
+            KeyOwner::App => None,
+            KeyOwner::Editor(action) => Some((event, Some(action))),
+            KeyOwner::Unbound => Some((event, None)),
+        }
+    };
+    raw.into_iter().filter_map(with_action).collect()
 }
 
 fn relevant_input_event(event: egui::Event) -> Option<RelevantInputEvent> {

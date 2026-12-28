@@ -69,6 +69,8 @@ pub(super) enum LineKind {
     Code,
     /// In no list or quote.
     Text,
+    /// Indented code or HTML, which is not drawn as Markdown.
+    Plain,
     Other,
 }
 
@@ -84,6 +86,7 @@ pub(super) fn line_kind(fences: &DocumentFences, tree: &PieceTreeLite, line: usi
     if index.frontier() > line {
         return match state {
             Some(FenceState::Outside) => LineKind::Text,
+            Some(FenceState::Unknown) => LineKind::Plain,
             _ => LineKind::Other,
         };
     }

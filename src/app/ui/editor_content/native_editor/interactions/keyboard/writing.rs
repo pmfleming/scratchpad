@@ -9,17 +9,6 @@ use crate::app::domain::{BufferState, EditorViewState};
 use crate::app::shortcut_keymap::ShortcutAction;
 use eframe::egui;
 
-/// The formatting key `event` is, if any.
-pub(super) fn format_key(
-    ctx: &egui::Context,
-    event: &RelevantInputEvent,
-) -> Option<ShortcutAction> {
-    let RelevantInputEvent::Key(PressedKeyEvent { key, modifiers }) = *event else {
-        return None;
-    };
-    crate::app::shortcut_tooltips::editor_action(ctx, modifiers, key)
-}
-
 /// Formats the selection. Does nothing with Markdown off (no `fences`).
 pub(super) fn format(
     key: ShortcutAction,
@@ -28,6 +17,7 @@ pub(super) fn format(
     view: &mut EditorViewState,
 ) -> TableOutcome {
     let cursor = view.cursor_range.unwrap_or_default();
+    let before = buffer.document().revision_key();
     let next = fences.and_then(|fences| match key {
         ShortcutAction::FormatBold => {
             editing::apply_emphasis(buffer, &cursor, fences, Emphasis::Strong)
@@ -38,7 +28,13 @@ pub(super) fn format(
         ShortcutAction::InsertLink => editing::apply_link(buffer, &cursor, fences),
         _ => None,
     });
-    done(next, buffer, view)
+    done(next, buffer, view);
+    // Some of them only move the caret.
+    let changed = buffer.document().revision_key() != before;
+    if changed {
+        buffer.document_mut().seal_history_group();
+    }
+    TableOutcome::Done { changed }
 }
 
 /// Makes a link of the selected text when an address is pasted over it.
@@ -105,5 +101,7 @@ pub(super) fn dispatch(
         }
         _ => return TableOutcome::Plain,
     };
+    // What is typed on the new line is undone before the line is.
+    buffer.document_mut().seal_history_group();
     done(next, buffer, view)
 }

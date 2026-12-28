@@ -1,7 +1,7 @@
 //! Caret movement inside a grid table: Left, Right, word movement, Home,
 //! End, Up and Down (see the parent module for the rules).
 use super::super::CursorRange;
-use super::super::characters::{next_in, previous_in};
+use super::super::characters::{boundary_at, next_in, previous_in};
 use super::super::tall_lines::CellRows;
 use super::super::word_boundary::{word_left_in, word_right_in};
 use super::{CellCaret, DrawnRows, Motion, TableOutcome};
@@ -214,9 +214,8 @@ fn same_column(caret: &CellCaret, row: usize, tree: &PieceTreeLite) -> Option<Cu
     let target = &table.rows()[row];
     let start = target.cells()[caret.column].chars.start;
     let limit = cell_content(target, caret.column).map_or(start, |content| content.end);
-    Some(caret_at(
-        line_start(table, row, tree)? + (start + offset).min(limit),
-    ))
+    let index = line_start(table, row, tree)? + (start + offset).min(limit);
+    Some(caret_at(boundary_at(tree, index)))
 }
 
 /// The row above `row`, skipping the delimiter row.

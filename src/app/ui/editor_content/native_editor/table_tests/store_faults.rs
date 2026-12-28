@@ -2,11 +2,12 @@
 //! not in memory and can no longer be read (the store's readers closed after
 //! the table was cached and drawn). Every rule that needs such a line does
 //! nothing: no panic, no edit.
-use super::super::apply_table_command;
 use super::super::table_input::{CellText, Motion, TableAction, TableInput, TableOutcome};
+use super::super::{apply_table_command, editing};
 use super::support::{Ed, line_start, metrics_guard};
-use crate::app::domain::markdown::{MAX_TABLE_ROWS, TableCommand};
+use crate::app::domain::markdown::{Emphasis, MAX_TABLE_ROWS, TableCommand};
 use crate::app::domain::{CursorRange, PieceSource};
+use eframe::egui;
 
 /// Lines of prose before the table: about 300 KiB, several stored chunks.
 const PROSE_LINES: usize = 5_000;
@@ -207,4 +208,25 @@ fn typing_in_a_readable_row_still_works() {
     );
     assert_eq!(outcome, TableOutcome::Done { changed: true });
     assert_eq!(ed.undo_depth(), depth + 1);
+}
+
+#[test]
+fn formatting_does_nothing_when_the_caret_line_cannot_be_read() {
+    let _metrics = metrics_guard();
+    for key in [egui::Key::B, egui::Key::I, egui::Key::K] {
+        let mut ed = caret_in_typed_text();
+        let before = state(&ed);
+        let cursor = ed.view.cursor_range.unwrap();
+        let fences = &mut ed.fences.as_ref().unwrap().borrow_mut();
+        let next = match key {
+            egui::Key::K => editing::apply_link(&mut ed.buffer, &cursor, fences),
+            egui::Key::B => {
+                editing::apply_emphasis(&mut ed.buffer, &cursor, fences, Emphasis::Strong)
+            }
+            _ => editing::apply_emphasis(&mut ed.buffer, &cursor, fences, Emphasis::Italic),
+        };
+        assert!(next.is_none(), "{key:?}");
+        let _ = fences;
+        assert_unchanged(&ed, before, &format!("{key:?}"));
+    }
 }

@@ -2,13 +2,13 @@
 //! code. They act on the selection, or at the caret, in one undo step.
 
 use super::super::types::{CharCursor, CursorRange};
+use super::apply_edits;
 use super::line_break::{LineKind, line_kind};
-use super::{apply_edits, selected_line_starts};
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::domain::markdown::{
     AtCaret, DocumentFences, Emphasis, InSelection, MarkerEdit, address, address_at, content_start,
     emphasis_at_caret, emphasis_in, escaped_label, link_around, link_to, touches_code,
-    touches_link, trimmed, word_around,
+    touches_link, trimmed, widen_over_escapes, word_around,
 };
 use crate::app::domain::{BufferState, PieceSource};
 use std::borrow::Cow;
@@ -151,6 +151,10 @@ pub(in crate::app::ui::editor_content::native_editor) fn apply_link_paste(
     let [piece] = pieces.as_slice() else {
         return None;
     };
+    // The line break after it would be left behind.
+    if cursor.sorted_indices().1 > piece.char_at(piece.text.len()) {
+        return None;
+    }
     let text = trimmed(&piece.text, piece.selected.clone())?;
     let label = &piece.text[text.clone()];
     let kept = touches_code(&piece.text, &text) || touches_link(&piece.text, &text);
@@ -191,19 +195,23 @@ fn selected_pieces(
     let tree = buffer.document().piece_tree();
     let _pin = tree.pin_range(start..end).ok()?;
     let first = tree.try_line_index_at_offset(start).ok()?;
-    let lines = selected_line_starts(buffer, cursor).len();
-    if lines > MAX_LINES {
+    let mut last = tree.try_line_index_at_offset(end).ok()?;
+    if last > first && tree.try_line_info(last).ok()?.start_char == end {
+        last -= 1;
+    }
+    if last - first >= MAX_LINES {
         return None;
     }
     let mut pieces = Vec::new();
     let mut read = 0;
-    for line in first..first + lines {
+    for line in first..=last {
         let info = tree.try_line_info(line).ok()?;
         read += info.char_len;
         if read > 2 * MAX_CHARS {
             return None;
         }
-        if line_kind(fences, tree, line) != LineKind::Code {
+        let kind = line_kind(fences, tree, line);
+        if matches!(kind, LineKind::Text | LineKind::Other) {
             pieces.extend(piece_of(tree, fences, line, start..end)?);
         }
     }
@@ -226,6 +234,9 @@ fn piece_of(
     let local = |index: usize| index.saturating_sub(info.start_char);
     let selected = local(selected.start)..local(selected.end);
     if let Some(table) = fences.table_at_line(tree, line) {
+        if splits_escape(text, selected.clone()) {
+            return Some(None);
+        }
         let row = table.rows().get(line - table.first_line())?;
         let cell = row
             .cells()
@@ -250,6 +261,14 @@ fn piece_of(
         piece.selected = start..piece.selected.end.max(start);
     }
     Some(Some(piece))
+}
+
+/// Whether an end of `selected`, chars of a table row, is between a pipe and
+/// the backslash that makes it text. A marker there would part the cell.
+fn splits_escape(row: &str, selected: Range<usize>) -> bool {
+    let one = |at: usize| at.saturating_sub(1)..at;
+    let splits = |at: usize| at > 0 && widen_over_escapes(row, one(at)).end > at;
+    splits(selected.start) || splits(selected.end)
 }
 
 /// `piece` with its selection, given in chars, in bytes.

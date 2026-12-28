@@ -336,3 +336,17 @@ fn page_keys_pass_over_the_hidden_row() {
     ed.press_with(Key::PageUp, Modifiers::NONE);
     assert_eq!(line_of(TEXT, ed.cursor()), 2, "Page Up");
 }
+
+/// Down from after "a" would end between a letter and its accent.
+#[test]
+fn moving_between_rows_does_not_part_a_letter_from_its_accent() {
+    let _guard = metrics_guard();
+    let text = "| a | b |\n|---|---|\n|e\u{301}x| c |\n";
+    let mut ed = grid(text);
+    let row = line_start(text, 2);
+    ed.caret_at(2);
+    ed.press(&[ArrowDown]);
+    assert_eq!(ed.cursor(), row + 3);
+    ed.press(&[Key::Backspace]);
+    assert!(ed.text().ends_with("|x| c |\n"), "{:?}", ed.text());
+}

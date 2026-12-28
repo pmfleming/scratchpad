@@ -169,6 +169,11 @@ fn the_keys_leave_code_table_structure_and_plain_text_alone() {
         ("a [   ] b", true),
         ("a [word] b", false),
         ("x\n|", false),
+        // Drawn as code, for its indentation.
+        ("x\n\n    [word]", true),
+        // Between a backslash and its pipe, in a cell.
+        ("¦ a ¦ b ¦\n¦---¦---¦\n¦ a\\|¦b ¦ c ¦", true),
+        ("¦ a ¦ b ¦\n¦---¦---¦\n¦ [a\\]¦b ¦ c ¦", true),
     ] {
         for key in [Key::B, Key::I, Key::K] {
             let mut ed = editor(text, markdown);
@@ -201,6 +206,7 @@ fn an_address_pasted_over_text_makes_a_link_of_it() {
         // Pasted as it is.
         ("a | b", "a https://a.b/c| b"),
         ("[one\ntwo]", "https://a.b/c|"),
+        ("[one\n]two", "https://a.b/c|two"),
         ("[https://old.org]", "https://a.b/c|"),
         ("a `[word]` b", "a `https://a.b/c|` b"),
         ("see https://o.[ld]/x", "see https://o.https://a.b/c|/x"),
@@ -216,4 +222,36 @@ fn an_address_pasted_over_text_makes_a_link_of_it() {
     let mut plain = editor("a [word] b", false);
     plain.send(vec![eframe::egui::Event::Paste(to.to_owned())]);
     assert_eq!(plain.text(), "a https://a.b/c b");
+}
+
+#[test]
+fn a_key_that_only_moves_the_caret_is_no_edit() {
+    let _guard = metrics_guard();
+    for (text, caret, key) in [("[a](https://b.c)", 1, Key::K), ("**word**", 6, Key::B)] {
+        let mut ed = Ed::new(text, true);
+        ed.settle();
+        ed.caret_at(caret);
+        ed.buffer.is_dirty = false;
+        let before = ed.text();
+        ed.press_with(key, CTRL);
+        assert_eq!(ed.text(), before);
+        assert!(!ed.buffer.is_dirty, "{text:?}");
+    }
+}
+
+#[test]
+fn typing_after_a_new_item_or_a_marker_is_undone_on_its_own() {
+    let _guard = metrics_guard();
+    let undone = |mut ed: Ed| {
+        ed.type_text("b");
+        ed.type_text("c");
+        ed.buffer.document_mut().undo_last_operation();
+        ed.text()
+    };
+    let mut ed = editor("- a|", true);
+    ed.press(&[Key::Enter]);
+    assert_eq!(undone(ed), "- a\n- ");
+    let mut ed = editor("a |", true);
+    ed.press_with(Key::B, CTRL);
+    assert_eq!(undone(ed), "a ****");
 }
