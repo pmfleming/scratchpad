@@ -2,6 +2,7 @@ use super::{FileController, FileService, PathBuf, ScratchpadApp, default_save_as
 use super::{SaveDialogState, SavePathPurpose};
 use crate::app::app_state::test_support::buffer as active;
 use crate::app::app_state::test_support::{test_app, wait_for_background_io};
+use crate::app::domain::markdown::SavedTables;
 use crate::app::domain::{BufferFreshness, BufferState, PendingAction, TabManager, WorkspaceTab};
 use eframe::egui;
 use std::sync::mpsc::Sender;
@@ -281,6 +282,8 @@ fn default_save_as_file_name_adds_txt_only_when_missing_extension() {
 fn save_as_copy_creates_a_distinct_document_and_keeps_the_conflicted_original() {
     let mut fixture = SavedBufferFixture::dirty("original.txt", "disk", "local");
     fixture.buffer_mut().markdown = true;
+    let tables = Some(SavedTables::wrapping(3, true));
+    fixture.buffer_mut().tables = tables.clone();
     let original = fixture.buffer().temp_id.clone();
     let path = fixture.directory.path().join("copy.txt");
     assert!(FileController::save_copy_to_path(
@@ -306,6 +309,7 @@ fn save_as_copy_creates_a_distinct_document_and_keeps_the_conflicted_original() 
     assert_ne!(copy.temp_id, original);
     assert!(!copy.is_dirty);
     assert!(copy.markdown, "a copy keeps the Markdown display");
+    assert_eq!(copy.tables, tables, "and how its tables are shown");
 }
 
 #[test]

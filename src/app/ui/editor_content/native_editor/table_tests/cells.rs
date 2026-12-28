@@ -198,7 +198,7 @@ fn an_ime_preedit_is_clipped_to_the_cell() {
                 .iter()
                 .find(|(_, shape)| shape.galley.text().starts_with("長い"))
                 .unwrap();
-            let (left, right) = cell_pipe_centres(&frame, &text, index);
+            let (left, right) = cell_line_xs(&frame, &text, index);
             let context = format!("ppp={scale} rtl={right_to_left} {needle}: {clip:?}");
             assert!(clip.left() >= left - 0.75, "{context}");
             assert!(clip.right() <= right + 0.75, "{context}");
@@ -213,7 +213,7 @@ fn an_ime_preedit_is_clipped_to_the_cell() {
 
 /// The screen x of the middle of the pipes before and after char `index`
 /// of `text`, as `frame` drew them.
-fn cell_pipe_centres(frame: &Frame, text: &str, index: usize) -> (f32, f32) {
+fn cell_line_xs(frame: &Frame, text: &str, index: usize) -> (f32, f32) {
     let chars: Vec<char> = text.chars().collect();
     let open = (0..index).rev().find(|i| chars[*i] == '|').unwrap();
     let close = (index..chars.len()).find(|i| chars[*i] == '|').unwrap();

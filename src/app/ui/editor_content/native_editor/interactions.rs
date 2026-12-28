@@ -1,3 +1,4 @@
+pub(super) mod column_drag;
 mod keyboard;
 mod mouse;
 

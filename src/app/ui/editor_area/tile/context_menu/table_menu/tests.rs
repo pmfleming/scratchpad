@@ -257,3 +257,75 @@ fn a_large_menu_insert_in_a_cell_is_queued_as_cell_text() {
         format!("| {written}Name | Qty |\n{}", &TEXT[15..])
     );
 }
+
+/// Wrapping a table and resetting its columns through the menu changes
+/// neither the text nor its history, and the columns the table keeps keep
+/// their widths when one is added or deleted.
+#[test]
+fn the_menu_changes_how_a_table_is_shown() {
+    let _metrics = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    let words = TEXT.replace("| b |", &format!("| {} |", "words ".repeat(80)));
+    let mut harness = harness_of(root.path(), &words, true);
+    let choose = |harness: &mut Harness<'_, ScratchpadApp>, label: &str| {
+        right_click_line(harness, 2);
+        harness.get_by_label("Table").hover();
+        harness.run();
+        harness.get_by_label(label).click();
+        harness.run();
+        assert!(harness.query_by_label("Undo").is_none(), "the menu closed");
+    };
+    let shown = |harness: &mut Harness<'_, ScratchpadApp>, columns: usize| {
+        let id = active(harness.state()).id;
+        let fences = &mut harness.state_mut().state.background_io.markdown_fences;
+        let view = fences.get_mut(id).unwrap().views().get(0);
+        (
+            view.is_some_and(|view| view.wrap() == Some(true)),
+            view.map_or_default(|view| view.widths(columns).to_vec()),
+        )
+    };
+    let tall = |harness: &Harness<'_, ScratchpadApp>| {
+        let tab = harness.state().tab_manager.active_tab().unwrap();
+        let grids = tab.layout.active_view().unwrap().drawn_grids.as_ref();
+        grids.unwrap().1.has_tall_lines()
+    };
+    assert!(tall(&harness), "word wrap wraps tables too");
+    let depth = active(harness.state()).document().operation_undo_depth();
+    choose(&mut harness, "Stop wrapping table");
+    assert!(!tall(&harness));
+    choose(&mut harness, "Wrap table to view");
+    assert_eq!(shown(&mut harness, 2), (true, vec![]));
+    assert!(tall(&harness));
+    let id = active(harness.state()).id;
+    let set = |harness: &mut Harness<'_, ScratchpadApp>| {
+        let fences = &mut harness.state_mut().state.background_io.markdown_fences;
+        let views = fences.get_mut(id).unwrap().views_mut();
+        views.set_widths(0, 2, [(0, Some(0.2)), (1, Some(0.3))]);
+        harness.run();
+    };
+    set(&mut harness);
+    choose(&mut harness, "Reset column width");
+    assert_eq!(shown(&mut harness, 2), (true, vec![None, Some(0.3)]));
+    choose(&mut harness, "Reset all column widths");
+    assert_eq!(shown(&mut harness, 2), (true, vec![]));
+    choose(&mut harness, "Stop wrapping table");
+    assert_eq!(shown(&mut harness, 2), (false, vec![]));
+    assert!(!tall(&harness), "as it was");
+    assert_eq!(text(&harness), words);
+    assert_eq!(
+        active(harness.state()).document().operation_undo_depth(),
+        depth
+    );
+    assert!(!active(harness.state()).is_dirty);
+
+    set(&mut harness);
+    choose(&mut harness, "Insert column right");
+    let inserted = vec![Some(0.2), None, Some(0.3)];
+    assert_eq!(shown(&mut harness, 3), (false, inserted));
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(text(&harness), words);
+    assert_eq!(shown(&mut harness, 2), (false, vec![Some(0.2), Some(0.3)]));
+    choose(&mut harness, "Delete column");
+    assert_eq!(shown(&mut harness, 1), (false, vec![Some(0.3)]));
+}

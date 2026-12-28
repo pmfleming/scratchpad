@@ -33,6 +33,8 @@ pub(super) struct Ed {
     /// `None` with Markdown off.
     pub(super) fences: Option<RefCell<DocumentFences>>,
     pub(super) font: egui::FontId,
+    /// How much larger than unzoomed `font` is.
+    pub(super) zoom: f32,
     pub(super) viewport: egui::Vec2,
     pub(super) word_wrap: bool,
     pub(super) right_to_left: bool,
@@ -96,6 +98,7 @@ impl Ed {
             view,
             fences: None,
             font: egui::FontId::monospace(16.0),
+            zoom: 1.0,
             viewport: egui::vec2(700.0, 800.0),
             word_wrap: true,
             right_to_left: false,
@@ -109,9 +112,24 @@ impl Ed {
         ed
     }
 
+    /// Zooms the text as the app does.
+    pub(super) fn zoom_to(&mut self, zoom: f32) {
+        self.font.size *= zoom / self.zoom;
+        self.zoom = zoom;
+    }
+
     /// Switches Markdown on (a fence index scanned to the end) or off.
     pub(super) fn set_markdown(&mut self, on: bool) {
         self.fences = on.then(|| RefCell::new(scanned(&mut self.buffer)));
+    }
+
+    /// Keeps the tables with their headers on `lines` unwrapped under word
+    /// wrap: as wide as their text.
+    pub(super) fn keep_wide(&self, lines: impl IntoIterator<Item = usize>) {
+        let mut fences = self.fences.as_ref().expect("Markdown on").borrow_mut();
+        for line in lines {
+            fences.views_mut().set_wrap(line, false);
+        }
     }
 
     /// Noto Sans Display (the default "Standard" editor font, which kerns),
@@ -163,6 +181,7 @@ impl Ed {
             view,
             fences,
             font,
+            zoom,
             word_wrap,
             right_to_left,
             viewport,
@@ -173,13 +192,14 @@ impl Ed {
         } = self;
         self.frames += 1;
         let mut output = ctx.run_ui(input, |ui| {
-            let row_height = ui.fonts_mut(|fonts| fonts.row_height(font));
+            let row_height = super::super::editor_row_height(ui, font);
             let top = egui::pos2(0.0, (*top_line as f32 + *top_rows) * row_height);
             let viewport = egui::Rect::from_min_size(top, *viewport);
             ui.set_min_size(viewport.size());
             ui.set_width(viewport.width());
             let mut options = editor_options(font, fences.as_ref(), *word_wrap, *right_to_left);
             options.line_changes = line_changes.as_ref();
+            options.unzoomed_font_size = font.size / *zoom;
             super::super::render_editor_text_edit(ui, buffer, view, options, Some(viewport));
         });
         output.textures_delta.clear();

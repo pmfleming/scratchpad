@@ -118,7 +118,8 @@ fn persistence_unavailable(app: &ScratchpadApp) -> bool {
 }
 
 /// The session as it is once the tabs at `closing` have closed, in this order.
-fn capture_session(app: &ScratchpadApp, closing: &[usize]) -> SessionPersistRequest {
+fn capture_session(app: &mut ScratchpadApp, closing: &[usize]) -> SessionPersistRequest {
+    app.save_table_views();
     let tabs = app.tab_manager.tabs.as_slice();
     let unloaded = app.tab_manager.cold_session_tabs();
     let left = tabs.len() - closing.len();

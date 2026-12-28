@@ -162,7 +162,7 @@ mod tests {
     use std::io::{self, ErrorKind};
 
     /// A valid `documents` row as SQL literals, in `COLUMNS` order.
-    const DOCUMENT: [&str; 35] = [
+    const DOCUMENT: [&str; 36] = [
         "'a'",
         "1",
         "'a'",
@@ -198,6 +198,7 @@ mod tests {
         "NULL",
         "NULL",
         "0",
+        "NULL",
     ];
     /// A valid history row: seq through packed_spans.
     const HISTORY: [&str; 16] = [

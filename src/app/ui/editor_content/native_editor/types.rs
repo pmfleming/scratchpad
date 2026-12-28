@@ -46,6 +46,8 @@ pub(crate) struct TextEditOptions<'a> {
     pub(crate) word_wrap: bool,
     pub(crate) right_to_left_reading_order: bool,
     pub(crate) editor_font_id: &'a egui::FontId,
+    /// The size of `editor_font_id` when the view is not zoomed.
+    pub(crate) unzoomed_font_size: f32,
     pub(crate) text_color: egui::Color32,
     pub(crate) highlight_style: EditorHighlightStyle,
     pub(crate) warm_layout_cache: bool,
@@ -61,6 +63,60 @@ pub(crate) struct TextEditOptions<'a> {
     /// line-number gutter and padding before it. Scroll offsets count from
     /// the content's edge, so caret reveals add it.
     pub(crate) content_x_offset: f32,
+    /// How a view that is not scrolled is laid out where its text is.
+    pub(crate) still: Option<StillView>,
+}
+
+/// A view that was not scrolled, but whose text was zoomed or edited, or that
+/// goes to other text.
+///
+/// The scroll offset counts the rows that lines above the view wrap into only
+/// from the first line laid out, and which that is follows from the offset. So
+/// not every row is at the top of some offset: here the lines are drawn higher
+/// by the rows that brings the right one there. Scrolled on, the view is laid
+/// out as ever.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct StillView {
+    /// The offset this is for.
+    pub(crate) y: f32,
+    /// The first line laid out; `None` for the one the offset asks for.
+    pub(crate) first_line: Option<usize>,
+    pub(crate) rows: StillRows,
+}
+
+/// Where the rows of a [`StillView`] are drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum StillRows {
+    /// So many rows higher than the first line's place.
+    Raised(i64),
+    /// Where the lines above the view wrap into is not known yet: the row
+    /// with the text at the view's top is drawn there, whichever it is.
+    Under {
+        /// A char of the text at the view's top, in the document.
+        top: usize,
+        /// Its line.
+        line: usize,
+        /// The document row at the view's top.
+        at_row: i64,
+        /// Lines laid out below a view's worth of them.
+        below: usize,
+    },
+}
+
+impl StillView {
+    /// What scrolling to `y` shows.
+    pub(crate) fn natural(y: f32) -> Self {
+        Self {
+            y,
+            first_line: None,
+            rows: StillRows::Raised(0),
+        }
+    }
+
+    /// Whether this is for the offset `y`.
+    pub(crate) fn is_at(&self, y: f32) -> bool {
+        (self.y - y).abs() < 0.01
+    }
 }
 
 /// Markdown display of one view for one frame.
@@ -87,6 +143,7 @@ impl<'a> TextEditOptions<'a> {
             word_wrap,
             right_to_left_reading_order: false,
             editor_font_id,
+            unzoomed_font_size: editor_font_id.size,
             text_color,
             highlight_style,
             warm_layout_cache: true,
@@ -96,6 +153,25 @@ impl<'a> TextEditOptions<'a> {
             markdown: None,
             line_changes: None,
             content_x_offset: 0.0,
+            still: None,
+        }
+    }
+
+    /// The font at a zoom of 100 % is `size` large.
+    #[must_use]
+    pub(crate) fn zoomed_from(mut self, size: f32) -> Self {
+        self.unzoomed_font_size = size;
+        self
+    }
+
+    /// How much larger the text is than unzoomed.
+    #[must_use]
+    pub(crate) fn zoom(&self) -> f32 {
+        let zoom = self.editor_font_id.size / self.unzoomed_font_size;
+        if zoom.is_finite() && zoom > 0.0 {
+            zoom
+        } else {
+            1.0
         }
     }
 

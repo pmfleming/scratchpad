@@ -78,6 +78,7 @@ pub(super) fn cold_buffer_shell(buffer: &SessionBuffer) -> BufferState {
         text_metadata,
     );
     restored_buffer.is_settings_file = buffer.is_settings_file;
+    restored_buffer.tables.clone_from(&buffer.tables);
     restored_buffer
 }
 

@@ -6,6 +6,7 @@
 //! caret drawn there is drawn on the row above. Its characters are still
 //! selected, copied and deleted with a selection across them.
 use super::cursor::CursorMovementResult;
+use super::layout::hit_test;
 use super::types::{CharCursor, CursorRange};
 use crate::app::domain::{BufferState, EditorViewState, PartedLayout};
 use eframe::egui;
@@ -25,6 +26,7 @@ fn has_height(galley: &egui::Galley, row: usize) -> bool {
 /// row has height.
 fn off_hidden_row(
     galley: &egui::Galley,
+    parts: Option<&PartedLayout>,
     cursor: CCursor,
     forward: bool,
     vertical: Option<f32>,
@@ -45,7 +47,10 @@ fn off_hidden_row(
         .or_else(|| toward(!forward).map(|target| (target, !forward)))?;
     let placed = &galley.rows[target];
     if let Some(x) = vertical {
-        return Some(galley.cursor_from_pos(egui::vec2(x, placed.rect().center().y)));
+        let pos = egui::vec2(x, placed.rect().center().y);
+        let tall = parts.filter(|parts| parts.has_tall_lines());
+        let in_cell = tall.and_then(|parts| hit_test(parts, galley, pos));
+        return Some(in_cell.map_or_else(|| galley.cursor_from_pos(pos), |hit| hit.cursor()));
     }
     let start: usize = galley.rows[..target]
         .iter()
@@ -66,6 +71,7 @@ pub(super) fn keep_moving(
     mut result: CursorMovementResult,
     key: egui::Key,
     galley: &egui::Galley,
+    parts: Option<&PartedLayout>,
     slice: std::ops::Range<usize>,
 ) -> CursorMovementResult {
     let primary = result.cursor.primary;
@@ -91,7 +97,7 @@ pub(super) fn keep_moving(
             .preferred_cursor_x
             .unwrap_or_else(|| galley.pos_from_cursor(cursor).min.x)
     });
-    if let Some(moved) = off_hidden_row(galley, cursor, forward, vertical) {
+    if let Some(moved) = off_hidden_row(galley, parts, cursor, forward, vertical) {
         let moved = CharCursor {
             index: char_offset_base + moved.index.0,
             prefer_next_row: moved.prefer_next_row,
@@ -110,11 +116,14 @@ pub(super) fn keep_moving(
 
 /// egui's cursor at galley-local `pos`, outside the table rows (which are
 /// hit-tested by cell); from a row of no height, the row above it.
-pub(super) fn cursor_at(galley: &egui::Galley, pos: egui::Vec2, parted: bool) -> CCursor {
+pub(super) fn cursor_at(
+    galley: &egui::Galley,
+    pos: egui::Vec2,
+    parts: Option<&PartedLayout>,
+) -> CCursor {
     let cursor = galley.cursor_from_pos(pos);
-    parted
-        .then(|| off_hidden_row(galley, cursor, false, Some(pos.x)))
-        .flatten()
+    parts
+        .and_then(|_| off_hidden_row(galley, parts, cursor, false, Some(pos.x)))
         .unwrap_or(cursor)
 }
 
@@ -126,7 +135,7 @@ pub(super) fn caret_rect(galley: &egui::Galley, cursor: CCursor) -> egui::Rect {
     if rect.height() > 0.0 {
         return rect;
     }
-    off_hidden_row(galley, cursor, false, Some(rect.min.x)).map_or(rect, |moved| {
+    off_hidden_row(galley, None, cursor, false, Some(rect.min.x)).map_or(rect, |moved| {
         let row = galley.layout_from_cursor(moved).row;
         egui::Rect::from_x_y_ranges(rect.x_range(), galley.rows[row].rect().y_range())
     })

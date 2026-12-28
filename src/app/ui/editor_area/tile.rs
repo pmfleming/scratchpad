@@ -8,10 +8,13 @@ mod decisions;
 mod scroll_end_tests;
 mod scroll_frame;
 mod scroll_input;
+mod still_view;
 mod style;
 #[cfg(test)]
 mod two_pane_tests;
 mod wide_canvas;
+#[cfg(test)]
+mod wrapped_table_tests;
 #[cfg(test)]
 mod zoom_tests;
 
@@ -19,23 +22,26 @@ use self::autoscroll::apply_selection_edge_autoscroll_intent;
 use self::chrome::{apply_tile_body_focus, handle_tile_click, paint_tile_border, paint_tile_frame};
 use self::decisions::{context_menu_attach_policy, scrollbar_visibility_for_drag_active};
 use self::scroll_frame::{
-    drain_pending_scroll_intents, editor_scroll_content_size, end_scroll_content,
-    follow_text_moved_by_edit, height_to_text_end, publish_scroll_manager_metrics,
+    anchored_char, drain_pending_scroll_intents, editor_scroll_content_size, end_scroll_content,
+    follow_text_moved, grown, height_to_text_end, publish_scroll_manager_metrics,
     recover_unresolved_piece_anchor, scroll_offset_before_layout, shift_by_lines_edited_above,
     sync_local_scroll_state, sync_programmatic_scroll_offset, virtual_editor_content_height,
 };
 use self::scroll_input::{
     local_scroll_source, resolve_editor_scroll_offset_override, scrollbar_policy_from_egui,
 };
+use self::still_view::{StillPlace, keep_room};
 use self::style::{editor_content_style, editor_font_id};
 use self::wide_canvas::WrappedCanvas;
 use crate::app::app_state::{ScratchpadApp, workspace};
 use crate::app::domain::markdown::DocumentFences;
 use crate::app::domain::{
-    BufferId, BufferState, EditorViewState, MarkdownStyle, SplitPath, ViewId, WorkspaceTab,
+    BufferId, BufferState, EditorViewState, MarkdownStyle, PartedLayout, SplitPath, ViewId,
+    WorkspaceTab,
 };
+use crate::app::ui::editor_content::extent::DrawnRows;
 use crate::app::ui::editor_content::{
-    self, EditorContentOutcome, EditorContentStyle, MarkdownLayout,
+    self, EditorContentOutcome, EditorContentStyle, MarkdownLayout, StillView, editor_row_height,
 };
 use crate::app::ui::scrolling;
 use crate::app::ui::scrolling::DisplaySnapshot;
@@ -46,6 +52,7 @@ use crate::app::ui::tile_header::{
 use crate::app::ui::widget_ids;
 use eframe::egui;
 use std::cell::RefCell;
+use std::sync::Arc;
 
 const EDITOR_SCROLLBAR_THICKNESS: f32 = 7.0;
 
@@ -273,8 +280,11 @@ fn return_markdown_fences(app: &mut ScratchpadApp, lent: Option<LentFences>) {
     let Some((buffer_id, fences)) = lent else {
         return;
     };
-    let fences = fences.into_inner();
+    let mut fences = fences.into_inner();
     let needs_scan = fences.index().needs_scan();
+    if fences.take_views_changed() {
+        app.tab_manager.mark_session_dirty();
+    }
     app.state
         .background_io
         .markdown_fences
@@ -328,7 +338,12 @@ fn show_editor_scroll_area(
     } else {
         scrollbar_policy_from_egui(request.scroll_bar_visibility)
     };
+    let tall = tab.layout.view(request.view_id).and_then(tall_tables);
+    let drawn = request.content_style.previous_snapshot;
+    let tall = tall.as_deref().zip(drawn).map(drawn_rows);
+    let travel = |top, distance| tall.map_or(top + distance, |rows| rows.travel(top, distance));
     let output = scrolling::ScrollArea::new(frame.scroll_id)
+        .travel(tall.is_some().then_some(&travel))
         .interaction_id(widget_ids::root_id((
             "editor_scroll.interaction",
             request.pane_path,
@@ -349,6 +364,7 @@ fn show_editor_scroll_area(
             content_style.viewport = Some(viewport);
             content_style.gutter_snapshot = gutter_snapshot;
             content_style.previous_snapshot = previous_snapshot;
+            content_style.text_edit.still = Some(frame.still);
             tab.buffer_and_view_mut(request.view_id).map_or_else(
                 missing_editor_content_outcome,
                 |(buffer, view)| {
@@ -365,7 +381,8 @@ fn show_editor_scroll_area(
     if let Some((buffer, view)) = tab.buffer_and_view_mut(request.view_id) {
         let top = output.state.offset.y;
         let visible = egui::Rangef::new(top, top + output.inner_rect.height());
-        content_size.y = height_to_text_end(view, buffer, content_size.y, visible, padding);
+        content_size.y =
+            height_to_text_end(view, buffer, content_size.y, visible, padding, &frame.still);
     }
     if selection_drag_active(
         ui,
@@ -387,13 +404,29 @@ fn show_editor_scroll_area(
     output.inner
 }
 
+/// The tables a view showed last, when some lines of them have several rows.
+fn tall_tables(view: &EditorViewState) -> Option<Arc<PartedLayout>> {
+    let (_, parts) = view.drawn_grids.as_ref()?;
+    parts.has_tall_lines().then(|| Arc::clone(parts))
+}
+
+fn drawn_rows<'a>((parts, drawn): (&'a PartedLayout, &DisplaySnapshot)) -> DrawnRows<'a> {
+    DrawnRows {
+        parts,
+        first_row: drawn.first_document_row(),
+        row_height: drawn.row_height(),
+    }
+}
+
 struct EditorScrollFrame<'a> {
     scroll_id: egui::Id,
     previous_snapshot: Option<&'a DisplaySnapshot>,
     layout_requested_scroll_offset: Option<egui::Vec2>,
     row_height: f32,
+    font_size: f32,
     virtual_content_height: f32,
     canvas: WrappedCanvas,
+    still: StillView,
 }
 
 fn prepare_editor_scroll_frame<'a>(
@@ -414,16 +447,37 @@ fn prepare_editor_scroll_frame<'a>(
     let scroll_offset = layout_requested_scroll_offset.unwrap_or_else(|| {
         scroll_offset_before_layout(ui, tab, view_id, scroll_id, previous_snapshot)
     });
+    let row_height = editor_row_height(ui, content_style.text_edit.editor_font_id);
+    let viewport_height = ui.available_rect_before_wrap().height().max(0.0);
+    let font_size = content_style.text_edit.editor_font_id.size;
+    let (still, zoomed) = tab
+        .buffer_for_view(view_id)
+        .zip(tab.layout.view(view_id))
+        .map_or(
+            (StillView::natural(scroll_offset.y), false),
+            |(buffer, view)| {
+                let place = StillPlace {
+                    drawn: previous_snapshot,
+                    grown: grown(view, font_size),
+                    anchor: anchored_char(view, buffer),
+                    row_height,
+                    viewport_height,
+                    line_count: buffer.line_count(),
+                };
+                (place.find(scroll_offset.y), place.zoomed())
+            },
+        );
+    // Rows of text at another size say nothing about how it wraps now.
+    let previous_snapshot = previous_snapshot.filter(|_| !zoomed);
+    keep_room(ui, scroll_id, still.y);
     let edit = &content_style.text_edit;
     let canvas = WrappedCanvas::for_tile(tab, view_id, edit.word_wrap, edit.markdown.is_some());
     let scroll_offset = if canvas.word_wrap && !canvas.scrolls_sideways {
-        egui::vec2(0.0, scroll_offset.y)
+        egui::vec2(0.0, still.y)
     } else {
-        scroll_offset
+        egui::vec2(scroll_offset.x, still.y)
     };
     sync_local_scroll_state(ui, scroll_id, scroll_offset);
-    let row_height = ui.fonts_mut(|fonts| fonts.row_height(content_style.text_edit.editor_font_id));
-    let viewport_height = ui.available_rect_before_wrap().height().max(0.0);
     let virtual_content_height = virtual_editor_content_height(
         tab,
         view_id,
@@ -431,13 +485,21 @@ fn prepare_editor_scroll_frame<'a>(
         viewport_height,
         previous_snapshot,
     );
+    // Nor how far the text goes: that is known once it is laid out.
+    let least_height = if zoomed {
+        still.y + viewport_height
+    } else {
+        0.0
+    };
     EditorScrollFrame {
         scroll_id,
         previous_snapshot,
         layout_requested_scroll_offset,
         row_height,
-        virtual_content_height,
+        font_size,
+        virtual_content_height: virtual_content_height.max(least_height),
         canvas,
+        still,
     }
 }
 
@@ -449,7 +511,7 @@ fn layout_resize_scroll_offset(
     content_style: &EditorContentStyle<'_>,
 ) -> Option<egui::Vec2> {
     if !wrapped_viewport_width_changed(
-        content_style.text_edit.word_wrap,
+        rows_wrap(tab, view_id, content_style),
         previous_wrapped_viewport_width(tab, view_id)?,
         current_wrapped_viewport_width(ui, scroll_id)?,
     ) {
@@ -475,11 +537,17 @@ fn previous_snapshot_for_current_layout<'a>(
     };
 
     (!wrapped_viewport_width_changed(
-        content_style.text_edit.word_wrap,
+        rows_wrap(tab, view_id, content_style),
         previous_width,
         current_width,
     ))
     .then_some(previous_snapshot)
+}
+
+/// Whether the rows shown last depend on the view's width.
+fn rows_wrap(tab: &WorkspaceTab, view_id: ViewId, content_style: &EditorContentStyle<'_>) -> bool {
+    let tall = || tab.layout.view(view_id).and_then(tall_tables).is_some();
+    content_style.text_edit.word_wrap || tall()
 }
 
 fn previous_wrapped_viewport_width(tab: &WorkspaceTab, view_id: ViewId) -> Option<f32> {
@@ -528,7 +596,12 @@ fn finish_editor_scroll_frame(
     if let Some((buffer, view)) = tab.buffer_and_view_mut(view_id) {
         let pane = output.inner_rect.width();
         wide_canvas::record(view, frame.canvas, content_size.x, pane);
-        publish_scroll_manager_metrics(view, output.inner_rect, frame.row_height, content_size);
+        let metrics = scrolling::ViewportMetrics {
+            viewport_rect: output.inner_rect,
+            row_height: frame.row_height,
+        };
+        publish_scroll_manager_metrics(view, metrics, content_size);
+        view.drawn_font_size = frame.font_size;
         let past_end = end_scroll_content(ui, frame.scroll_id, output.state, content_size.y);
         let had_pending_intents = !view.pending_intents.is_empty();
         if output.did_scroll {
@@ -574,7 +647,15 @@ fn settle_scroll_offset(
     ) {
         view.set_editor_pixel_offset_resolved(buffer, offset);
     } else if frame.previous_snapshot.is_none() {
-        follow_text_moved_by_edit(ui, view, buffer, frame.scroll_id, output.state.offset);
+        let height = output.inner_rect.height();
+        follow_text_moved(
+            ui,
+            view,
+            buffer,
+            frame.scroll_id,
+            output.state.offset,
+            height,
+        );
     }
 }
 
@@ -591,6 +672,8 @@ fn selection_drag_active(
         && pointer_near_editor
         && interaction_response
             .is_some_and(|response| response.dragged_by(egui::PointerButton::Primary))
+        && !interaction_response
+            .is_some_and(|response| editor_content::holds_column(ui.ctx(), response.id))
 }
 
 fn suppress_selection_drag_reveals(tab: &mut WorkspaceTab, view_id: ViewId) {

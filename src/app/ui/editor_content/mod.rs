@@ -7,11 +7,11 @@ use crate::app::ui::scrolling::DisplaySnapshot;
 use crate::app::ui::widget_ids;
 use eframe::egui;
 
-use gutter::GutterStyle;
-pub(crate) use gutter::render_line_number_gutter;
+use gutter::{GutterStyle, paint_line_numbers, render_line_number_gutter};
 pub use native_editor::{CursorRange, EditorHighlightStyle, build_layouter};
 pub(crate) use native_editor::{
-    MarkdownLayout, TextEditOptions, forget_table_widths, render_editor_text_edit,
+    LineWindow, MarkdownLayout, StillRows, StillView, TextEditOptions, editor_row_height,
+    forget_table_widths, holds_column, render_editor_text_edit,
 };
 
 pub(crate) struct EditorContentOutcome {
@@ -47,23 +47,32 @@ pub(crate) fn render_editor_content(
                 ui.spacing_mut().item_spacing.x = 0.0;
 
                 ui.horizontal_top(|ui| {
-                    if view.show_line_numbers {
-                        render_line_number_gutter(
+                    let before = style.gutter_snapshot.or(style.previous_snapshot);
+                    let gutter_style = GutterStyle {
+                        font_id: style.text_edit.editor_font_id,
+                        text_color: style.text_edit.text_color,
+                        background_color: style.background_color,
+                    };
+                    let gutter = view.show_line_numbers.then(|| {
+                        let gutter = render_line_number_gutter(ui, buffer, before, gutter_style);
+                        ui.separator();
+                        gutter
+                    });
+                    let outcome = render_editor_body(ui, buffer, view, &style, content_rect.left());
+                    // A pass that is drawn again shows no numbers.
+                    let gutter = gutter.filter(|_| !ui.ctx().will_discard());
+                    if let Some(gutter) = gutter {
+                        paint_line_numbers(
                             ui,
-                            buffer,
+                            gutter,
+                            buffer.line_count(),
                             view.layout_cache.line_numbers(),
                             style.viewport,
-                            style.gutter_snapshot.or(style.previous_snapshot),
-                            GutterStyle {
-                                font_id: style.text_edit.editor_font_id,
-                                text_color: style.text_edit.text_color,
-                                background_color: style.background_color,
-                            },
+                            view.latest_display_snapshot.as_ref().or(before),
+                            gutter_style,
                         );
-                        ui.separator();
                     }
-
-                    render_editor_body(ui, buffer, view, &style, content_rect.left())
+                    outcome
                 })
                 .inner
             })

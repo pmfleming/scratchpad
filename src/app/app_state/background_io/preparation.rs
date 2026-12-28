@@ -49,7 +49,7 @@ impl ScratchpadApp {
             buffer.cancel_text_preparation();
             if let Some(cause) = refusal {
                 buffer.storage_refusal =
-                    Some(format!("Large paste or replacement refused. {cause}"));
+                    Some(format!("Large paste or replacement refused. {cause}").into());
             }
         }
         if let Some(cause) = failure {
@@ -267,7 +267,7 @@ fn defer_editor_events(
             && let Some(store) = store
             && let Err(cause) = store.check_bulk_capacity(accepted.saturating_add(bytes))
         {
-            buffer.storage_refusal = Some(format!("Large paste refused. {cause}"));
+            buffer.storage_refusal = Some(format!("Large paste refused. {cause}").into());
             continue;
         }
         accepted = accepted.saturating_add(bytes);

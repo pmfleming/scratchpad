@@ -1,6 +1,7 @@
 mod table;
 
 use super::super::table_input::{TableInput, TableOutcome};
+use super::super::tall_lines::TallGalley;
 use super::super::{CursorRange, cursor, editing, hidden_rows, select_all_cursor};
 use super::KeyboardInputRequest;
 use crate::app::domain::{BufferState, EditorViewState, ImePreeditState, PieceSource};
@@ -49,9 +50,10 @@ pub(super) fn handle_keyboard_events(
         .table
         .and_then(|context| Some((context.fences.try_borrow_mut().ok()?, context.drawn)));
     let revision = buffer.document_revision();
-    let tables = fences
-        .as_mut()
-        .map(|(fences, drawn)| TableInput::new(fences, drawn, revision));
+    let tables = fences.as_mut().map(|(fences, drawn)| {
+        let tall = TallGalley::of(request.galley, Some(*drawn));
+        TableInput::new(fences, drawn, revision).with_rows(tall, request.char_offset_base)
+    });
     handle_keyboard_events_with(
         ui,
         buffer,
@@ -76,12 +78,14 @@ pub(super) fn handle_keyboard_events(
                 slice_chars: request.slice_chars,
                 display_map: request.display_map,
                 preferred_cursor_x,
+                tall: TallGalley::of(request.galley, request.table.map(|table| table.drawn)),
             })?;
             Some(match request.table {
-                Some(_) => hidden_rows::keep_moving(
+                Some(table) => hidden_rows::keep_moving(
                     result,
                     key_event.key,
                     request.galley,
+                    Some(table.drawn),
                     request.char_offset_base..request.char_offset_base + request.slice_chars,
                 ),
                 None => result,

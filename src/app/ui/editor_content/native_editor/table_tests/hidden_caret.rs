@@ -113,7 +113,7 @@ fn below_a_header_only_table_the_caret_and_pointer_stay_on_the_header() {
     for dy in [1.0, 4.0, 40.0] {
         let below = egui::vec2(header.center().x, header.max.y + dy);
         let row = galley
-            .layout_from_cursor(cursor_at(galley, below, true))
+            .layout_from_cursor(cursor_at(galley, below, ed.parts().as_deref()))
             .row;
         assert_eq!(row, 2, "a point {dy} below the table");
     }

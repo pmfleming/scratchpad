@@ -4,19 +4,25 @@
 //! (deleting the header row or the only column, or growing the table past a
 //! grid table's caps) is shown disabled.
 //!
+//! Then how the table is shown, which is no edit: wrapped to the view or not,
+//! and the widths set by dragging column lines, back to automatic.
+//!
 //! The last row, "Make this plain text", is for a table the user does not
 //! want one: on other lines with a pipe the menu offers its opposite, "Make
 //! this a table", disabled where they cannot become a grid.
 use super::widgets::{EDITOR_CONTEXT_MENU_WIDTH, menu_action_button, set_menu_width, submenu_row};
 use crate::app::app_state::{
     ScratchpadApp,
-    workspace::{self, editing as workspace_editing},
+    workspace::{
+        self,
+        editing::{self as workspace_editing, TableShown, TableShownChange},
+    },
 };
 use crate::app::domain::markdown::{TableCommand, TableCommandSet};
 use eframe::egui;
 use egui_phosphor::{
     COLUMNS, COLUMNS_PLUS_LEFT, COLUMNS_PLUS_RIGHT, ROWS, ROWS_PLUS_BOTTOM, ROWS_PLUS_TOP, TABLE,
-    TEXT_ALIGN_LEFT,
+    TEXT_ALIGN_JUSTIFY, TEXT_ALIGN_LEFT,
 };
 
 /// The submenu's rows, in order; `None` is a separator.
@@ -53,6 +59,12 @@ pub(super) fn render_table_menu(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
     if let Some(commands) = workspace_editing::table_commands_in_active_view(app) {
         submenu_row(ui, "Table", TABLE, |ui| {
             render_table_menu_contents(ui, app, commands);
+        });
+    } else if let Some(shown) = workspace_editing::table_shown_in_active_view(app) {
+        // Right-to-left, too wide for a grid until it is wrapped.
+        submenu_row(ui, "Table", TABLE, |ui| {
+            set_menu_width(ui, EDITOR_CONTEXT_MENU_WIDTH);
+            render_shown(ui, app, shown);
         });
     } else if let Some(possible) = workspace_editing::can_make_table_in_active_view(app) {
         submenu_row(ui, "Table", TABLE, |ui| {
@@ -99,7 +111,47 @@ fn render_table_menu_contents(
         }
     }
     ui.separator();
+    if let Some(shown) = workspace_editing::table_shown_in_active_view(app) {
+        render_shown(ui, app, shown);
+        ui.separator();
+    }
     render_make_plain_text(ui, app);
+}
+
+/// How the table is shown: these change no text.
+fn render_shown(ui: &mut egui::Ui, app: &mut ScratchpadApp, shown: TableShown) {
+    let wrap = if shown.wraps {
+        "Stop wrapping table"
+    } else {
+        "Wrap table to view"
+    };
+    let items = [
+        (
+            wrap,
+            TEXT_ALIGN_JUSTIFY,
+            true,
+            TableShownChange::Wrap(!shown.wraps),
+        ),
+        (
+            "Reset column width",
+            COLUMNS,
+            shown.column_set,
+            TableShownChange::ResetColumn,
+        ),
+        (
+            "Reset all column widths",
+            TABLE,
+            shown.any_set,
+            TableShownChange::ResetColumns,
+        ),
+    ];
+    for (label, icon, enabled, change) in items {
+        if menu_action_button(ui, label, Some(icon), enabled) {
+            workspace_editing::show_table_in_active_view(app, change);
+            workspace::request_focus_for_active_view(app);
+            ui.close();
+        }
+    }
 }
 
 #[cfg(test)]

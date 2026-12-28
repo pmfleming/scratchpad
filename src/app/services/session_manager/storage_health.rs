@@ -191,7 +191,7 @@ fn count_tab(
         tails = tails.saturating_add(buffer.document().piece_tree().ram_tail_bytes());
         if let Some(cause) = buffer.storage_refusal.take() {
             refused = true;
-            *refusal = Some((Some((buffer.id, buffer.storage_revision())), cause));
+            *refusal = Some((Some((buffer.id, buffer.storage_revision())), cause.into()));
         }
         buffer.update_storage_attention(attention);
     }

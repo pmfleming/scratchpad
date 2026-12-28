@@ -1,7 +1,7 @@
 use super::super::{CharCursor, CursorRange, hidden_rows, word_boundary};
 use super::MouseInteractionRequest;
 use crate::app::domain::{EditorViewState, PartedLayout};
-use crate::app::ui::editor_content::native_editor::layout::{DisplayTextMap, hit_test};
+use crate::app::ui::editor_content::native_editor::layout::{CellHit, DisplayTextMap, hit_test};
 use crate::app::ui::editor_content::native_editor::painting::galley_screen_offset;
 use eframe::egui;
 
@@ -34,6 +34,7 @@ struct ClickSelectionContext<'a> {
     galley: &'a egui::Galley,
     char_offset_base: usize,
     display_map: Option<&'a DisplayTextMap>,
+    tables: Option<&'a PartedLayout>,
 }
 
 #[derive(Clone)]
@@ -78,6 +79,7 @@ pub(super) fn handle_mouse_interaction(
         galley: context.galley,
         char_offset_base: context.char_offset_base,
         display_map: context.display_map,
+        tables: context.tables,
     };
     let click_id = context.response.id.with("click_state");
     let mut click_state = load_click_state(ui, click_id);
@@ -175,11 +177,18 @@ fn apply_click_selection(
     context: ClickSelectionContext<'_>,
     selection: PointerSelection,
 ) {
-    let click_count = normalize_click_count(
-        context.galley,
-        selection.cursor_at_pointer,
-        selection.click_count,
-    );
+    // Past the end of a line there is no word to select; a cell's rows are
+    // not the line's.
+    let wrapped = tall_line(context, selection.cursor_at_pointer).is_some();
+    let click_count = if wrapped {
+        selection.click_count
+    } else {
+        normalize_click_count(
+            context.galley,
+            selection.cursor_at_pointer,
+            selection.click_count,
+        )
+    };
 
     view.cursor_range = Some(match click_count {
         2 => word_selection(context, &selection),
@@ -207,6 +216,10 @@ fn line_selection_range(
     context: ClickSelectionContext<'_>,
     cursor_at_pointer: egui::text::CCursor,
 ) -> CursorRange {
+    if let Some(line) = tall_line(context, cursor_at_pointer) {
+        let base = context.char_offset_base;
+        return CursorRange::two(base + line.start, base + line.end);
+    }
     let row_start = context.galley.cursor_begin_of_row(&cursor_at_pointer);
     let row_end = context.galley.cursor_end_of_row(&cursor_at_pointer);
     CursorRange {
@@ -217,6 +230,20 @@ fn line_selection_range(
             context.display_map,
         ),
     }
+}
+
+/// The galley chars of the table line of several rows holding `cursor`.
+fn tall_line(
+    context: ClickSelectionContext<'_>,
+    cursor: egui::text::CCursor,
+) -> Option<std::ops::Range<usize>> {
+    let tables = context.tables.filter(|tables| tables.has_tall_lines())?;
+    let table = tables.table_of_char(cursor.index.0)?;
+    let row = table.row_of_char(cursor.index.0)?;
+    let rows = context.galley.rows.get(table.galley_rows(row))?;
+    let chars: usize = rows.iter().map(|row| row.glyphs.len()).sum();
+    let start = *table.row_starts.get(row)?;
+    (rows.len() > 1).then_some(start..start + chars)
 }
 
 pub(super) fn cursor_range_after_click(
@@ -267,8 +294,8 @@ fn pointer_selection(
         .tables
         .and_then(|tables| hit_test(tables, context.galley, local));
     let cursor_at_pointer = hit.as_ref().map_or_else(
-        || hidden_rows::cursor_at(context.galley, local, context.tables.is_some()),
-        |hit| egui::text::CCursor::new(hit.index),
+        || hidden_rows::cursor_at(context.galley, local, context.tables),
+        CellHit::cursor,
     );
     let char_cursor = char_cursor_with_offset(
         cursor_at_pointer,

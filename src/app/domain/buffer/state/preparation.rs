@@ -342,7 +342,7 @@ impl BufferState {
             && let Err(cause) =
                 store.check_bulk_capacity(replacements.iter().map(|(_, text)| text.len()).sum())
         {
-            self.storage_refusal = Some(cause.to_string());
+            self.storage_refusal = Some(cause.to_string().into());
             return false;
         }
         if self.is_loading_preview

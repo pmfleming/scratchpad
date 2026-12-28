@@ -58,7 +58,7 @@ fn scrolled_tops(text: &str, markdown: bool, scale: f32) -> Vec<f32> {
 }
 
 /// Scrolled to a line, that line is at the top of the view exactly where it
-/// is with Markdown off (within the rounding of rows to pixels), so turning Markdown on or off, or grids above the
+/// is with Markdown off, to the pixel, so turning Markdown on or off, or grids above the
 /// view becoming grids, keeps the first line in view where it was.
 #[test]
 fn the_line_scrolled_to_is_where_plain_text_puts_it() {

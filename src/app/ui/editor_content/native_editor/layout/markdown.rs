@@ -26,30 +26,45 @@ use std::sync::Arc;
 /// states of the slice's lines depend on.
 pub(super) type SliceKey = MarkdownLayoutKey;
 
+/// The text area a slice is laid out for.
+#[derive(Clone, Copy)]
+pub(super) struct TextPane {
+    pub(super) width: f32,
+    pub(super) pixels_per_point: f32,
+}
+
 /// The Markdown part of a slice's layout cache key: `None` with Markdown off
 /// and for a long-line window, which starts mid-line and so cannot tell a
 /// heading from text that only looks like one. A grid table in the slice
 /// may reach [`TABLE_REACH_LINES`] lines beyond it, and its columns are aligned
-/// for one scale, so the key covers those too, and the table budget's
-/// relief (see [`MarkdownLayoutKey::table_relief`]).
+/// for one scale, so the key covers those too, how the tables are shown (see
+/// [`MarkdownLayoutKey::table_views`]), and the table budget's relief (see [`MarkdownLayoutKey::table_relief`]).
 pub(super) fn slice_key(
     markdown: Option<MarkdownLayout<'_>>,
     lines: Range<usize>,
     long_line_window: bool,
-    pixels_per_point: f32,
+    pane: TextPane,
+    word_wrap: bool,
 ) -> Option<SliceKey> {
     let markdown = markdown.filter(|_| !long_line_window)?;
     let fences = markdown.fences.try_borrow().ok()?;
     let index = fences.index();
+    let views = fences.views();
     let reach =
         lines.start.saturating_sub(TABLE_REACH_LINES)..lines.end.saturating_add(TABLE_REACH_LINES);
     Some(MarkdownLayoutKey {
         style: markdown.style,
         fences: index.layout_key(lines),
         table_fences: index.layout_key(reach),
-        pixels_per_point_bits: pixels_per_point.to_bits(),
+        pixels_per_point_bits: pane.pixels_per_point.to_bits(),
         table_relief: memory_budget::relief_generation(BudgetCategory::MarkdownTables),
         table_retries: fences.tables().retries(),
+        table_views: views.generation(),
+        table_pane_bits: if word_wrap || views.any_by_pane() {
+            pane.width.to_bits()
+        } else {
+            0
+        },
     })
 }
 
@@ -58,14 +73,15 @@ impl ViewportTextSlice<'_> {
     pub(super) fn markdown_key(
         &self,
         options: TextEditOptions<'_>,
-        pixels_per_point: f32,
+        pane: TextPane,
     ) -> Option<SliceKey> {
         options.markdown?;
         slice_key(
             options.markdown,
             self.start_line..self.end_line,
             self.virtual_width.is_some(),
-            pixels_per_point,
+            pane,
+            options.word_wrap,
         )
     }
 

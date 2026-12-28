@@ -1,5 +1,5 @@
 use super::{
-    Database,
+    Database, ReadScope,
     test_fixture::{count, database, exec, refused, reopen, request, scalar, tab},
 };
 use crate::app::services::session_store::SessionStore;
@@ -242,5 +242,47 @@ fn rejected_databases_preserve_bytes_across_open_lazy_queries_and_recovery() {
             drop(store);
             assert_eq!(std::fs::read(path).unwrap(), before, "{pragma:?}");
         }
+    });
+}
+
+/// A database made before documents had their `tables` column gets it, with
+/// all it holds; a second start finds nothing to add.
+#[test]
+fn a_database_without_the_tables_column_gets_it() {
+    use crate::app::domain::markdown::SavedTables;
+    block_on(async {
+        let (root, mut db) = database().await;
+        let mut tabs = vec![tab("| a |\n|---|\n"), tab("two")];
+        db.persist(request(&tabs), 1).await.unwrap();
+        exec(&db, "ALTER TABLE documents DROP COLUMN tables").await;
+        let columns = "SELECT count(*) FROM pragma_table_info('documents')";
+        assert_eq!(scalar(&db, columns).await, 35);
+        let mut db = reopen(db, &root).await;
+        assert_eq!(scalar(&db, columns).await, 36);
+        assert_eq!(count(&db, "documents WHERE tables IS NULL").await, 2);
+        assert_eq!(
+            super::test_fixture::texts(&mut db, ReadScope::All)
+                .await
+                .len(),
+            2
+        );
+
+        let tables = SavedTables::wrapping(0, true);
+        tabs[0].active_buffer_mut().tables = Some(tables.clone());
+        db.persist(request(&tabs), 2).await.unwrap();
+        let db = reopen(db, &root).await;
+        let id = &tabs[0].active_buffer().temp_id;
+        let row = db.read_document_row(id).await.unwrap();
+        assert_eq!(row.into_buffer().unwrap().tables, Some(tables));
+
+        // What cannot be read is no reason to refuse the document.
+        exec(
+            &db,
+            "UPDATE documents SET tables='{' WHERE tables IS NOT NULL",
+        )
+        .await;
+        let row = db.read_document_row(id).await.unwrap();
+        assert_eq!(row.into_buffer().unwrap().tables, None);
+        assert_eq!(scalar(&db, "PRAGMA user_version").await, 14);
     });
 }

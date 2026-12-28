@@ -30,7 +30,9 @@ Schema 14 (recovery export version 11) does not migrate incompatible older or ne
 Schema 14 added the per-tab Markdown flag to each document row; a schema 13 session from
 an earlier build is incompatible. Save or export unsaved tabs before upgrading: **Start new
 session** moves the old session, including its unsaved text, to the backup and does not
-bring those tabs back. A failed
+bring those tabs back. The `tables` column of `documents` (how Markdown tables are
+shown: wrapped or not, and column widths) came later within schema 14 and is added to a
+session without it when the session is opened. A failed
 restore opens Status with the error and a **Start new session** action. The warning
 explains that the old database will move to a temporary backup, which may be
 deleted during temporary-file cleanup. The backup includes database sidecars and

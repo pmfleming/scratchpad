@@ -9,7 +9,7 @@ use eframe::egui;
 use egui_kittest::Harness;
 use std::fmt::Write as _;
 
-const LAST: &str = "last line";
+pub(super) const LAST: &str = "last line";
 
 /// `lines` lines, of which those `wraps` picks take `words` times three
 /// words, and then the last one.
@@ -41,15 +41,15 @@ fn texts() -> [(&'static str, String); 6] {
     ]
 }
 
-struct Pane {
-    harness: Harness<'static, ScratchpadApp>,
+pub(super) struct Pane {
+    pub(super) harness: Harness<'static, ScratchpadApp>,
     _root: tempfile::TempDir,
     /// Held where the text has tables: drawing those is counted.
     _metrics: Option<MetricsTestGuard>,
 }
 
 impl Pane {
-    fn new(text: &str, line_numbers: bool) -> Self {
+    pub(super) fn new(text: &str, line_numbers: bool) -> Self {
         let markdown = text.contains("|---|");
         let metrics = markdown.then(markdown_work_guard);
         let root = tempfile::tempdir().unwrap();
@@ -71,29 +71,29 @@ impl Pane {
         }
     }
 
-    fn view(&self) -> &EditorViewState {
+    pub(super) fn view(&self) -> &EditorViewState {
         let tab = self.harness.state().tab_manager.active_tab().unwrap();
         tab.layout.view(tab.layout.active_view_id()).unwrap()
     }
 
-    fn rect(&self) -> egui::Rect {
+    pub(super) fn rect(&self) -> egui::Rect {
         self.view().scroll.metrics().viewport_rect
     }
 
-    fn row_height(&self) -> f32 {
+    pub(super) fn row_height(&self) -> f32 {
         self.view().scroll.metrics().row_height
     }
 
-    fn frame(&mut self, event: egui::Event) {
+    pub(super) fn frame(&mut self, event: egui::Event) {
         self.harness.event(event);
         self.harness.run_steps(1);
     }
 
-    fn point_at(&mut self, at: egui::Pos2) {
+    pub(super) fn point_at(&mut self, at: egui::Pos2) {
         self.frame(egui::Event::PointerMoved(at));
     }
 
-    fn button(&mut self, pos: egui::Pos2, pressed: bool) {
+    pub(super) fn button(&mut self, pos: egui::Pos2, pressed: bool) {
         self.frame(egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
@@ -102,7 +102,7 @@ impl Pane {
         });
     }
 
-    fn wheel(&mut self, y: f32) {
+    pub(super) fn wheel(&mut self, y: f32) {
         self.frame(egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, y),
@@ -112,7 +112,7 @@ impl Pane {
         });
     }
 
-    fn key(&mut self, key: egui::Key, modifiers: egui::Modifiers) {
+    pub(super) fn key(&mut self, key: egui::Key, modifiers: egui::Modifiers) {
         self.frame(egui::Event::Key {
             key,
             physical_key: None,
@@ -124,7 +124,7 @@ impl Pane {
 
     /// How far the bottom of the last line is above the pane's bottom, if
     /// the line is laid out; negative below the pane.
-    fn room_below(&self) -> Option<f32> {
+    pub(super) fn room_below(&self) -> Option<f32> {
         let painted = Painted::of(&self.harness.output().shapes);
         let rows = painted.texts.iter().flat_map(|(_, text)| {
             let rows = text.galley.rows.iter();
@@ -137,12 +137,12 @@ impl Pane {
 
     /// The room the end of the text may leave: three rows, the pane's
     /// padding, and less than a row for rounding.
-    fn most_room(&self) -> f32 {
+    pub(super) fn most_room(&self) -> f32 {
         let gutter = self.harness.state().state.app_settings.editor_gutter();
         f32::from(gutter) + 4.0 * self.row_height()
     }
 
-    fn assert_not_past_the_end(&self, context: &str) {
+    pub(super) fn assert_not_past_the_end(&self, context: &str) {
         let room = self.room_below();
         assert!(
             room.is_none_or(|room| room <= self.most_room()),
@@ -150,7 +150,7 @@ impl Pane {
         );
     }
 
-    fn assert_at_the_end(&self, context: &str) {
+    pub(super) fn assert_at_the_end(&self, context: &str) {
         self.assert_not_past_the_end(context);
         let room = self.room_below();
         assert!(
@@ -160,7 +160,7 @@ impl Pane {
     }
 
     /// Scrolled as far as it goes: three blank rows below the last line.
-    fn assert_scrolled_out(&self, context: &str) {
+    pub(super) fn assert_scrolled_out(&self, context: &str) {
         self.assert_not_past_the_end(context);
         let room = self.room_below();
         let tail = 3.0 * self.row_height() - 1.0;
@@ -170,7 +170,7 @@ impl Pane {
         );
     }
 
-    fn assert_holds_still(&mut self, context: &str) {
+    pub(super) fn assert_holds_still(&mut self, context: &str) {
         let offset = |pane: &Self| {
             let tab = pane.harness.state().tab_manager.active_tab().unwrap();
             let offset = pane
@@ -190,7 +190,7 @@ impl Pane {
         }
     }
 
-    fn wheel_to_the_end(&mut self, step: f32, context: &str) {
+    pub(super) fn wheel_to_the_end(&mut self, step: f32, context: &str) {
         self.point_at(self.rect().center());
         let mut still = 0;
         for frame in 0..2_000 {

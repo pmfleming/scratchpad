@@ -1,9 +1,10 @@
+use crate::app::domain::PartedLayout;
 use crate::app::ui::scrolling::DisplaySnapshot;
 
 const ROW_HEIGHT_EPSILON: f32 = 0.01;
 
 /// Blank rows a view can scroll to below the last line.
-const EOF_TAIL_ROWS: f32 = 3.0;
+pub(crate) const EOF_TAIL_ROWS: f32 = 3.0;
 
 /// The blank room below text `text_height` tall. Text that fits the view has
 /// none, or a short file would scroll.
@@ -27,6 +28,37 @@ pub(crate) fn content_height(
     (text_height + eof_tail_height(text_height, viewport_height, row_height)).ceil()
 }
 
+/// The rows of a slice that has grids, and where scrolling has them.
+#[derive(Clone, Copy)]
+pub(crate) struct DrawnRows<'a> {
+    pub(crate) parts: &'a PartedLayout,
+    /// Its first scroll row.
+    pub(crate) first_row: i64,
+    pub(crate) row_height: f32,
+}
+
+impl DrawnRows<'_> {
+    /// The scroll offset at which what is on screen at `top` has moved by
+    /// `distance` points (see `PartedLayout::travel`).
+    pub(crate) fn travel(&self, top: f32, distance: f32) -> f32 {
+        self.parts
+            .travel(top, distance, self.first_row, self.row_height)
+    }
+
+    /// What the rows drawn last say about how far a view scrolls when table
+    /// lines of several rows are among them: the content height that ends the
+    /// scrolling with the usual blank rows below the last line, `below_view`
+    /// being how far the text goes below the view's bottom at scroll offset
+    /// `top`.
+    pub(crate) fn end_offset(&self, top: f32, below_view: f32) -> f32 {
+        let at_end = self.travel(top, below_view);
+        if at_end <= 0.0 {
+            return 0.0; // All of it fits the view.
+        }
+        self.travel(top, below_view + EOF_TAIL_ROWS * self.row_height)
+    }
+}
+
 /// The content y of the bottom of a slice `slice_height` tall drawn from
 /// content y `slice_top`.
 pub(crate) fn based_slice_height(slice_top: f32, slice_height: f32) -> f32 {
@@ -44,8 +76,13 @@ pub(crate) fn scroll_content_height(
     // uses the same content-height policy for its allocated text rect. Keeping
     // both layers on this shared extent prevents wheel, scrollbar, reveal, and
     // drag-autoscroll paths from clamping to different EOF positions.
-    let measured_display_height = display_snapshot
-        .and_then(|snapshot| snapshot_height(snapshot, row_height))
+    let snapshot = display_snapshot.filter(|snapshot| measured_at(snapshot, row_height));
+    if let Some(end) = snapshot.and_then(DisplaySnapshot::end_offset) {
+        return end + viewport_height;
+    }
+    let measured_display_height = snapshot
+        .map(DisplaySnapshot::content_height)
+        .filter(|height| height.is_finite() && *height > 0.0)
         .unwrap_or(0.0);
     content_height(
         line_count,
@@ -55,10 +92,8 @@ pub(crate) fn scroll_content_height(
     )
 }
 
-fn snapshot_height(snapshot: &DisplaySnapshot, row_height: f32) -> Option<f32> {
-    ((snapshot.row_height() - row_height).abs() < ROW_HEIGHT_EPSILON)
-        .then_some(snapshot.content_height())
-        .filter(|height| height.is_finite() && *height > 0.0)
+fn measured_at(snapshot: &DisplaySnapshot, row_height: f32) -> bool {
+    (snapshot.row_height() - row_height).abs() < ROW_HEIGHT_EPSILON
 }
 
 #[cfg(test)]

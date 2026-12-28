@@ -159,6 +159,7 @@ impl Restorer {
                 state.storage_committed_revision = Some(state.storage_revision());
                 state.pending_source_check = state.path.is_some();
                 state.is_settings_file = buffer.is_settings_file;
+                state.tables = buffer.tables;
                 state.observed_disk_digest = buffer.observed_disk_digest;
                 state.observed_disk_missing = buffer.observed_disk_missing;
                 state.pending_disk_observation = buffer.pending_disk_observation;

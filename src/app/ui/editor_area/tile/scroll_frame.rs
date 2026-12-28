@@ -1,5 +1,6 @@
+use super::still_view::StillPlace;
 use crate::app::domain::{BufferState, EditorViewState, ViewId, WorkspaceTab};
-use crate::app::ui::editor_content::extent;
+use crate::app::ui::editor_content::{StillRows, StillView, extent};
 use crate::app::ui::scrolling;
 use crate::app::ui::scrolling::{DisplaySnapshot, ScrollAnchor};
 use eframe::egui;
@@ -60,14 +61,10 @@ pub(super) fn virtual_editor_content_height(
 
 pub(super) fn publish_scroll_manager_metrics(
     view: &mut EditorViewState,
-    viewport_rect: egui::Rect,
-    row_height: f32,
+    metrics: scrolling::ViewportMetrics,
     content_size: egui::Vec2,
 ) {
-    view.scroll.set_metrics(scrolling::ViewportMetrics {
-        viewport_rect,
-        row_height,
-    });
+    view.scroll.set_metrics(metrics);
     view.scroll.set_extent(scrolling::ContentExtent {
         height: content_size.y,
         max_line_width: content_size.x,
@@ -124,37 +121,60 @@ pub(super) fn shift_by_lines_edited_above(
 }
 
 fn anchored_line(view: &EditorViewState, buffer: &BufferState) -> Option<usize> {
-    let tree = buffer.document().piece_tree();
-    let offset = tree.anchor_position(view.scroll.anchor().piece_anchor()?)?;
-    tree.shown_line_index(offset)
+    let offset = anchored_char(view, buffer)?;
+    buffer.document().piece_tree().shown_line_index(offset)
 }
 
-/// After the layout of changed text: when a line near the view now wraps into
-/// more or fewer rows, the anchored text is not at the offset it was
+/// After the layout of changed or zoomed text: when a line near the view now
+/// wraps into more or fewer rows, the anchored text is not at the offset it was
 /// `laid_out_at`. The frame is then laid out again before it is shown.
-pub(super) fn follow_text_moved_by_edit(
+pub(super) fn follow_text_moved(
     ui: &egui::Ui,
     view: &EditorViewState,
     buffer: &BufferState,
     scroll_id: egui::Id,
     laid_out_at: egui::Vec2,
+    viewport_height: f32,
 ) {
     let Some(y) = anchored_text_offset(view, buffer) else {
         return;
     };
-    if (y - laid_out_at.y).abs() >= 0.5 {
+    let place = StillPlace {
+        drawn: view.latest_display_snapshot.as_ref(),
+        grown: 1.0,
+        anchor: anchored_char(view, buffer),
+        row_height: view.scroll.metrics().row_height,
+        viewport_height,
+        line_count: buffer.line_count(),
+    };
+    let moved = (y - laid_out_at.y).abs() >= 0.5;
+    if moved {
         sync_local_scroll_state(ui, scroll_id, egui::vec2(laid_out_at.x, y));
-        ui.ctx().request_discard("text above the view changed");
-        // Passes run out when several panes ask, or rows take more to settle.
+        ui.ctx()
+            .request_discard("text above the view changed height");
+    }
+    // Passes run out when several panes ask.
+    if moved || !place.is_settled(y) {
         ui.ctx().request_repaint();
     }
+}
+
+/// How much larger text of size `font_size` is than what `view` shows.
+pub(super) fn grown(view: &EditorViewState, font_size: f32) -> f32 {
+    let drawn = view.drawn_font_size;
+    if drawn > 0.0 { font_size / drawn } else { 1.0 }
+}
+
+/// The char of the text the view is anchored to.
+pub(super) fn anchored_char(view: &EditorViewState, buffer: &BufferState) -> Option<usize> {
+    let anchor = view.scroll.anchor().piece_anchor()?;
+    buffer.document().piece_tree().anchor_position(anchor)
 }
 
 /// Content y of the view's anchored text, if it was laid out.
 fn anchored_text_offset(view: &EditorViewState, buffer: &BufferState) -> Option<f32> {
     let snapshot = view.latest_display_snapshot.as_ref()?;
-    let tree = buffer.document().piece_tree();
-    let offset = tree.anchor_position(view.scroll.anchor().piece_anchor()?)?;
+    let offset = anchored_char(view, buffer)?;
     snapshot.row_for_char_offset(offset as u32)?;
     Some(view.editor_pixel_offset_resolved(buffer).y)
 }
@@ -236,6 +256,7 @@ pub(super) fn height_to_text_end(
     content_height: f32,
     visible: egui::Rangef,
     padding: f32,
+    still: &StillView,
 ) -> f32 {
     let Some(snapshot) = view.latest_display_snapshot.as_ref() else {
         return content_height;
@@ -244,12 +265,38 @@ pub(super) fn height_to_text_end(
     let row_height = snapshot.row_height();
     let text_height =
         extent::scroll_content_height(line_count, row_height, visible.span(), Some(snapshot));
+    if snapshot.end_offset().is_some() {
+        return text_height + padding;
+    }
+    let last_line_shown = snapshot.reaches_line(line_count - 1) && !waits_for_table(view);
+    if matches!(still.rows, StillRows::Under { .. }) {
+        // Its rows are not where their lines put them.
+        let end = snapshot.content_height() + extent::EOF_TAIL_ROWS * row_height + padding;
+        return if last_line_shown {
+            end.max(visible.span())
+        } else {
+            content_height.max(end)
+        };
+    }
+    // A table still to be laid out: the text goes as far as it did.
+    let content_height = if waits_for_table(view) {
+        content_height.max(view.scroll.extent().height)
+    } else {
+        content_height
+    };
     let at_last_lines = visible.max >= line_count as f32 * row_height;
-    if at_last_lines && snapshot.reaches_line(line_count - 1) {
+    if at_last_lines && last_line_shown {
         text_height + padding
     } else {
         content_height.max(text_height + padding)
     }
+}
+
+/// Whether a table that may have lines of several rows is not laid out yet.
+fn waits_for_table(view: &EditorViewState) -> bool {
+    view.drawn_grids
+        .as_ref()
+        .is_some_and(|(_, parts)| parts.may_grow)
 }
 
 /// Ends the scroll content at `height`. Returns whether the view was drawn

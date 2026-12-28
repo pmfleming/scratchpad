@@ -343,6 +343,7 @@ fn leave_window(app: &mut ScratchpadApp, closing: &[(usize, CloseAfterPersist)])
 }
 
 fn retain_ram_close(app: &mut ScratchpadApp, index: usize, view: Option<ViewId>) {
+    app.save_table_views();
     let Some(tab) = app.tab_manager.tabs.as_slice().get(index) else {
         return;
     };

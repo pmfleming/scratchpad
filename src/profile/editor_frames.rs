@@ -18,6 +18,7 @@ use super::support::{
 };
 use super::{KB, MB, SEARCH_VIEW_DUPLICATES_PER_TAB};
 use crate::ScratchpadApp;
+use crate::app::app_state::workspace::zoom;
 use crate::app::domain::markdown::TableCommand;
 use crate::app::domain::{BufferState, WorkspaceTab};
 use eframe::egui;
@@ -37,8 +38,9 @@ const MANY_TABS: usize = 10_000;
 const MANY_TABS_BYTES_PER_TAB: usize = 16 * KB;
 const SETTLE_FRAMES: usize = 3;
 /// A point inside the first editor pane of every fixture, clear of the tab
-/// strip, the line-number gutter and the first vertical split.
-const FOCUS_POINT: egui::Pos2 = egui::pos2(360.0, 240.0);
+/// strip, the line-number gutter, the first vertical split and the lines of
+/// table columns, which take a click for themselves.
+const FOCUS_POINT: egui::Pos2 = egui::pos2(350.0, 240.0);
 const TYPING_SCRIPT: [TypingStep; 12] = [
     TypingStep::Text("h"),
     TypingStep::Text("e"),
@@ -56,6 +58,8 @@ const TYPING_SCRIPT: [TypingStep; 12] = [
 const DRAG_FRAMES: usize = 32;
 const RESIZE_STEPS: usize = 21;
 const RESIZE_STEP_PX: f32 = 20.0;
+const ZOOM_STEP: f32 = 0.03;
+const ZOOM_SCROLL_FRAMES: usize = 4;
 
 /// Paragraph-length prose that wraps at any ordinary pane width.
 const PROSE_PARAGRAPH: &str = "Plain-text notes are the oldest kind of document most people keep. \
@@ -147,11 +151,17 @@ impl EditorFrameFixture {
         Self::MarkdownTableOff(TableShape::Rows100Cols3),
     ];
 
-    /// A table at the caps wider than the pane (with word wrap on the
-    /// canvas widens), Markdown on and off.
+    /// A table at the caps wider than the pane and not wrapped (the canvas
+    /// widens), Markdown on and off.
     pub const WIDE_TABLE: [Self; 2] = [
         Self::MarkdownTable(TableShape::Wide40Cols8),
         Self::MarkdownTableOff(TableShape::Wide40Cols8),
+    ];
+
+    /// A table whose cells word wrap wraps, Markdown on and off.
+    pub const WRAPPED_TABLE: [Self; 2] = [
+        Self::MarkdownTable(TableShape::Wrapped40Cols6),
+        Self::MarkdownTableOff(TableShape::Wrapped40Cols6),
     ];
 
     /// Tables far larger than the frame shows, Markdown on and off.
@@ -247,6 +257,9 @@ pub enum EditorFrameInteraction {
     SelectionDrag,
     /// The window narrows step by step, changing the wrap width every frame.
     Resize,
+    /// The active view zooms in step by step, so the text is laid out at
+    /// another size every frame.
+    Zoom,
     /// No input: every frame is a layout-cache hit.
     Idle,
     /// First display: before each frame (untimed) every layout, width and
@@ -319,6 +332,7 @@ impl EditorFrameInteraction {
             Self::Typing => "editor_frame_typing",
             Self::SelectionDrag => "editor_frame_selection_drag",
             Self::Resize => "editor_frame_resize",
+            Self::Zoom => "editor_frame_zoom",
             Self::Idle => "editor_frame_idle",
             Self::Cold => "editor_frame_cold",
             Self::TableTyping => "editor_frame_table_typing",
@@ -453,7 +467,21 @@ impl EditorFrameHarness {
             undo_redo::prepare(&mut harness.frames);
         }
         harness.settle_fixture(workload.fixture);
+        if workload.interaction == EditorFrameInteraction::Zoom {
+            harness.scroll_down();
+        }
         harness
+    }
+
+    /// Scrolls off the top of the document, where zooming has text above the
+    /// view to keep it in place for.
+    fn scroll_down(&mut self) {
+        let pointer = self.editor_rect.center();
+        for _ in 0..ZOOM_SCROLL_FRAMES {
+            let input = self.frames.wheel_input_at(pointer, -96.0);
+            self.frames.run_untimed_frame(input);
+        }
+        self.warm_up(SETTLE_FRAMES);
     }
 
     /// What a fixture needs done in the running app before it is measured.
@@ -556,6 +584,12 @@ impl EditorFrameHarness {
             EditorFrameInteraction::Resize => self
                 .frames
                 .run_event_to_tessellation_frame(|frames| resize_input(frames, step)),
+            EditorFrameInteraction::Zoom => {
+                zoom_step(self.frames.app_mut(), step);
+                self.frames.run_event_to_tessellation_frame(|frames| {
+                    frames.timed_input(PROFILE_SCREEN_SIZE)
+                })
+            }
             EditorFrameInteraction::Idle => self
                 .frames
                 .run_event_to_tessellation_frame(|frames| frames.timed_input(PROFILE_SCREEN_SIZE)),
@@ -723,6 +757,14 @@ fn drag_input(frames: &UiRenderFrameHarness, editor: egui::Rect, step: usize) ->
         input.events.push(button(false));
     }
     input
+}
+
+/// Zooms the active view in by [`ZOOM_STEP`] each frame, as Ctrl and the wheel
+/// do, then back to 100 %. As with the widths of [`resize_input`], every
+/// frame lays the visible text out at another size.
+fn zoom_step(app: &mut ScratchpadApp, step: usize) {
+    let factor = 1.0 + (step % RESIZE_STEPS) as f32 * ZOOM_STEP;
+    zoom::active_view(app, zoom::ZoomChange::Factor(factor));
 }
 
 /// Narrow the window by [`RESIZE_STEP_PX`] each frame, then jump back. There

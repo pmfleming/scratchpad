@@ -59,6 +59,11 @@ fn with_tables() -> String {
     })
 }
 
+/// Tables with a cell of several rows once they are wrapped.
+fn with_wrapped_tables() -> String {
+    with_tables().replace("| 3 | 4 |", &format!("| 3 | {}|", "words ".repeat(120)))
+}
+
 fn marked(lines: usize, mark: usize, line: impl Fn(usize) -> String) -> String {
     let lines = (0..lines).map(|n| if n == mark { MARK.into() } else { line(n) });
     lines.collect::<Vec<_>>().join("\n")
@@ -102,9 +107,34 @@ impl Panes {
             other,
             _root: root,
         };
+        if (case.text)().contains("words words") {
+            panes.wrap_tables();
+        }
         panes.scroll_other_to_mark();
         panes.focus_typed();
         panes
+    }
+
+    fn wrap_tables(&mut self) {
+        let wait = std::time::Duration::from_millis(50);
+        for _ in 0..10 {
+            let app = self.harness.state_mut();
+            let _ = app.wait_for_background_io_idle_timeout(wait);
+            self.harness.run_steps(1);
+        }
+        let app = self.harness.state_mut();
+        let buffer = app.tab_manager.active_tab().unwrap().active_buffer();
+        let (id, text) = (buffer.id, buffer.document().piece_tree().extract_text());
+        let fences = &mut app.state.background_io.markdown_fences;
+        let views = fences.get_mut(id).unwrap().views_mut();
+        for (line, _) in text
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| *line == "| a | b |")
+        {
+            views.set_wrap(line, true);
+        }
+        self.harness.run_steps(5);
     }
 
     fn rect(&self, view: ViewId) -> egui::Rect {
@@ -267,13 +297,15 @@ fn a_zoomed_pane_and_one_with_line_numbers_stay_put() {
 #[test]
 fn a_pane_below_markdown_grids_stays_put() {
     let _guard = crate::app::capacity_metrics::markdown_work_guard();
-    for typed_first in [true, false] {
-        check(Case {
-            text: with_tables,
-            word_wrap: true,
-            markdown: true,
-            typed_first,
-            ..PLAIN
-        });
+    for text in [with_tables as fn() -> String, with_wrapped_tables] {
+        for typed_first in [true, false] {
+            check(Case {
+                text,
+                word_wrap: true,
+                markdown: true,
+                typed_first,
+                ..PLAIN
+            });
+        }
     }
 }

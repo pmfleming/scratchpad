@@ -10,9 +10,10 @@
 //! [`BATCH_MAX_ENTRIES`] entries, and when the job ends.
 //!
 //! [`FenceIndex`]: super::FenceIndex
-use super::FenceEntry;
 use super::fence_line::{FenceLineScanner, LineClass};
 use super::fence_machine::FenceMachine;
+use super::table_views::{PlacedTables, Placing, SavedTables};
+use super::{FenceEntry, FenceState};
 use crate::app::capacity_metrics;
 use crate::app::domain::DocumentSnapshot;
 use std::ops::ControlFlow;
@@ -123,7 +124,7 @@ impl FenceScanStats {
 
 /// Lines `from_line..to_line` (the job's numbering) are now known; `entries`
 /// are the fence lines among them.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FenceScanBatch {
     pub(crate) job_id: u64,
     pub(crate) from_line: usize,
@@ -134,6 +135,9 @@ pub(crate) struct FenceScanBatch {
     pub(crate) end_machine: FenceMachine,
     pub(crate) status: FenceScanStatus,
     pub(crate) stats: FenceScanStats,
+    /// The document's saved tables (see [`FenceScanJob::place_tables`]), in
+    /// the job's first batch.
+    pub(crate) placed: Option<Box<PlacedTables>>,
 }
 
 impl FenceScanBatch {
@@ -149,6 +153,7 @@ impl FenceScanBatch {
             end_machine: FenceMachine::START,
             status: FenceScanStatus::Running,
             stats: FenceScanStats::default(),
+            placed: None,
         }
     }
 }
@@ -181,6 +186,11 @@ pub(crate) struct FenceScanJob {
     stats: FenceScanStats,
     last_publish: Option<Instant>,
     finished: bool,
+    /// Saved tables to find before the scan.
+    placing: Option<Box<Placing>>,
+    placed: Option<Box<PlacedTables>>,
+    /// For a search for tables: the lines above delimiter rows.
+    headers: Option<Vec<usize>>,
 }
 
 /// How a step ended, besides running out of its byte budget.
@@ -220,7 +230,31 @@ impl FenceScanJob {
             stats: FenceScanStats::default(),
             last_publish: None,
             finished: false,
+            placing: None,
+            placed: None,
+            headers: None,
         }
+    }
+
+    /// Finds the document's tables `saved` first; they come with the first
+    /// batch, so that no table is shown otherwise before.
+    pub(crate) fn place_tables(&mut self, saved: SavedTables) {
+        self.placing = Some(Box::new(Placing::new(saved)));
+    }
+
+    /// A scan of the whole of `snapshot` that only looks for the headers of
+    /// tables.
+    pub(super) fn for_headers(snapshot: DocumentSnapshot) -> Box<Self> {
+        let control = Arc::new(FenceScanControl::default());
+        let start = FenceMachine::START;
+        let mut job = Self::new(0, control, snapshot, 0, start, None, usize::MAX);
+        job.headers = Some(Vec::new());
+        Box::new(job)
+    }
+
+    /// The lines that may be headers, found by [`Self::for_headers`].
+    pub(super) fn take_headers(&mut self) -> Vec<usize> {
+        self.headers.take().unwrap_or_default()
     }
 
     #[cfg(test)]
@@ -240,6 +274,16 @@ impl FenceScanJob {
         }
         if self.control.is_cancelled() {
             return self.finish(FenceScanStatus::Cancelled);
+        }
+        if let Some(placing) = &mut self.placing {
+            let Some(placed) = placing.step(&self.snapshot, step_bytes) else {
+                return FenceScanStep {
+                    batch: None,
+                    finished: false,
+                };
+            };
+            self.placing = None;
+            self.placed = Some(Box::new(placed));
         }
         let started = Instant::now();
         let lines_before = self.next_line;
@@ -386,6 +430,13 @@ impl FenceScanJob {
         }
         self.machine = machine;
         self.next_line = line + 1;
+        if let Some(headers) = &mut self.headers
+            && class.delimiter_row()
+            && line > 0
+            && machine.state() == FenceState::Outside
+        {
+            headers.push(line - 1);
+        }
         if self.pending.len() >= BATCH_MAX_ENTRIES {
             return ControlFlow::Break(StepEnd::Full);
         }
@@ -421,6 +472,7 @@ impl FenceScanJob {
             end_machine: self.machine,
             status,
             stats: std::mem::take(&mut self.stats),
+            placed: self.placed.take(),
         }
     }
 }

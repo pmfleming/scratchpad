@@ -7,6 +7,7 @@ mod markdown_style;
 mod paragraph_galleys;
 mod parted_layout;
 mod search;
+mod wrapped_rows;
 
 use self::anchors::{
     AnchoredCursorRange, AnchoredSearchRange, release_anchors, resolve_cursor_anchor_range,
@@ -18,8 +19,9 @@ pub(crate) use layout_cache::CodeBandRows;
 pub use layout_cache::{LayoutCache, LayoutCacheKey, MarkdownLayoutKey};
 pub(crate) use line_number_galleys::LineNumberGalleys;
 pub(crate) use markdown_style::MarkdownStyle;
-pub(crate) use paragraph_galleys::ParagraphGalleys;
+pub(crate) use paragraph_galleys::{ParagraphGalleys, word_ends};
 pub use parted_layout::{PartedLayout, TableGeometry};
+pub(crate) use wrapped_rows::{TallLine, WrappedRows};
 
 use crate::app::domain::BufferId;
 use crate::app::domain::CursorRange;
@@ -114,6 +116,8 @@ pub struct EditorViewState {
     pub id: ViewId,
     pub(crate) buffer_id: BufferId,
     zoom_factor: f32,
+    /// Size of the font its rows were laid out in last.
+    pub(crate) drawn_font_size: f32,
     pub(crate) show_line_numbers: bool,
     pub(crate) editor_has_focus: bool,
     /// Input accepted while a bulk edit is prepared, replayed after publication.
@@ -177,6 +181,7 @@ impl EditorViewState {
             id,
             buffer_id,
             zoom_factor: default_zoom_factor(),
+            drawn_font_size: 0.0,
             show_line_numbers,
             editor_has_focus: false,
             deferred_editor_events: Vec::new(),

@@ -449,7 +449,8 @@ fn warm_around(
         &mut TextPin::default(),
     )
     .unwrap();
-    warm_nearby_layout_slices(ui, buffer, view, options, viewport, f32::INFINITY, &shown);
+    let widths = (f32::INFINITY, super::text_pane(ui, viewport));
+    warm_nearby_layout_slices(ui, buffer, view, options, viewport, widths, &shown);
 }
 
 /// The viewport a far jump leaves is not worth preparing.

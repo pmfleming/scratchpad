@@ -166,7 +166,7 @@ fn slices_with_tables_are_laid_out_when_shown_not_warmed() {
     ed.settle();
     ed.top_line = 151;
     ed.settle(); // a miss with a warm cache: neighbours would be warmed
-    let row = ed.ctx.fonts_mut(|fonts| fonts.row_height(&ed.font));
+    let row = ed.ctx.fonts_mut(|fonts| fonts.row_height(&ed.font)).round();
     let visible = (ed.viewport.y / row).ceil() as usize;
     ed.top_line = 151 + visible;
     let misses = layout_cache_misses_here();

@@ -63,6 +63,8 @@ pub(super) struct SliceLayout<'a> {
     pub(super) text: &'a str,
     pub(super) highlights: highlighting::GalleyHighlights<'a>,
     pub(super) wrap_width: f32,
+    /// Width of the text area.
+    pub(super) pane_width: f32,
     /// The slice's grid tables (none with Markdown off or a display
     /// projection, which shows the text other than as written).
     pub(super) tables: &'a [Arc<GridTable>],
@@ -124,6 +126,7 @@ fn parted_slice_layout(
             first_line: request.slice.start_line,
             highlights: request.highlights.clone(),
             wrap_width: request.wrap_width,
+            pane_width: request.pane_width,
             tables: request.tables,
             focus: &focus,
             tree: buffer.document().piece_tree(),

@@ -14,35 +14,40 @@ mod primary_selection;
 mod table_input;
 #[cfg(test)]
 mod table_tests;
+mod tall_lines;
+mod tall_selection;
 #[cfg(test)]
 mod tests;
 mod types;
 mod word_boundary;
 
 pub use highlighting::build_layouter;
+pub(crate) use layout::{LineWindow, editor_row_height};
 pub use types::{CharCursor, CursorRange, EditOperation, EditorHighlightStyle, OperationRecord};
-pub(crate) use types::{MarkdownLayout, TextEditOptions};
+pub(crate) use types::{MarkdownLayout, StillRows, StillView, TextEditOptions};
 
 use crate::app::domain::buffer::TextPin;
 use crate::app::domain::{BufferState, CursorRevealMode, EditorViewState};
 use crate::app::services::chunk_store::SHOWN_AFTER;
-use crate::app::ui::scrolling::DisplaySnapshot;
+use crate::app::ui::scrolling::{Axis, DisplaySnapshot, ScrollIntent};
 use eframe::egui;
+pub(crate) use interactions::column_drag::holds_column;
 use interactions::{
-    KeyboardInputRequest, MouseInteractionRequest, handle_keyboard_events,
+    KeyboardInputRequest, MouseInteractionRequest, column_drag, handle_keyboard_events,
     handle_mouse_interaction, page_jump_rows, queue_input, sync_view_cursor_before_render,
 };
 use layout::{
-    allocate_editor_rect, build_editor_galley, editor_row_height, editor_viewport_height,
-    is_awaited, total_editor_content_height, widen_editor_rect, wider_than_pane,
+    allocate_editor_rect, build_editor_galley, editor_viewport_height, is_awaited,
+    total_editor_content_height, widen_editor_rect, wider_than_pane,
 };
 use painting::{
-    CursorPaintOutcome, EditorFrame, consume_cursor_reveal, paint_editor, publish_ime_output,
+    CursorPaintOutcome, EditorFrame, consume_cursor_reveal, galley_screen_offset, paint_editor,
+    publish_ime_output,
 };
 use std::sync::Arc;
 pub(crate) use table_input::{
     MenuTableEdit, MenuTableOutcome, apply_table_command, can_make_table, make_plain_text_at_caret,
-    make_table_at_caret, table_commands_at_caret, table_edit_from_menu,
+    make_table_at_caret, shown_table_at_caret, table_commands_at_caret, table_edit_from_menu,
 };
 
 fn editor_focus_lock_filter() -> egui::EventFilter {
@@ -163,15 +168,17 @@ fn render_editor_frame(
     );
 
     show_preparing_text(ui, buffer);
-    if should_rebuild_galley_after_input(
-        input.changed,
-        pre_active_selection.as_ref(),
-        buffer.active_selection.as_ref(),
-        pre_cursor_range,
-        view.cursor_range,
-        galley_context.char_offset_base,
-        galley_context.slice_chars,
-    ) {
+    if input.columns_changed
+        || should_rebuild_galley_after_input(
+            input.changed,
+            pre_active_selection.as_ref(),
+            buffer.active_selection.as_ref(),
+            pre_cursor_range,
+            view.cursor_range,
+            galley_context.char_offset_base,
+            galley_context.slice_chars,
+        )
+    {
         galley_context = match layout_slice(ui, buffer, view, options, viewport) {
             // The input moved the caret to text that is not there yet.
             Err(error) if is_awaited(&error) => return Ok(unpainted(view, &input, response)),
@@ -181,7 +188,7 @@ fn render_editor_frame(
         request_repaint_if_wrapped_content_height_changed(WrappedContentHeightRepaint {
             ui,
             changed: input.changed,
-            word_wrap: options.word_wrap,
+            rows_wrap: rows_may_wrap(options),
             previous_content_height: total_content_height,
             line_count: buffer.line_count().max(1),
             row_height,
@@ -200,6 +207,7 @@ fn render_editor_frame(
             row_height,
             options,
             input: &input,
+            viewport_height,
         },
     );
     view.editor_has_focus = input.focused;
@@ -329,6 +337,7 @@ struct PaintFrameRequest<'a> {
     row_height: f32,
     options: TextEditOptions<'a>,
     input: &'a EditorInputOutcome,
+    viewport_height: f32,
 }
 
 /// Paint the laid-out slice, then publish what painting learned: the cursor
@@ -345,6 +354,7 @@ fn paint_editor_frame(
         row_height,
         options,
         input,
+        viewport_height,
     } = request;
     let paint_outcome = if ui.is_rect_visible(rect) {
         paint_editor(
@@ -384,7 +394,7 @@ fn paint_editor_frame(
             // which is drawn instead of this one.
             ui.ctx().request_discard("caret revealed far away");
         }
-        view.request_intent(intent);
+        reveal(view, galley_context, intent, row_height, viewport_height);
     }
     if let Some((rect, cursor_rect)) = paint_outcome.ime_geometry {
         publish_ime_output(ui, rect, cursor_rect, view);
@@ -392,7 +402,43 @@ fn paint_editor_frame(
     consume_cursor_reveal(view, paint_outcome.reveal_attempted);
     sync_ime_output_focus(view, input.focused);
 
-    store_latest_snapshot(view, galley_context, row_height, buffer.document_revision());
+    store_latest_snapshot(view, galley_context, row_height, buffer, viewport_height);
+}
+
+/// Asks for the scroll that `intent`, a reveal, takes. Past table lines of
+/// several rows that is another distance than the one on screen.
+fn reveal(
+    view: &mut EditorViewState,
+    context: &layout::EditorGalleyContext,
+    intent: ScrollIntent,
+    row_height: f32,
+    viewport_height: f32,
+) {
+    let ScrollIntent::Reveal {
+        rect,
+        align_y: Some(align_y),
+        align_x,
+    } = intent
+    else {
+        view.request_intent(intent);
+        return;
+    };
+    let Some(parts) = context.tall_tables() else {
+        view.request_intent(intent);
+        return;
+    };
+    let distance = align_y.distance(rect.y_range(), viewport_height, context.view_top());
+    if distance != 0.0 {
+        view.request_intent(ScrollIntent::ScrollbarTo {
+            axis: Axis::Y,
+            offset_pixels: context.scrolled_by(parts, distance, row_height),
+        });
+    }
+    view.request_intent(ScrollIntent::Reveal {
+        rect,
+        align_y: None,
+        align_x,
+    });
 }
 
 struct EditorInputOutcome {
@@ -400,6 +446,8 @@ struct EditorInputOutcome {
     changed: bool,
     animate_cursor_transition: bool,
     snap_cursor_animation: bool,
+    /// Columns of a table are shown with other widths now.
+    columns_changed: bool,
 }
 
 struct EditorInputRequest<'a> {
@@ -428,20 +476,7 @@ fn process_editor_input(
     let prev_cursor = view.cursor_range;
     let prev_cursor_line = prev_cursor.and_then(|cursor| primary_line_index(buffer, cursor));
     let editor_was_focused = view.editor_has_focus;
-    handle_mouse_interaction(
-        ui,
-        view,
-        MouseInteractionRequest {
-            response: request.response,
-            galley: request.galley,
-            rect: request.rect,
-            galley_pos: request.galley_pos,
-            piece_tree: buffer.document().piece_tree(),
-            char_offset_base: request.char_offset_base,
-            display_map: request.display_map,
-            tables: request.tables,
-        },
-    );
+    let columns_changed = handle_pointer(ui, buffer, view, &request);
     let cursor_after_mouse = view.cursor_range;
     let suppress_cursor_reveal = request.response.dragged_by(egui::PointerButton::Primary);
     let (pointer_interacted, focused) = pointer_and_focus(ui, &request);
@@ -452,7 +487,7 @@ fn process_editor_input(
         view,
         prev_cursor,
         prev_cursor_line,
-        request.options.word_wrap,
+        rows_may_wrap(request.options),
         changed,
         suppress_cursor_reveal,
     );
@@ -474,7 +509,53 @@ fn process_editor_input(
         snap_cursor_animation: changed
             || pointer_interacted
             || snaps_on_focus(&request, view, editor_was_focused),
+        columns_changed,
     }
+}
+
+/// Lets the pointer resize a table's column, or else act on the text;
+/// whether a column's width changed.
+fn handle_pointer(
+    ui: &mut egui::Ui,
+    buffer: &BufferState,
+    view: &mut EditorViewState,
+    request: &EditorInputRequest<'_>,
+) -> bool {
+    let column_drag = column_drag::handle(
+        ui,
+        &column_drag::ColumnDragRequest {
+            response: request.response,
+            galley: request.galley,
+            offset: galley_screen_offset(request.galley, request.galley_pos),
+            options: request.options,
+            tables: request.tables,
+            revision: buffer.document_revision(),
+            pane_width: layout::viewport_width(ui, request.viewport),
+        },
+    );
+    if !column_drag.taken {
+        handle_mouse_interaction(
+            ui,
+            view,
+            MouseInteractionRequest {
+                response: request.response,
+                galley: request.galley,
+                rect: request.rect,
+                galley_pos: request.galley_pos,
+                piece_tree: buffer.document().piece_tree(),
+                char_offset_base: request.char_offset_base,
+                display_map: request.display_map,
+                tables: request.tables,
+            },
+        );
+    }
+    if column_drag.on_line {
+        ui.set_cursor_icon(egui::CursorIcon::ResizeColumn);
+    }
+    if column_drag.changed {
+        ui.ctx().request_repaint();
+    }
+    column_drag.changed
 }
 
 /// Whether the pointer acted on the editor this frame, and whether the
@@ -519,7 +600,7 @@ fn request_cursor_reveal_after_input(
     view: &mut EditorViewState,
     prev_cursor: Option<CursorRange>,
     prev_cursor_line: Option<usize>,
-    word_wrap: bool,
+    rows_wrap: bool,
     changed: bool,
     suppress_reveal: bool,
 ) {
@@ -532,7 +613,7 @@ fn request_cursor_reveal_after_input(
         return;
     }
 
-    if word_wrap
+    if rows_wrap
         || !changed
         || edit_moved_primary_cursor_to_new_line(buffer, view.cursor_range, prev_cursor_line)
     {
@@ -540,6 +621,16 @@ fn request_cursor_reveal_after_input(
     } else {
         view.request_cursor_reveal(CursorRevealMode::KeepHorizontalVisible);
     }
+}
+
+/// Whether typing can move the caret to another row of its line: with word
+/// wrap, or in a table wrapped or resized without it.
+fn rows_may_wrap(options: TextEditOptions<'_>) -> bool {
+    let shown = |markdown: MarkdownLayout<'_>| {
+        let fences = markdown.fences.try_borrow();
+        fences.is_ok_and(|fences| !fences.views().is_empty())
+    };
+    options.word_wrap || options.markdown.is_some_and(shown)
 }
 
 fn edit_moved_primary_cursor_to_new_line(
@@ -633,16 +724,26 @@ fn store_latest_snapshot(
     view: &mut EditorViewState,
     context: &layout::EditorGalleyContext,
     row_height: f32,
-    revision: u64,
+    buffer: &BufferState,
+    viewport_height: f32,
 ) {
-    view.latest_display_snapshot = Some(DisplaySnapshot::from_galley(
+    let tall = context.tall_tables();
+    let snapshot = DisplaySnapshot::from_galley(
         &context.galley,
         row_height,
         context.char_offset_base,
-        context.logical_line_base,
+        (context.logical_line_base, context.first_document_row()),
         context.top_offset,
-    ));
-    view.latest_display_snapshot_revision = Some(revision);
+        tall.map_or(&[], |parts| &parts.tall_lines),
+    );
+    view.latest_display_snapshot = Some(match tall {
+        None => snapshot,
+        Some(_) => snapshot.measured(
+            context.end_offset(buffer.line_count().max(1), row_height, viewport_height),
+            context.measured_height(row_height),
+        ),
+    });
+    view.latest_display_snapshot_revision = Some(buffer.document_revision());
 }
 
 pub(super) fn sync_ime_output_focus(view: &mut EditorViewState, focused: bool) {
@@ -698,7 +799,7 @@ fn should_rebuild_galley_after_input(
 struct WrappedContentHeightRepaint<'a> {
     ui: &'a egui::Ui,
     changed: bool,
-    word_wrap: bool,
+    rows_wrap: bool,
     previous_content_height: f32,
     line_count: usize,
     row_height: f32,
@@ -707,7 +808,7 @@ struct WrappedContentHeightRepaint<'a> {
 }
 
 fn request_repaint_if_wrapped_content_height_changed(input: WrappedContentHeightRepaint<'_>) {
-    if !input.changed || !input.word_wrap {
+    if !input.changed || !input.rows_wrap {
         return;
     }
 

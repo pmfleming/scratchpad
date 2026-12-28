@@ -5,6 +5,7 @@
 use super::super::render::UiRenderFrameHarness;
 use super::super::support::{install_profile_tab, repeat_line_to_target_size};
 use crate::ScratchpadApp;
+use crate::app::domain::markdown::SavedTables;
 use crate::app::domain::{BufferState, CursorRange, CursorRevealMode, WorkspaceTab};
 use eframe::egui;
 use std::fmt::Write as _;
@@ -21,8 +22,11 @@ pub enum TableShape {
     /// 100 rows of 3 columns, about 7.5 KiB.
     Rows100Cols3,
     /// 40 rows of 8 columns (320 cells) of long cells, about 7.9 KiB: wider
-    /// than the bench pane, so with word wrap on it widens the canvas.
+    /// than the bench pane, and told not to wrap, so it widens the canvas.
     Wide40Cols8,
+    /// 40 rows of 6 columns of cells too long for the bench pane: word wrap
+    /// wraps them.
+    Wrapped40Cols6,
     /// 120 rows of 4 columns, the last row with a cell too many: a pipe
     /// block shown as plain source.
     OverCap,
@@ -60,6 +64,7 @@ impl TableShape {
             Self::Rows80Cols4 => (80, 4, 22),
             Self::Rows100Cols3 => (100, 3, 24),
             Self::Wide40Cols8 => (40, 8, 24),
+            Self::Wrapped40Cols6 => (40, 6, 48),
             Self::OverCap => (120, 4, 18),
             Self::Rows5000Cols4 => (5_000, 4, 22),
             Self::Rows50000Cols4 => (50_000, 4, 22),
@@ -70,26 +75,22 @@ impl TableShape {
 
     #[must_use]
     pub(crate) fn id(self, markdown: bool) -> &'static str {
-        match (self, markdown) {
-            (Self::Rows40Cols8, true) => "markdown_table_40x8",
-            (Self::Rows80Cols4, true) => "markdown_table_80x4",
-            (Self::Rows100Cols3, true) => "markdown_table_100x3",
-            (Self::Rows40Cols8, false) => "markdown_table_40x8_off",
-            (Self::Rows80Cols4, false) => "markdown_table_80x4_off",
-            (Self::Rows100Cols3, false) => "markdown_table_100x3_off",
-            (Self::Wide40Cols8, true) => "markdown_table_wide_40x8",
-            (Self::Wide40Cols8, false) => "markdown_table_wide_40x8_off",
-            (Self::OverCap, true) => "markdown_table_overcap",
-            (Self::OverCap, false) => "markdown_table_overcap_off",
-            (Self::Rows5000Cols4, true) => "markdown_table_5000x4",
-            (Self::Rows5000Cols4, false) => "markdown_table_5000x4_off",
-            (Self::Rows600Cols32, true) => "markdown_table_600x32",
-            (Self::Rows600Cols32, false) => "markdown_table_600x32_off",
-            (Self::Rows50000Cols4, true) => "markdown_table_50000x4",
-            (Self::Rows50000Cols4, false) => "markdown_table_50000x4_off",
-            (Self::Rows2000Cols100, true) => "markdown_table_2000x100",
-            (Self::Rows2000Cols100, false) => "markdown_table_2000x100_off",
-        }
+        let (on, off) = match self {
+            Self::Rows40Cols8 => ("markdown_table_40x8", "markdown_table_40x8_off"),
+            Self::Rows80Cols4 => ("markdown_table_80x4", "markdown_table_80x4_off"),
+            Self::Rows100Cols3 => ("markdown_table_100x3", "markdown_table_100x3_off"),
+            Self::Wide40Cols8 => ("markdown_table_wide_40x8", "markdown_table_wide_40x8_off"),
+            Self::Wrapped40Cols6 => (
+                "markdown_table_wrapped_40x6",
+                "markdown_table_wrapped_40x6_off",
+            ),
+            Self::OverCap => ("markdown_table_overcap", "markdown_table_overcap_off"),
+            Self::Rows5000Cols4 => ("markdown_table_5000x4", "markdown_table_5000x4_off"),
+            Self::Rows600Cols32 => ("markdown_table_600x32", "markdown_table_600x32_off"),
+            Self::Rows50000Cols4 => ("markdown_table_50000x4", "markdown_table_50000x4_off"),
+            Self::Rows2000Cols100 => ("markdown_table_2000x100", "markdown_table_2000x100_off"),
+        };
+        if markdown { on } else { off }
     }
 
     /// The table: a header, a delimiter and body rows of unique cells, but for
@@ -166,6 +167,9 @@ pub(super) fn install(app: &mut ScratchpadApp, shape: TableShape, markdown: bool
         None,
     );
     buffer.markdown = markdown;
+    if shape == TableShape::Wide40Cols8 {
+        buffer.tables = Some(SavedTables::wrapping(LEAD_LINES, false));
+    }
     install_profile_tab(app, WorkspaceTab::new(buffer), |_| ());
 }
 

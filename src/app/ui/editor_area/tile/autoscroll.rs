@@ -31,7 +31,7 @@ pub(super) fn apply_selection_edge_autoscroll_intent(
     }
     ui.ctx().request_repaint();
     let dt = ui.input(|input| input.stable_dt).min(0.1);
-    apply_edge_autoscroll_velocity(ui, tab, view_id, scroll_id, velocity, dt);
+    apply_edge_autoscroll(ui, tab, view_id, scroll_id, velocity * dt);
 }
 
 fn editor_selection_autoscroll_config(row_height: f32) -> AutoScrollConfig {
@@ -59,41 +59,38 @@ fn selection_edge_autoscroll_velocity(
     ))
 }
 
-fn apply_edge_autoscroll_velocity(
+fn apply_edge_autoscroll(
     ui: &egui::Ui,
     tab: &mut WorkspaceTab,
     view_id: ViewId,
     scroll_id: egui::Id,
-    velocity: egui::Vec2,
-    dt: f32,
+    distance: egui::Vec2,
 ) {
     let Some((buffer, view)) = tab.buffer_and_view_mut(view_id) else {
         return;
     };
     let state = scrolling::ScrollState::load(ui, scroll_id);
-    let offset = edge_autoscroll_offset(
-        state.offset,
-        velocity,
-        dt,
-        state.content_size,
-        state.viewport_size,
-    );
+    let tall = super::tall_tables(view);
+    let drawn = view.latest_display_snapshot.as_ref();
+    let to = match tall.as_deref().zip(drawn).map(super::drawn_rows) {
+        None => state.offset + distance,
+        Some(rows) => egui::vec2(
+            state.offset.x + distance.x,
+            rows.travel(state.offset.y, distance.y),
+        ),
+    };
+    let offset = edge_autoscroll_offset(to, state.content_size, state.viewport_size);
     view.set_editor_pixel_offset_resolved(buffer, offset);
     sync_local_scroll_state(ui, scroll_id, offset);
 }
 
 fn edge_autoscroll_offset(
-    current: egui::Vec2,
-    velocity: egui::Vec2,
-    dt: f32,
+    to: egui::Vec2,
     content_size: egui::Vec2,
     viewport_size: egui::Vec2,
 ) -> egui::Vec2 {
     let max_offset = scrolling::ScrollState::max_offset(content_size, viewport_size, false);
-    egui::vec2(
-        (current.x + velocity.x * dt).clamp(0.0, max_offset.x),
-        (current.y + velocity.y * dt).clamp(0.0, max_offset.y),
-    )
+    egui::vec2(to.x.clamp(0.0, max_offset.x), to.y.clamp(0.0, max_offset.y))
 }
 
 fn selection_edge_drag_velocity(
@@ -140,9 +137,7 @@ mod tests {
     fn edge_autoscroll_offset_advances_without_snap_back_and_clamps_to_extent() {
         for (current_y, expected_y) in [(40.0, 90.0), (290.0, 300.0)] {
             let offset = edge_autoscroll_offset(
-                egui::vec2(0.0, current_y),
-                egui::vec2(0.0, 100.0),
-                0.5,
+                egui::vec2(0.0, current_y + 50.0),
                 egui::vec2(200.0, 400.0),
                 egui::vec2(200.0, 100.0),
             );

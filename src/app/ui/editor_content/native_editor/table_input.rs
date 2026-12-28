@@ -27,6 +27,9 @@
 //!   row of a header-only table), keeping the caret's offset from the row's
 //!   start, at most the end of that line's content; at the document's edge
 //!   they stay, as plain movement does on the first and last line.
+//!   Where a cell on the way has several rows they go by rows instead: to
+//!   the next row of the cell, then to the nearest row of the cell above or
+//!   below, keeping the caret's x.
 //! - Tab and Shift+Tab select the content of the next or previous cell; a
 //!   blank cell gets a caret after its first padding space. Shift+Tab in the
 //!   first cell selects that cell's content. Enter puts the caret at the end
@@ -60,10 +63,11 @@ pub(super) use edit::CellText;
 mod navigation;
 mod rows;
 
-pub(crate) use commands::{apply_table_command, table_commands_at_caret};
+pub(crate) use commands::{apply_table_command, shown_table_at_caret, table_commands_at_caret};
 pub(crate) use make::{can_make_table, make_plain_text_at_caret, make_table_at_caret};
 
 use super::CursorRange;
+use super::tall_lines::TallGalley;
 use crate::app::domain::markdown::{DocumentFences, GridRow, GridTable};
 use crate::app::domain::{BufferState, CharCursor, EditorViewState, PartedLayout, PieceSource};
 use navigation::try_line_start;
@@ -210,6 +214,16 @@ pub(super) struct TableInput<'a> {
     /// rules make that keep the line count (they move no table). Any other
     /// edit makes the drawn layout stale.
     accepted_revision: u64,
+    /// The rows of the drawn tables, when some lines have several.
+    rows: Option<DrawnRows<'a>>,
+}
+
+/// The rows of a galley with table lines of several, as laid out.
+pub(super) struct DrawnRows<'a> {
+    tall: TallGalley<'a>,
+    char_offset_base: usize,
+    /// The text they show.
+    revision: u64,
 }
 
 /// A caret, or a selection inside one cell, in a cell of a drawn grid.
@@ -252,7 +266,23 @@ impl<'a> TableInput<'a> {
             fences,
             drawn,
             accepted_revision: revision,
+            rows: None,
         }
+    }
+
+    /// These rules, moving up and down by the rows of `tall`, whose first
+    /// char is document char `char_offset_base`.
+    pub(super) fn with_rows(
+        mut self,
+        tall: Option<TallGalley<'a>>,
+        char_offset_base: usize,
+    ) -> Self {
+        self.rows = tall.map(|tall| DrawnRows {
+            tall,
+            char_offset_base,
+            revision: self.accepted_revision,
+        });
+        self
     }
 
     /// Whether the rest of this pass's events must wait for the next frame:
@@ -313,8 +343,19 @@ impl<'a> TableInput<'a> {
                 edit::delete(&caret, forward, word, buffer, view)
             }
             TableAction::Move(motion) => {
-                let step = navigation::motion(&caret, motion, buffer.document().piece_tree());
-                navigation::take_step(step, buffer, view)
+                let tree = buffer.document().piece_tree();
+                let goal = view.cursor_horizontal_goal();
+                let revision = buffer.document_revision();
+                let rows = self.rows.as_ref().filter(|rows| rows.revision == revision);
+                let moved =
+                    rows.and_then(|rows| navigation::by_rows(&caret, motion, rows, goal, tree));
+                if let Some((cursor, x)) = moved {
+                    view.set_cursor_range_anchored_with_horizontal_goal(buffer, cursor, Some(x));
+                    TableOutcome::Done { changed: false }
+                } else {
+                    let step = navigation::motion(&caret, motion, tree);
+                    navigation::take_step(step, buffer, view)
+                }
             }
             TableAction::NextCell { backward } => rows::next_cell(&caret, backward, buffer, view),
             TableAction::CellBelow => rows::cell_below(&caret, buffer, view),

@@ -19,6 +19,10 @@
 //! full; a paragraph is read from its job's text and sections, without
 //! building its own job unless it has to be laid out. (Hashing every
 //! section's format, as egui does, costs more than the comparison.)
+mod rewrap;
+
+pub(crate) use rewrap::word_ends;
+
 use crate::app::memory_budget::{self, BudgetCategory};
 use eframe::egui::{
     self, Galley,
@@ -81,6 +85,48 @@ impl ParagraphGalleys {
             ctx.fonts_mut(|fonts| self.paragraphs(fonts, &job));
         let galley = Galley::concat(job, &galleys, ctx.pixels_per_point());
         self.keep(hash, Arc::new(galley), paragraphs.into())
+    }
+
+    /// `job`, of one line, laid out as egui lays it out and kept as a
+    /// paragraph is. A line that wraps is made from the same line unwrapped,
+    /// which is kept with it: at another width only that is cut anew. Not
+    /// the first lines of all, as after each step of a zoom: they may well be
+    /// shown at no other width.
+    pub(crate) fn layout_line(&mut self, ctx: &egui::Context, job: &LayoutJob) -> Arc<Galley> {
+        self.begin(ctx.cumulative_pass_nr());
+        let whole = Paragraph {
+            job,
+            range: 0..job.text.len(),
+            first_section: 0,
+        };
+        let hash = egui::util::hash(&whole);
+        self.reuse(hash, &whole).unwrap_or_else(|| {
+            if self.earlier.iter().any(|earlier| !earlier.is_empty()) && rewrap::can_cut(job) {
+                let mut unwrapped = job.clone();
+                unwrapped.wrap.max_width = f32::INFINITY;
+                let (unwrapped, whole) = self.unwrapped(ctx, unwrapped);
+                if let Some(galley) = rewrap::rewrap(&unwrapped, job.clone()) {
+                    return self.keep(hash, Arc::new(galley), Arc::new([whole]));
+                }
+            }
+            let galley = ctx.fonts_mut(|fonts| fonts.layout_job(job.clone()));
+            self.keep(hash, galley, Arc::default())
+        })
+    }
+
+    /// `job`, of one line that does not wrap, laid out, and its hash.
+    fn unwrapped(&mut self, ctx: &egui::Context, job: LayoutJob) -> (Arc<Galley>, u64) {
+        let whole = Paragraph {
+            job: &job,
+            range: 0..job.text.len(),
+            first_section: 0,
+        };
+        let hash = egui::util::hash(&whole);
+        let galley = self.reuse(hash, &whole).unwrap_or_else(|| {
+            let galley = ctx.fonts_mut(|fonts| fonts.layout_job(job));
+            self.keep(hash, galley, Arc::default())
+        });
+        (galley, hash)
     }
 
     /// Forgets every galley (new fonts).
@@ -307,6 +353,10 @@ impl Hash for Paragraph<'_> {
             range.hash(state);
             section.format.color.hash(state);
             section.format.background.hash(state);
+            if section.format.extra_letter_spacing != 0.0 {
+                let spacing = section.format.extra_letter_spacing;
+                spacing.to_bits().hash(state);
+            }
         }
         self.job.wrap.max_width.to_bits().hash(state);
     }

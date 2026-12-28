@@ -4,7 +4,9 @@
 use crate::app::app_state::ScratchpadApp;
 use crate::app::app_state::test_support::test_app_with_tabs;
 use crate::app::capacity_metrics;
-use crate::app::domain::markdown::{FenceChar, FenceIndexStatus, FenceState, fence_marker};
+use crate::app::domain::markdown::{
+    FenceChar, FenceIndexStatus, FenceState, SavedTables, fence_marker,
+};
 use crate::app::domain::{BufferId, BufferState, LineEndingStyle, TextDocument, WorkspaceTab};
 use crate::app::services::background_io::AnalysisLaneForTest;
 use crate::app::services::chunk_store::ImportContext;
@@ -541,4 +543,45 @@ fn the_lane_runs_no_scan_step_while_its_batches_wait_for_the_ui() {
     }
     assert_eq!(status(&app, id), Some(FenceIndexStatus::Complete));
     assert_matches(&app, id, &text);
+}
+
+/// Edits made while the saved tables are looked for move them along, and what
+/// the user chooses meanwhile stays.
+#[test]
+fn edits_during_the_search_for_saved_tables_are_followed() {
+    let _guard = metrics_guard();
+    let root = tempfile::tempdir().unwrap();
+    let table = "| a | b |\n|---|---|\n| 1 | 2 |\n\n";
+    // The first batch ends well before the text does.
+    let prose = "Some words.\n".repeat(200_000);
+    let mut buffer = BufferState::new("a.md".into(), format!("{table}{table}{prose}"), None);
+    buffer.markdown = true;
+    buffer.tables = SavedTables::from_json(
+        r#"[{"line":0,"wrap":true,"shares":[null,0.25]},{"line":4,"wrap":true}]"#,
+    );
+    let (mut app, id) = app_with_buffer(root.path(), buffer);
+    let mut lane = held_lane(&mut app);
+    app.ensure_markdown_fence_index(id);
+    let mut results = Vec::new();
+    while results.is_empty() {
+        results = lane.turn();
+    }
+    let document = buffer_mut(&mut app, id).document_mut();
+    let end = document.piece_tree().len_chars();
+    document.insert_direct(end, "More\n");
+    app.maintain_markdown_fence_indexes();
+    let fences = &mut app.state.background_io.markdown_fences;
+    fences.get_mut(id).unwrap().views_mut().set_wrap(4, false);
+    for result in results {
+        app.apply_background_io_result(result);
+    }
+    let fences = &mut app.state.background_io.markdown_fences;
+    let views = fences.get_mut(id).unwrap().views();
+    let wrap = |line| views.get(line).and_then(|view| view.wrap());
+    assert_eq!((wrap(0), wrap(4)), (Some(true), Some(false)));
+    while lane.scans() > 0 {
+        for result in lane.turn() {
+            app.apply_background_io_result(result);
+        }
+    }
 }

@@ -84,7 +84,8 @@ pub(super) use worker::DatabaseWorker;
 
 const APPLICATION_ID: i64 = 0x5350_4350;
 /// The one session format this build reads and writes. There is no migration:
-/// any other version takes the incompatible-session path.
+/// any other version takes the incompatible-session path. A nullable column added
+/// within a version is put in place by `complete_document_columns`.
 pub(super) const SCHEMA_VERSION: i64 = 14;
 const WRITER_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(250);
 const SCHEMA: &str = "
@@ -256,6 +257,7 @@ impl Database {
         let application = self.integer("PRAGMA application_id").await?;
         if application == APPLICATION_ID && version == SCHEMA_VERSION {
             self.create_schema(activity::REPLACE_SCHEMA).await?;
+            self.complete_document_columns().await?;
             return Ok(());
         }
         if version != 0

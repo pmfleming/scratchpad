@@ -134,6 +134,9 @@ pub(crate) struct SessionBuffer {
     pub(crate) is_settings_file: bool,
     pub(crate) show_control_chars: bool,
     pub(crate) markdown: bool,
+    /// How its Markdown tables are shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tables: Option<crate::app::domain::markdown::SavedTables>,
     pub(crate) right_to_left_reading_order: bool,
     pub(crate) temp_id: String,
     pub(crate) format: TextFormatMetadata,
@@ -186,6 +189,7 @@ impl SessionBuffer {
             is_settings_file: buffer.is_settings_file,
             show_control_chars: buffer.show_control_chars,
             markdown: buffer.markdown,
+            tables: buffer.tables.clone(),
             right_to_left_reading_order: buffer.right_to_left_reading_order,
             temp_id: buffer.temp_id.clone(),
             format: buffer.format.clone(),

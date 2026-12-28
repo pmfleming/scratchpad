@@ -1,6 +1,6 @@
-//! A grid table wider than the pane with word wrap on (Markdown on), driven
-//! through the whole app: the canvas widens to the table while ordinary
-//! text keeps wrapping at the pane's width, the editor scrolls sideways,
+//! A grid table wider than the pane and not wrapped, with word wrap on for
+//! the text (Markdown on), driven through the whole app: the canvas widens to
+//! the table while ordinary text keeps wrapping at the pane's width, the editor scrolls sideways,
 //! the caret is revealed horizontally, and the canvas does not shrink while
 //! the view is scrolled sideways (no snap to x = 0).
 use super::canvas_support::{
@@ -10,7 +10,8 @@ use super::canvas_support::{
 };
 use super::{EditorFrameHarness, PROSE_PARAGRAPH, TableShape};
 use crate::app::capacity_metrics::capacity_metrics_snapshot;
-use crate::app::domain::markdown::{GridRow, cell_content};
+use crate::app::domain::WorkspaceTab;
+use crate::app::domain::markdown::{GridRow, SavedTables, cell_content};
 use crate::app::ui::scrolling::DisplaySnapshot;
 use eframe::egui::{self, Key, Modifiers};
 use std::ops::Range;
@@ -36,10 +37,18 @@ fn wide_text() -> String {
     text
 }
 
-fn wide_harness(markdown: bool) -> EditorFrameHarness {
-    let mut harness = harness_with(&wide_text(), markdown, |app| {
+/// `tab` with word wrap on, but not for the table with its header on line
+/// `line`.
+fn wrap_text_only(mut tab: WorkspaceTab, line: usize, markdown: bool) -> EditorFrameHarness {
+    tab.active_buffer_mut().tables = Some(SavedTables::wrapping(line, false));
+    harness_with_tab(tab, markdown, |app| {
         app.state.app_settings.editor.word_wrap = true;
-    });
+    })
+}
+
+fn wide_harness(markdown: bool) -> EditorFrameHarness {
+    let tab = tab_with(&wide_text(), markdown);
+    let mut harness = wrap_text_only(tab, TABLE_LINE, markdown);
     settle(&mut harness, 5);
     harness
 }
@@ -367,9 +376,7 @@ fn each_view_decides_its_own_canvas() {
     let _ =
         tab.split_active_view_with_placement(crate::app::domain::SplitAxis::Vertical, false, 0.7);
     tab.activate_view(first);
-    let mut harness = harness_with_tab(tab, true, |app| {
-        app.state.app_settings.editor.word_wrap = true;
-    });
+    let mut harness = wrap_text_only(tab, super::tables::TABLE_LINE, true);
     settle(&mut harness, 5);
     let tab = harness.app().tab_manager.active_tab().expect("tab");
     let decisions: Vec<(bool, f32, f32)> = tab

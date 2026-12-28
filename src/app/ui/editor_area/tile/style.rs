@@ -28,6 +28,7 @@ pub(super) fn editor_content_style<'a>(
                 app.state.app_settings.editor_text_highlight_text_color(),
             ),
         )
+        .zoomed_from(app.state.app_settings.font_size())
         .with_indentation(
             app.state.app_settings.indentation_style(),
             app.state.app_settings.editor_tab_width(),

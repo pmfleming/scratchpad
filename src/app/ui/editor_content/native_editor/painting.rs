@@ -1,4 +1,5 @@
-use super::layout::{DisplayTextMap, caret_x, cell_rect, paint_grid};
+use super::layout::{DisplayTextMap, caret_x, cell_rect, editor_row_height, paint_grid};
+use super::tall_selection::line_rects;
 use super::types::CharCursor;
 use crate::app::domain::{
     CaretAnimationState, CursorRevealMode, EditorViewState, ImePreeditState, PartedLayout,
@@ -447,8 +448,7 @@ fn cursor_rect_for_galley(
         )
         .expand(1.5);
     }
-    let row_height = ui
-        .fonts_mut(|fonts| fonts.row_height(options.editor_font_id))
+    let row_height = editor_row_height(ui, options.editor_font_id)
         .max(options.editor_font_id.size)
         .max(1.0);
     let rect = if galley.rows.is_empty() {
@@ -482,13 +482,40 @@ fn paint_contiguous_selection_background(
 
     let fill = context.highlight_fill();
     let painter = context.overlay_painter();
+    let tall = context.tables.filter(|tables| tables.has_tall_lines());
+    if let Some(tables) = tall {
+        paint_tall_selection(context, tables, &local, &painter, fill);
+    }
     let mut row_start = 0usize;
-    for row in &context.galley.rows {
+    for (index, row) in context.galley.rows.iter().enumerate() {
         let row_end = row_start.saturating_add(row.char_count_including_newline().into());
+        if tall.is_some_and(|tables| tables.tall_line_of_row(index).is_some()) {
+            row_start = row_end;
+            continue;
+        }
         if let Some(rect) = selection_row_rect(context, row, row_start..row_end, &local) {
             painter.rect_filled(rect, egui::CornerRadius::ZERO, fill);
         }
         row_start = row_end;
+    }
+}
+
+/// The selection's background in the table lines of several rows.
+fn paint_tall_selection(
+    context: SlicePaintContext<'_>,
+    tables: &PartedLayout,
+    selection: &Range<usize>,
+    painter: &egui::Painter,
+    fill: egui::Color32,
+) {
+    let offset = galley_screen_offset(context.galley, context.galley_pos).to_vec2();
+    let right = context.rect.right() - offset.x;
+    let mut rects = Vec::new();
+    for line in &tables.tall_lines {
+        line_rects(tables, context.galley, line, selection, right, &mut rects);
+    }
+    for rect in rects {
+        painter.rect_filled(rect.translate(offset), egui::CornerRadius::ZERO, fill);
     }
 }
 
@@ -579,9 +606,7 @@ fn paint_replacement_preview(
 
     let start_pos = context.cursor_pos(local.start);
     let end_pos = context.cursor_pos(local.end);
-    let row_height = context
-        .ui
-        .fonts_mut(|fonts| fonts.row_height(context.options.editor_font_id));
+    let row_height = editor_row_height(context.ui, context.options.editor_font_id);
     let replacement_label = preview_label(replacement);
     let label_width = context.ui.fonts_mut(|fonts| {
         fonts

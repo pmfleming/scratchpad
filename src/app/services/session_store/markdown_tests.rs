@@ -5,6 +5,7 @@ use super::{
 };
 use crate::app::app_state::test_support;
 use crate::app::commands::{AppCommand, WorkspaceCommand, handle_command};
+use crate::app::domain::markdown::SavedTables;
 use crate::app::domain::{BufferState, PieceSource, WorkspaceTab};
 use crate::app::services::file_service::FileService;
 use crate::app::services::session_manager;
@@ -107,6 +108,20 @@ fn reload_and_preview_hydration_keep_the_flag() {
         assert!(buffer.replace_from_loaded_buffer_source(loaded, PieceSource::External));
         assert!(buffer.markdown, "{loading_preview} {prepared}");
     }
+}
+
+/// Text edited since a load of it was prepared stays, and how its tables are
+/// shown with it.
+#[test]
+fn a_refused_load_leaves_the_tables_as_they_are_shown() {
+    let mut buffer = with_markdown(BufferState::new("a.md".into(), "# old".into(), None));
+    buffer.tables = Some(SavedTables::wrapping(3, true));
+    let mut loaded = buffer.clone();
+    loaded.tables = None;
+    let other = BufferState::new("b.md".into(), "# other".into(), None);
+    loaded.prepared_history_base = Some(other.document().history_token());
+    assert!(!buffer.replace_from_loaded_buffer_source(loaded, PieceSource::External));
+    assert_eq!(buffer.tables, Some(SavedTables::wrapping(3, true)));
 }
 
 #[test]

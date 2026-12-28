@@ -106,18 +106,23 @@ impl MarkdownFenceIndexes {
     /// failure, and resumes scanning.
     pub(crate) fn start(
         &mut self,
-        buffer_id: BufferId,
-        document: &mut TextDocument,
+        buffer: &mut BufferState,
         tx: &BackgroundIoDispatcher,
     ) -> Result<(), BackgroundIoSendError> {
+        let buffer_id = buffer.id;
+        let saved = buffer.tables.clone();
+        let document = buffer.document_mut();
         let watch = FenceLogWatch {
             buffer_id,
             notices: self.notices.0.clone(),
         };
-        let fences = self
-            .documents
-            .entry(buffer_id)
-            .or_insert_with(|| DocumentFences::start_watched(document, Some(watch)));
+        let fences = self.documents.entry(buffer_id).or_insert_with(|| {
+            let mut fences = DocumentFences::start_watched(document, Some(watch));
+            if let Some(saved) = saved {
+                fences.show_saved(saved);
+            }
+            fences
+        });
         fences.index_mut().clear_failure();
         self.resume(buffer_id, document, tx).map(|_| ())
     }
@@ -137,17 +142,16 @@ impl MarkdownFenceIndexes {
         };
         // The snapshot must be of the text the index describes.
         fences.catch_up(document);
-        let index = fences.index_mut();
-        if !index.needs_scan() {
+        if !fences.index().needs_scan() {
             return Ok(false);
         }
         self.next_job_id += 1;
         let job_id = self.next_job_id;
-        let job = index.begin_scan(job_id, document.snapshot());
+        let job = fences.begin_scan(job_id, document);
         match tx.send(BackgroundIoRequest::ScanMarkdownFences { buffer_id, job }) {
             Ok(()) => Ok(true),
             Err(error) => {
-                index.abandon_scan(job_id);
+                fences.index_mut().abandon_scan(job_id);
                 self.retry.push(buffer_id);
                 Err(error)
             }
@@ -158,6 +162,16 @@ impl MarkdownFenceIndexes {
     /// is cancelled and its memory returned to the budget.
     pub(crate) fn cancel(&mut self, buffer_id: BufferId) -> bool {
         self.documents.remove(&buffer_id).is_some()
+    }
+
+    /// Notes in its buffer how the tables of `buffer`'s document are shown,
+    /// for the session to keep and for Markdown to be switched on again.
+    fn save_tables_of(&mut self, buffer: &mut BufferState) {
+        if let Some(fences) = self.documents.get_mut(&buffer.id) {
+            let mut tables = buffer.tables.take();
+            fences.save_tables(buffer.document_mut(), &mut tables);
+            buffer.tables = tables;
+        }
     }
 
     /// The documents this frame must visit: those whose log reported edits
@@ -181,16 +195,19 @@ impl MarkdownFenceIndexes {
     pub(crate) fn apply_batch(
         &mut self,
         buffer_id: BufferId,
-        batch: FenceScanBatch,
+        mut batch: FenceScanBatch,
     ) -> FenceBatchOutcome {
         let Some(fences) = self.documents.get_mut(&buffer_id) else {
             return FenceBatchOutcome::Ignored;
         };
-        let index = fences.index_mut();
-        if !index.apply_batch(batch) {
+        let placed = batch.placed.take();
+        if !fences.index_mut().apply_batch(batch) {
             return FenceBatchOutcome::Ignored;
         }
-        if index.needs_scan() {
+        if let Some(placed) = placed {
+            fences.place_tables(*placed);
+        }
+        if fences.index().needs_scan() {
             FenceBatchOutcome::NeedsResume
         } else {
             FenceBatchOutcome::Applied
@@ -199,6 +216,22 @@ impl MarkdownFenceIndexes {
 }
 
 impl ScratchpadApp {
+    /// Notes in their buffers how the documents' tables are shown, for the
+    /// session about to be captured.
+    pub(crate) fn save_table_views(&mut self) {
+        let fences = &mut self.state.background_io.markdown_fences;
+        if fences.is_empty() {
+            return;
+        }
+        for tab in self.tab_manager.tabs.as_mut_slice() {
+            for buffer in tab.buffers_mut() {
+                if buffer.markdown {
+                    fences.save_tables_of(buffer);
+                }
+            }
+        }
+    }
+
     /// Builds (or resumes building) the fence index of `buffer_id` on the
     /// analysis lane. Returns false if the buffer does not exist or the lane
     /// could not take the scan (the index then stays pending).
@@ -209,7 +242,7 @@ impl ScratchpadApp {
         let background_io = &mut self.state.background_io;
         background_io
             .markdown_fences
-            .start(buffer_id, buffer.document_mut(), &background_io.tx)
+            .start(buffer, &background_io.tx)
             .inspect_err(super::background_io::record_background_send_error)
             .is_ok()
     }
@@ -238,6 +271,10 @@ impl ScratchpadApp {
             return;
         }
         buffer.markdown = markdown;
+        if !markdown {
+            let fences = &mut self.state.background_io.markdown_fences;
+            fences.save_tables_of(buffer);
+        }
         self.tab_manager.mark_session_dirty();
         if markdown {
             // If the lane is full, the editor frame starts it later.

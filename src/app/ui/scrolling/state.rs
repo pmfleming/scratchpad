@@ -19,6 +19,9 @@ pub(crate) struct ScrollState {
     /// and the offset value at that moment. `None` when not dragging.
     pub(crate) scrollbar_drag: [Option<ScrollbarDragState>; 2],
     pub(super) wheel_acceleration: [ScrollAccelerationState; 2],
+    /// Wheel movement too small to change the offset yet: far down a file, a
+    /// step through a line of very many rows can be.
+    pub(super) wheel_left: f32,
 }
 
 #[derive(Clone, Copy, Debug)]

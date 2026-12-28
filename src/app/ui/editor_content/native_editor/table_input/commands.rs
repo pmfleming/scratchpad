@@ -47,6 +47,30 @@ pub(crate) fn table_commands_at_caret(
     }))
 }
 
+/// The table at the view's caret and the caret's column in it, for how the
+/// table is shown: also one wider than the pane that right-to-left reading
+/// order keeps as plain text until it is wrapped. `None` when the caret is in
+/// no table.
+pub(crate) fn shown_table_at_caret(
+    buffer: &mut BufferState,
+    view: &EditorViewState,
+    fences: &mut DocumentFences,
+) -> Option<(Arc<GridTable>, usize)> {
+    let caret = view.cursor_range?.primary.index;
+    buffer.document().piece_tree().shown_position(caret)?;
+    if let Some((table, cell)) = command_cell(buffer, view, fences) {
+        return Some((table, cell.column));
+    }
+    fences.catch_up(buffer.document_mut());
+    let tree = buffer.document().piece_tree();
+    let line = tree.try_line_index_at_offset(caret).ok()?;
+    let table = fences.table_at_line(tree, line)?;
+    let local = caret.checked_sub(try_line_start(tree, line)?)?;
+    let (row, caret) = normalized(&table, line - table.first_line(), local)?;
+    let column = table.rows()[row].cell_at_char(caret)?;
+    Some((table, column))
+}
+
 /// Applies `command` to the grid table at the view's caret, as one undo
 /// step, and moves the caret into the cell the command names. False, with
 /// nothing changed, if the command is not available there now.
@@ -75,6 +99,11 @@ pub(crate) fn apply_table_command(
     let caret = start + edit.caret;
     if !replace_in_lines(buffer, view, table.lines(), start, edit.replacements, caret) {
         return false;
+    }
+    if let Some((column, inserted)) = command.changed_column(cell.column) {
+        fences.catch_up(buffer.document_mut());
+        let views = fences.views_mut();
+        views.column_changed(table.first_line(), table.columns(), column, inserted);
     }
     if let Some((_, parts)) = view.drawn_grids.take() {
         let delta =

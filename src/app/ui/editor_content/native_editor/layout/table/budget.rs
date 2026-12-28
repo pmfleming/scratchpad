@@ -22,7 +22,7 @@
 //!
 //! The budget is per frame, not per layout: the layout after input and
 //! every view drawn in the frame share it.
-use super::measure::{ColumnLayout, text_key};
+use super::measure::{Natural, text_key};
 use super::slice_rows;
 use crate::app::domain::PartedLayout;
 use crate::app::domain::buffer::PieceTreeLite;
@@ -77,9 +77,9 @@ pub(super) struct Plan<'a> {
 
 /// The outcome of [`plan`].
 pub(super) struct Planned {
-    /// The column layout of each table, in document order; `None` for a
+    /// What the columns of each table need, in document order; `None` for a
     /// table left as plain source this frame.
-    pub(super) columns: Vec<Option<ColumnLayout>>,
+    pub(super) columns: Vec<Option<Natural>>,
     /// The keys of the grid rows laid out, sorted (see [`text_key`]). A
     /// change of column width also re-shapes a row; that is the bounded cost
     /// of an edit, not of a first layout.
@@ -89,7 +89,7 @@ pub(super) struct Planned {
 /// One table of the slice and its cold work.
 struct Candidate {
     index: usize,
-    columns: Result<ColumnLayout, usize>,
+    columns: Result<Natural, usize>,
     /// Its rows in the slice, counted from its first.
     rows: Range<usize>,
     keys: Vec<u64>,
@@ -117,7 +117,7 @@ pub(super) fn plan(ui: &egui::Ui, font: &egui::FontId, request: &Plan<'_>) -> Pl
         let missing = candidate.columns.err().unwrap_or_default();
         if budget.admit(missing + candidate.unshaped) {
             let table = request.tables[candidate.index].as_ref();
-            let columns = ColumnLayout::of(ui, table, &candidate.rows, font);
+            let columns = Natural::of(ui, table, &candidate.rows, font);
             planned.accept(candidate.index, Some(columns), candidate.keys);
         }
     }
@@ -127,7 +127,7 @@ pub(super) fn plan(ui: &egui::Ui, font: &egui::FontId, request: &Plan<'_>) -> Pl
 }
 
 impl Planned {
-    fn accept(&mut self, index: usize, columns: Option<ColumnLayout>, keys: Vec<u64>) {
+    fn accept(&mut self, index: usize, columns: Option<Natural>, keys: Vec<u64>) {
         self.columns[index] = columns;
         self.row_keys.extend(keys);
     }
@@ -156,7 +156,7 @@ fn candidate(
         .filter(|key| drawn.binary_search(key).is_err())
         .count();
     let may_add = budget.estimated < ESTIMATED_CELLS_PER_FRAME;
-    let cached = ColumnLayout::cached(ui, table, &rows, font, may_add);
+    let cached = Natural::cached(ui, table, &rows, font, may_add);
     budget.estimated += cached.added;
     Candidate {
         index,

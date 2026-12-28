@@ -45,15 +45,17 @@ mod read;
 mod rows;
 mod tableless;
 
-pub(crate) use grid::{
-    GridRow, GridTable, MAX_ROW_BYTES, MAX_TABLE_BYTES, MAX_TABLE_ROWS, within_caps,
-};
 #[cfg(test)]
-pub(crate) use grid::{MAX_TABLE_CELLS, MAX_TABLE_COLUMNS};
+pub(crate) use grid::MAX_TABLE_CELLS;
+pub(crate) use grid::{
+    GridRow, GridTable, MAX_ROW_BYTES, MAX_TABLE_BYTES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+    within_caps,
+};
 pub(crate) use rows::RowBlock;
 
 pub(super) use find::paragraph_of;
 pub(super) use lines::{AwaitedText, Kind, Lines};
+pub(super) use read::line_text;
 
 use super::{FenceEdit, FenceIndex, FenceState, LineClass};
 use crate::app::capacity_metrics;

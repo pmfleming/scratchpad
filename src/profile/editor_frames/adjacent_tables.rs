@@ -1,7 +1,7 @@
 //! A store-backed Markdown document of adjacent grid tables at the caps
 //! (40 rows of 8 columns, about 7.3 KiB each, every cell's text distinct),
 //! so one laid-out slice holds two or three tables at once. Their rows are
-//! wider than the bench pane, so with word wrap on they widen the canvas.
+//! wider than the bench pane, so with word wrap on their cells wrap.
 //!
 //! The jump interaction moves the caret 137 lines down every
 //! [`JUMP_CYCLE`] frames, into tables nothing has measured, laid out or

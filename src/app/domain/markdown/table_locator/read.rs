@@ -124,7 +124,7 @@ fn line_start(
 /// bytes. A line of more chars than that is rejected from line metadata
 /// alone, before its text is pinned or copied (a char takes at least one
 /// byte); the read stops as soon as more than `max_bytes` bytes arrive.
-pub(super) fn line_text(
+pub(in crate::app::domain::markdown) fn line_text(
     tree: &PieceTreeLite,
     line: usize,
     max_bytes: usize,

@@ -1,8 +1,9 @@
 //! Caret movement inside a grid table: Left, Right, word movement, Home,
 //! End, Up and Down (see the parent module for the rules).
 use super::super::CursorRange;
+use super::super::tall_lines::CellRows;
 use super::super::word_boundary::{word_left_in, word_right_in};
-use super::{CellCaret, Motion, TableOutcome};
+use super::{CellCaret, DrawnRows, Motion, TableOutcome};
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::domain::markdown::{GridTable, cell_content};
 use crate::app::domain::{BufferState, CharCursor, EditorViewState};
@@ -62,6 +63,43 @@ pub(super) fn motion(caret: &CellCaret, motion: Motion, tree: &PieceTreeLite) ->
     }
 }
 
+/// Up and Down where the caret's cell, or the one it moves to, has several
+/// rows: the caret there, and the x to keep. `None` where the rule for plain
+/// rows applies.
+pub(super) fn by_rows(
+    caret: &CellCaret,
+    motion: Motion,
+    drawn: &DrawnRows<'_>,
+    goal: Option<f32>,
+    tree: &PieceTreeLite,
+) -> Option<(CursorRange, f32)> {
+    let (down, next) = match motion {
+        Motion::Down => (true, row_below(&caret.table, caret.row)),
+        Motion::Up => (false, row_above(caret.row)),
+        _ => return None,
+    };
+    let base = drawn.char_offset_base;
+    let local = CharCursor {
+        index: caret.at(caret.caret).checked_sub(base)?,
+        prefer_next_row: caret.cursor.primary.prefer_next_row,
+    };
+    let cell = CellRows::at(drawn.tall, local.index)?;
+    let laid_out = next
+        .and_then(|next| next.checked_sub(cell.table.first_row))
+        .filter(|next| *next < cell.table.row_count());
+    let step = cell.step(local.to_egui_ccursor(), down, laid_out, goal)?;
+    let row = if step.next { next? } else { caret.row };
+    let line = line_start(&caret.table, row, tree)?;
+    let content = cell_content(caret.table.rows().get(row)?, caret.column);
+    let end = content.map_or(base + step.cell.start, |content| line + content.end);
+    let to = base + step.to.index.0;
+    let to = CharCursor {
+        index: to.min(end),
+        prefer_next_row: step.to.prefer_next_row && to <= end,
+    };
+    Some((CursorRange::one(to), step.x))
+}
+
 fn left(caret: &CellCaret, word: bool, tree: &PieceTreeLite) -> Step {
     if !caret.selection.is_empty() && !word {
         return Step::To(caret_at(caret.at(caret.selection.start)));
@@ -74,7 +112,7 @@ fn left(caret: &CellCaret, word: bool, tree: &PieceTreeLite) -> Step {
         } else {
             caret.caret - 1
         };
-        return Step::To(caret_at(caret.at(target)));
+        return Step::To(caret_in_cell(caret.at(target)));
     }
     let table = &caret.table;
     let previous = if caret.column > 0 {
@@ -108,7 +146,7 @@ fn right(caret: &CellCaret, word: bool, tree: &PieceTreeLite) -> Step {
         } else {
             caret.caret + 1
         };
-        return Step::To(caret_at(caret.at(target)));
+        return Step::To(caret_in_cell(caret.at(target)));
     }
     let table = &caret.table;
     let next = if caret.column + 1 < table.columns() {
@@ -211,6 +249,15 @@ pub(super) fn line_start(table: &GridTable, row: usize, tree: &PieceTreeLite) ->
 /// pinned; `None` if that text cannot be read.
 pub(super) fn try_line_start(tree: &PieceTreeLite, line: usize) -> Option<usize> {
     tree.try_line_info(line).ok().map(|info| info.start_char)
+}
+
+/// The caret at `index` after a step sideways in a cell: between two rows of
+/// a wrapped cell it is at the start of the lower one, as in wrapped text.
+fn caret_in_cell(index: usize) -> CursorRange {
+    CursorRange::one(CharCursor {
+        index,
+        prefer_next_row: true,
+    })
 }
 
 pub(super) fn caret_at(index: usize) -> CursorRange {

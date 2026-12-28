@@ -129,12 +129,18 @@ impl UiRenderFrameHarness {
         } else {
             1.0
         };
+        self.wheel_input_at(pointer, 96.0 * direction)
+    }
+
+    /// The wheel turned by `distance` points over `pointer`; less than nothing
+    /// scrolls down.
+    pub(super) fn wheel_input_at(&self, pointer: egui::Pos2, distance: f32) -> egui::RawInput {
         let mut input = self.timed_input(PROFILE_SCREEN_SIZE);
         input.events.push(egui::Event::PointerMoved(pointer));
         input.events.push(egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,
             source: egui::MouseWheelSource::Unknown,
-            delta: egui::vec2(0.0, 96.0 * direction),
+            delta: egui::vec2(0.0, distance),
             phase: egui::TouchPhase::Move,
             modifiers: egui::Modifiers::default(),
         });

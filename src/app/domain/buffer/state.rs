@@ -9,6 +9,7 @@ use super::{
 };
 use crate::app::CanonicalPathKey;
 use crate::app::domain::CursorRange;
+use crate::app::domain::markdown::SavedTables;
 use std::io;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -81,7 +82,7 @@ pub struct BufferState {
     pub name: String,
     pub(crate) storage_attention: Option<StorageAttention>,
     pub(crate) storage_committed_revision: Option<super::SnapshotRevision>,
-    pub(crate) storage_refusal: Option<String>,
+    pub(crate) storage_refusal: Option<Box<str>>,
     pub(crate) path: Option<PathBuf>,
     pub(crate) path_key: Option<CanonicalPathKey>,
     pub is_dirty: bool,
@@ -94,6 +95,9 @@ pub struct BufferState {
     /// Markdown display (heading colour) for this document. Off by default
     /// for every file; switched per tab and kept in the session.
     pub(crate) markdown: bool,
+    /// How the document's tables are shown, as of the last time the session
+    /// was captured or Markdown was switched off; kept in the session.
+    pub(crate) tables: Option<SavedTables>,
     pub(crate) right_to_left_reading_order: bool,
     /// Whether the name is the first line of the text (see `title`).
     pub(super) named_by_text: bool,
@@ -424,11 +428,13 @@ impl BufferState {
             if base != self.document.history_token() {
                 return false;
             }
+            let tables = self.tables.take();
             *self = loaded;
             name_changes::raise();
             self.id = id;
             self.temp_id = temp_id;
             self.markdown = markdown;
+            self.tables = tables;
             self.reconcile_fence_log();
             self.active_selection = None;
             self.refresh.pending_text_history_event = None;
@@ -447,11 +453,13 @@ impl BufferState {
             loaded.replacement_ready = false;
             Some(self.document.clone())
         };
+        let tables = self.tables.take();
         *self = loaded;
         name_changes::raise();
         self.id = id;
         self.temp_id = temp_id;
         self.markdown = markdown;
+        self.tables = tables;
         if let Some(document) = history {
             self.document = document;
         }
@@ -627,6 +635,7 @@ impl BufferState {
             pending_source_check: false,
             show_control_chars: state.show_control_chars,
             markdown: state.markdown,
+            tables: None,
             right_to_left_reading_order: state.right_to_left_reading_order,
             temp_id: state.temp_id,
             artifact_summary: text_metadata.artifact_summary,

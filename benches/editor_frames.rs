@@ -14,6 +14,7 @@
 //! a cell, first display), and the row and column commands of the context
 //! menu on the tables at the caps, and adjacent tables at the caps, two or
 //! three in a slice (a caret jump into them, scrolling, resizing, idle),
+//! and zooming over prose and tables,
 //! and a jump from far down a document to its top, and undo and redo of one
 //! character, and what a frame does besides drawing the text: a listed
 //! search, a document of one line, and many tabs with repeated names or one
@@ -35,7 +36,7 @@ use scratchpad::app::capacity_metrics::{CapacityMetricsSnapshot, capacity_metric
 use scratchpad::profile::{
     EDITOR_FRAME_BUDGET_MS, EDITOR_FRAME_P99_BUDGET_MS, EDITOR_FRAME_WARMUP_FRAMES,
     EditorFrameFixture, EditorFrameHarness, EditorFrameInteraction, EditorFrameWorkload,
-    FrameLatencySummary, assert_no_markdown_work,
+    FrameLatencySummary, TableShape, assert_no_markdown_work,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -213,6 +214,23 @@ fn bench_resize(c: &mut Criterion) {
     bench_interaction(c, EditorFrameInteraction::Resize);
 }
 
+/// Zooming over prose, over tables (one that fits the pane, one that wraps, a
+/// wider one that does not, a large one) and over adjacent tables.
+fn bench_zoom(c: &mut Criterion) {
+    use EditorFrameFixture as Fixture;
+    let tables = [
+        TableShape::Rows40Cols8,
+        TableShape::Wrapped40Cols6,
+        TableShape::Wide40Cols8,
+        TableShape::Rows50000Cols4,
+    ];
+    let fixtures = [Fixture::Prose, Fixture::MarkdownProse]
+        .into_iter()
+        .chain(tables.map(Fixture::MarkdownTable))
+        .chain([Fixture::AdjacentTables]);
+    bench_fixtures(c, EditorFrameInteraction::Zoom, fixtures);
+}
+
 /// Cache-hit frames over the grid-table fixtures.
 fn bench_idle(c: &mut Criterion) {
     bench_fixtures(
@@ -260,7 +278,7 @@ fn bench_table_input(c: &mut Criterion) {
     );
 }
 
-/// A table at the caps wider than the pane (word wrap on widens the
+/// A table at the caps wider than the pane and not wrapped (it widens the
 /// canvas), Markdown on and off: idle (cache hits), wheel scrolling through
 /// it, sideways wheel scrolling, typing in a cell, and first display.
 fn bench_wide_table(c: &mut Criterion) {
@@ -272,6 +290,24 @@ fn bench_wide_table(c: &mut Criterion) {
         EditorFrameInteraction::Cold,
     ] {
         bench_fixtures(c, interaction, EditorFrameFixture::WIDE_TABLE.into_iter());
+    }
+}
+
+/// A table word wrap wraps to the pane, Markdown on and off: as the wide one,
+/// and resizing the pane, which lays it out again.
+fn bench_wrapped_table(c: &mut Criterion) {
+    for interaction in [
+        EditorFrameInteraction::Idle,
+        EditorFrameInteraction::Scroll,
+        EditorFrameInteraction::Resize,
+        EditorFrameInteraction::TableTyping,
+        EditorFrameInteraction::Cold,
+    ] {
+        bench_fixtures(
+            c,
+            interaction,
+            EditorFrameFixture::WRAPPED_TABLE.into_iter(),
+        );
     }
 }
 
@@ -382,10 +418,12 @@ criterion_group!(
     bench_typing,
     bench_selection_drag,
     bench_resize,
+    bench_zoom,
     bench_idle,
     bench_cold,
     bench_table_input,
     bench_wide_table,
+    bench_wrapped_table,
     bench_large_tables,
     bench_table_commands,
     bench_idle_markdown_tabs,

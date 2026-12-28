@@ -1,3 +1,4 @@
+use super::editor_row_height;
 use crate::app::capacity_metrics::{FramePhase, record_frame_phase};
 use crate::app::domain::{BufferState, FontsEpoch, LineNumberGalleys};
 use crate::app::ui::scrolling::{DisplayRow, DisplaySnapshot};
@@ -21,44 +22,78 @@ struct Numbers<'a> {
     color: egui::Color32,
 }
 
+impl GutterStyle<'_> {
+    fn number_color(self) -> egui::Color32 {
+        self.text_color.gamma_multiply(0.62)
+    }
+}
+
+/// Takes the room for the line numbers left of the text, going by the rows
+/// shown last. Returns it for [`paint_line_numbers`], once the text is laid
+/// out: numbers painted before it would be where the rows were a frame ago.
 pub(crate) fn render_line_number_gutter(
     ui: &mut egui::Ui,
     buffer: &BufferState,
-    line_numbers: &mut LineNumberGalleys,
-    viewport: Option<egui::Rect>,
     previous_snapshot: Option<&DisplaySnapshot>,
     style: GutterStyle<'_>,
-) {
+) -> egui::Rect {
     let started_at = Instant::now();
     let line_count = buffer.line_count();
     let font_id = style.font_id;
-    let color = style.text_color.gamma_multiply(0.62);
+    let color = style.number_color();
     let gutter_width = gutter_width(ui, font_id, color, previous_snapshot, line_count);
-    line_numbers.begin(FontsEpoch::current(ui.ctx()), font_id, color);
-    let mut numbers = Numbers {
-        galleys: line_numbers,
-        font_id,
-        color,
-    };
-
-    ui.allocate_ui_with_layout(
+    let gutter = ui.allocate_ui_with_layout(
         egui::vec2(gutter_width, ui.available_height()),
         egui::Layout::top_down(egui::Align::Min),
         |ui| {
             ui.painter()
                 .rect_filled(ui.max_rect(), 0.0, style.background_color);
             ui.set_width(gutter_width);
-            let row_height = ui.fonts_mut(|fonts| fonts.row_height(font_id));
-            render_gutter_body(
+            let row_height = editor_row_height(ui, font_id);
+            let snapshot = matching_row_height_snapshot(previous_snapshot, row_height);
+            let height = snapshot.map_or(row_height * line_count.max(1) as f32, |snapshot| {
+                snapshot.content_height().max(ui.available_height())
+            });
+            let response = widget_ids::allocate_exact_rect_interact(
                 ui,
-                previous_snapshot,
-                line_count,
-                viewport,
-                row_height,
-                &mut numbers,
+                egui::vec2(ui.available_width(), height),
+                ("editor_gutter", WidgetRole::TextEdit),
+                egui::Sense::hover(),
+                "editor_gutter",
             );
+            response.rect
         },
     );
+    record_frame_phase(FramePhase::Gutter, started_at.elapsed());
+    gutter.inner
+}
+
+/// Paints the number of each line beside its first row of `snapshot`, in the
+/// `gutter` [`render_line_number_gutter`] made room for.
+pub(crate) fn paint_line_numbers(
+    ui: &egui::Ui,
+    gutter: egui::Rect,
+    line_count: usize,
+    line_numbers: &mut LineNumberGalleys,
+    viewport: Option<egui::Rect>,
+    snapshot: Option<&DisplaySnapshot>,
+    style: GutterStyle<'_>,
+) {
+    let started_at = Instant::now();
+    let color = style.number_color();
+    line_numbers.begin(FontsEpoch::current(ui.ctx()), style.font_id, color);
+    let mut numbers = Numbers {
+        galleys: line_numbers,
+        font_id: style.font_id,
+        color,
+    };
+    let row_height = editor_row_height(ui, style.font_id);
+    if let Some(snapshot) = matching_row_height_snapshot(snapshot, row_height) {
+        paint_gutter_rows(ui, gutter, &mut numbers, snapshot_gutter_rows(snapshot));
+    } else {
+        let rows = fallback_gutter_rows(line_count, row_height, viewport);
+        paint_gutter_rows(ui, gutter, &mut numbers, rows);
+    }
     record_frame_phase(FramePhase::Gutter, started_at.elapsed());
 }
 
@@ -83,32 +118,6 @@ fn gutter_digit_count(max_number: usize) -> usize {
     max_number.max(1).to_string().len()
 }
 
-fn render_gutter_body(
-    ui: &mut egui::Ui,
-    previous_snapshot: Option<&DisplaySnapshot>,
-    line_count: usize,
-    viewport: Option<egui::Rect>,
-    row_height: f32,
-    numbers: &mut Numbers<'_>,
-) {
-    if let Some(snapshot) = matching_row_height_snapshot(previous_snapshot, row_height) {
-        render_gutter_rows(
-            ui,
-            snapshot.content_height().max(ui.available_height()),
-            numbers,
-            snapshot_gutter_rows(snapshot),
-        );
-        return;
-    }
-
-    render_gutter_rows(
-        ui,
-        row_height * line_count.max(1) as f32,
-        numbers,
-        fallback_gutter_rows(line_count, row_height, viewport),
-    );
-}
-
 fn matching_row_height_snapshot(
     snapshot: Option<&DisplaySnapshot>,
     row_height: f32,
@@ -116,21 +125,12 @@ fn matching_row_height_snapshot(
     snapshot.filter(|snap| (snap.row_height() - row_height).abs() < 0.01)
 }
 
-fn render_gutter_rows(
-    ui: &mut egui::Ui,
-    desired_height: f32,
+fn paint_gutter_rows(
+    ui: &egui::Ui,
+    rect: egui::Rect,
     numbers: &mut Numbers<'_>,
     rows: impl Iterator<Item = (f32, usize)>,
 ) {
-    let desired_size = egui::vec2(ui.available_width(), desired_height);
-    let response = widget_ids::allocate_exact_rect_interact(
-        ui,
-        desired_size,
-        ("editor_gutter", WidgetRole::TextEdit),
-        egui::Sense::hover(),
-        "editor_gutter",
-    );
-    let rect = response.rect;
     let painter = ui.painter();
 
     for (row_top, line_number) in rows {
@@ -217,10 +217,11 @@ fn max_gutter_line_number(
 mod tests {
     use super::{
         GutterStyle, fallback_gutter_row_range, gutter_digit_count, max_gutter_line_number,
-        render_line_number_gutter, snapshot_gutter_rows,
+        paint_line_numbers, render_line_number_gutter, snapshot_gutter_rows,
     };
     use crate::app::app_state::test_support::monospace_as_proportional_fonts;
     use crate::app::domain::{BufferState, LineNumberGalleys};
+    use crate::app::ui::editor_content::editor_row_height;
     use crate::app::ui::scrolling::DisplaySnapshot;
     use eframe::egui;
     use std::sync::Arc;
@@ -232,11 +233,11 @@ mod tests {
         let text = "one\ntwo two two\nthree";
         let buffer = BufferState::new("gutter".into(), text.into(), None);
         ctx.run_ui(egui::RawInput::default(), |ui| {
-            let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
+            let row_height = editor_row_height(ui, &font);
             let galley = ui.fonts_mut(|fonts| {
                 fonts.layout(text.into(), font.clone(), egui::Color32::WHITE, 40.0)
             });
-            let snapshot = DisplaySnapshot::from_galley(&galley, row_height, 0, 0, 0.0);
+            let snapshot = DisplaySnapshot::from_galley(&galley, row_height, 0, (0, 0), 0.0, &[]);
             assert!(snapshot.row_count() > 3, "the middle line should wrap");
             let numbers = snapshot_gutter_rows(&snapshot)
                 .map(|(_, number)| number)
@@ -247,14 +248,11 @@ mod tests {
 
             let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 40.0));
             for (viewport, snapshot) in [(None, Some(&snapshot)), (Some(viewport), None)] {
-                render_line_number_gutter(
-                    ui,
-                    &buffer,
-                    &mut LineNumberGalleys::default(),
-                    viewport,
-                    snapshot,
-                    style(&font, egui::Color32::WHITE),
-                );
+                let style = style(&font, egui::Color32::WHITE);
+                let gutter = render_line_number_gutter(ui, &buffer, snapshot, style);
+                let mut galleys = LineNumberGalleys::default();
+                let count = buffer.line_count();
+                paint_line_numbers(ui, gutter, count, &mut galleys, viewport, snapshot, style);
             }
         })
         .drop_without_applying_deltas();
@@ -280,8 +278,8 @@ mod tests {
                 job.append(text, 0.0, format);
             }
             let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-            let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
-            let snapshot = DisplaySnapshot::from_galley(&galley, row_height, 0, 4, 0.0);
+            let row_height = editor_row_height(ui, &font);
+            let snapshot = DisplaySnapshot::from_galley(&galley, row_height, 0, (4, 4), 0.0, &[]);
             let (tops, numbers): (Vec<f32>, Vec<usize>) = snapshot_gutter_rows(&snapshot).unzip();
             assert_eq!(numbers, [5, 6, 8, 9, 10]);
             for pair in tops.windows(2) {
@@ -373,7 +371,9 @@ mod tests {
         color: egui::Color32,
     ) -> Vec<(Arc<egui::Galley>, egui::Pos2)> {
         let output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            render_line_number_gutter(ui, buffer, galleys, None, None, style(font, color));
+            let style = style(font, color);
+            let gutter = render_line_number_gutter(ui, buffer, None, style);
+            paint_line_numbers(ui, gutter, buffer.line_count(), galleys, None, None, style);
         });
         let numbers = output
             .shapes

@@ -5,7 +5,8 @@ use crate::app::domain::{BufferState, CursorRevealMode, EditorViewState};
 use crate::app::ui::editor_content::native_editor::{
     CharCursor, CursorRange, MenuTableEdit, MenuTableOutcome, apply_table_command, can_make_table,
     cut_selected_text, delete_selected_text, make_plain_text_at_caret, make_table_at_caret,
-    select_all_cursor, selected_text, table_commands_at_caret, table_edit_from_menu,
+    select_all_cursor, selected_text, shown_table_at_caret, table_commands_at_caret,
+    table_edit_from_menu,
 };
 
 #[cfg(test)]
@@ -262,6 +263,65 @@ pub(crate) fn table_commands_in_active_view(app: &mut ScratchpadApp) -> Option<T
     in_active_markdown_view(app, |buffer, view, fences| {
         table_commands_at_caret(buffer, view, fences)
     })?
+}
+
+/// How the table at the active view's caret is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TableShown {
+    /// Wrapped to the view.
+    pub(crate) wraps: bool,
+    /// The caret's column has a width the user set.
+    pub(crate) column_set: bool,
+    /// Some column has.
+    pub(crate) any_set: bool,
+}
+
+/// A change to how a table is shown; none of them changes text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TableShownChange {
+    Wrap(bool),
+    /// Makes the caret's column as wide as its text again.
+    ResetColumn,
+    ResetColumns,
+}
+
+/// How the table at the active view's caret is shown; `None` when it is in no
+/// table (always `None` with Markdown off).
+pub(crate) fn table_shown_in_active_view(app: &mut ScratchpadApp) -> Option<TableShown> {
+    in_active_markdown_view(app, |buffer, view, fences| {
+        let (table, column) = shown_table_at_caret(buffer, view, fences)?;
+        let line = table.first_line();
+        let mut grids = view.drawn_grids.iter().flat_map(|(_, parts)| &parts.tables);
+        let drawn = grids.rfind(|grid| grid.first_line == line);
+        let view = fences.views().get(line);
+        // One that is drawn as no grid is not wrapped, unless it is to be.
+        let chosen = view.is_some_and(|view| view.wrap() == Some(true));
+        let wraps = drawn.map_or(chosen, |grid| grid.wraps);
+        let widths = view.map_or(&[][..], |view| view.widths(table.columns()));
+        Some(TableShown {
+            wraps,
+            column_set: widths.get(column).is_some_and(Option::is_some),
+            any_set: widths.iter().any(Option::is_some),
+        })
+    })?
+}
+
+/// Changes how the table at the active view's caret is shown, in every view
+/// of the file. The text, its undo history and the caret stay as they are.
+pub(crate) fn show_table_in_active_view(app: &mut ScratchpadApp, change: TableShownChange) {
+    in_active_markdown_view(app, |buffer, view, fences| {
+        let Some((table, column)) = shown_table_at_caret(buffer, view, fences) else {
+            return;
+        };
+        let (line, columns) = (table.first_line(), table.columns());
+        let views = fences.views_mut();
+        match change {
+            TableShownChange::Wrap(wrap) => views.set_wrap(line, wrap),
+            TableShownChange::ResetColumn => views.set_widths(line, columns, [(column, None)]),
+            TableShownChange::ResetColumns => views.reset_widths(line),
+        }
+    });
+    app.tab_manager.mark_session_dirty();
 }
 
 /// Whether the lines at the active view's caret or selection can be made a

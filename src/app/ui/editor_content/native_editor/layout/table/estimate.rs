@@ -8,9 +8,10 @@
 //! never runs over the grid line beside it, and scrolling widens a column
 //! only where shaping made a cell wider than its glyphs.
 //!
-//! The widths are kept per block of rows (see `domain::markdown::RowBlock`):
-//! typing in one cell adds up one block again, scrolling none.
-use super::measure::{cached_width, text_key};
+//! The widths are kept per block of rows (see `domain::markdown::RowBlock`),
+//! in ems: typing in one cell adds up one block again, scrolling and zooming
+//! none.
+use super::measure::{Extent, LONGEST_WORD_EMS, cached_extent, family_key, longest_word, scales};
 use crate::app::domain::markdown::{GridRow, GridTable, RowBlock};
 use crate::app::memory_budget::{self, BudgetCategory};
 use eframe::egui;
@@ -30,9 +31,13 @@ thread_local! {
     static CACHE: RefCell<BlockWidths> = RefCell::new(BlockWidths::default());
 }
 
-type Widths = Box<[f32]>;
+type Widths = Box<[Extent]>;
 
-/// A block's id and its font and scale.
+/// The advance of each ASCII character in a font, in ems, by its byte;
+/// nothing for the bytes that are none.
+type AsciiAdvances = [f32; 256];
+
+/// A block's id and its font family.
 type BlockKey = (u64, u64);
 
 /// The widest cell of each column of the blocks drawn lately. A full
@@ -40,21 +45,21 @@ type BlockKey = (u64, u64);
 #[derive(Default)]
 struct BlockWidths {
     /// The advances of the ASCII characters in each font used.
-    ascii: FxHashMap<u64, Rc<[f32]>>,
+    ascii: FxHashMap<u64, Rc<AsciiAdvances>>,
     recent: FxHashMap<BlockKey, Widths>,
     older: FxHashMap<BlockKey, Widths>,
 }
 
-/// Adds up glyph advances in one font.
+/// Adds up glyph advances in one font, in ems.
 struct Advances<'a> {
     ui: &'a egui::Ui,
     font: &'a egui::FontId,
-    ascii: Rc<[f32]>,
+    ascii: Rc<AsciiAdvances>,
 }
 
 /// What the widths of a table's columns are now.
 pub(super) struct Estimate {
-    pub(super) widest: Vec<f32>,
+    pub(super) widest: Vec<Extent>,
     /// Cells added up for it.
     pub(super) cells: usize,
     /// Cells of the rows shown that are still to be shaped; all of the table
@@ -73,48 +78,55 @@ pub(super) fn widest_cells(
 ) -> Estimate {
     let pixels_per_point = ui.ctx().pixels_per_point();
     CACHE.with_borrow_mut(|cache| {
-        let key = text_key("", font, pixels_per_point);
+        let key = family_key("", font);
         let advances = cache.advances(key, ui, font);
         let mut estimate = Estimate {
-            widest: vec![0.0; table.columns()],
+            widest: vec![Extent::default(); table.columns()],
             cells: 0,
             missing: 0,
         };
-        let shaped = |text: &str| cached_width(text, font, pixels_per_point);
+        let shaped = |text: &str| cached_extent(text, font, pixels_per_point);
+        let advances = may_add.then_some(advances);
         let mut first_row = 0;
         for block in table.rows().blocks() {
             let rows = first_row..first_row + block.rows().len();
             first_row = rows.end;
-            let block_key = (block.id(), key);
-            let known = cache.take(block_key);
-            if known.is_none() && !may_add {
+            let known = cache.widths((block.id(), key), || {
+                let widths = advances.as_ref()?.new_widths(block, table.columns());
+                estimate.cells += rows.len() * table.columns();
+                Some(widths)
+            });
+            let Some(widths) = known else {
                 estimate.missing = table.rows().len() * table.columns();
                 break;
-            }
-            let mut widths = known.unwrap_or_else(|| {
-                estimate.cells += rows.len() * table.columns();
-                advances.new_widths(block, table.columns())
-            });
+            };
             let shown = shown.start.max(rows.start)..shown.end.min(rows.end);
-            let shown = shown.map(|row| &block.rows()[row - rows.start]);
-            let missing = shown.map(|row| widen(&mut widths, row, shaped));
-            estimate.missing += missing.sum::<usize>();
-            for (widest, width) in estimate.widest.iter_mut().zip(&widths) {
+            for row in shown.map(|row| &block.rows()[row - rows.start]) {
+                estimate.missing += widen(widths, &mut estimate.widest, row, shaped);
+            }
+            for (widest, width) in estimate.widest.iter_mut().zip(widths.iter()) {
                 *widest = widest.max(*width);
             }
-            cache.keep(block_key, widths);
         }
         estimate
     })
 }
 
 /// Makes `widths` those of the cells of `row` at least, as far as `shaped`
-/// knows them. Returns how many it does not know.
-fn widen(widths: &mut [f32], row: &GridRow, shaped: impl Fn(&str) -> Option<f32>) -> usize {
+/// knows them, and `widest` where they are for one font size only. Returns how
+/// many it does not know.
+fn widen(
+    widths: &mut [Extent],
+    widest: &mut [Extent],
+    row: &GridRow,
+    shaped: impl Fn(&str) -> Option<Extent>,
+) -> usize {
     let mut unknown = 0;
-    for (column, width) in widths.iter_mut().enumerate() {
-        match shaped(row.cell_text(column).unwrap_or_default()) {
-            Some(shaped) => *width = width.max(shaped),
+    for (column, (width, widest)) in widths.iter_mut().zip(widest).enumerate() {
+        let text = row.cell_text(column).unwrap_or_default();
+        match shaped(text) {
+            Some(shaped) if scales(text) => *width = width.max(shaped),
+            Some(shaped) => *widest = widest.max(shaped),
             None => unknown += 1,
         }
     }
@@ -128,26 +140,33 @@ impl BlockWidths {
             self.ascii.clear();
         }
         let ascii = self.ascii.entry(key).or_insert_with(|| {
+            let mut advances = [0.0; 256];
             ui.fonts_mut(|fonts| {
-                (0..128_u8)
-                    .map(|byte| fonts.glyph_width(font, char::from(byte)))
-                    .collect()
-            })
+                for (byte, advance) in (0..128_u8).zip(&mut advances) {
+                    *advance = fonts.glyph_width(font, char::from(byte)) / font.size;
+                }
+            });
+            Rc::new(advances)
         });
         let ascii = Rc::clone(ascii);
         Advances { ui, font, ascii }
     }
 
-    fn take(&mut self, key: BlockKey) -> Option<Widths> {
-        self.recent.remove(&key).or_else(|| self.older.remove(&key))
-    }
-
-    fn keep(&mut self, key: BlockKey, widths: Widths) {
-        if self.recent.len() >= MAX_BLOCKS {
-            let recent = std::mem::take(&mut self.recent);
-            release(&std::mem::replace(&mut self.older, recent));
+    /// The widths of block `key`, or else those that `add` makes.
+    fn widths(
+        &mut self,
+        key: BlockKey,
+        add: impl FnOnce() -> Option<Widths>,
+    ) -> Option<&mut Widths> {
+        if !self.recent.contains_key(&key) {
+            let widths = self.older.remove(&key).or_else(add)?;
+            if self.recent.len() >= MAX_BLOCKS {
+                let recent = std::mem::take(&mut self.recent);
+                release(&std::mem::replace(&mut self.older, recent));
+            }
+            self.recent.insert(key, widths);
         }
-        self.recent.insert(key, widths);
+        self.recent.get_mut(&key)
     }
 
     fn clear(&mut self) {
@@ -158,7 +177,7 @@ impl BlockWidths {
 }
 
 fn charge(widths: &Widths) -> usize {
-    BLOCK_BYTES + std::mem::size_of_val::<[f32]>(widths)
+    BLOCK_BYTES + std::mem::size_of_val::<[Extent]>(widths)
 }
 
 fn release(blocks: &FxHashMap<BlockKey, Widths>) {
@@ -176,34 +195,107 @@ impl Advances<'_> {
 
     /// The widest cell of each column of `block`.
     fn widest(&self, block: &RowBlock, columns: usize) -> Widths {
-        let mut widest = vec![0.0_f32; columns].into_boxed_slice();
+        let mut widest = vec![Extent::default(); columns].into_boxed_slice();
         for row in block.rows() {
             for (column, widest) in widest.iter_mut().enumerate() {
                 let text = row.cell_text(column).unwrap_or_default();
-                *widest = widest.max(self.sum(text));
+                self.add(text, widest);
             }
         }
         widest
     }
 
-    /// The summed advances of the glyphs of `text`.
-    fn sum(&self, text: &str) -> f32 {
-        let ascii = |byte: u8| self.ascii.get(usize::from(byte)).copied();
+    /// Makes `widest` hold `text` too.
+    fn add(&self, text: &str, widest: &mut Extent) {
         if text.is_ascii() {
-            return text.bytes().filter_map(ascii).sum();
+            *widest = widest.max(ascii_extent(text, &self.ascii));
+            return;
         }
-        self.ui.fonts_mut(|fonts| {
+        let ascii = |byte: u8| self.ascii[usize::from(byte)];
+        let glyphs: Vec<(char, f32)> = self.ui.fonts_mut(|fonts| {
+            let other = |fonts: &mut egui::epaint::text::FontsView<'_>, chr| {
+                fonts.glyph_width(self.font, chr) / self.font.size
+            };
             text.chars()
-                .map(|char| {
-                    let known = u8::try_from(char).ok().and_then(ascii);
-                    known.unwrap_or_else(|| fonts.glyph_width(self.font, char))
+                .map(|chr| match u8::try_from(chr) {
+                    Ok(byte) if byte.is_ascii() => (chr, ascii(byte)),
+                    _ => (chr, other(fonts, chr)),
                 })
-                .sum()
-        })
+                .collect()
+        });
+        *widest = widest.max(Extent {
+            width: glyphs.iter().map(|(_, advance)| advance).sum(),
+            word: longest_word(glyphs.into_iter()),
+        });
+    }
+}
+
+/// The extent of `text`, which is ASCII: `longest_word` and the sum of the
+/// advances in one pass over its bytes, as millions of them are added up at
+/// once.
+fn ascii_extent(text: &str, advances: &AsciiAdvances) -> Extent {
+    let advance = |byte: u8| advances[usize::from(byte)];
+    let (leading, words) = match text.as_bytes() {
+        [blank @ (b' ' | b'\t'), words @ ..] => (advance(*blank), words),
+        words => (0.0, words),
+    };
+    let (mut width, mut word, mut longest) = (leading, 0.0, 0.0_f32);
+    let mut end_word = |word: f32| {
+        width += word;
+        if word <= LONGEST_WORD_EMS {
+            longest = longest.max(word);
+        }
+    };
+    for &byte in words {
+        word += advance(byte);
+        // See `word_ends`.
+        if matches!(byte, b'\t'..=b'\r' | b' ' | b'-') {
+            end_word(word);
+            word = 0.0;
+        }
+    }
+    end_word(word);
+    Extent {
+        width,
+        word: leading + longest,
     }
 }
 
 /// Forgets every width: the fonts changed.
 pub(super) fn forget() {
     CACHE.with_borrow_mut(BlockWidths::clear);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AsciiAdvances, ascii_extent, longest_word};
+
+    #[test]
+    fn ascii_text_is_measured_as_any_other() {
+        // Sums of them are exact.
+        let advances: AsciiAdvances = std::array::from_fn(|byte| {
+            if byte < 128 {
+                (byte % 7 + 1) as f32 / 8.0
+            } else {
+                0.0
+            }
+        });
+        let every_char: String = (0..128_u8).map(char::from).collect();
+        for text in [
+            "",
+            " ",
+            "word",
+            "  two  blanks ",
+            "\tafter a tab",
+            " self-made, a/path.and:more -- end-",
+            "short averyveryveryverylongwordthatiscut more",
+            &every_char,
+        ] {
+            let glyphs = || text.chars().map(|chr| (chr, advances[chr as usize]));
+            let extent = ascii_extent(text, &advances);
+            assert_eq!(extent.word, longest_word(glyphs()), "{text:?}");
+            let width: f32 = glyphs().map(|(_, advance)| advance).sum();
+            assert_eq!(extent.width, width, "{text:?}");
+        }
+    }
 }

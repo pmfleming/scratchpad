@@ -199,6 +199,15 @@ fn parted_layouts_keep_check_4_geometry_at_every_scale() {
 
 /// A grid table wider than the pane (word wrap on) keeps its natural width
 /// and the same geometry, on owned and store-bound buffers.
+/// The lines of `text` with a delimiter row below them.
+fn table_headers(text: &str) -> Vec<usize> {
+    let below = text.split('\n').skip(1).enumerate();
+    below
+        .filter(|(_, line)| line.starts_with('|') && line.contains("--"))
+        .map(|(line, _)| line)
+        .collect()
+}
+
 #[test]
 fn wide_tables_keep_check_4_geometry_at_every_scale() {
     let _metrics = metrics_guard();
@@ -214,6 +223,7 @@ fn wide_tables_keep_check_4_geometry_at_every_scale() {
                     };
                     ed.ctx.set_pixels_per_point(scale);
                     ed.viewport.x = width;
+                    ed.keep_wide(table_headers(&text));
                     let frame = ed.settle();
                     let parts = ed.parts().unwrap_or_else(|| panic!("{label}: no grid"));
                     assert!(parts.table_width() > width, "{label}: wider than the pane");

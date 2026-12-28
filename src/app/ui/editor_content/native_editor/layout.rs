@@ -1,4 +1,4 @@
-use super::{TextEditOptions, highlighting};
+use super::{StillRows, StillView, TextEditOptions, highlighting};
 use crate::app::domain::buffer::{PieceTreeText, TextPin};
 use crate::app::domain::{
     BufferState, EditorViewState, LayoutCacheKey, ParagraphGalleys, PartedLayout,
@@ -28,7 +28,9 @@ use display_text::{
 pub(super) use table::{
     COLD_CELLS_PER_FRAME, FORCED_ALLOWANCE, cold_cells_in_frame, estimated_cells_in_frame,
 };
-pub(super) use table::{caret_x, cell_rect, hit_test, paint_grid};
+pub(super) use table::{
+    CellHit, caret_x, cell_rect, hit_test, line_pieces, paint_grid, table_left,
+};
 
 /// Forgets the cached widths grid columns are measured with (first-display
 /// measurement).
@@ -49,11 +51,17 @@ pub(super) struct EditorGalleyContext {
     /// The parts and table geometry of a galley joined from parts; `None`
     /// for a plain layout (always, with Markdown off).
     pub(super) tables: Option<Arc<PartedLayout>>,
+    /// How many rows higher than its first line the galley is drawn (see
+    /// [`super::StillView`]).
+    raised: i64,
+    rows: StillRows,
     /// How far below its first line's place the galley is drawn, for the
-    /// hidden rows of grids above the view (see
-    /// `PartedLayout::hidden_offset`): the first line in view stays where
-    /// its line puts it.
+    /// hidden and wrapped rows of grids above the view (see
+    /// `PartedLayout::rows_offset`): the first line in view stays where its
+    /// line puts it.
     pub(super) top_offset: f32,
+    /// Content y of the view's top when the slice was laid out.
+    view_top: f32,
     /// The document lines of the slice when it was laid out with Markdown
     /// styles (Markdown on, not a long-line window).
     pub(super) markdown_lines: Option<std::ops::Range<usize>>,
@@ -70,6 +78,8 @@ struct ViewportTextSlice<'a> {
     text: PieceTreeText<'a>,
     char_range: std::ops::Range<usize>,
     start_line: usize,
+    /// Where its rows are drawn (see [`super::StillView`]).
+    rows: StillRows,
     /// One past the last line of the slice.
     end_line: usize,
     display_column_base: usize,
@@ -119,6 +129,7 @@ pub(super) fn build_editor_galley(
     let display_search_highlights =
         display_search_highlights(&search_highlights, display_map.as_ref());
     let wrap_width = editor_wrap_width(ui, options.word_wrap, Some(effective_viewport));
+    let pane = text_pane(ui, effective_viewport);
     let layout = SliceDescriptor {
         slice: &slice,
         text: &display_slice.text,
@@ -128,7 +139,8 @@ pub(super) fn build_editor_galley(
         preview_signature: replacement_preview_signature(view.search_replacement_preview.as_ref()),
         show_control_chars: buffer.show_control_chars,
         wrap_width,
-        markdown: slice.markdown_key(options, ui.ctx().pixels_per_point()),
+        pane_width: pane.width,
+        markdown: slice.markdown_key(options, pane),
     };
     let cache_key = layout.cache_key(ui, buffer, options);
     let markdown_styled = layout.markdown.is_some();
@@ -150,7 +162,7 @@ pub(super) fn build_editor_galley(
                 view,
                 options,
                 effective_viewport,
-                wrap_width,
+                (wrap_width, pane),
                 &slice,
             );
         }
@@ -158,6 +170,7 @@ pub(super) fn build_editor_galley(
     };
     Ok(slice
         .into_context(galley, tables, display_map, tab_offsets, markdown_styled)
+        .with_text_in_place()
         .with_top_offset(effective_viewport.min.y.max(0.0), row_height))
 }
 
@@ -226,7 +239,10 @@ impl ViewportTextSlice<'_> {
             display_map,
             tab_offsets,
             tables,
+            raised: 0,
+            rows: self.rows,
             top_offset: 0.0,
+            view_top: 0.0,
             markdown_lines: markdown_styled.then_some(self.start_line..self.end_line),
             covers_viewport: self.covers_viewport,
             visible: self.visible,
@@ -246,6 +262,7 @@ struct SliceDescriptor<'a> {
     preview_signature: u64,
     show_control_chars: bool,
     wrap_width: f32,
+    pane_width: f32,
     markdown: Option<markdown::SliceKey>,
 }
 
@@ -317,6 +334,7 @@ impl SliceDescriptor<'_> {
                     markdown: &markdown,
                 },
                 wrap_width: self.wrap_width,
+                pane_width: self.pane_width,
                 tables: &tables,
                 view,
             },
@@ -340,12 +358,18 @@ fn viewport_text_slice<'b>(
 ) -> io::Result<ViewportTextSlice<'b>> {
     let line_count = buffer.line_count().max(1);
     let markdown = options.markdown.is_some();
-    let window = LineWindow::of_viewport(viewport, row_height, line_count, markdown);
+    let mut window = LineWindow::of_viewport(viewport, row_height, line_count, markdown);
+    let rows = window.stay(options.still, viewport.min.y, row_height);
     let SliceLines {
         first: start_line,
         last: end_line,
         covers_viewport,
     } = window.slice_lines(cursor_line, line_count);
+    let rows = if start_line == window.first_line() {
+        rows
+    } else {
+        StillRows::Raised(0)
+    };
     let tree = buffer.document().piece_tree();
     ready_or_awaited(tree.lines_ready(start_line..end_line, held))?;
     let mut pin = tree.pin_lines(start_line..end_line)?;
@@ -379,6 +403,7 @@ fn viewport_text_slice<'b>(
         text,
         char_range,
         start_line,
+        rows,
         end_line: end_line + 1,
         display_column_base,
         virtual_width,
@@ -388,10 +413,10 @@ fn viewport_text_slice<'b>(
 }
 
 /// The lines a viewport shows, and how many beside them a slice holds.
-struct LineWindow {
+pub(crate) struct LineWindow {
     top: usize,
-    visible: usize,
-    above: usize,
+    pub(crate) visible: usize,
+    pub(crate) above: usize,
     below: usize,
 }
 
@@ -408,7 +433,7 @@ impl LineWindow {
     /// view scroll farther than the lines alone reach; from there on every
     /// slice starts at the same line, so the end of the text stays put
     /// while the view scrolls to it.
-    fn of_viewport(
+    pub(crate) fn of_viewport(
         viewport: egui::Rect,
         row_height: f32,
         line_count: usize,
@@ -437,6 +462,37 @@ impl LineWindow {
         }
     }
 
+    /// Makes this the lines of a view that stays where its text is, if it is
+    /// `still` and at content y `y`. Returns where their rows are drawn.
+    fn stay(&mut self, still: Option<StillView>, y: f32, row_height: f32) -> StillRows {
+        let natural = StillRows::Raised(0);
+        let Some((still, first)) = still.and_then(|still| Some((still, still.first_line?))) else {
+            return natural;
+        };
+        if let StillRows::Under { line, below, .. } = still.rows {
+            let scrolled = ((y - still.y) / row_height).abs().ceil() as usize;
+            if scrolled > self.visible {
+                return natural;
+            }
+            self.top = line;
+            self.above = line.saturating_sub(first);
+            self.below = below + scrolled;
+            return still.rows;
+        }
+        // Scrolled on, but not past a line, the rows go with the pointer. The
+        // first row of the text is at the very top.
+        if first == self.first_line() && y > 0.0 {
+            still.rows
+        } else {
+            natural
+        }
+    }
+
+    /// The first line of a slice with no caret to reveal.
+    pub(crate) fn first_line(&self) -> usize {
+        self.top.saturating_sub(self.above)
+    }
+
     /// The lines of the viewport, and those up to a caret to reveal less than
     /// about a view above it (an arrow key, Page Up). For a caret farther
     /// away, up or down, only the lines around it: the viewport is about to
@@ -446,7 +502,7 @@ impl LineWindow {
     fn slice_lines(&self, cursor_line: Option<usize>, line_count: usize) -> SliceLines {
         let last_line = line_count.saturating_sub(1);
         let view = SliceLines {
-            first: self.top.saturating_sub(self.above).min(last_line),
+            first: self.first_line().min(last_line),
             last: (self.top + self.visible + self.below).min(last_line),
             covers_viewport: true,
         };
@@ -570,7 +626,7 @@ fn warm_nearby_layout_slices(
     view: &mut EditorViewState,
     options: TextEditOptions<'_>,
     viewport: egui::Rect,
-    wrap_width: f32,
+    widths: (f32, markdown::TextPane),
     shown: &ViewportTextSlice<'_>,
 ) {
     let tree = buffer.document().piece_tree();
@@ -609,7 +665,7 @@ fn warm_nearby_layout_slices(
         else {
             break;
         };
-        warm_slice(ui, buffer, view, options, &slice, wrap_width);
+        warm_slice(ui, buffer, view, options, &slice, widths);
     }
 }
 
@@ -621,7 +677,7 @@ fn warm_slice(
     view: &mut EditorViewState,
     options: TextEditOptions<'_>,
     slice: &ViewportTextSlice<'_>,
-    wrap_width: f32,
+    (wrap_width, pane): (f32, markdown::TextPane),
 ) {
     let search_highlights = local_search_highlights(
         &view.search_highlights,
@@ -637,7 +693,8 @@ fn warm_slice(
         preview_signature: 0,
         show_control_chars: false,
         wrap_width,
-        markdown: slice.markdown_key(options, ui.ctx().pixels_per_point()),
+        pane_width: pane.width,
+        markdown: slice.markdown_key(options, pane),
     };
     let cache_key = layout.cache_key(ui, buffer, options);
     if view.layout_cache.touch(&cache_key) || !build::may_warm(buffer, options, slice) {
@@ -798,21 +855,125 @@ impl EditorGalleyContext {
             )
     }
 
+    /// The document row its first row is drawn at.
+    pub(super) fn first_document_row(&self) -> i64 {
+        self.logical_line_base as i64 - self.raised
+    }
+
+    /// This context with its galley drawn as many rows higher as `rows` says.
+    fn with_text_in_place(mut self) -> Self {
+        let first_line = self.logical_line_base as i64;
+        self.raised = match self.rows {
+            StillRows::Raised(raised) => raised,
+            StillRows::Under { top, at_row, .. } => self
+                .scroll_row_of(top)
+                .map_or(0, |row| first_line + row - at_row),
+        };
+        self
+    }
+
+    /// The scroll row that char `offset` of the document is in, counted from
+    /// the first.
+    fn scroll_row_of(&self, offset: usize) -> Option<i64> {
+        let offset = offset.checked_sub(self.char_offset_base)?;
+        let mut end = 0;
+        let row = self.galley.rows.iter().position(|row| {
+            end += usize::from(row.char_count_including_newline());
+            end > offset
+        });
+        let row = row.or_else(|| {
+            self.galley
+                .rows
+                .len()
+                .checked_sub(1)
+                .filter(|_| end == offset)
+        })?;
+        let tall = self
+            .tables
+            .as_deref()
+            .map_or(&[][..], |parts| &parts.tall_lines);
+        // A tall line is one row.
+        let pieces = tall.iter().take_while(|tall| tall.rows.start < row);
+        let pieces = pieces.map(|tall| tall.rows.end.min(row + 1) - tall.rows.start - 1);
+        Some(row as i64 - pieces.sum::<usize>() as i64)
+    }
+
     /// This context with its galley drawn below its first line by the hidden
-    /// rows of its grids above the view's top at content y `top`.
+    /// and wrapped rows of its grids above the view's top at content y `top`.
     fn with_top_offset(mut self, top: f32, row_height: f32) -> Self {
+        self.view_top = top;
         if let Some(parts) = self.tables.as_deref() {
             // A row as laid out (rounded to pixels), as plain text gives it.
             let mut heights = self.galley.rows.iter().map(|row| row.rect().height());
             let laid = heights.find(|height| *height > 0.0).unwrap_or(row_height);
-            self.top_offset = parts.hidden_offset(top, row_height, laid);
+            let first_row = self.first_document_row();
+            self.top_offset = parts.rows_offset(top, first_row, (row_height, laid));
         }
         self
     }
 
+    /// The parts of a galley with table lines of several rows.
+    pub(super) fn tall_tables(&self) -> Option<&PartedLayout> {
+        self.tables
+            .as_deref()
+            .filter(|parts| parts.has_tall_lines())
+    }
+
+    /// The scroll offset that moves what is on screen by `distance` points
+    /// (up when positive).
+    pub(super) fn scrolled_by(&self, parts: &PartedLayout, distance: f32, row_height: f32) -> f32 {
+        self.drawn_rows(parts, row_height)
+            .travel(self.view_top, distance)
+    }
+
+    fn drawn_rows<'a>(&self, parts: &'a PartedLayout, row_height: f32) -> extent::DrawnRows<'a> {
+        extent::DrawnRows {
+            parts,
+            first_row: self.first_document_row(),
+            row_height,
+        }
+    }
+
+    pub(super) fn view_top(&self) -> f32 {
+        self.view_top
+    }
+
+    /// Content y down to which the text is laid out, in scrolling.
+    pub(super) fn measured_height(&self, row_height: f32) -> f32 {
+        let height = editor_content_height(&self.galley, row_height);
+        match self.tall_tables() {
+            None => extent::based_slice_height(self.top(row_height), height),
+            Some(parts) => extent::based_slice_height(
+                self.first_document_row() as f32 * row_height,
+                parts.scrolled_height(height, row_height),
+            ),
+        }
+    }
+
+    /// The scroll offset the view ends at, when table lines of several rows
+    /// decide it: those at the end of a text of `line_count` lines.
+    pub(super) fn end_offset(
+        &self,
+        line_count: usize,
+        row_height: f32,
+        viewport_height: f32,
+    ) -> Option<f32> {
+        let parts = self.tall_tables()?;
+        let lines = self.markdown_lines.as_ref()?;
+        if lines.end < line_count || parts.may_grow {
+            return None;
+        }
+        let bottom = self.top(row_height) + self.galley.rect.height();
+        let below = bottom - (self.view_top + viewport_height);
+        Some(
+            self.drawn_rows(parts, row_height)
+                .end_offset(self.view_top, below),
+        )
+    }
+
     /// Content y of the galley's top.
     pub(super) fn top(&self, row_height: f32) -> f32 {
-        self.logical_line_base as f32 * row_height + self.top_offset
+        self.first_document_row() as f32 * row_height + self.top_offset
     }
 }
 
@@ -833,16 +994,22 @@ pub(super) fn total_editor_content_height(
     context: &EditorGalleyContext,
     viewport_height: f32,
 ) -> f32 {
-    let measured_display_height = extent::based_slice_height(
-        context.top(row_height),
-        editor_content_height(&context.galley, row_height),
-    );
+    if let Some(end) = context.end_offset(line_count, row_height, viewport_height) {
+        return end + viewport_height;
+    }
     extent::content_height(
         line_count,
         row_height,
-        measured_display_height,
+        context.measured_height(row_height),
         viewport_height,
     )
+}
+
+fn text_pane(ui: &egui::Ui, viewport: egui::Rect) -> markdown::TextPane {
+    markdown::TextPane {
+        width: viewport_width(ui, Some(viewport)),
+        pixels_per_point: ui.ctx().pixels_per_point(),
+    }
 }
 
 fn editor_wrap_width(ui: &egui::Ui, word_wrap: bool, viewport: Option<egui::Rect>) -> f32 {
@@ -882,7 +1049,8 @@ fn editor_desired_width(
     }
 }
 
-fn viewport_width(ui: &egui::Ui, viewport: Option<egui::Rect>) -> f32 {
+/// Width of the text area.
+pub(super) fn viewport_width(ui: &egui::Ui, viewport: Option<egui::Rect>) -> f32 {
     viewport
         .map(|rect| rect.width())
         .filter(|width| width.is_finite() && *width > 0.0)
@@ -890,8 +1058,12 @@ fn viewport_width(ui: &egui::Ui, viewport: Option<egui::Rect>) -> f32 {
         .max(1.0)
 }
 
-pub(super) fn editor_row_height(ui: &egui::Ui, font_id: &egui::FontId) -> f32 {
-    ui.fonts_mut(|fonts| fonts.row_height(font_id))
+/// Height of a row of text, on whole pixels as rows are laid out: however many
+/// are above the view, scrolling counts what they take.
+pub(crate) fn editor_row_height(ui: &egui::Ui, font_id: &egui::FontId) -> f32 {
+    let height = ui.fonts_mut(|fonts| fonts.row_height(font_id));
+    let pixels_per_point = ui.ctx().pixels_per_point();
+    (height * pixels_per_point).round().max(1.0) / pixels_per_point
 }
 
 fn editor_column_width(row_height: f32) -> f32 {

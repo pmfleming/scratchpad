@@ -1,3 +1,4 @@
+use super::tall_lines::TallGalley;
 use super::types::{CharCursor, CursorRange};
 use super::word_boundary;
 use crate::app::domain::buffer::PieceTreeLite;
@@ -82,6 +83,8 @@ pub(super) struct CursorMovementRequest<'a> {
     pub(super) slice_chars: usize,
     pub(super) display_map: Option<&'a DisplayTextMap>,
     pub(super) preferred_cursor_x: Option<f32>,
+    /// The galley's tables, when some lines of them have several rows.
+    pub(super) tall: Option<TallGalley<'a>>,
 }
 
 pub(super) struct CursorMovementResult {
@@ -131,33 +134,9 @@ pub(super) fn apply_cursor_movement(
 
     let (new_primary, preferred_cursor_x) =
         if let Some(target) = horizontal_movement_target(horizontal_context) {
-            (
-                clamp_char_cursor(
-                    request.galley,
-                    request.total_chars,
-                    target,
-                    request.char_offset_base,
-                    request.display_map,
-                ),
-                None,
-            )
-        } else if let Some((target, horizontal_goal)) = visual_row_movement_target(
-            request.key,
-            request.modifiers,
-            request.galley,
-            &egui_cursor,
-            request.preferred_cursor_x,
-        ) {
-            (
-                clamp_char_cursor(
-                    request.galley,
-                    request.total_chars,
-                    target,
-                    request.char_offset_base,
-                    request.display_map,
-                ),
-                horizontal_goal,
-            )
+            (clamped(&request, target), None)
+        } else if let Some(moved) = row_movement_target(&request, egui_cursor) {
+            moved
         } else if let Some(target) = full_document_movement_target(
             request.cursor.primary.index,
             request.key,
@@ -182,16 +161,7 @@ pub(super) fn apply_cursor_movement(
             request.page_jump_rows,
             request.preferred_cursor_x,
         ) {
-            (
-                clamp_char_cursor(
-                    request.galley,
-                    request.total_chars,
-                    target,
-                    request.char_offset_base,
-                    request.display_map,
-                ),
-                horizontal_goal,
-            )
+            (clamped(&request, target), horizontal_goal)
         } else {
             return None;
         };
@@ -205,6 +175,78 @@ pub(super) fn apply_cursor_movement(
         ),
         preferred_cursor_x,
     })
+}
+
+/// Up and Down by the rows on screen, with the x to keep to.
+fn row_movement_target(
+    request: &CursorMovementRequest<'_>,
+    cursor: egui::text::CCursor,
+) -> Option<(CharCursor, Option<f32>)> {
+    if let Some(tall) = request.tall {
+        return tall_movement_target(tall, request, cursor);
+    }
+    let (target, horizontal_goal) = visual_row_movement_target(
+        request.key,
+        request.modifiers,
+        request.galley,
+        &cursor,
+        request.preferred_cursor_x,
+    )?;
+    Some((clamped(request, target), horizontal_goal))
+}
+
+/// Up, Down and the page keys in a galley with table lines of several rows:
+/// by the rows on screen, and by lines past the galley's. `None` for another
+/// key, or when no row is left in the galley.
+fn tall_movement_target(
+    tall: TallGalley<'_>,
+    request: &CursorMovementRequest<'_>,
+    cursor: egui::text::CCursor,
+) -> Option<(CharCursor, Option<f32>)> {
+    let down = matches!(request.key, egui::Key::ArrowDown | egui::Key::PageDown);
+    match request.key {
+        egui::Key::ArrowUp | egui::Key::ArrowDown if !request.modifiers.command => {
+            let (to, goal) = tall.step(cursor, down, request.preferred_cursor_x)?;
+            Some((clamped(request, to), goal))
+        }
+        egui::Key::PageUp | egui::Key::PageDown => {
+            Some(tall_page_target(tall, request, cursor, down))
+        }
+        _ => None,
+    }
+}
+
+/// A page down (up, unless `down`) on screen.
+fn tall_page_target(
+    tall: TallGalley<'_>,
+    request: &CursorMovementRequest<'_>,
+    cursor: egui::text::CCursor,
+    down: bool,
+) -> (CharCursor, Option<f32>) {
+    let rows = request.galley.rows.iter().map(|row| row.rect().height());
+    let row_height = rows.fold(1.0, f32::max);
+    let sign = if down { 1 } else { -1 };
+    let distance = request.page_jump_rows.max(1) as f32 * row_height * sign as f32;
+    let (to, left, x) = tall.page(cursor, distance, request.preferred_cursor_x);
+    let to = clamped(request, to);
+    let lines = match (left / row_height).round() as isize {
+        // The rest of its line is past the galley.
+        0 if to.index == request.cursor.primary.index => sign,
+        lines => lines,
+    };
+    let (chars, tree) = (request.total_chars, request.piece_tree);
+    let beyond = logical_line_movement_target(to.index, lines, chars, tree);
+    (beyond.unwrap_or(to), Some(x))
+}
+
+fn clamped(request: &CursorMovementRequest<'_>, cursor: egui::text::CCursor) -> CharCursor {
+    clamp_char_cursor(
+        request.galley,
+        request.total_chars,
+        cursor,
+        request.char_offset_base,
+        request.display_map,
+    )
 }
 
 fn horizontal_goal_for_document_movement(
@@ -487,6 +529,7 @@ mod tests {
             slice_chars: tree.len_chars(),
             display_map: None,
             preferred_cursor_x,
+            tall: None,
         })
         .expect("cursor should move")
     }
@@ -606,6 +649,7 @@ mod tests {
             slice_chars: tree.len_chars(),
             display_map: None,
             preferred_cursor_x: None,
+            tall: None,
         })
         .unwrap();
 

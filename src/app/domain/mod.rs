@@ -24,7 +24,7 @@ pub(crate) use tab_manager::{
 };
 pub(crate) use view::{
     CaretAnimationState, CodeBandRows, FontsEpoch, LineNumberGalleys, MarkdownStyle,
-    ParagraphGalleys,
+    ParagraphGalleys, TallLine, WrappedRows, word_ends,
 };
 pub use view::{
     CursorRevealMode, EditorViewState, ImePreeditState, LayoutCacheKey, MarkdownLayoutKey,

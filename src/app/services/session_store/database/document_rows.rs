@@ -1,6 +1,7 @@
 //! Typed document metadata. No text bodies or serialized document payloads.
 use super::{Database, invalid, rows::CheckedRow};
 use crate::app::domain::buffer::BufferTextMetadata;
+use crate::app::domain::markdown::SavedTables;
 use crate::app::domain::{LineEndingCounts, TextFormatMetadata};
 use crate::app::services::session_store::model::SessionBuffer;
 use std::io;
@@ -33,10 +34,12 @@ disk_modified_millis INTEGER,
 disk_len INTEGER,
 disk_content_digest TEXT,
 observed_digest TEXT,
-observed_missing INTEGER NOT NULL CHECK(observed_missing IN (0,1)),artifact_flags INTEGER NOT NULL CHECK(artifact_flags BETWEEN 0 AND 31),other_control_count INTEGER NOT NULL CHECK(other_control_count>=0),ansi_count INTEGER,backspace_count INTEGER,unicode_format_count INTEGER,other_control_exact INTEGER,markdown INTEGER NOT NULL CHECK(markdown IN (0,1))) STRICT;
+observed_missing INTEGER NOT NULL CHECK(observed_missing IN (0,1)),artifact_flags INTEGER NOT NULL CHECK(artifact_flags BETWEEN 0 AND 31),other_control_count INTEGER NOT NULL CHECK(other_control_count>=0),ansi_count INTEGER,backspace_count INTEGER,unicode_format_count INTEGER,other_control_exact INTEGER,markdown INTEGER NOT NULL CHECK(markdown IN (0,1)),tables TEXT) STRICT;
 CREATE INDEX documents_path ON documents(path_key);
 CREATE INDEX documents_buffer ON documents(buffer_id);";
-pub(super) const COLUMNS: &str = "id,buffer_id,name,path,path_key,search_text,is_dirty,text_is_empty,has_recorded_edits,is_settings_file,show_control_chars,right_to_left,encoding_name,has_bom,encoding_source,line_endings,preferred_line_ending,lf_count,crlf_count,cr_count,is_ascii_subset,has_decoding_warnings,line_count,disk_modified_millis,disk_len,disk_content_digest,observed_digest,observed_missing,artifact_flags,other_control_count,ansi_count,backspace_count,unicode_format_count,other_control_exact,markdown";
+/// Adds the last column to a database made before it was there.
+const ADD_TABLES: &str = "ALTER TABLE documents ADD COLUMN tables TEXT;";
+pub(super) const COLUMNS: &str = "id,buffer_id,name,path,path_key,search_text,is_dirty,text_is_empty,has_recorded_edits,is_settings_file,show_control_chars,right_to_left,encoding_name,has_bom,encoding_source,line_endings,preferred_line_ending,lf_count,crlf_count,cr_count,is_ascii_subset,has_decoding_warnings,line_count,disk_modified_millis,disk_len,disk_content_digest,observed_digest,observed_missing,artifact_flags,other_control_count,ansi_count,backspace_count,unicode_format_count,other_control_exact,markdown,tables";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct DocumentRow {
@@ -70,6 +73,8 @@ pub(super) struct DocumentRow {
     pub(crate) observed_missing: bool,
     pub(crate) analysis: BufferTextMetadata,
     pub(crate) markdown: bool,
+    /// How its tables are shown (`SavedTables::to_json`).
+    pub(crate) tables: Option<String>,
 }
 impl DocumentRow {
     /// The stored path and where it led when this row was captured, which is
@@ -129,6 +134,7 @@ impl DocumentRow {
                     has_non_compliant_characters: false,
                 }),
             markdown: b.markdown,
+            tables: b.tables.as_ref().and_then(SavedTables::to_json),
         })
     }
     /// Reads the `COLUMNS` in order; the analysis group (28-33) also reads
@@ -166,6 +172,7 @@ impl DocumentRow {
             observed_missing: c.boolean(27),
             analysis: read_analysis(&mut c),
             markdown: c.boolean(34),
+            tables: c.get(35),
         };
         c.finish(value)
     }
@@ -185,6 +192,7 @@ impl DocumentRow {
             is_settings_file: self.is_settings_file,
             show_control_chars: self.show_control_chars,
             markdown: self.markdown,
+            tables: self.tables.as_deref().and_then(SavedTables::from_json),
             right_to_left_reading_order: self.right_to_left,
             line_count: usize::try_from(self.line_count).map_err(invalid)?,
             text_metadata: Some(self.analysis),
@@ -216,15 +224,27 @@ impl DocumentRow {
 }
 
 impl Database {
+    /// Adds what a database of this version made by an earlier build lacks.
+    /// That build goes on reading and writing it: it names its columns.
+    pub(super) async fn complete_document_columns(&mut self) -> io::Result<()> {
+        let there = self
+            .integer("SELECT count(*) FROM pragma_table_info('documents') WHERE name='tables'")
+            .await?;
+        if there == 0 {
+            self.create_schema(ADD_TABLES).await?;
+        }
+        Ok(())
+    }
+
     pub(super) async fn write_document_row(
         &self,
         row: &DocumentRow,
         existing: bool,
     ) -> io::Result<()> {
         let sql = if existing {
-            "UPDATE documents SET buffer_id=?2,name=?3,path=?4,path_key=?5,search_text=?6,is_dirty=?7,text_is_empty=?8,has_recorded_edits=?9,is_settings_file=?10,show_control_chars=?11,right_to_left=?12,encoding_name=?13,has_bom=?14,encoding_source=?15,line_endings=?16,preferred_line_ending=?17,lf_count=?18,crlf_count=?19,cr_count=?20,is_ascii_subset=?21,has_decoding_warnings=?22,line_count=?23,disk_modified_millis=?24,disk_len=?25,disk_content_digest=?26,observed_digest=?27,observed_missing=?28,artifact_flags=?29,other_control_count=?30,ansi_count=?31,backspace_count=?32,unicode_format_count=?33,other_control_exact=?34,markdown=?35 WHERE id=?1"
+            "UPDATE documents SET buffer_id=?2,name=?3,path=?4,path_key=?5,search_text=?6,is_dirty=?7,text_is_empty=?8,has_recorded_edits=?9,is_settings_file=?10,show_control_chars=?11,right_to_left=?12,encoding_name=?13,has_bom=?14,encoding_source=?15,line_endings=?16,preferred_line_ending=?17,lf_count=?18,crlf_count=?19,cr_count=?20,is_ascii_subset=?21,has_decoding_warnings=?22,line_count=?23,disk_modified_millis=?24,disk_len=?25,disk_content_digest=?26,observed_digest=?27,observed_missing=?28,artifact_flags=?29,other_control_count=?30,ansi_count=?31,backspace_count=?32,unicode_format_count=?33,other_control_exact=?34,markdown=?35,tables=?36 WHERE id=?1"
         } else {
-            "INSERT INTO documents(id,buffer_id,name,path,path_key,search_text,is_dirty,text_is_empty,has_recorded_edits,is_settings_file,show_control_chars,right_to_left,encoding_name,has_bom,encoding_source,line_endings,preferred_line_ending,lf_count,crlf_count,cr_count,is_ascii_subset,has_decoding_warnings,line_count,disk_modified_millis,disk_len,disk_content_digest,observed_digest,observed_missing,artifact_flags,other_control_count,ansi_count,backspace_count,unicode_format_count,other_control_exact,markdown) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            "INSERT INTO documents(id,buffer_id,name,path,path_key,search_text,is_dirty,text_is_empty,has_recorded_edits,is_settings_file,show_control_chars,right_to_left,encoding_name,has_bom,encoding_source,line_endings,preferred_line_ending,lf_count,crlf_count,cr_count,is_ascii_subset,has_decoding_warnings,line_count,disk_modified_millis,disk_len,disk_content_digest,observed_digest,observed_missing,artifact_flags,other_control_count,ansi_count,backspace_count,unicode_format_count,other_control_exact,markdown,tables) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
         };
         self.execute_cached(sql, row.values()?).await
     }
@@ -295,7 +315,7 @@ fn read_analysis(c: &mut CheckedRow) -> BufferTextMetadata {
 }
 
 impl DocumentRow {
-    fn values(&self) -> io::Result<[Result<turso::Value, turso::Error>; 35]> {
+    fn values(&self) -> io::Result<[Result<turso::Value, turso::Error>; 36]> {
         let row = self;
         Ok(turso::params![
             row.id.as_str(),
@@ -349,6 +369,7 @@ impl DocumentRow {
                 .map(|n| signed(n as u64))
                 .transpose()?,
             i64::from(row.markdown),
+            row.tables.clone(),
         ])
     }
 }

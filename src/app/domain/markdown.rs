@@ -29,6 +29,7 @@ mod table;
 mod table_commands;
 mod table_locator;
 mod table_make;
+mod table_views;
 
 #[cfg(test)]
 pub(crate) use self::{
@@ -36,9 +37,7 @@ pub(crate) use self::{
     fence_edit::EDIT_LINE_PROBE_CHARS,
     line::{fence_marker, line_class},
     table::ColumnAlignment,
-    table_locator::{
-        MAX_ROW_BYTES, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
-    },
+    table_locator::{MAX_ROW_BYTES, MAX_TABLE_BYTES, MAX_TABLE_CELLS, MAX_TABLE_ROWS},
 };
 pub(crate) use cell_edit::{
     cell_content, cell_text, empty_row, empty_row_caret, keeps_cells, keeps_cells_by_ends,
@@ -62,10 +61,12 @@ pub(crate) use inline::{InlineKind, InlineSpans, may_hold_spans};
 pub(crate) use line::{FenceChar, FenceMarker, heading_level};
 pub(crate) use table::{TableCell, table_delimiter, table_row};
 pub use table_commands::{CellIndex, CommandTarget, TableCommand, TableCommandSet};
+pub(crate) use table_locator::MAX_TABLE_COLUMNS;
 pub(crate) use table_locator::{
     GridRow, GridTable, RowBlock, SliceLines, TABLE_REACH_LINES, within_caps,
 };
 pub(crate) use table_make::{MadeTable, MakeTable, PointedLines, make_table, plain_text};
+pub(crate) use table_views::{SavedTables, TableView, TableViews};
 
 /// The line's text without its line ending: a trailing `\n`, then a trailing
 /// `\r`, are removed. Text after an earlier `\n` is ignored.

@@ -11,6 +11,8 @@ mod parity_tests;
 pub(crate) mod recovery;
 mod recovery_export;
 mod restore;
+#[cfg(test)]
+mod table_view_tests;
 pub(crate) mod timeline;
 mod usage;
 pub(crate) use usage::StorageUsage;

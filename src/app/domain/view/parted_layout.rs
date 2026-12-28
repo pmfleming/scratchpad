@@ -1,19 +1,21 @@
 //! A slice laid out in parts, kept beside its galley in the layout cache.
 //!
 //! With Markdown on, a slice holding grid tables is laid out as runs of
-//! ordinary text (wrapped at the pane width) and one part per table (never
-//! wrapped), joined with `Galley::concat` into the editor's one galley. The
-//! joined galley's own job cannot rebuild it, so the cache keeps the part
-//! jobs, laid out and joined again when egui's fonts changed (see
-//! `FontsEpoch`), and the tables' geometry, which hit-testing, the caret and
-//! grid painting use.
+//! ordinary text (wrapped at the pane width) and one part per table (its
+//! wrapped lines in parts of their own), joined with `Galley::concat` into
+//! the editor's one galley. The joined galley's own job cannot rebuild it, so
+//! the cache keeps the part jobs, laid out and joined again when egui's fonts
+//! changed (see `FontsEpoch`), and the tables' geometry, which hit-testing,
+//! the caret and grid painting use.
+use super::wrapped_rows::{TallLine, WrappedRows};
 use eframe::egui;
 use std::ops::Range;
 use std::sync::Arc;
 
 pub struct PartedLayout {
     /// One job per part, in order. A part has no trailing line break: the
-    /// break between two parts belongs to neither.
+    /// break between two parts belongs to neither. Empty when some lines are
+    /// tall: such a layout is always made anew.
     pub(crate) part_jobs: Vec<Arc<egui::text::LayoutJob>>,
     /// The joined galley's job: the slice text in one section.
     pub(crate) joined_job: Arc<egui::text::LayoutJob>,
@@ -27,13 +29,19 @@ pub struct PartedLayout {
     /// One key per grid row laid out (its text, font and scale), sorted: the
     /// rows the next layout finds laid out already (see the table budget).
     pub(crate) row_keys: Vec<u64>,
-    /// Document lines of the tables' hidden delimiter rows in the slice
-    /// (grids and deferred tables), sorted: rows of no height.
-    pub(crate) hidden_lines: Vec<usize>,
+    /// The scroll rows (see `wrapped_rows`) of the tables' hidden delimiter
+    /// rows in the slice (grids and deferred tables), sorted: rows of no
+    /// height.
+    pub(crate) hidden_rows: Vec<usize>,
+    /// The table lines laid out as several rows, sorted.
+    pub(crate) tall_lines: Vec<TallLine>,
+    /// A table left for a later frame may get such lines, so how far the
+    /// text goes is not known.
+    pub(crate) may_grow: bool,
 }
 
 /// One grid table as laid out in a slice: the rows of the table that are in
-/// the slice, one galley row each. Char indices and positions are the
+/// the slice, one galley row each unless wrapped. Char indices and positions are the
 /// galley's (the slice's chars, galley-local points).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableGeometry {
@@ -45,6 +53,8 @@ pub struct TableGeometry {
     pub(crate) table_rows: usize,
     /// The table is so large that working in it may be slow.
     pub(crate) may_be_slow: bool,
+    /// Its columns share the pane's width.
+    pub(crate) wraps: bool,
     /// Galley row of the first row in the slice; the others follow.
     pub(crate) galley_row: usize,
     /// Galley char index where each row in the slice starts (its opening
@@ -58,9 +68,21 @@ pub struct TableGeometry {
     pub(crate) pipe_x: Vec<f32>,
     /// Advance width of a pipe.
     pub(crate) pipe_width: f32,
+    /// How far right of each pipe's left edge its grid line is drawn: half a
+    /// pipe at 100 % zoom, so that zooming does not move the lines.
+    pub(crate) line_inset: f32,
+    /// How much farther right the last one is drawn: what a pipe is wider
+    /// than at 100 %, in whole pixels.
+    pub(crate) pipe_growth: f32,
+    /// The columns that keep the width they have, a bit each, when another
+    /// one is dragged: their automatic width would then be another.
+    pub(crate) kept_columns: u128,
     /// The colour of a search match in the hidden delimiter row, which the
     /// rule under the header is drawn in; `None` without one.
     pub(crate) rule_mark: Option<egui::Color32>,
+    /// Where the rows are when some are wrapped; `None` when each is one
+    /// galley row.
+    pub(crate) wrapped: Option<Box<WrappedRows>>,
 }
 
 impl TableGeometry {
@@ -117,10 +139,13 @@ impl TableGeometry {
         Some((row, column))
     }
 
-    /// Galley x of the centre of pipe `pipe` (0 is the opening pipe).
+    /// Galley x of the grid line for pipe `pipe` (0 is the opening pipe), in
+    /// the room the pipe takes.
     #[must_use]
-    pub(crate) fn pipe_centre(&self, pipe: usize) -> Option<f32> {
-        Some(self.pipe_x.get(pipe)? + self.pipe_width * 0.5)
+    pub(crate) fn line_x(&self, pipe: usize) -> Option<f32> {
+        let last = pipe == self.columns;
+        let growth = if last { self.pipe_growth } else { 0.0 };
+        Some(self.pipe_x.get(pipe)? + self.line_inset + growth)
     }
 
     /// Width of a row, from the opening pipe's left edge to the closing
@@ -132,21 +157,6 @@ impl TableGeometry {
 }
 
 impl PartedLayout {
-    /// How far below its line the slice's galley is drawn with the view's
-    /// top at content y `top`, lines `row_height` apart in scrolling and
-    /// rows `laid_height` tall in the galley: a row for each hidden row
-    /// above the top (so the first line in view is where plain text puts
-    /// it), part of one for a hidden row the top is passing.
-    #[must_use]
-    pub(crate) fn hidden_offset(&self, top: f32, row_height: f32, laid_height: f32) -> f32 {
-        if row_height <= 0.0 {
-            return 0.0;
-        }
-        let passed = |line: usize| (top - line as f32 * row_height).clamp(0.0, row_height);
-        let rows: f32 = self.hidden_lines.iter().map(|line| passed(*line)).sum();
-        rows * laid_height / row_height
-    }
-
     /// The table holding galley char `index` in a row, if any.
     #[must_use]
     pub(crate) fn table_of_char(&self, index: usize) -> Option<&TableGeometry> {
@@ -190,18 +200,10 @@ impl PartedLayout {
             joined_job: Arc::clone(&self.joined_job),
             tables,
             deferred: self.deferred,
+            may_grow: self.may_grow,
             row_keys: self.row_keys.clone(),
-            hidden_lines: self
-                .hidden_lines
-                .iter()
-                .map(|line| {
-                    if *line > edited + 1 {
-                        line.saturating_add_signed(delta)
-                    } else {
-                        *line
-                    }
-                })
-                .collect(),
+            hidden_rows: self.hidden_rows.clone(),
+            tall_lines: self.tall_lines.clone(),
         }
     }
 
@@ -223,10 +225,12 @@ impl PartedLayout {
             .map(|table| {
                 (table.cells.len() + table.row_starts.len()) * std::mem::size_of::<Range<usize>>()
                     + table.pipe_x.len() * std::mem::size_of::<f32>()
+                    + table.wrapped.as_ref().map_or(0, |wrapped| wrapped.bytes())
             })
             .sum();
         jobs + tables
             + self.row_keys.len() * std::mem::size_of::<u64>()
-            + self.hidden_lines.len() * std::mem::size_of::<usize>()
+            + self.hidden_rows.len() * std::mem::size_of::<usize>()
+            + self.tall_lines.len() * std::mem::size_of::<TallLine>()
     }
 }

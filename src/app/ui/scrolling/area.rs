@@ -34,8 +34,12 @@ pub(crate) struct ScrollAreaOutput<R> {
     pub(crate) scrollbar_held: bool,
 }
 
+/// The vertical offset at which what is on screen at the first has moved by
+/// the second.
+pub(crate) type Travel<'a> = &'a dyn Fn(f32, f32) -> f32;
+
 /// Local replacement for `egui::ScrollArea` tailored to the editor.
-pub(crate) struct ScrollArea {
+pub(crate) struct ScrollArea<'a> {
     id: Id,
     interaction_id: Id,
     source: ScrollSource,
@@ -44,9 +48,10 @@ pub(crate) struct ScrollArea {
     eof_overscroll: bool,
     reserve_vertical_gutter: bool,
     min_content_size: Vec2,
+    travel: Option<Travel<'a>>,
 }
 
-impl ScrollArea {
+impl<'a> ScrollArea<'a> {
     pub(crate) fn new(id: impl Into<Id>) -> Self {
         let id = id.into();
         Self {
@@ -58,6 +63,7 @@ impl ScrollArea {
             eof_overscroll: true,
             reserve_vertical_gutter: false,
             min_content_size: Vec2::ZERO,
+            travel: None,
         }
     }
 
@@ -102,6 +108,14 @@ impl ScrollArea {
     #[must_use]
     pub(crate) fn min_content_size(mut self, size: Vec2) -> Self {
         self.min_content_size = size;
+        self
+    }
+
+    /// How the wheel moves a view that some rows pass faster or slower than
+    /// the offset does (`None`: every one alike).
+    #[must_use]
+    pub(crate) fn travel(mut self, travel: Option<Travel<'a>>) -> Self {
+        self.travel = travel;
         self
     }
 
@@ -157,6 +171,7 @@ impl ScrollArea {
                 || outer_response.contains_pointer(),
             self.source,
             self.eof_overscroll,
+            self.travel,
             &mut state,
         );
 
@@ -267,6 +282,7 @@ fn apply_mouse_wheel(
     hovered: bool,
     source: ScrollSource,
     eof_overscroll: bool,
+    travel: Option<Travel<'_>>,
     state: &mut ScrollState,
 ) {
     if !hovered || !source.mouse_wheel || callout::scroll_blocker_active(ui.ctx()) {
@@ -287,7 +303,7 @@ fn apply_mouse_wheel(
         wheel_source.unwrap_or(egui::MouseWheelSource::Unknown),
     );
     let previous = state.offset;
-    state.offset = wheel_offset(state, scroll, eof_overscroll);
+    state.offset = wheel_offset(state, scroll, eof_overscroll, travel);
     if previous == state.offset {
         return;
     }
@@ -326,12 +342,26 @@ fn accelerated_wheel_delta(
     )
 }
 
-fn wheel_offset(state: &ScrollState, scroll: Vec2, eof_overscroll: bool) -> Vec2 {
+fn wheel_offset(
+    state: &mut ScrollState,
+    scroll: Vec2,
+    eof_overscroll: bool,
+    travel: Option<Travel<'_>>,
+) -> Vec2 {
     let max_offset =
         ScrollState::max_offset(state.content_size, state.viewport_size, eof_overscroll);
+    let down = -scroll.y;
+    let y = travel.map_or(state.offset.y + down, |travel| {
+        let distance = down + std::mem::take(&mut state.wheel_left);
+        let y = travel(state.offset.y, distance);
+        if y == state.offset.y {
+            state.wheel_left = distance;
+        }
+        y
+    });
     Vec2::new(
         (state.offset.x - scroll.x).clamp(0.0, max_offset.x),
-        (state.offset.y - scroll.y).clamp(0.0, max_offset.y),
+        y.clamp(0.0, max_offset.y),
     )
 }
 
@@ -391,7 +421,31 @@ fn child_content_rect_size(content_size: Vec2, viewport_size: Vec2) -> Vec2 {
 mod source_tests {
     use super::{
         Id, Rect, ScrollArea, ScrollState, ScrollbarPolicy, Vec2, accelerated_wheel_delta, egui,
+        wheel_offset,
     };
+
+    /// Far down a file the offset has steps larger than a wheel movement
+    /// through a line of very many rows: the movements add up.
+    #[test]
+    fn small_steps_of_the_wheel_are_not_lost() {
+        let mut state = ScrollState {
+            offset: Vec2::new(0.0, 800_000.0),
+            content_size: Vec2::new(100.0, 900_000.0),
+            viewport_size: Vec2::new(100.0, 400.0),
+            ..Default::default()
+        };
+        let travel = |top: f32, distance: f32| top + distance / 4000.0;
+        for scroll in [-60.0, 60.0] {
+            let from = state.offset.y;
+            for _ in 0..1000 {
+                let scroll = Vec2::new(0.0, scroll);
+                state.offset = wheel_offset(&mut state, scroll, false, Some(&travel));
+            }
+            // 15 points, to the rounding of each step.
+            let moved = (from - state.offset.y) / scroll.signum();
+            assert!((10.0..30.0).contains(&moved), "{moved}");
+        }
+    }
 
     #[test]
     fn reserved_gutter_keeps_wrapping_width_stable_when_content_grows_and_shrinks() {

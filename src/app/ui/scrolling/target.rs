@@ -32,9 +32,20 @@ impl ScrollAlign {
         current_offset: f32,
     ) -> f32 {
         let max_offset = (content_size - viewport_size).max(0.0);
+        self.unbounded(target, viewport_size, current_offset)
+            .clamp(0.0, max_offset)
+    }
+
+    /// How far what is on screen has to move, wherever the content ends.
+    #[must_use]
+    pub(crate) fn distance(self, target: Rangef, viewport_size: f32, current_offset: f32) -> f32 {
+        self.unbounded(target, viewport_size, current_offset) - current_offset
+    }
+
+    fn unbounded(self, target: Rangef, viewport_size: f32, current_offset: f32) -> f32 {
         let view_min = current_offset;
         let view_max = current_offset + viewport_size;
-        let new = match self {
+        match self {
             ScrollAlign::Center => {
                 let mid = f32::midpoint(target.min, target.max);
                 mid - 0.5 * viewport_size
@@ -50,8 +61,7 @@ impl ScrollAlign {
                     new
                 }
             }
-        };
-        new.clamp(0.0, max_offset)
+        }
     }
 }
 

@@ -101,6 +101,18 @@ enum Plan {
 }
 
 impl TableCommand {
+    /// The column this command adds (true) or takes away (false) at a cell of
+    /// column `column`; `None` for a row command.
+    #[must_use]
+    pub(crate) fn changed_column(self, column: usize) -> Option<(usize, bool)> {
+        match self {
+            Self::InsertColumnLeft => Some((column, true)),
+            Self::InsertColumnRight => Some((column + 1, true)),
+            Self::DeleteColumn => Some((column, false)),
+            Self::InsertRowAbove | Self::InsertRowBelow | Self::DeleteRow => None,
+        }
+    }
+
     pub(crate) const ALL: [Self; 6] = [
         Self::InsertRowAbove,
         Self::InsertRowBelow,

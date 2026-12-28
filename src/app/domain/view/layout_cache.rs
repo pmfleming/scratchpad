@@ -51,6 +51,10 @@ pub struct MarkdownLayoutKey {
     /// Lookups of its grid tables that went on without text that was not in
     /// memory yet: a slice laid out by one is laid out again.
     pub(crate) table_retries: u64,
+    /// How the document's tables are shown (`TableViews::generation`).
+    pub(crate) table_views: u64,
+    /// The pane's width while tables may be wrapped to it, else 0.
+    pub(crate) table_pane_bits: u32,
 }
 
 /// A six-character unwrapped proportional slice of revision 0, Markdown

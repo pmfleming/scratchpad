@@ -7,7 +7,7 @@
 //!
 //! Painted after the editor's background, the gutter and the code band and
 //! before the text and the caret, from the rows of the galley being drawn:
-//! each row belongs to its line (wrapped rows too), a row of no height (a
+//! each row belongs to its line (wrapped rows too, side by side in a table), a row of no height (a
 //! grid's hidden line) marks nothing, and consecutive marked rows are one
 //! rectangle. Nothing is painted when no runs are shown; otherwise the work
 //! is one binary search and one pass over the slice's rows.
@@ -67,7 +67,7 @@ impl Strip {
         for row in rows {
             let rect = row.rect();
             let y = egui::Rangef::new(self.y + rect.min.y, self.y + rect.max.y);
-            bottom = y.max;
+            bottom = bottom.max(y.max);
             if leading && deleted_before(runs, line) {
                 self.wedge(y.min);
             }

@@ -205,6 +205,7 @@ fn many_small_tables_over_the_budget_are_spread_over_frames() {
 fn deferred_tables_keep_every_row_where_their_grids_put_it() {
     let _metrics = metrics_test_guard();
     let mut ed = tables_editor(4, CAP_ROWS, true, false);
+    ed.keep_wide((0..4).map(|table| header_line(table, CAP_ROWS)));
     // The first table is above the viewport, in the slice's overscan.
     ed.top_line = header_line(1, CAP_ROWS) + 7;
     // The caret in view, so the first slice is the viewport's.
@@ -268,6 +269,8 @@ fn deferred_tables_right_to_left_are_right_aligned_source_rows() {
 fn resizing_over_settled_tables_spends_nothing() {
     let _metrics = metrics_test_guard();
     let mut ed = settled_at_the_caps();
+    ed.keep_wide((0..4).map(|table| header_line(table, CAP_ROWS)));
+    ed.settle();
     for _ in 0..10 {
         ed.viewport.x -= 20.0;
         let step = step(&mut ed, Vec::new());
@@ -278,16 +281,27 @@ fn resizing_over_settled_tables_spends_nothing() {
     }
 }
 
-/// A new scale needs every width measured again: the budget spreads the
-/// tables over frames as on first display.
+/// Widths hold at any size of the text: at another zoom or scale every table
+/// stays a grid, and only its rows are laid out again. (A cell whose text fits
+/// but not the blank after it is measured without that, once.)
 #[test]
-fn a_new_scale_lays_the_tables_out_within_the_frame_budget() {
+fn zooming_and_a_new_scale_measure_nothing() {
     let _metrics = metrics_test_guard();
     let mut ed = settled_at_the_caps();
-    ed.ctx.set_pixels_per_point(1.5);
-    let steps = settle_within_budget(&mut ed, 5);
-    assert!(steps.iter().any(|step| step.deferred > 0));
-    assert_eq!(steps.last().unwrap().grids.len(), 3);
+    // Every table in reach of the smallest text is known.
+    ed.zoom_to(0.5);
+    ed.settle();
+    for again in [false, true] {
+        for (zoom, scale) in [(1.1, 1.0), (1.2, 1.0), (0.5, 1.0), (4.0, 1.0), (1.0, 1.5)] {
+            ed.zoom_to(zoom);
+            ed.ctx.set_pixels_per_point(scale);
+            let step = step(&mut ed, Vec::new());
+            assert_eq!(step.deferred, 0, "{zoom} {scale}");
+            assert!(!step.grids.is_empty(), "{zoom} {scale}");
+            assert!(!again || step.measured == 0, "{zoom} {scale}");
+        }
+    }
+    ed.settle();
     assert_stays_cached(&mut ed);
 }
 
