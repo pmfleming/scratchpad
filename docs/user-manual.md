@@ -86,8 +86,9 @@ Supported switches:
 - `/addto:index:N`: add incoming files to the Nth restored tab, using a 1-based
   index.
 - `/files:"a","b"`: pass a comma-delimited quoted file list in one argument.
-- `/help` or `/?`: print help text.
-- `/version`: print the app version.
+- `/help`, `/?`, `--help` or `-h`: print help text.
+- `/version`, `--version` or `-V`: print the app version.
+- `--`: take every argument after it as a file, for names that start with a dash.
 
 Examples:
 

@@ -98,3 +98,34 @@ fn help_and_version_are_standalone_actions() {
         StartupAction::Version
     );
 }
+
+#[test]
+fn help_and_version_take_the_usual_dashed_forms() {
+    for help in ["--help", "-h"] {
+        let action = parse_startup_action(args(&["a.txt", help]));
+        assert_eq!(action, StartupAction::Help, "{help}");
+    }
+    for version in ["--version", "-V"] {
+        let action = parse_startup_action(args(&[version]));
+        assert_eq!(action, StartupAction::Version, "{version}");
+    }
+}
+
+#[test]
+fn an_unknown_dashed_switch_is_not_taken_for_a_file() {
+    for unknown in ["--clean", "-x", "-notes.txt", "--Help"] {
+        let options = run(&[unknown]);
+        assert!(options.files.is_empty(), "{unknown}");
+        assert!(options.startup_notice.unwrap().contains(unknown));
+    }
+    assert_eq!(run(&["-"]).files, vec![PathBuf::from("-")]);
+}
+
+#[test]
+fn arguments_after_two_dashes_are_files() {
+    let options = run(&["/here", "--", "--help", "/version", "-n.txt"]);
+    let files = ["--help", "/version", "-n.txt"].map(PathBuf::from);
+    assert_eq!(options.files, files);
+    assert_eq!(options.open_target, StartupOpenTarget::ActiveTab);
+    assert!(options.startup_notice.is_none());
+}

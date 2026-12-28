@@ -1,6 +1,6 @@
 use super::{StartupAction, StartupOpenTarget, StartupOptions};
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub(super) fn parse_startup_action<I, T>(args: I) -> StartupAction
 where
@@ -29,11 +29,11 @@ fn invalid_startup_action(message: impl Into<String>) -> StartupAction {
 }
 
 fn is_help_switch(arg: &str) -> bool {
-    equals_switch(arg, "/help") || equals_switch(arg, "/?")
+    equals_switch(arg, "/help") || equals_switch(arg, "/?") || matches!(arg, "--help" | "-h")
 }
 
 fn is_version_switch(arg: &str) -> bool {
-    equals_switch(arg, "/version")
+    equals_switch(arg, "/version") || matches!(arg, "--version" | "-V")
 }
 
 fn equals_switch(left: &str, right: &str) -> bool {
@@ -52,6 +52,8 @@ struct StartupActionParser {
     options: StartupOptions,
     requested_clean: bool,
     workspace_target_switch: Option<WorkspaceTargetSwitch>,
+    /// After `--`, every argument is a file.
+    files_only: bool,
 }
 
 enum ParseDirective {
@@ -64,6 +66,7 @@ enum ParsedArgument {
     Help,
     Version,
     Switch(StartupSwitch),
+    FilesOnly,
     File(PathBuf),
 }
 
@@ -81,11 +84,20 @@ enum WorkspaceTargetSwitch {
 
 impl StartupActionParser {
     fn parse_argument(&mut self, raw_arg: OsString) -> Result<ParseDirective, String> {
-        match parse_argument_kind(raw_arg)? {
+        let argument = if self.files_only {
+            ParsedArgument::File(PathBuf::from(raw_arg))
+        } else {
+            parse_argument_kind(raw_arg)?
+        };
+        match argument {
             ParsedArgument::Help => Ok(ParseDirective::Help),
             ParsedArgument::Version => Ok(ParseDirective::Version),
             ParsedArgument::Switch(startup_switch) => {
                 self.apply_switch(startup_switch)?;
+                Ok(ParseDirective::Continue)
+            }
+            ParsedArgument::FilesOnly => {
+                self.files_only = true;
                 Ok(ParseDirective::Continue)
             }
             ParsedArgument::File(path) => {
@@ -188,6 +200,14 @@ fn parse_argument_kind(raw_arg: OsString) -> Result<ParsedArgument, String> {
     if let Some(startup_switch) = parse_switch(&arg)? {
         return Ok(ParsedArgument::Switch(startup_switch));
     }
+    if arg == "--" {
+        return Ok(ParsedArgument::FilesOnly);
+    }
+    if is_unknown_dashed_switch(&arg) {
+        return Err(format!(
+            "Unknown startup switch: {arg}. Use --help to show supported switches, or put -- before a file name that starts with a dash."
+        ));
+    }
     if is_unrecognized_switch_argument(&arg) {
         return Err(format!(
             "Unknown startup switch: {arg}. Use /help to show supported switches."
@@ -195,6 +215,11 @@ fn parse_argument_kind(raw_arg: OsString) -> Result<ParsedArgument, String> {
     }
 
     Ok(ParsedArgument::File(PathBuf::from(raw_arg)))
+}
+
+/// Whether `arg` looks like a switch and names no file.
+fn is_unknown_dashed_switch(arg: &str) -> bool {
+    arg.len() > 1 && arg.starts_with('-') && !Path::new(arg).exists()
 }
 
 fn is_unrecognized_switch_argument(arg: &str) -> bool {

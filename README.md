@@ -128,8 +128,9 @@ scratchpad [switches] [files...]
 /addto:active          add files to the active workspace
 /addto:index:N         add files to restored workspace N (1-based)
 /files:"a","b"         pass a comma-delimited file list
-/help, /?              show help
-/version               show the version
+/help, /?              show help (also --help, -h)
+/version               show the version (also --version, -V)
+--                     take every argument after this one as a file
 ```
 
 A second invocation forwards files and workspace targets to the running
