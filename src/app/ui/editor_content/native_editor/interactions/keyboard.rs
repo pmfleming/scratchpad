@@ -1,9 +1,11 @@
 mod table;
+mod writing;
 
 use super::super::table_input::{TableInput, TableOutcome};
 use super::super::tall_lines::TallGalley;
 use super::super::{CursorRange, cursor, editing, hidden_rows, select_all_cursor};
 use super::KeyboardInputRequest;
+use crate::app::domain::markdown::DocumentFences;
 use crate::app::domain::{BufferState, EditorViewState, ImePreeditState, PieceSource};
 use crate::app::services::settings_store::IndentationStyle;
 use eframe::egui;
@@ -46,14 +48,18 @@ pub(super) fn handle_keyboard_events(
     view: &mut EditorViewState,
     request: KeyboardInputRequest<'_>,
 ) -> bool {
-    let mut fences = request
-        .table
-        .and_then(|context| Some((context.fences.try_borrow_mut().ok()?, context.drawn)));
+    let mut fences = request.fences.and_then(|cell| cell.try_borrow_mut().ok());
+    let fences = fences.as_deref_mut();
     let revision = buffer.document_revision();
-    let tables = fences.as_mut().map(|(fences, drawn)| {
-        let tall = TallGalley::of(request.galley, Some(*drawn));
-        TableInput::new(fences, drawn, revision).with_rows(tall, request.char_offset_base)
-    });
+    let rules = match (fences, request.drawn) {
+        (Some(fences), Some(drawn)) => {
+            let tall = TallGalley::of(request.galley, Some(drawn));
+            let tables = TableInput::new(fences, drawn, revision);
+            LineRules::Tables(tables.with_rows(tall, request.char_offset_base))
+        }
+        (Some(fences), None) => LineRules::Markdown(fences),
+        (None, _) => LineRules::Plain,
+    };
     handle_keyboard_events_with(
         ui,
         buffer,
@@ -63,7 +69,7 @@ pub(super) fn handle_keyboard_events(
                 style: request.indentation_style,
                 width: request.indentation_width,
             },
-            tables,
+            rules,
         },
         |key_event, buffer, cursor, preferred_cursor_x| {
             let result = cursor::apply_cursor_movement(cursor::CursorMovementRequest {
@@ -78,14 +84,14 @@ pub(super) fn handle_keyboard_events(
                 slice_chars: request.slice_chars,
                 display_map: request.display_map,
                 preferred_cursor_x,
-                tall: TallGalley::of(request.galley, request.table.map(|table| table.drawn)),
+                tall: TallGalley::of(request.galley, request.drawn),
             })?;
-            Some(match request.table {
-                Some(table) => hidden_rows::keep_moving(
+            Some(match request.drawn {
+                Some(drawn) => hidden_rows::keep_moving(
                     result,
                     key_event.key,
                     request.galley,
-                    Some(table.drawn),
+                    Some(drawn),
                     request.char_offset_base..request.char_offset_base + request.slice_chars,
                 ),
                 None => result,
@@ -97,8 +103,33 @@ pub(super) fn handle_keyboard_events(
 /// What one keyboard pass carries besides its events.
 struct KeyboardPass<'t> {
     indentation: IndentationInput,
-    /// Table rules, with Markdown on and a grid drawn this frame.
-    tables: Option<TableInput<'t>>,
+    rules: LineRules<'t>,
+}
+
+/// What the line a key is pressed on may change about it.
+enum LineRules<'t> {
+    /// Markdown is off.
+    Plain,
+    /// Markdown is on, and this frame drew no grid.
+    Markdown(&'t mut DocumentFences),
+    Tables(TableInput<'t>),
+}
+
+impl<'t> LineRules<'t> {
+    fn tables(&mut self) -> Option<&mut TableInput<'t>> {
+        match self {
+            Self::Tables(tables) => Some(tables),
+            _ => None,
+        }
+    }
+
+    fn fences(&mut self) -> Option<&mut DocumentFences> {
+        match self {
+            Self::Plain => None,
+            Self::Markdown(fences) => Some(fences),
+            Self::Tables(tables) => Some(tables.fences()),
+        }
+    }
 }
 
 fn handle_keyboard_events_with(
@@ -133,9 +164,12 @@ fn handle_keyboard_events_with(
             continue;
         };
         let scrubber_visibility = scrubber_visibility_for_event(&event);
-        let outcome = pass.tables.as_mut().map_or(TableOutcome::Plain, |tables| {
+        let mut outcome = pass.rules.tables().map_or(TableOutcome::Plain, |tables| {
             table::dispatch(ui, &mut event, tables, buffer, view)
         });
+        if matches!(outcome, TableOutcome::Plain) {
+            outcome = writing::dispatch(&event, pass.rules.fences(), buffer, view);
+        }
         changed |= finish_event(
             ui,
             event,
@@ -160,8 +194,8 @@ fn handle_keyboard_events_with(
 
 impl KeyboardPass<'_> {
     fn must_defer(&mut self, buffer: &mut BufferState, view: &EditorViewState) -> bool {
-        self.tables
-            .as_mut()
+        self.rules
+            .tables()
             .is_some_and(|tables| tables.must_defer(buffer, view))
     }
 }

@@ -7,11 +7,16 @@ use crate::app::domain::{BufferState, PieceSource};
 use crate::app::services::settings_store::IndentationStyle;
 use std::borrow::Cow;
 
+mod line_break;
+pub(super) use line_break::apply_line_break;
+
 /// Read requirements collected without cloning events or holding egui's input
 /// lock while pinning storage. Every input event is inspected once.
 #[derive(Default)]
 pub(super) struct InputRead {
     indent: bool,
+    /// The start of the caret's line.
+    line: bool,
     read: bool,
     bulk: bool,
 }
@@ -35,6 +40,7 @@ impl InputRead {
                 } => {
                     needs.read = true;
                     needs.indent |= *key == Key::Tab;
+                    needs.line |= matches!(key, Key::Tab | Key::Enter);
                 }
                 _ => {}
             }
@@ -58,10 +64,13 @@ impl InputRead {
         }
         let tree = buffer.document().piece_tree();
         let mut pin = pin_ready_range(tree, selection)?;
-        if self.indent {
+        if self.line {
             let line = tree.try_line_index_at_offset(start)?;
             ready_or_awaited(tree.lines_ready(line..line, &mut TextPin::default()))?;
             pin.extend(tree.pin_lines(line..line)?);
+            pin.extend(pin_ready_range(tree, line_break::line_head(tree, start)?)?);
+        }
+        if self.indent {
             if indentation_needs_preparation(buffer, cursor) {
                 return Ok(None);
             }

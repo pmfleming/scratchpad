@@ -5,9 +5,11 @@ mod mouse;
 use super::layout::DisplayTextMap;
 use super::{CharCursor, CursorRange};
 use crate::app::domain::buffer::PieceTreeLite;
-use crate::app::domain::{BufferState, CursorRevealMode, EditorViewState};
+use crate::app::domain::markdown::DocumentFences;
+use crate::app::domain::{BufferState, CursorRevealMode, EditorViewState, PartedLayout};
 use crate::app::services::settings_store::IndentationStyle;
 use eframe::egui;
+use std::cell::RefCell;
 
 pub(super) struct MouseInteractionRequest<'a> {
     pub(super) response: &'a egui::Response,
@@ -18,7 +20,7 @@ pub(super) struct MouseInteractionRequest<'a> {
     pub(super) char_offset_base: usize,
     pub(super) display_map: Option<&'a DisplayTextMap>,
     /// The table geometry of a galley joined from parts.
-    pub(super) tables: Option<&'a crate::app::domain::PartedLayout>,
+    pub(super) tables: Option<&'a PartedLayout>,
 }
 
 pub(super) struct KeyboardInputRequest<'a> {
@@ -30,8 +32,10 @@ pub(super) struct KeyboardInputRequest<'a> {
     pub(super) display_map: Option<&'a DisplayTextMap>,
     pub(super) indentation_style: IndentationStyle,
     pub(super) indentation_width: u8,
-    /// With Markdown on and a grid drawn: what table rules need.
-    pub(super) table: Option<super::table_input::TableContext<'a>>,
+    /// The document's fence index, with Markdown on.
+    pub(super) fences: Option<&'a RefCell<DocumentFences>>,
+    /// The tables the layout drew as grids, if any.
+    pub(super) drawn: Option<&'a PartedLayout>,
 }
 
 pub(super) fn handle_mouse_interaction(

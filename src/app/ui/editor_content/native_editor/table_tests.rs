@@ -24,6 +24,7 @@ mod hidden_caret;
 mod keys;
 mod large;
 mod line_shift;
+mod lists;
 mod modified_tab;
 mod plain;
 mod pointer;

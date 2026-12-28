@@ -682,12 +682,8 @@ fn handle_focused_keyboard_input(
                 display_map: request.display_map,
                 indentation_style: request.options.indentation_style,
                 indentation_width: request.options.indentation_width,
-                table: request.options.markdown.and_then(|markdown| {
-                    Some(table_input::TableContext {
-                        fences: markdown.fences,
-                        drawn: request.tables?,
-                    })
-                }),
+                fences: request.options.markdown.map(|markdown| markdown.fences),
+                drawn: request.tables,
             },
         )
 }

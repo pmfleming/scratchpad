@@ -71,17 +71,8 @@ use super::tall_lines::TallGalley;
 use crate::app::domain::markdown::{DocumentFences, GridRow, GridTable};
 use crate::app::domain::{BufferState, CharCursor, EditorViewState, PartedLayout, PieceSource};
 use navigation::try_line_start;
-use std::cell::RefCell;
 use std::ops::Range;
 use std::sync::Arc;
-
-/// What table rules need from one editor frame: the document's fences (its
-/// table locator) and the tables the frame's layout drew as grids.
-#[derive(Clone, Copy)]
-pub(super) struct TableContext<'a> {
-    pub(super) fences: &'a RefCell<DocumentFences>,
-    pub(super) drawn: &'a PartedLayout,
-}
 
 /// An edit the editor's context menu makes to a view's selection.
 #[derive(Clone, Copy, Debug)]
@@ -283,6 +274,11 @@ impl<'a> TableInput<'a> {
             revision: self.accepted_revision,
         });
         self
+    }
+
+    /// The document's fence index.
+    pub(super) fn fences(&mut self) -> &mut DocumentFences {
+        self.fences
     }
 
     /// Whether the rest of this pass's events must wait for the next frame:

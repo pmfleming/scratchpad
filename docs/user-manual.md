@@ -127,6 +127,9 @@ Core editing commands:
   accents as one character.
 - `Ctrl + Backspace`: delete the previous word.
 - `Ctrl + Delete` / `Alt + Delete`: delete the next word.
+- `Enter`: start a line with the indentation of the current one. In a Markdown
+  tab it also goes on with a list or quote (see *Markdown*).
+- `Shift + Enter`: start a line without either.
 - `Tab`: indent using the configured spaces or tab-character style.
 - `Shift + Tab`: outdent the current line when possible.
 - `Ctrl + Insert`: copy the current selection.
@@ -326,6 +329,17 @@ own:
 Nothing on a fenced line is emphasis or a heading. Lines in list items and block
 quotes are styled like the others; lines of indented code (four spaces past the
 text they follow) and of HTML blocks are not.
+
+### Lists and quotes while typing
+
+Enter in a list item starts the next one: the bullet is repeated, a number is
+counted up (the numbers below it stay as they are), and a task starts with an
+empty box. A quote goes on with its `>`. Enter in an item or quote line that is
+still empty takes its marker away instead, which ends the list. With text right
+of the caret, Enter splits the item in two. Shift+Enter starts a plain line.
+
+Inside a fenced code block Enter only keeps the indentation, and in a table it
+goes to the cell below.
 
 ### Fenced code blocks
 
