@@ -2,7 +2,7 @@
 //! Delete (by character or word), and Cut. Each is checked against the cell
 //! invariant before it is applied, and refused if it would change the row's
 //! cells (see `domain::markdown::cell_edit`).
-use super::super::characters::{next_in, previous_in};
+use super::super::characters::{before_backspace_in, next_in};
 use super::super::word_boundary::{word_left_in, word_right_in};
 use super::super::{CursorRange, editing};
 use super::{CellCaret, TableOutcome};
@@ -140,7 +140,7 @@ fn deletion_range(caret: &CellCaret, forward: bool, word: bool) -> Option<Range<
             let start = if word {
                 word_left_in(&chars(), at).max(cell.start)
             } else {
-                previous_in(caret.grid_row().text(), at).max(cell.start)
+                before_backspace_in(caret.grid_row().text(), at).max(cell.start)
             };
             start..at
         })

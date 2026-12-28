@@ -32,11 +32,50 @@ pub(super) fn previous_in(line: &str, index: usize) -> usize {
     index - last_len(before.chars().rev()).min(index)
 }
 
+/// What Backspace deletes back to. Of the scripts whose vowels and tones are
+/// typed one after the other, it takes back the last one typed.
+pub(super) fn before_backspace(tree: &PieceTreeLite, index: usize) -> usize {
+    let last = tree.char_cursor(index).peek_previous();
+    if last.is_some_and(is_typed_in_parts) {
+        return index - 1;
+    }
+    previous(tree, index)
+}
+
+/// [`before_backspace`] in the text of one line.
+pub(super) fn before_backspace_in(line: &str, index: usize) -> usize {
+    let last = index.checked_sub(1).and_then(|last| line.chars().nth(last));
+    if last.is_some_and(is_typed_in_parts) {
+        return index - 1;
+    }
+    previous_in(line, index)
+}
+
+/// Hebrew, Arabic, the scripts of India and South East Asia and their like;
+/// not the parts of Korean syllables, which lie between them.
+fn is_typed_in_parts(ch: char) -> bool {
+    matches!(ch, '\u{590}'..='\u{10ff}' | '\u{1200}'..='\u{1cff}')
+}
+
+/// `index`, or the start of the character it is inside of.
+pub(super) fn start_at(tree: &PieceTreeLite, index: usize) -> usize {
+    let end = boundary_at(tree, index);
+    if end == index {
+        index
+    } else {
+        previous(tree, end)
+    }
+}
+
 /// `index`, or the end of the character it is inside of.
 pub(super) fn boundary_at(tree: &PieceTreeLite, index: usize) -> usize {
-    let mut before = tree.char_cursor(index);
     let mut after = tree.char_cursor(index);
-    let (Some(left), Some(right)) = (before.peek_previous(), after.peek_next()) else {
+    let Some(right) = after.peek_next() else {
+        return index;
+    };
+    // The text of both is found once, unless `index` is where a piece ends.
+    let mut before = after.clone();
+    let Some(left) = before.peek_previous() else {
         return index;
     };
     if always_apart(left, right) {
@@ -99,6 +138,24 @@ fn char_len(character: Option<&str>) -> usize {
 mod tests {
     use super::{MAX_CHARS, boundary_at, next, next_in, previous, previous_in};
     use crate::app::domain::buffer::PieceTreeLite;
+
+    #[test]
+    fn backspace_takes_back_one_typed_vowel_but_a_whole_accented_letter() {
+        for (text, left) in [
+            ("\u{915}\u{93f}", 1),
+            ("\u{e01}\u{e35}\u{e48}", 2),
+            ("\u{5e9}\u{5b8}", 1),
+            ("e\u{301}", 0),
+            ("1\u{fe0f}\u{20e3}", 0),
+            ("👨‍👩‍👧", 0),
+            ("\u{1100}\u{1161}", 0),
+        ] {
+            let tree = PieceTreeLite::from_string(text.to_owned());
+            let end = text.chars().count();
+            assert_eq!(super::before_backspace(&tree, end), left, "{text}");
+            assert_eq!(super::before_backspace_in(text, end), left, "{text}");
+        }
+    }
 
     #[test]
     fn every_way_to_step_goes_by_whole_characters() {

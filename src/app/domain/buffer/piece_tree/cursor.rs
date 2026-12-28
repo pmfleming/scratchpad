@@ -3,6 +3,7 @@ use super::{PieceTreeLite, PieceTreeText, byte_index_for_char_offset};
 /// A seekable character cursor that keeps the current backing piece loaded.
 /// Sequential forward or reverse movement therefore avoids a tree lookup and
 /// a UTF-8 prefix scan for every character.
+#[derive(Clone)]
 pub struct PieceTreeCharCursor<'a> {
     tree: &'a PieceTreeLite,
     text: Option<PieceTreeText<'a>>,

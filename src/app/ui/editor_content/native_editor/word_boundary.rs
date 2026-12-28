@@ -1,3 +1,4 @@
+use super::characters::{boundary_at, start_at};
 use crate::app::domain::buffer::PieceTreeLite;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -59,7 +60,8 @@ pub(super) fn find_word_boundary_left(piece_tree: &PieceTreeLite, index: usize) 
         return 0;
     }
 
-    scan_left_while(piece_tree, pos, class_before(piece_tree, pos))
+    pos = scan_left_while(piece_tree, pos, class_before(piece_tree, pos));
+    start_at(piece_tree, pos)
 }
 
 /// Move right to the end of the current word, then skip whitespace to land on
@@ -72,7 +74,8 @@ pub(super) fn find_word_boundary_right(piece_tree: &PieceTreeLite, index: usize)
     }
 
     pos = scan_right_while(piece_tree, pos, total, class_at(piece_tree, pos));
-    scan_right_while(piece_tree, pos, total, CharClass::Whitespace)
+    pos = scan_right_while(piece_tree, pos, total, CharClass::Whitespace);
+    boundary_at(piece_tree, pos)
 }
 
 /// [`find_word_boundary_left`] over the chars of one line, from char `index`.
@@ -168,6 +171,21 @@ mod tests {
 
         assert_eq!(find_word_boundary_right(&tree, 5), 7);
         assert_eq!(find_word_boundary_left(&tree, 7), 5);
+    }
+
+    #[test]
+    fn a_boundary_is_never_inside_of_a_character() {
+        // A keycap: a digit, a variation selector and an enclosing mark.
+        let tree = tree("word1\u{fe0f}\u{20e3} next");
+
+        for from in 0..=tree.len_chars() {
+            for to in [
+                find_word_boundary_left(&tree, from),
+                find_word_boundary_right(&tree, from),
+            ] {
+                assert!(!(5..7).contains(&to), "{from} to {to}");
+            }
+        }
     }
 
     #[test]

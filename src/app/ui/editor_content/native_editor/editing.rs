@@ -163,7 +163,7 @@ pub(super) fn apply_backspace(
     let delete_start = if is_wordwise_modifier(modifiers) {
         word_boundary::find_word_boundary_left(buffer.document().piece_tree(), start)
     } else {
-        characters::previous(buffer.document().piece_tree(), start)
+        characters::before_backspace(buffer.document().piece_tree(), start)
     };
 
     apply_char_delete(buffer, cursor, delete_start, start, false)
