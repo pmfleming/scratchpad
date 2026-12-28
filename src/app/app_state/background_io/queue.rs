@@ -1,9 +1,9 @@
 use super::{
     BackgroundIoRequest, PathBuf, PathLoadRequest, PendingBackgroundAction,
-    PendingEncodingComplianceAction, PendingSavePathAction, PendingSessionHydrationAction,
-    PendingSessionPersistAction, PendingStartupRestoreAction, PendingTextMetadataAction,
-    ScratchpadApp, SessionPersistRequest, StartupOptions, cold_session_tab_buffer_ids,
-    record_background_send_error,
+    PendingEncodingComplianceAction, PendingOpenTabsAction, PendingSavePathAction,
+    PendingSessionHydrationAction, PendingSessionPersistAction, PendingStartupRestoreAction,
+    PendingTextMetadataAction, ScratchpadApp, SessionPersistRequest, StartupOptions,
+    cold_session_tab_buffer_ids, record_background_send_error,
 };
 use crate::app::domain::{DocumentSnapshot, TextFormatMetadata};
 use crate::app::services::session_store::ReopenBatch;
@@ -251,19 +251,21 @@ impl ScratchpadApp {
     pub(crate) fn queue_background_cold_file_shells(
         &mut self,
         paths: Vec<PathBuf>,
-        action: PendingBackgroundAction,
+        open: PendingOpenTabsAction,
     ) {
         if paths.is_empty() {
             return;
         }
+        let or_new = open.or_new;
         let request_id = self.state.background_io.allocate_background_request_id();
         self.state
             .background_io
-            .insert_pending_background_action(request_id, action);
+            .insert_pending_background_action(request_id, PendingBackgroundAction::OpenTabs(open));
         let request = BackgroundIoRequest::BuildColdFileShells {
             request_id,
             paths,
             session_store: self.state.persistence.session_store.clone(),
+            or_new,
         };
         self.send_background_request(request);
     }
@@ -307,6 +309,7 @@ impl ScratchpadApp {
         snapshot: crate::app::domain::DocumentSnapshot,
         format: crate::app::domain::TextFormatMetadata,
         action: PendingSavePathAction,
+        is_new: bool,
     ) -> bool {
         let request_id = self.state.background_io.allocate_background_request_id();
         self.state.background_io.insert_pending_background_action(
@@ -319,6 +322,7 @@ impl ScratchpadApp {
             path,
             snapshot,
             format,
+            is_new,
         };
         self.send_background_request(request)
     }

@@ -239,7 +239,7 @@ impl FileController {
             && !app.state.persistence.session_restore_failed
             && !app.state.persistence.session_store.writes_blocked()
         {
-            Self::open_selected_paths_as_cold_tabs(app, pending_paths, duplicate_count);
+            Self::open_selected_paths_as_cold_tabs(app, pending_paths, duplicate_count, or_new);
             return;
         }
 
@@ -299,16 +299,17 @@ impl FileController {
         app: &mut ScratchpadApp,
         paths: Vec<PathBuf>,
         duplicate_count: usize,
+        or_new: bool,
     ) {
         app.queue_background_cold_file_shells(
             paths,
-            PendingBackgroundAction::OpenTabs(PendingOpenTabsAction {
+            PendingOpenTabsAction {
                 accumulator: OpenBatchSummary {
                     duplicate_count,
                     ..OpenBatchSummary::default()
                 },
-                or_new: false,
-            }),
+                or_new,
+            },
         );
     }
 

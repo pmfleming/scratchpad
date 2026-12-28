@@ -34,8 +34,9 @@ impl RestoredBufferContent {
             && buffer
                 .observed_disk_digest
                 .as_ref()
-                .zip(buffer.disk_content_digest.as_ref())
-                .is_some_and(|(observed, baseline)| observed != baseline);
+                // Without a baseline the file appeared where the document
+                // was to be saved for the first time.
+                .is_some_and(|observed| buffer.disk_content_digest.as_ref() != Some(observed));
         let awaits_first_save = missing
             && buffer.observed_disk_missing
             && buffer.observed_disk_digest.is_none()

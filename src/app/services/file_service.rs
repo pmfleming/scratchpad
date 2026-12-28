@@ -323,10 +323,25 @@ impl FileService {
         snapshot: &DocumentSnapshot,
         format: &TextFormatMetadata,
     ) -> io::Result<()> {
-        document_write::write_document_with(path, |file| {
-            write::write_snapshot_to_writer(file, snapshot, format)
-        })
-        .inspect_err(|error| {
+        Self::write_snapshot(path, snapshot, format, false)
+    }
+
+    /// [`Self::write_snapshot_with_format`]; with `is_new`, a file that is
+    /// there is not replaced.
+    pub(crate) fn write_snapshot(
+        path: &Path,
+        snapshot: &DocumentSnapshot,
+        format: &TextFormatMetadata,
+        is_new: bool,
+    ) -> io::Result<()> {
+        let write =
+            |file: &mut std::fs::File| write::write_snapshot_to_writer(file, snapshot, format);
+        let written = if is_new {
+            document_write::write_new_document_with(path, write)
+        } else {
+            document_write::write_document_with(path, write)
+        };
+        written.inspect_err(|error| {
             diagnostics::record_io_error_with_details(
                 "write_snapshot_with_format",
                 Some(path),

@@ -283,8 +283,9 @@ impl FileController {
             return false;
         }
 
+        let buffer = app.tab_manager.tabs.as_slice()[index].active_buffer();
+        let is_new = !update_buffer_path && buffer.awaits_first_save();
         let request = {
-            let buffer = app.tab_manager.tabs.as_slice()[index].active_buffer();
             SaveWriteRequest {
                 buffer_id: buffer.id,
                 path: path.clone(),
@@ -311,6 +312,7 @@ impl FileController {
                 update_buffer_path,
                 format_override,
             },
+            is_new,
         )
     }
 

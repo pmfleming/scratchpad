@@ -1,8 +1,8 @@
 use super::{
     PendingActionKind, PendingBackgroundAction, PendingEncodingComplianceAction,
-    PendingRetainedOpenAction, PendingSavePathAction, PendingSessionHydrationAction,
-    PendingSessionPersistAction, PendingStartupRestoreAction, PendingTextMetadataAction,
-    ScratchpadApp,
+    PendingOpenTabsAction, PendingRetainedOpenAction, PendingSavePathAction,
+    PendingSessionHydrationAction, PendingSessionPersistAction, PendingStartupRestoreAction,
+    PendingTextMetadataAction, ScratchpadApp,
 };
 use crate::app::app_state::workspace::restore_conflict as workspace_restore_conflict;
 use crate::app::diagnostics;

@@ -60,7 +60,13 @@ fn load(store: &SessionStore, paths: &[PathBuf], claimed: &[PathBuf]) -> Vec<Loa
 fn shells(store: &SessionStore, paths: &[PathBuf]) -> Vec<super::ColdFileShellResult> {
     let (tx, rx) = std::sync::mpsc::channel();
     let tx = super::Sender::new(tx, crate::app::services::repaint::RepaintSignal::default());
-    assert!(!stream_cold_file_shells(1, paths.to_vec(), store, &tx));
+    assert!(!stream_cold_file_shells(
+        1,
+        paths.to_vec(),
+        store,
+        false,
+        &tx
+    ));
     drop(tx);
     let last = rx.into_iter().last().unwrap();
     let BackgroundIoResult::ColdFileShellsBuilt { shells, .. } = last else {

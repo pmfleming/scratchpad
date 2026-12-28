@@ -19,9 +19,40 @@ where
     imp::write_document_with(path, write)
 }
 
+/// Writes a file that is to be new: one that is there by then is kept, and
+/// the error is `AlreadyExists`.
+pub(super) fn write_new_document_with<F>(path: &Path, write: F) -> io::Result<()>
+where
+    F: FnOnce(&mut File) -> io::Result<()>,
+{
+    imp::write_new_document_with(path, write)
+}
+
+fn already_exists() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "another program has made this file; save again to choose which to keep",
+    )
+}
+
 #[cfg(not(target_os = "linux"))]
 mod imp {
-    use super::{File, Path, io, write_atomic_with};
+    use super::{File, Path, already_exists, io, write_atomic_with};
+
+    /// A file made between the look and the write is not noticed here.
+    pub(super) fn write_new_document_with<F>(path: &Path, write: F) -> io::Result<()>
+    where
+        F: FnOnce(&mut File) -> io::Result<()>,
+    {
+        write_atomic_with(path, |file| {
+            write(file)?;
+            match std::fs::symlink_metadata(path) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(error),
+                Ok(_) => Err(already_exists()),
+            }
+        })
+    }
 
     pub(super) fn write_document_with<F>(path: &Path, write: F) -> io::Result<()>
     where
@@ -33,8 +64,10 @@ mod imp {
 
 #[cfg(target_os = "linux")]
 mod imp {
-    use super::{File, OpenOptions, Path, PathBuf, Seek, Write, diagnostics, fs, io};
-    use rustix::fs::XattrFlags;
+    use super::{
+        File, OpenOptions, Path, PathBuf, Seek, Write, already_exists, diagnostics, fs, io,
+    };
+    use rustix::fs::{CWD, RenameFlags, XattrFlags};
     use std::ffi::{OsStr, OsString};
     use std::mem::DropGuard;
     use std::os::linux::fs::MetadataExt;
@@ -83,6 +116,35 @@ mod imp {
                 replace_in_place_with_recovery(&target, stage.as_path())
             }
         }
+    }
+
+    pub(super) fn write_new_document_with<F>(path: &Path, write: F) -> io::Result<()>
+    where
+        F: FnOnce(&mut File) -> io::Result<()>,
+    {
+        let target = resolve_write_target(path)?;
+        let (stage, mut stage_file) = create_artifact(&target, "write", 0o666)?;
+        write_and_sync(&mut stage_file, write)?;
+        drop(stage_file);
+        publish_new(stage.as_path(), &target)?;
+        sync_parent(&target)
+    }
+
+    /// Gives `stage` the name `target`, unless a file has it.
+    fn publish_new(stage: &Path, target: &Path) -> io::Result<()> {
+        let renamed = rustix::fs::renameat_with(CWD, stage, CWD, target, RenameFlags::NOREPLACE);
+        let published = match renamed.map_err(io::Error::from) {
+            // Not every file system can do that; a second name for the file
+            // does not replace one either.
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+                fs::hard_link(stage, target)
+            }
+            renamed => renamed,
+        };
+        published.map_err(|error| match error.kind() {
+            io::ErrorKind::AlreadyExists => already_exists(),
+            _ => error,
+        })
     }
 
     fn resolve_write_target(path: &Path) -> io::Result<PathBuf> {
@@ -283,10 +345,28 @@ mod imp {
     mod tests {
         use super::{
             File, OsStr, Path, PathBuf, Write, XattrFlags, extended_attribute_value, fs,
-            replace_in_place_with_recovery, write_document_with,
+            replace_in_place_with_recovery, write_document_with, write_new_document_with,
         };
         use std::os::linux::fs::MetadataExt;
         use std::os::unix::fs::{PermissionsExt, symlink};
+
+        #[test]
+        fn a_new_file_replaces_none_that_appears_while_it_is_written() {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("new.txt");
+            let error = write_new_document_with(&path, |file| {
+                fs::write(&path, b"theirs")?;
+                file.write_all(b"mine")
+            });
+            assert_eq!(error.unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read(&path).unwrap(), b"theirs");
+
+            fs::remove_file(&path).unwrap();
+            write_new_document_with(&path, |file| file.write_all(b"mine")).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"mine");
+            let left = fs::read_dir(directory.path()).unwrap().count();
+            assert_eq!(left, 1, "no temporary file stays");
+        }
 
         #[test]
         fn atomic_save_preserves_executable_permissions() {

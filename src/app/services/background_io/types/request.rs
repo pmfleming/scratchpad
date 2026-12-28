@@ -89,12 +89,16 @@ pub(crate) enum BackgroundIoRequest {
         request_id: u64,
         paths: Vec<PathBuf>,
         session_store: SessionStore,
+        /// Names without a file are empty documents.
+        or_new: bool,
     },
     SavePath {
         request_id: u64,
         path: PathBuf,
         snapshot: DocumentSnapshot,
         format: TextFormatMetadata,
+        /// The document's first save: a file that is there is not replaced.
+        is_new: bool,
     },
     RestoreSession {
         request_id: u64,

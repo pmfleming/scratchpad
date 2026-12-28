@@ -60,10 +60,12 @@ pub(in crate::app::services::background_io) fn spawn_path_lane(endpoints: LaneEn
                 request_id,
                 paths,
                 session_store,
+                or_new,
             } => LaneOutcome::HandledWithSendFailure(stream_cold_file_shells(
                 request_id,
                 paths,
                 &session_store,
+                or_new,
                 result_tx,
             )),
             BackgroundIoRequest::SavePath {
@@ -71,7 +73,8 @@ pub(in crate::app::services::background_io) fn spawn_path_lane(endpoints: LaneEn
                 path,
                 snapshot,
                 format,
-            } => LaneOutcome::result(save_path(request_id, path, snapshot, format)),
+                is_new,
+            } => LaneOutcome::result(save_path(request_id, path, snapshot, format, is_new)),
             _ => LaneOutcome::Skip,
         },
     );
@@ -115,15 +118,20 @@ fn stream_cold_file_shells(
     request_id: u64,
     mut paths: Vec<PathBuf>,
     store: &SessionStore,
+    or_new: bool,
     result_tx: &Sender<BackgroundIoResult>,
 ) -> bool {
     let batch = Arc::new(ReopenBatch::new(store.clone(), Vec::new(), paths.len()));
     let selected_path = paths.pop();
     if let Some(path) = &selected_path {
-        let selected = load_one(PathLoadRequest::Retained {
+        let mut request = PathLoadRequest::Retained {
             path: path.clone(),
             batch: batch.clone(),
-        });
+        };
+        if or_new {
+            request = PathLoadRequest::OrNew(Box::new(request));
+        }
+        let selected = load_one(request);
         if result_tx
             .send(BackgroundIoResult::PathsLoaded {
                 request_id,
@@ -146,7 +154,7 @@ fn stream_cold_file_shells(
                 path,
                 result: Ok(result),
             },
-            Ok(None) => build_cold_file_shell(path, store),
+            Ok(None) => build_cold_file_shell(path, store, or_new),
             Err(error) => ColdFileShellResult {
                 path,
                 result: Err(error.to_string()),
@@ -389,7 +397,7 @@ fn load_retained(path: PathBuf, batch: &ReopenBatch, context: &ImportContext) ->
     }
 }
 
-fn build_cold_file_shell(path: PathBuf, store: &SessionStore) -> ColdFileShellResult {
+fn build_cold_file_shell(path: PathBuf, store: &SessionStore, or_new: bool) -> ColdFileShellResult {
     // Adopt the requested version before publishing a cold tab. A new source
     // is distinct from a damaged committed manifest: restore never falls back
     // to a potentially newer disk file.
@@ -402,6 +410,11 @@ fn build_cold_file_shell(path: PathBuf, store: &SessionStore) -> ColdFileShellRe
                 content,
                 FileService::read_disk_state(&path).ok(),
             ));
+            Ok(store.cold_tab_from_imported(&tab))
+        })
+        .or_else(|error| -> io::Result<_> {
+            let new = or_new.then(|| FileService::new_file_buffer(&path));
+            let tab = WorkspaceTab::new(new.flatten().ok_or(error)?);
             Ok(store.cold_tab_from_imported(&tab))
         })
         .map_err(|error| error.to_string());
@@ -432,10 +445,11 @@ fn save_path(
     path: PathBuf,
     snapshot: DocumentSnapshot,
     format: TextFormatMetadata,
+    is_new: bool,
 ) -> BackgroundIoResult {
     let saved = SavedText::of(&snapshot).map_err(|error| error.to_string());
     let result = saved.as_ref().map_err(Clone::clone).and_then(|_| {
-        FileService::write_snapshot_with_format(&path, &snapshot, &format)
+        FileService::write_snapshot(&path, &snapshot, &format, is_new)
             .map_err(|error| error.to_string())
     });
     let disk_state = result
@@ -480,6 +494,43 @@ mod tests {
     };
 
     #[test]
+    fn a_name_without_a_file_is_an_empty_document_in_a_large_batch_too() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let store = crate::app::services::session_store::SessionStore::new(root.join("session"));
+        let paths = vec![
+            root.join("new.md"),
+            root.join("none/new.md"),
+            root.join("last.md"),
+        ];
+        for or_new in [true, false] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let repaint = crate::app::services::repaint::RepaintSignal::default();
+            let tx = super::Sender::new(tx, repaint);
+            assert!(!stream_cold_file_shells(
+                1,
+                paths.clone(),
+                &store,
+                or_new,
+                &tx
+            ));
+            let opened: Vec<bool> = rx
+                .try_iter()
+                .flat_map(|result| match result {
+                    BackgroundIoResult::PathsLoaded { results, .. } => {
+                        vec![results[0].result.is_ok()]
+                    }
+                    BackgroundIoResult::ColdFileShellsBuilt { shells, .. } => {
+                        shells.iter().map(|shell| shell.result.is_ok()).collect()
+                    }
+                    _ => Vec::new(),
+                })
+                .collect();
+            assert_eq!(opened, [or_new, or_new, false]);
+        }
+    }
+
+    #[test]
     fn large_batch_delivers_selected_text_before_the_inactive_shells() {
         for selected_exists in [true, false] {
             let directory = tempfile::tempdir().unwrap();
@@ -498,7 +549,13 @@ mod tests {
             let (tx, rx) = std::sync::mpsc::channel();
             let tx =
                 super::Sender::new(tx, crate::app::services::repaint::RepaintSignal::default());
-            assert!(!stream_cold_file_shells(42, paths.clone(), &store, &tx));
+            assert!(!stream_cold_file_shells(
+                42,
+                paths.clone(),
+                &store,
+                false,
+                &tx
+            ));
             let BackgroundIoResult::PathsLoaded {
                 request_id,
                 results,

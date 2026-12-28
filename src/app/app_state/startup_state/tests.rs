@@ -234,6 +234,25 @@ fn a_file_that_appears_before_the_first_save_is_not_overwritten() {
     let buffer = app.tab_manager.tabs[index].active_buffer();
     assert_eq!(buffer.text(), "mine");
     assert_eq!(buffer.freshness, BufferFreshness::ConflictOnDisk);
+
+    // The conflict is still one after a restart.
+    let sessions = &app.state.persistence.session_store;
+    sessions
+        .persist(&app.tab_manager.tabs, index, 18.0, false)
+        .unwrap();
+    drop(app);
+    let options = StartupOptions::default();
+    let mut app = launch(
+        root.path(),
+        StartupExecution::Blocking,
+        false,
+        None,
+        options,
+    );
+    let (index, _) = app.tab_manager.find_tab_by_path(&path).unwrap();
+    FileController::save_file_at(&mut app, index);
+    wait_for_background_io(&mut app);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "theirs");
 }
 
 #[test]
