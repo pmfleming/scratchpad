@@ -110,6 +110,10 @@ fn the_document_and_the_selection_are_counted_after_a_pause() {
     assert!(f.frame().is_empty());
     assert_eq!(f.label().unwrap(), "Words: 4");
 
+    f.select(0, 18);
+    assert_eq!(f.settle().unwrap(), "Words: 4 of 4");
+    assert!(f.frame().is_empty(), "both are the same part, counted once");
+
     f.app.tab_manager.active_tab_index = 1;
     assert_eq!(f.settle().unwrap(), "Words: 1");
 }

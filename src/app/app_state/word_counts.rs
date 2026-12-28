@@ -149,7 +149,7 @@ impl ScratchpadApp {
         }
         let superseded = Arc::<AtomicBool>::default();
         let sent = background.tx.send(BackgroundIoRequest::CountWords {
-            snapshot: buffer.document_snapshot(),
+            snapshot: buffer.document().shared_snapshot(),
             chars: part.chars.clone(),
             superseded: Arc::clone(&superseded),
         });
@@ -170,9 +170,11 @@ impl ScratchpadApp {
         if running.superseded.load(Ordering::Acquire) {
             return;
         }
-        let slot = (0..2).find(|&slot| counts.wanted[slot].as_ref() == Some(&running.part));
-        if let Some(slot) = slot {
-            counts.counted[slot] = Some((running.part, words));
+        // With all of the document selected, both are the same part.
+        for (wanted, counted) in counts.wanted.iter().zip(&mut counts.counted) {
+            if wanted.as_ref() == Some(&running.part) {
+                *counted = Some((running.part.clone(), words));
+            }
         }
     }
 }
