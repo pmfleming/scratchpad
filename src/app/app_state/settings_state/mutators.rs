@@ -129,6 +129,14 @@ pub(crate) fn set_show_unsaved_changes(app: &mut ScratchpadApp, enabled: bool) {
     apply_setting_effects(app, changed, SettingEffects::PERSIST_ONLY);
 }
 
+pub(crate) fn set_show_word_count(app: &mut ScratchpadApp, enabled: bool) {
+    let changed = replace_if_changed(&mut app.state.app_settings.editor.show_word_count, enabled);
+    if changed && !enabled {
+        app.state.background_io.word_counts.clear();
+    }
+    apply_setting_effects(app, changed, SettingEffects::PERSIST_ONLY);
+}
+
 pub(crate) fn set_editor_gutter(app: &mut ScratchpadApp, gutter: u8) {
     let changed = app.state.app_settings.set_editor_gutter(gutter);
     apply_setting_effects(app, changed, SettingEffects::PERSIST_ONLY);

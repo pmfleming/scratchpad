@@ -143,6 +143,13 @@ pub(crate) enum BackgroundIoRequest {
         /// Set by the UI thread once the answer is of no use any more.
         superseded: std::sync::Arc<std::sync::atomic::AtomicBool>,
     },
+    /// How many words there are in `chars` of a document.
+    CountWords {
+        snapshot: DocumentSnapshot,
+        chars: std::ops::Range<usize>,
+        /// Set by the UI thread once the answer is of no use any more.
+        superseded: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    },
     /// Runs in bounded steps between the lane's other requests until it
     /// ends or is cancelled through its index; see `FenceScanJob`.
     ScanMarkdownFences {
@@ -167,6 +174,7 @@ impl BackgroundIoRequest {
             Self::ScanMarkdownFences { .. } => "scan_markdown_fences",
             Self::CompareLines { .. } => "compare_lines",
             Self::CompareSavedText { .. } => "compare_saved_text",
+            Self::CountWords { .. } => "count_words",
         }
     }
 
@@ -184,6 +192,7 @@ impl BackgroundIoRequest {
             | Self::RefreshEncodingCompliance { .. }
             | Self::ScanMarkdownFences { .. }
             | Self::CompareSavedText { .. }
+            | Self::CountWords { .. }
             | Self::CompareLines { .. } => BackgroundIoLane::Analysis,
         }
     }

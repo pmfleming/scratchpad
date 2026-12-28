@@ -106,6 +106,7 @@ pub(super) fn update_logic(app: &mut ScratchpadApp, ctx: &egui::Context) {
     super::note_titles::maintain(app, ctx);
     app.maintain_save_deltas(ctx);
     app.maintain_saved_text_checks();
+    app.maintain_word_counts(ctx);
     crate::app::services::session_manager::poll_close_intents(app);
     if exit_can_go_on(app) {
         app.state.window.exit_after_input = false;

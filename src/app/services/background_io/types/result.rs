@@ -93,6 +93,9 @@ pub(crate) enum BackgroundIoResult {
     /// Whether a `CompareSavedText` found the saved text; `None` when it was
     /// stopped. A text that cannot be read is not the saved one.
     SavedTextCompared { buffer_id: u64, same: Option<bool> },
+    /// What `CountWords` counted; `None` when it was stopped or the text could
+    /// not be read. One runs at a time, so it does not say what of.
+    WordsCounted { words: Option<usize> },
     /// Progress of a `ScanMarkdownFences` job; several per job.
     MarkdownFencesScanned {
         buffer_id: u64,

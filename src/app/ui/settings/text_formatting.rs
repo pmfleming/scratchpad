@@ -224,6 +224,14 @@ pub(super) fn render_editing(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
         app.state.app_settings.show_unsaved_changes(),
         |value| settings::set_show_unsaved_changes(app, value),
     );
+    toggle_select_row(
+        ui,
+        "Show word count",
+        Some("In the status bar, for the document and the selection."),
+        "settings.word_count",
+        app.state.app_settings.show_word_count(),
+        |value| settings::set_show_word_count(app, value),
+    );
     let mut padding = u64::from(app.state.app_settings.editor_gutter());
     if numeric_slider(ui, "Editor padding", &mut padding, 0..=32, "px") {
         settings::set_editor_gutter(app, padding as u8);

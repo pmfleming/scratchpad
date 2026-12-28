@@ -334,6 +334,7 @@ impl ScratchpadApp {
             BackgroundIoResult::SavedTextCompared { buffer_id, same } => {
                 self.apply_saved_text_compared(buffer_id, same);
             }
+            BackgroundIoResult::WordsCounted { words } => self.apply_words_counted(words),
             BackgroundIoResult::MarkdownFencesScanned {
                 buffer_id,
                 batch,

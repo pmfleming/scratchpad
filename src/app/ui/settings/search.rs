@@ -38,6 +38,11 @@ const SETTINGS: &[(&str, &str, &str)] = &[
         "Show unsaved changes",
         "changed lines edits since save modified marks strip diff disk",
     ),
+    (
+        "editors",
+        "Show word count",
+        "words number status bar selection characters",
+    ),
     ("editors", "Editor padding", "gutter margins"),
     ("editors", "Indent with", "indentation spaces tabs"),
     ("editors", "Indent width", "indentation spaces columns"),

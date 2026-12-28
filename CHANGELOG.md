@@ -6,6 +6,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Added
 
+- Word count in the status bar, for the document and the selection. It is off by default: Settings > Editors > Show word count, or `show_word_count` under `[editor]`. Chinese and Japanese characters count one by one, and of a document larger than 16 MB only the selection is counted.
 - Reading width: Ctrl+Alt+W, or Reading width in the editor context menu, shows a tab's text as a column of about 65 characters in the middle of its pane. It is off by default, needs word wrap, and is remembered for each tab.
 - Links in a Markdown tab are coloured and underlined, and their addresses are dimmed: `[text](address)`, `<address>` and plain `https://` addresses. Rest the pointer on one to see where it leads; Ctrl+click opens web and mail addresses. Ctrl+K in a link selects its address.
 - Pasting a web or mail address over selected text in a Markdown tab makes a link of the text. The address is pasted as it is over text in code, over another address, and over several lines.

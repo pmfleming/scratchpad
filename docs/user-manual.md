@@ -790,6 +790,7 @@ The status bar summarizes the active file and current editor state:
 - line count
 - cursor line and column
 - selection character count
+- word count, if Settings > Editors > **Show word count** is on
 - encoding and BOM state
 - line-ending style
 - disk freshness warnings
@@ -808,6 +809,12 @@ Interactions:
 
 Use `Ctrl + Shift + M` to open the status-message history dialog. Use Settings
 to show or hide the status bar.
+
+The word count is off by default. It is brought up to date shortly after you
+stop typing, and with text selected it also says how many of the words are in
+the selection. A word is what stands between spaces and has a letter or a digit
+in it, so Markdown marks do not count; Chinese and Japanese characters count
+one by one. Of a document larger than 16 MB only the selection is counted.
 
 ## Text History
 
@@ -865,7 +872,8 @@ cards:
   switches to Custom. The swatches are Text, Background, Search highlight and
   Headings (the colour of Markdown headings, see Markdown View).
 - Editing: Show unsaved changes (the strip described in Saving and File
-  Safety), indentation style and width, and tab-character display.
+  Safety), Show word count (see Status Bar), indentation style and width, and
+  tab-character display.
 - Opening: file-open behavior, startup/session behavior, and recent files.
 - Tab Position: tab-list placement, new-tab placement, auto-hide behavior, and
   status-bar visibility.

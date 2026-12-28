@@ -280,8 +280,31 @@ fn handle_analysis_request(request: BackgroundIoRequest) -> LaneOutcome {
             buffer_id,
             same: holds_saved_text(&snapshot, &saved_digest, &superseded),
         }),
+        BackgroundIoRequest::CountWords {
+            snapshot,
+            chars,
+            superseded,
+        } => LaneOutcome::result(BackgroundIoResult::WordsCounted {
+            words: count_words(&snapshot, chars, &superseded),
+        }),
         _ => LaneOutcome::Skip,
     }
+}
+
+/// `None` as soon as `superseded` is set, and for text that cannot be read.
+fn count_words(
+    snapshot: &DocumentSnapshot,
+    chars: std::ops::Range<usize>,
+    superseded: &AtomicBool,
+) -> Option<usize> {
+    let mut counter = crate::app::domain::word_count::WordCounter::default();
+    for span in snapshot.piece_tree().try_spans_for_range(chars) {
+        if superseded.load(Ordering::Acquire) {
+            return None;
+        }
+        counter.feed(&span.ok()?.text);
+    }
+    Some(counter.words())
 }
 
 /// Whether the snapshot has the digest; `None` as soon as `superseded` is

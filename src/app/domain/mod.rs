@@ -6,6 +6,7 @@ pub(crate) mod tab;
 pub(crate) mod tab_manager;
 pub(crate) mod tab_support;
 pub(crate) mod view;
+pub(crate) mod word_count;
 
 pub use buffer::{
     AnchorBias, AnchorOwner, BufferFreshness, BufferId, BufferState, BufferViewStatus,

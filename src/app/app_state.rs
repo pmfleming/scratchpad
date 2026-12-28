@@ -36,6 +36,7 @@ pub(crate) mod tab_names;
 pub(crate) mod test_support;
 mod types;
 mod window_lifecycle;
+pub(crate) mod word_counts;
 pub(crate) mod workspace;
 
 pub(crate) use chrome_state::ChromeState;

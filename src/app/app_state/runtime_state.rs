@@ -32,6 +32,8 @@ pub(crate) struct BackgroundIoState {
     /// Empty unless unsaved changes are shown.
     pub(crate) save_deltas: super::save_deltas::SaveDeltaJobs,
     pub(crate) saved_text_checks: super::saved_text_checks::SavedTextChecks,
+    /// Empty unless the word count is shown.
+    pub(crate) word_counts: super::word_counts::WordCounts,
     pub(crate) file_checks: FileChecks,
 }
 
@@ -74,6 +76,7 @@ impl BackgroundIoState {
             markdown_fences: super::markdown_fences::MarkdownFenceIndexes::default(),
             save_deltas: super::save_deltas::SaveDeltaJobs::default(),
             saved_text_checks: HashMap::new(),
+            word_counts: super::word_counts::WordCounts::default(),
         }
     }
 

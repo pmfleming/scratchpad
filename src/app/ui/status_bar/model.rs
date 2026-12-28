@@ -17,6 +17,7 @@ pub(super) struct ActiveStatusDetails {
     pub(super) zoom_label: String,
     pub(super) cursor_label: Option<String>,
     pub(super) selection_label: Option<String>,
+    pub(super) words_label: Option<String>,
     pub(super) encoding: EncodingStatus,
     pub(super) has_non_compliant_characters: bool,
     /// What to say of a table on screen that may be slow to work in.
@@ -53,6 +54,7 @@ pub(super) enum StatusBarItemKind {
     LineCount,
     Cursor,
     Selection,
+    Words,
     DiskState,
     Encoding,
     LineEndings,
@@ -100,6 +102,7 @@ pub(super) fn collect_active_status_details(
             .map_or_else(|| "100%".into(), |view| view.zoom_label()),
         cursor_label: cursor_label(&view_status),
         selection_label: selection_label(&view_status),
+        words_label: words_label(app, buffer),
         encoding: EncodingStatus {
             label: buffer.format.encoding_label(),
             is_non_default: status_bar_encoding_is_non_default(&buffer.format),
@@ -148,6 +151,13 @@ pub(super) fn active_status_items(
     if let Some(label) = details.selection_label.as_deref() {
         items.push(StatusBarItem {
             kind: StatusBarItemKind::Selection,
+            width: estimated_text_item_width(ui, label),
+        });
+    }
+
+    if let Some(label) = details.words_label.as_deref() {
+        items.push(StatusBarItem {
+            kind: StatusBarItemKind::Words,
             width: estimated_text_item_width(ui, label),
         });
     }
@@ -318,6 +328,13 @@ fn cursor_label(status: &BufferViewStatus) -> Option<String> {
 
 fn selection_label(status: &BufferViewStatus) -> Option<String> {
     (status.selection_chars > 0).then_some(format!("Sel {}", status.selection_chars))
+}
+
+fn words_label(app: &ScratchpadApp, buffer: &BufferState) -> Option<String> {
+    if !app.state.app_settings.show_word_count() {
+        return None;
+    }
+    app.state.background_io.word_counts.label(buffer.id)
 }
 
 fn disk_state_label(buffer: &BufferState) -> String {

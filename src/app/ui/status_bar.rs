@@ -487,6 +487,7 @@ fn render_status_item(
         StatusBarItemKind::LineCount => show_line_count(ui, &details.count_label, actions),
         StatusBarItemKind::Cursor => show_status_segment(ui, details.cursor_label.as_deref()),
         StatusBarItemKind::Selection => show_status_segment(ui, details.selection_label.as_deref()),
+        StatusBarItemKind::Words => show_status_segment(ui, details.words_label.as_deref()),
         StatusBarItemKind::DiskState => show_disk_state(ui, details),
         StatusBarItemKind::Encoding => {
             if show_encoding(ui, &details.encoding.label, details.encoding.is_non_default).clicked()
