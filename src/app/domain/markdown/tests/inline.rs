@@ -147,6 +147,8 @@ fn text_built_to_be_slow_to_scan_for_links_is_not() {
         "![",
         "[*",
         "http://a(",
+        "mailto:",
+        "https://?",
     ] {
         links_in(&format!("{} [a](b)", part.repeat(200_000 / part.len())));
     }

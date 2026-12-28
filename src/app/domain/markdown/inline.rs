@@ -344,8 +344,15 @@ impl Scanner<'_> {
 
     /// The end of the address that starts at `at`, or of its first letter.
     fn bare_address(&mut self, at: usize) -> usize {
-        let Some(end) = link::bare_address(self.text, at) else {
+        if self.fuel == 0 {
             return at + 1;
+        }
+        let end = match link::bare_address(self.text, at) {
+            Ok(end) => end,
+            Err(read) => {
+                self.fuel = self.fuel.saturating_sub(read);
+                return at + 1;
+            }
         };
         self.push_link(at..end, at..end, at..end);
         end

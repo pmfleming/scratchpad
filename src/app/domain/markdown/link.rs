@@ -95,13 +95,15 @@ fn scheme_of(text: &str) -> Option<&'static str> {
 
 /// The end of the address, with nothing around it, that starts at `at`.
 /// Punctuation that ends a sentence or closes a bracket is not part of it.
-pub(super) fn bare_address(text: &str, at: usize) -> Option<usize> {
-    let scheme = scheme_of(&text[at..])?;
+/// `Err`: there is none, and how many bytes were read to find that.
+pub(super) fn bare_address(text: &str, at: usize) -> Result<usize, usize> {
+    let scheme = scheme_of(&text[at..]).ok_or(0_usize)?;
     if at > 0 && text.as_bytes()[at - 1].is_ascii_alphanumeric() {
-        return None;
+        return Err(0);
     }
     let rest = &text[at + scheme.len()..];
-    let rest = &rest[..bare_end(rest)];
+    let read = bare_end(rest);
+    let rest = &rest[..read];
     let trailing = |ch: char| "?!.,:;*_~'\"".contains(ch);
     let rest = rest.trim_end_matches(trailing);
     let leads_somewhere = if scheme == "mailto:" {
@@ -109,7 +111,9 @@ pub(super) fn bare_address(text: &str, at: usize) -> Option<usize> {
     } else {
         rest.starts_with(|ch: char| ch.is_alphanumeric() || ch == '[')
     };
-    leads_somewhere.then(|| at + scheme.len() + rest.len())
+    leads_somewhere
+        .then(|| at + scheme.len() + rest.len())
+        .ok_or(read)
 }
 
 /// Where `text` has something that no address goes on after.
