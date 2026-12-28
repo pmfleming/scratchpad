@@ -124,7 +124,8 @@ Core editing commands:
 - `Backspace`: delete backward or delete the selection.
 - `Delete`: delete forward or delete the selection.
   Both keys, and the arrows, take an emoji, a flag or a letter with its
-  accents as one character.
+  accents as one character. In scripts whose letters are typed in parts, such
+  as Hebrew, Arabic, Hindi and Thai, `Backspace` takes back one part at a time.
 - `Ctrl + Backspace`: delete the previous word.
 - `Ctrl + Delete` / `Alt + Delete`: delete the next word.
 - `Enter`: start a line with the indentation of the current one. In a Markdown
@@ -345,15 +346,17 @@ where it is; other addresses, such as those of files, are only shown.
 
 Enter in a list item starts the next one: the bullet is repeated, a number is
 counted up (the numbers below it stay as they are), and a task starts with an
-empty box. A quote goes on with its `>`. Enter in an item or quote line that is
-still empty takes its marker away instead, which ends the list. With text right
-of the caret, Enter splits the item in two. Shift+Enter starts a plain line.
+empty box. A quote goes on with its `>`. Enter in an item that is still empty
+moves it one level out instead; at the left edge, and in an empty quote line, it
+takes the marker away, which ends the list. With text right of the caret, Enter
+splits the item in two. Shift+Enter starts a plain line.
 
 Tab in an item, wherever the caret is, moves it one level in, under the item
 above it; Shift+Tab moves it back out, never past the left edge. Select several
 items to move them together: the ones nested in them come along, code blocks and
 indented text included. The step is the indentation from Settings, adjusted
-where Markdown would otherwise not take the item for a nested one.
+where Markdown would otherwise not take the item for a nested one. With no item
+above it to go under, Tab leaves an item where it is.
 
 Inside a fenced code block Enter only keeps the indentation, and in a table it
 goes to the cell below.
@@ -368,7 +371,8 @@ goes to the cell below.
   go on after the closing marker.
 - `Ctrl + K` makes a link of the selection or the word, with the caret between
   the parentheses for its address. Over a selected address the caret goes where
-  the text of the link belongs. In a link it selects the address.
+  the text of the link belongs. In a link it selects the address. It does
+  nothing inside a code span, where bold and italic act on the whole span.
 - Paste an address (`https://`, `http://` or `mailto:`) over selected text to
   make a link of the text. Over text in code, another address or several lines
   it is pasted as it is.
@@ -594,7 +598,8 @@ Search field commands:
 With accents ignored (the **é** button in the find field), a letter typed
 without an accent finds it with any: `cafe` finds "café" and `lodz` finds
 "Łódź". An accent that you type must be there, so `café` does not find "cafe".
-It is off by default and has no effect on a regex.
+The vowel points of Hebrew and Arabic are left out in the same way. It is off by
+default and has no effect on a regex.
 
 Search results are one flat list, one row per match: the line around the match,
 with the file's name under it and the line number on the right. Click a row, or
@@ -800,6 +805,8 @@ The status bar summarizes the active file and current editor state:
 - word count, if Settings > Editors > **Show word count** is on
 - encoding and BOM state
 - line-ending style
+- whether the text is saved, and **New file** for a document whose file does not
+  exist yet
 - disk freshness warnings
 - encoding compliance warnings
 - **Large table** while a Markdown table that may be slow to work in is on screen
@@ -969,6 +976,7 @@ its pane, however wide the window is. It is also in the editor context menu
 (Reading width, Full width), is remembered for each tab with the session, and
 follows the zoom, so that a line holds the same text at any size. It needs word
 wrap (Settings), and a Markdown table shown at its full width may still be wider.
+A click beside the column puts the caret in the line next to it.
 
 Zoom is independent per pane, including views of the same file. The status bar
 shows the active pane's percentage without controls or a popup. The editor's
