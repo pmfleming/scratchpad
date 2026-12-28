@@ -36,9 +36,8 @@ this plan.
 
 ## Afterwards
 
-1. GPT-6.3 Astra, Claude Fable 5.2 and Gemini 4 Neon, each at high effort, review
-   the commits. Their findings are checked against the code, and the best are
-   implemented, one commit each.
+1. Three independent reviews of the commits. Their findings are checked against
+   the code, and the best are implemented, one commit each.
 2. The full test suite, Clippy, the quality lens and one fast speed run against
    the commit before this work. A missed target goes to the three reviewers.
 3. Final commit, a check of every commit message, and the push.
