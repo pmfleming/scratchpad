@@ -149,6 +149,7 @@ fn single_tab(buffer: SessionBuffer) -> SessionTab {
         buffer_id: buffer.id,
         selection: None,
         show_line_numbers: false,
+        reading_width: false,
         zoom_factor: 1.0,
     };
     SessionTab {

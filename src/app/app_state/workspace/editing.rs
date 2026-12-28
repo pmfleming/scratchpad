@@ -39,6 +39,23 @@ pub(crate) fn toggle_active_buffer_control_chars(app: &mut ScratchpadApp) {
     }
 }
 
+/// Shows the active tab's text as a column of a readable width, or as wide as
+/// its panes again.
+pub(crate) fn toggle_active_tab_reading_width(app: &mut ScratchpadApp) {
+    if !app.state.app_settings.word_wrap() {
+        app.state.status.set_warning_status_in_domain(
+            crate::app::app_state::StatusDomain::Layout,
+            "Reading width needs word wrap, which is off in Settings.",
+        );
+        return;
+    }
+    if let Some(tab) = app.tab_manager.active_tab_mut() {
+        let reading_width = !tab.layout.reading_width();
+        tab.layout.set_reading_width(reading_width);
+        app.tab_manager.mark_session_dirty();
+    }
+}
+
 pub(crate) fn active_buffer_transaction_label(app: &ScratchpadApp) -> Option<String> {
     app.tab_manager
         .active_tab()

@@ -1,5 +1,5 @@
 use super::super::model::SessionTabShell;
-use crate::app::domain::{BufferState, EditorViewState, PaneNode, WorkspaceTab};
+use crate::app::domain::{BufferState, EditorViewState, PaneNode, ViewLook, WorkspaceTab};
 
 pub(super) fn workspace_tab_from_restored_buffers(
     shell: SessionTabShell,
@@ -17,8 +17,10 @@ pub(super) fn workspace_tab_from_restored_buffers(
         if view.id == active_view_id {
             active_buffer_id = Some(view.buffer_id);
         }
-        let mut restored =
-            EditorViewState::restored(view.id, view.buffer_id, view.show_line_numbers);
+        let look = ViewLook::default()
+            .with_line_numbers(view.show_line_numbers)
+            .with_reading_width(view.reading_width);
+        let mut restored = EditorViewState::restored(view.id, view.buffer_id, look);
         restored.set_zoom_factor(view.zoom_factor);
         if let Some(mut selection) = view.selection
             && let Some(buffer) = buffers

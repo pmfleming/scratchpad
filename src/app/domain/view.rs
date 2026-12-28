@@ -111,6 +111,43 @@ pub enum CursorRevealMode {
     Center,
 }
 
+/// How a tab shows its text, the same in all its views. One byte: there are
+/// thousands of views.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ViewLook(u8);
+
+impl ViewLook {
+    const LINE_NUMBERS: u8 = 1;
+    const READING_WIDTH: u8 = 2;
+
+    fn has(self, flag: u8) -> bool {
+        self.0 & flag != 0
+    }
+
+    fn with(self, flag: u8, on: bool) -> Self {
+        Self(if on { self.0 | flag } else { self.0 & !flag })
+    }
+
+    pub(crate) fn line_numbers(self) -> bool {
+        self.has(Self::LINE_NUMBERS)
+    }
+
+    #[must_use]
+    pub(crate) fn with_line_numbers(self, on: bool) -> Self {
+        self.with(Self::LINE_NUMBERS, on)
+    }
+
+    /// With word wrap on, the text is a column of a readable width.
+    pub(crate) fn reading_width(self) -> bool {
+        self.has(Self::READING_WIDTH)
+    }
+
+    #[must_use]
+    pub(crate) fn with_reading_width(self, on: bool) -> Self {
+        self.with(Self::READING_WIDTH, on)
+    }
+}
+
 #[derive(Clone)]
 pub struct EditorViewState {
     pub id: ViewId,
@@ -118,7 +155,7 @@ pub struct EditorViewState {
     zoom_factor: f32,
     /// Size of the font its rows were laid out in last.
     pub(crate) drawn_font_size: f32,
-    pub(crate) show_line_numbers: bool,
+    pub(crate) look: ViewLook,
     pub(crate) editor_has_focus: bool,
     /// Input accepted while a bulk edit is prepared, replayed after publication.
     pub(crate) deferred_editor_events: Vec<egui::Event>,
@@ -176,13 +213,13 @@ struct EditorViewAnchorState {
 }
 
 impl EditorViewState {
-    fn with_id(id: ViewId, buffer_id: BufferId, show_line_numbers: bool) -> Self {
+    fn with_id(id: ViewId, buffer_id: BufferId, look: ViewLook) -> Self {
         Self {
             id,
             buffer_id,
             zoom_factor: default_zoom_factor(),
             drawn_font_size: 0.0,
-            show_line_numbers,
+            look,
             editor_has_focus: false,
             deferred_editor_events: Vec::new(),
             latest_display_snapshot: None,
@@ -207,13 +244,13 @@ impl EditorViewState {
 
     #[must_use]
     pub(crate) fn new(buffer_id: BufferId) -> Self {
-        Self::with_id(next_view_id(), buffer_id, false)
+        Self::with_id(next_view_id(), buffer_id, ViewLook::default())
     }
 
     #[must_use]
-    pub(crate) fn restored(id: ViewId, buffer_id: BufferId, show_line_numbers: bool) -> Self {
+    pub(crate) fn restored(id: ViewId, buffer_id: BufferId, look: ViewLook) -> Self {
         register_existing_view_id(id);
-        Self::with_id(id, buffer_id, show_line_numbers)
+        Self::with_id(id, buffer_id, look)
     }
 
     /// Upgrade the scroll anchor to a piece-tree-backed `ScrollAnchor::Piece`,

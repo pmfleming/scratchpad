@@ -256,7 +256,8 @@ impl Database {
         let version = self.integer("PRAGMA user_version").await?;
         let application = self.integer("PRAGMA application_id").await?;
         if application == APPLICATION_ID && version == SCHEMA_VERSION {
-            self.create_schema(activity::REPLACE_SCHEMA).await?;
+            let added = [activity::REPLACE_SCHEMA, layouts::READING_WIDTHS];
+            self.create_schema(&added.concat()).await?;
             self.complete_document_columns().await?;
             return Ok(());
         }
@@ -276,9 +277,10 @@ impl Database {
             ));
         }
         self.create_schema(&format!(
-            "{} {} {SCHEMA} {} {} {} {} PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={SCHEMA_VERSION};",
+            "{} {} {} {SCHEMA} {} {} {} {} PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={SCHEMA_VERSION};",
             document_rows::SCHEMA,
             layouts::SCHEMA,
+            layouts::READING_WIDTHS,
             quarantine::SCHEMA,
             closed::SCHEMA, chunks::SCHEMA, activity::REPLACE_SCHEMA
         ))

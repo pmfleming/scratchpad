@@ -767,6 +767,7 @@ Right-click the editor for:
 - Delete
 - History
 - Unicode
+- Reading width, or Full width
 - Find
 - Replace
 - Split, with a button for each direction
@@ -945,6 +946,14 @@ View controls:
 - `Ctrl + 0`: reset that pane to 100% of the configured editor font size.
 - `Ctrl + Mouse Wheel` / `Shift + Mouse Wheel`: zoom the pane under the pointer.
 - `Ctrl + 9`: toggle line numbers for the active workspace tab.
+- `Ctrl + Alt + W`: show the active workspace tab at reading width, or as wide
+  as its panes again.
+
+Reading width makes the text a column of about 65 characters in the middle of
+its pane, however wide the window is. It is also in the editor context menu
+(Reading width, Full width), is remembered for each tab with the session, and
+follows the zoom, so that a line holds the same text at any size. It needs word
+wrap (Settings), and a Markdown table shown at its full width may still be wider.
 
 Zoom is independent per pane, including views of the same file. The status bar
 shows the active pane's percentage without controls or a popup. The editor's
@@ -1007,6 +1016,7 @@ Display and layout (generic desktop profile):
 - `Ctrl + -`: zoom out on the active pane.
 - `Ctrl + 0`: reset active-pane zoom.
 - `Ctrl + 9`: toggle line numbers.
+- `Ctrl + Alt + W`: toggle reading width.
 - `Ctrl + B` / `Ctrl + I`: bold / italic, with Markdown on.
 - `Ctrl + K`: make a link, with Markdown on.
 
@@ -1082,6 +1092,7 @@ increase_font_size = "ctrl+equals, ctrl+plus"
 decrease_font_size = "ctrl+minus"
 reset_zoom = "ctrl+0"
 toggle_line_numbers = "ctrl+9"
+toggle_reading_width = "ctrl+alt+w"
 format_bold = "ctrl+b"
 format_italic = "ctrl+i"
 insert_link = "ctrl+k"

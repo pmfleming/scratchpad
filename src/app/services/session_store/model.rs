@@ -222,6 +222,8 @@ pub(crate) struct SessionView {
     pub(crate) buffer_id: u64,
     pub(crate) selection: Option<crate::app::domain::CursorRange>,
     pub(crate) show_line_numbers: bool,
+    #[serde(default)]
+    pub(crate) reading_width: bool,
     pub(crate) zoom_factor: f32,
 }
 
@@ -231,7 +233,8 @@ impl From<&crate::app::domain::EditorViewState> for SessionView {
             id: view.id,
             buffer_id: view.buffer_id,
             selection: view.pending_cursor_range.or(view.cursor_range),
-            show_line_numbers: view.show_line_numbers,
+            show_line_numbers: view.look.line_numbers(),
+            reading_width: view.look.reading_width(),
             zoom_factor: view.zoom_factor(),
         }
     }

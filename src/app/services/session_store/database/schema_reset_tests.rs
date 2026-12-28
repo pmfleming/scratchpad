@@ -245,6 +245,32 @@ fn rejected_databases_preserve_bytes_across_open_lazy_queries_and_recovery() {
     });
 }
 
+/// A tab keeps its reading width through the session, which a build that does
+/// not know of it can write too.
+#[test]
+fn reading_width_is_kept_beside_the_views() {
+    block_on(async {
+        let (root, db) = database().await;
+        let mut tabs = [tab("one"), tab("two")];
+        exec(&db, "DROP TABLE reading_widths").await;
+        let mut db = reopen(db, &root).await;
+        db.persist(request(&tabs), 1).await.unwrap();
+        for (save, on) in [(2, true), (3, false), (4, true)] {
+            tabs[1].layout.set_reading_width(on);
+            db.persist(request(&tabs), save).await.unwrap();
+            db = reopen(db, &root).await;
+            let ids = [tabs[0].layout_id, tabs[1].layout_id];
+            let read = db.read_layouts(&ids).await.unwrap();
+            let kept = ids.map(|id| read[&id].views[0].reading_width);
+            assert_eq!(kept, [false, on]);
+        }
+        exec(&db, "DELETE FROM tabs WHERE position=1").await;
+        let id = tabs[1].layout_id;
+        exec(&db, &format!("DELETE FROM layouts WHERE id={id}")).await;
+        assert_eq!(count(&db, "reading_widths").await, 0);
+    });
+}
+
 /// A database made before documents had their `tables` column gets it, with
 /// all it holds; a second start finds nothing to add.
 #[test]

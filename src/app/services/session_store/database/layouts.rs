@@ -24,6 +24,10 @@ CREATE INDEX layout_document_lookup ON layout_documents(document_id,layout_id);
 CREATE TABLE layout_views(layout_id INTEGER NOT NULL REFERENCES layouts(id) ON DELETE CASCADE, ordinal INTEGER NOT NULL CHECK(ordinal>=0), id INTEGER NOT NULL CHECK(id>0), buffer_id INTEGER NOT NULL CHECK(buffer_id>0), show_line_numbers INTEGER NOT NULL CHECK(show_line_numbers IN (0,1)), zoom_factor REAL NOT NULL, primary_index INTEGER, primary_next INTEGER CHECK(primary_next IN (0,1)), secondary_index INTEGER, secondary_next INTEGER CHECK(secondary_next IN (0,1)), CHECK((primary_index IS NULL)=(primary_next IS NULL) AND (primary_index IS NULL)=(secondary_index IS NULL) AND (primary_index IS NULL)=(secondary_next IS NULL)), PRIMARY KEY(layout_id,ordinal), UNIQUE(layout_id,id)) STRICT;
 CREATE INDEX layout_views_id ON layout_views(id);";
 
+/// The tabs shown at reading width. A table of its own: a build from before it
+/// goes on writing the views, whose columns it does not name.
+pub(super) const READING_WIDTHS: &str = "CREATE TABLE IF NOT EXISTS reading_widths(layout_id INTEGER PRIMARY KEY REFERENCES layouts(id) ON DELETE CASCADE) STRICT;";
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct StateRow {
     pub(crate) tab_count: usize,
@@ -55,6 +59,9 @@ impl LayoutRow {
                 .collect(),
             views: tab.views.clone(),
         })
+    }
+    fn reading_width(&self) -> bool {
+        self.views.iter().any(|view| view.reading_width)
     }
     pub(crate) fn estimated_bytes(&self) -> usize {
         32 + self.root_pane.len()
@@ -105,6 +112,15 @@ impl Database {
             |tab| &mut tab.views,
             ["view has no layout", "noncontiguous layout views"],
         )?;
+        let reading = "SELECT layout_id FROM reading_widths";
+        for id in self
+            .query_collect(reading, (), |row| MetadataRow(row).unsigned(0))
+            .await?
+        {
+            for view in tabs.get_mut(&id).into_iter().flat_map(|tab| &mut tab.views) {
+                view.reading_width = true;
+            }
+        }
         for tab in tabs.values() {
             validation::validate_tab(tab)?;
         }
@@ -149,6 +165,12 @@ impl Database {
                     .map(|(index, view)| view_values(row.id, index, view))
             }),
         )
+        .await?;
+        let reading = rows.iter().filter(|row| row.reading_width());
+        self.insert_rows(
+            "INSERT INTO reading_widths",
+            reading.map(|row| Ok(params![signed(row.id)?])),
+        )
         .await
     }
 
@@ -168,6 +190,15 @@ impl Database {
         }
         if old.is_none_or(|old| old.documents != row.documents) {
             self.replace_layout_documents(row).await?;
+        }
+        let reading = row.reading_width();
+        if old.map(LayoutRow::reading_width) != Some(reading) {
+            let sql = if reading {
+                "INSERT OR IGNORE INTO reading_widths VALUES(?)"
+            } else {
+                "DELETE FROM reading_widths WHERE layout_id=?"
+            };
+            self.execute_cached(sql, [signed(row.id)?]).await?;
         }
         self.write_layout_views(row, old.map(|old| old.views.as_slice()))
             .await
@@ -311,6 +342,7 @@ pub(super) fn read_view(row: &turso::Row) -> io::Result<(u64, usize, SessionView
             id: checked.unsigned(2)?,
             buffer_id: checked.unsigned(3)?,
             show_line_numbers: checked.boolean(4)?,
+            reading_width: false,
             zoom_factor: zoom,
             selection,
         },
@@ -355,6 +387,7 @@ mod tests {
             buffer_id: 1,
             selection: None,
             show_line_numbers: false,
+            reading_width: false,
             zoom_factor: 1.0,
         };
         let three = [view(1), view(2), view(3)];

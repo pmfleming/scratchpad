@@ -333,6 +333,7 @@ impl WorkspaceTab {
         self.prune_unused_buffers();
         self.layout
             .set_line_numbers_visible(self.layout.line_numbers_visible());
+        self.layout.set_reading_width(self.layout.reading_width());
     }
 
     fn reset_to_single_view(&mut self) {
@@ -554,12 +555,31 @@ impl WorkspaceTabLayout {
     #[must_use]
     pub(crate) fn line_numbers_visible(&self) -> bool {
         self.active_view()
-            .is_some_and(|view| view.show_line_numbers)
+            .is_some_and(|view| view.look.line_numbers())
     }
 
     pub(crate) fn set_line_numbers_visible(&mut self, visible: bool) {
         for view in &mut self.views {
-            view.show_line_numbers = visible;
+            view.look = view.look.with_line_numbers(visible);
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn reading_width(&self) -> bool {
+        self.active_view()
+            .is_some_and(|view| view.look.reading_width())
+    }
+
+    /// Shows the tab's text at reading width, or as wide as its panes. The
+    /// text in view stays there.
+    pub(crate) fn set_reading_width(&mut self, reading_width: bool) {
+        for view in &mut self.views {
+            if view.look.reading_width() != reading_width {
+                view.look = view.look.with_reading_width(reading_width);
+                // Its rows are those of the other width.
+                view.latest_display_snapshot = None;
+                view.latest_display_snapshot_revision = None;
+            }
         }
     }
 

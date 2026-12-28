@@ -93,7 +93,7 @@ impl Panes {
             (second, first)
         };
         for view in tab.layout.views_mut() {
-            view.show_line_numbers = case.line_numbers;
+            view.look = view.look.with_line_numbers(case.line_numbers);
         }
         tab.layout
             .view_mut(other)

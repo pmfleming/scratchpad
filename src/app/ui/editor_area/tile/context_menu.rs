@@ -21,8 +21,8 @@ use crate::app::ui::tile_header::{ClosingLook, TileAction};
 use eframe::egui;
 use egui_phosphor::{
     ARROW_CLOCKWISE, ARROW_COUNTER_CLOCKWISE, ARROW_LINE_UP, ARROWS_COUNTER_CLOCKWISE,
-    ARROWS_SPLIT, CLIPBOARD_TEXT, CLOCK_COUNTER_CLOCKWISE, COPY, MAGNIFYING_GLASS, SCISSORS,
-    SELECTION_ALL, TRASH,
+    ARROWS_IN_LINE_HORIZONTAL, ARROWS_OUT_LINE_HORIZONTAL, ARROWS_SPLIT, CLIPBOARD_TEXT,
+    CLOCK_COUNTER_CLOCKWISE, COPY, MAGNIFYING_GLASS, SCISSORS, SELECTION_ALL, TRASH,
 };
 use model::{
     SPLIT_MENU_ITEMS, queue_split_action, shortcut_tooltip_for_menu_label,
@@ -61,6 +61,7 @@ pub(super) fn attach_editor_context_menu(
             ui.separator();
             render_display_unicode_menu(ui, app);
             zoom::render(ui, app, request.view_id);
+            render_reading_width(ui, app);
             ui.separator();
             render_file_menu(ui, app);
             ui.separator();
@@ -126,6 +127,21 @@ fn render_history_menu(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
         AppCommand::Dialog(DialogCommand::OpenTextHistory),
         false,
     );
+}
+
+fn render_reading_width(ui: &mut egui::Ui, app: &mut ScratchpadApp) {
+    let tab = app.tab_manager.active_tab();
+    let (label, icon) = if tab.is_some_and(|tab| tab.layout.reading_width()) {
+        ("Full width", ARROWS_OUT_LINE_HORIZONTAL)
+    } else {
+        ("Reading width", ARROWS_IN_LINE_HORIZONTAL)
+    };
+    let enabled = app.state.app_settings.word_wrap();
+    let toggle = |_: &mut egui::Ui, app: &mut ScratchpadApp| {
+        workspace_editing::toggle_active_tab_reading_width(app);
+        true
+    };
+    run_context_menu_action(ui, label, Some(icon), enabled, toggle, app);
 }
 
 fn render_file_menu(ui: &mut egui::Ui, app: &mut ScratchpadApp) {

@@ -6,6 +6,9 @@ use crate::app::ui::widget_ids::{self, WidgetRole};
 use eframe::egui;
 use std::time::Instant;
 
+/// What `Ui::separator` takes.
+const SEPARATOR_WIDTH: f32 = 6.0;
+
 /// How the gutter is drawn.
 #[derive(Clone, Copy)]
 pub(crate) struct GutterStyle<'a> {
@@ -95,6 +98,18 @@ pub(crate) fn paint_line_numbers(
         paint_gutter_rows(ui, gutter, &mut numbers, rows);
     }
     record_frame_phase(FramePhase::Gutter, started_at.elapsed());
+}
+
+/// The room the line numbers and the line beside them take.
+pub(crate) fn width(
+    ui: &mut egui::Ui,
+    buffer: &BufferState,
+    previous_snapshot: Option<&DisplaySnapshot>,
+    style: GutterStyle<'_>,
+) -> f32 {
+    let lines = buffer.line_count();
+    let color = style.number_color();
+    gutter_width(ui, style.font_id, color, previous_snapshot, lines) + SEPARATOR_WIDTH
 }
 
 fn gutter_width(

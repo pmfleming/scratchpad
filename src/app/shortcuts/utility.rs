@@ -41,6 +41,9 @@ const UTILITY_HANDLERS: &[(ShortcutAction, UtilityHandler)] = &[
     (ShortcutAction::ToggleControlChars, |app, _| {
         editing::toggle_active_buffer_control_chars(app);
     }),
+    (ShortcutAction::ToggleReadingWidth, |app, _| {
+        editing::toggle_active_tab_reading_width(app);
+    }),
 ];
 
 pub(super) fn handle_utility_shortcuts(app: &mut ScratchpadApp, ctx: &egui::Context) {

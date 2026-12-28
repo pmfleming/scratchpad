@@ -1,6 +1,7 @@
 pub(crate) mod extent;
 pub(crate) mod gutter;
 pub mod native_editor;
+mod reading_width;
 
 use crate::app::domain::{BufferState, EditorViewState};
 use crate::app::ui::scrolling::DisplaySnapshot;
@@ -39,10 +40,12 @@ pub(crate) fn render_editor_content(
 ) -> EditorContentOutcome {
     let gutter = i8::try_from(style.editor_gutter).unwrap_or(i8::MAX);
     let content_rect = ui.available_rect_before_wrap();
+    let column = (view.look.reading_width() && style.text_edit.word_wrap)
+        .then(|| reading_width::column_width(ui, style.text_edit.editor_font_id));
     widget_ids::rect_scope(ui, content_rect, "editor_content", |ui| {
         egui::Frame::NONE
             .fill(style.background_color)
-            .inner_margin(editor_content_margin(gutter, view.show_line_numbers))
+            .inner_margin(editor_content_margin(gutter, view.look.line_numbers()))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
 
@@ -53,12 +56,25 @@ pub(crate) fn render_editor_content(
                         text_color: style.text_edit.text_color,
                         background_color: style.background_color,
                     };
-                    let gutter = view.show_line_numbers.then(|| {
+                    if let Some((column, viewport)) = column.zip(style.viewport) {
+                        let numbers = view
+                            .look
+                            .line_numbers()
+                            .then(|| gutter::width(ui, buffer, before, gutter_style));
+                        let text = ui.cursor().left() - content_rect.left();
+                        let place = reading_width::text_left(viewport.width(), column);
+                        ui.add_space((place - text - numbers.unwrap_or(0.0)).max(0.0));
+                    }
+                    let gutter = view.look.line_numbers().then(|| {
                         let gutter = render_line_number_gutter(ui, buffer, before, gutter_style);
                         ui.separator();
                         gutter
                     });
-                    let outcome = render_editor_body(ui, buffer, view, &style, content_rect.left());
+                    let content = ContentLane {
+                        left: content_rect.left(),
+                        column,
+                    };
+                    let outcome = render_editor_body(ui, buffer, view, &style, content);
                     // A pass that is drawn again shows no numbers.
                     let gutter = gutter.filter(|_| !ui.ctx().will_discard());
                     if let Some(gutter) = gutter {
@@ -99,25 +115,31 @@ pub(crate) fn vertical_padding(editor_gutter: u8) -> f32 {
     editor_content_margin(gutter, false).sum().y
 }
 
-/// `content_left` is the screen x of the scroll content's left edge (where
-/// the gutter starts); it moves with the sideways scroll offset.
+/// Where a view's text goes in its scroll content.
+#[derive(Clone, Copy)]
+struct ContentLane {
+    /// The screen x of the content's left edge; it moves with the sideways
+    /// scroll offset.
+    left: f32,
+    /// The widest the text gets, at reading width.
+    column: Option<f32>,
+}
+
 fn render_editor_body(
     ui: &mut egui::Ui,
     buffer: &mut BufferState,
     view: &mut EditorViewState,
     style: &EditorContentStyle<'_>,
-    content_left: f32,
+    lane: ContentLane,
 ) -> native_editor::EditorWidgetOutcome {
     let body_rect = ui.available_rect_before_wrap();
     let mut text_edit = style.text_edit;
-    text_edit.content_x_offset = body_rect.left() - content_left;
-    render_editor_text_edit(
-        ui,
-        buffer,
-        view,
-        text_edit,
-        body_viewport(style.viewport, content_left, body_rect),
-    )
+    text_edit.content_x_offset = body_rect.left() - lane.left;
+    let mut viewport = body_viewport(style.viewport, lane.left, body_rect);
+    if let Some((viewport, column)) = viewport.as_mut().zip(lane.column) {
+        viewport.max.x = viewport.max.x.min(viewport.min.x + column);
+    }
+    render_editor_text_edit(ui, buffer, view, text_edit, viewport)
 }
 
 /// The text lane: the pane's width less what precedes the body in the

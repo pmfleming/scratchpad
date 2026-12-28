@@ -87,6 +87,7 @@ fn menu_action(label: &str) -> Option<ShortcutAction> {
         "Find" => ShortcutAction::OpenSearch,
         "Replace" => ShortcutAction::OpenReplace,
         "Right to left" | "Left to right" => ShortcutAction::ToggleReadingOrder,
+        "Reading width" | "Full width" => ShortcutAction::ToggleReadingWidth,
         "Control chars" => ShortcutAction::ToggleControlChars,
         "Promote to tab" => ShortcutAction::PromoteTileToTab,
         "Split Left" => ShortcutAction::SplitLeft,

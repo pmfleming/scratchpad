@@ -59,7 +59,7 @@ impl Pane {
         buffer.markdown = markdown;
         let mut tab = WorkspaceTab::new(buffer);
         for view in tab.layout.views_mut() {
-            view.show_line_numbers = line_numbers;
+            view.look = view.look.with_line_numbers(line_numbers);
         }
         app.tab_manager.set_tabs(vec![tab], 0);
         let mut harness = app_ui_harness(app);

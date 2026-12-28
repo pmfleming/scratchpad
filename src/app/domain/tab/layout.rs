@@ -4,10 +4,6 @@ use crate::app::domain::{
 };
 use std::collections::HashSet;
 
-struct ViewPresentationState {
-    show_line_numbers: bool,
-}
-
 impl WorkspaceTab {
     pub(crate) fn clear_transient_view_state(&mut self) {
         let mut anchors_to_release = std::collections::HashMap::<_, Vec<_>>::new();
@@ -254,20 +250,9 @@ impl WorkspaceTab {
         self.sync_active_buffer_to_active_view()
     }
 
-    fn view_presentation_state(&self, view_id: ViewId) -> Option<ViewPresentationState> {
-        let source_view = self.layout.view(view_id)?;
-        Some(ViewPresentationState {
-            show_line_numbers: source_view.show_line_numbers,
-        })
-    }
-
-    fn build_split_view(
-        buffer_id: BufferId,
-        source_view: &EditorViewState,
-        presentation: ViewPresentationState,
-    ) -> EditorViewState {
+    fn build_split_view(buffer_id: BufferId, source_view: &EditorViewState) -> EditorViewState {
         let mut new_view = EditorViewState::new(buffer_id);
-        new_view.show_line_numbers = presentation.show_line_numbers;
+        new_view.look = source_view.look;
         new_view.set_zoom_factor(source_view.zoom_factor());
         new_view.cursor_range = source_view.cursor_range;
         new_view.set_cursor_horizontal_goal(source_view.cursor_horizontal_goal());
@@ -296,9 +281,8 @@ impl WorkspaceTab {
         new_view_first: bool,
         ratio: f32,
     ) -> Option<ViewId> {
-        let presentation = self.view_presentation_state(target_view_id)?;
         let source_view = self.layout.view(target_view_id)?;
-        let new_view = Self::build_split_view(buffer_id, source_view, presentation);
+        let new_view = Self::build_split_view(buffer_id, source_view);
         self.layout
             .insert_split_view(target_view_id, axis, new_view, new_view_first, ratio)
     }

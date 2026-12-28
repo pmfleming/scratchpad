@@ -5,6 +5,8 @@ mod chrome;
 mod context_menu;
 mod decisions;
 #[cfg(test)]
+mod reading_width_tests;
+#[cfg(test)]
 mod scroll_end_tests;
 mod scroll_frame;
 mod scroll_input;

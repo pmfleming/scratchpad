@@ -34,6 +34,7 @@ pub(crate) enum ShortcutAction {
     DecreaseFontSize,
     ResetZoom,
     ToggleLineNumbers,
+    ToggleReadingWidth,
     FormatBold,
     FormatItalic,
     InsertLink,
@@ -257,6 +258,11 @@ const DEFINITIONS: &[ShortcutDefinition] = &[
         ShortcutAction::ToggleLineNumbers,
         "toggle_line_numbers",
         &[KeyBinding::new(CTRL, Key::Num9)],
+    ),
+    ShortcutDefinition::new(
+        ShortcutAction::ToggleReadingWidth,
+        "toggle_reading_width",
+        &[KeyBinding::new(CTRL_ALT, Key::W)],
     ),
     ShortcutDefinition::new(
         ShortcutAction::FormatBold,
