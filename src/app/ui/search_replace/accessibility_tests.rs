@@ -326,6 +326,8 @@ fn alt_shortcuts_do_not_type_their_letter_into_the_field() {
         (egui::Key::Num4, "4"),
         (egui::Key::A, "a"),
         (egui::Key::R, "r"),
+        // Without effect on a regex.
+        (egui::Key::A, "a"),
     ] {
         // As a window reports it: the key and then its text, in one frame.
         harness.input_mut().events.extend([

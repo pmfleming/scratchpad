@@ -26,7 +26,7 @@ fn found(text: &str, query: &str) -> Vec<String> {
 
 #[test]
 fn a_bare_letter_finds_it_with_any_accent_and_a_typed_accent_only_itself() {
-    let cases: [(&str, &str, &[&str]); 17] = [
+    let cases: [(&str, &str, &[&str]); 21] = [
         ("Café cafe CAFÈ", "cafe", &["Café", "cafe", "CAFÈ"]),
         ("Café cafe CAFÈ", "café", &["Café"]),
         // An accent of its own belongs to the letter, in the text and the query.
@@ -43,6 +43,11 @@ fn a_bare_letter_finds_it_with_any_accent_and_a_typed_accent_only_itself() {
         ("İi 5 \u{212A} éß ẞ", "i", &["İ", "i"]),
         ("İi 5 \u{212A} éß ẞ", "k", &["\u{212A}"]),
         ("İi 5 \u{212A} éß ẞ", "ß", &["ß", "ẞ"]),
+        // Vowel signs that are often left out.
+        ("שָׁלוֹם", "שלום", &["שָׁלוֹם"]),
+        ("كِتَاب", "كتاب", &["كِتَاب"]),
+        ("กี่", "กี", &["กี"]),
+        ("か\u{3099} が", "か", &["か"]),
         // Not accents: the parts of a syllable, a voiced sound.
         ("각 が é", "가", &[]),
         ("ёлка Ελλάδα", "елка", &["ёлка"]),

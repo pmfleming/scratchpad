@@ -3,7 +3,9 @@
 //! a letter being a character without its accents and the accents apart from
 //! it, so it makes no difference whether an accent is a character of its own.
 use super::{collect_matches, word_boundary::is_word_char};
-use icu_normalizer::properties::{CanonicalDecompositionBorrowed, Decomposed};
+use icu_normalizer::properties::{
+    CanonicalCombiningClassMapBorrowed, CanonicalDecompositionBorrowed, Decomposed,
+};
 use smallvec::SmallVec;
 use std::ops::Range;
 
@@ -15,6 +17,8 @@ const STROKE: char = '\u{335}';
 
 const DECOMPOSITION: CanonicalDecompositionBorrowed<'static> =
     CanonicalDecompositionBorrowed::new();
+const COMBINING: CanonicalCombiningClassMapBorrowed<'static> =
+    CanonicalCombiningClassMapBorrowed::new();
 
 #[derive(Clone, Debug, PartialEq)]
 struct Letter {
@@ -91,8 +95,14 @@ fn without_an_accent(character: char) -> Option<(char, Option<char>)> {
     Some((bare, Some(STROKE)))
 }
 
+/// Marks above and below letters, with the vowel signs of Hebrew and Arabic;
+/// not those that are letters to their readers, as in Thai and Japanese.
 fn is_accent(character: char) -> bool {
-    matches!(character, '\u{300}'..='\u{36F}')
+    match character {
+        ..'\u{300}' => false,
+        '\u{300}'..='\u{36F}' => true,
+        _ => matches!(COMBINING.get_u8(character), 10..=36 | 200..),
+    }
 }
 
 /// A query taken apart into its letters.

@@ -131,7 +131,7 @@ fn consume_search_option_shortcuts(ui: &mut egui::Ui, state: &mut SearchStripSta
     if consume_key(ui, egui::Modifiers::ALT, egui::Key::W) {
         state.whole_word = !state.whole_word;
     }
-    if consume_key(ui, egui::Modifiers::ALT, egui::Key::A) {
+    if consume_key(ui, egui::Modifiers::ALT, egui::Key::A) && state.mode == SearchMode::PlainText {
         state.ignore_accents = !state.ignore_accents;
     }
 }
