@@ -235,6 +235,15 @@ fn find_field(
         } else {
             SearchMode::PlainText
         };
+        // A regex says itself what it finds.
+        ui.add_enabled_ui(!regex, |ui| {
+            flag(
+                ui,
+                &mut state.ignore_accents,
+                "é",
+                crate::app::shortcut_tooltips::SEARCH_IGNORE_ACCENTS,
+            );
+        });
         flag(
             ui,
             &mut state.whole_word,

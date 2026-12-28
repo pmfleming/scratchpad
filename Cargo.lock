@@ -4285,6 +4285,7 @@ dependencies = [
  "fontdb",
  "futures-lite",
  "getrandom 0.4.3",
+ "icu_normalizer",
  "interprocess",
  "linux_file_watch",
  "log",

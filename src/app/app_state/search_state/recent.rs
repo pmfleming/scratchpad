@@ -6,6 +6,8 @@ pub(crate) struct RecentSearch {
     pub(crate) regex: bool,
     pub(crate) match_case: bool,
     pub(crate) whole_word: bool,
+    #[serde(default)]
+    pub(crate) ignore_accents: bool,
 }
 impl SearchState {
     pub(crate) fn trim_recent_searches(&mut self, limit: usize) {
@@ -42,6 +44,7 @@ pub(crate) fn commit(app: &mut ScratchpadApp) {
             regex: state.query.mode == crate::app::services::search::SearchMode::Regex,
             match_case: state.query.match_case,
             whole_word: state.query.whole_word,
+            ignore_accents: state.query.ignore_accents,
         };
         state.recent.retain(|item| *item != recent);
         state.recent.insert(0, recent);

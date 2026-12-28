@@ -186,6 +186,7 @@ pub(crate) const PASTE: &str = "CTRL+V: Paste";
 pub(crate) const REDO: &str = "CTRL+Y: Redo";
 pub(crate) const REPLACE_ALL_MATCHES: &str = "ALT+ENTER: Replace all matches";
 pub(crate) const REPLACE_CURRENT_MATCH: &str = "CTRL+ENTER: Replace current match";
+pub(crate) const SEARCH_IGNORE_ACCENTS: &str = "ALT+A: Ignore Accents";
 pub(crate) const SEARCH_MATCH_CASE: &str = "ALT+C: Case Sensitive";
 pub(crate) const SEARCH_MODE_REGEX: &str = "ALT+R: Regex";
 pub(crate) const SEARCH_NEXT_MATCH: &str = "F3: Next Match";

@@ -221,6 +221,7 @@ fn alt_arrows_step_through_recent_searches_in_find() {
             regex: false,
             match_case: false,
             whole_word: false,
+            ignore_accents: false,
         })
         .to_vec();
     let mut harness = harness(egui::vec2(1100.0, 900.0), app);
@@ -268,12 +269,12 @@ const LONG_QUERY: &str =
     "a query far longer than the field it is typed into, so that the field scrolls it sideways";
 
 /// The Find field's rect (min x, min y, width, height) at each scale, on one
-/// line and on several, as it was before it had a magnifying glass.
+/// line and on several. Beside it are five buttons.
 const FIND_FIELDS: [((f32, bool), [f32; 4]); 4] = [
-    ((1.0, false), [645.0, 123.21875, 242.84375, 20.4375]),
-    ((1.0, true), [645.0, 119.4375, 242.84375, 61.3125]),
-    ((1.5, false), [302.34375, 51.34375, 242.84375, 20.65625]),
-    ((1.5, true), [302.34375, 47.65625, 242.84375, 61.3125]),
+    ((1.0, false), [645.0, 123.21875, 213.9375, 20.4375]),
+    ((1.0, true), [645.0, 119.4375, 213.9375, 61.3125]),
+    ((1.5, false), [302.34375, 51.34375, 213.9375, 20.65625]),
+    ((1.5, true), [302.34375, 47.65625, 213.9375, 61.3125]),
 ];
 
 /// The Find field shows a magnifying glass at its start, empty, with a
@@ -321,7 +322,11 @@ fn alt_shortcuts_do_not_type_their_letter_into_the_field() {
     let root = tempfile::tempdir().unwrap();
     let mut harness = harness(egui::vec2(1100.0, 900.0), searched_app(root.path(), 5));
     assert!(find_focused(&harness));
-    for (key, text) in [(egui::Key::Num4, "4"), (egui::Key::R, "r")] {
+    for (key, text) in [
+        (egui::Key::Num4, "4"),
+        (egui::Key::A, "a"),
+        (egui::Key::R, "r"),
+    ] {
         // As a window reports it: the key and then its text, in one frame.
         harness.input_mut().events.extend([
             egui::Event::Key {
@@ -340,6 +345,7 @@ fn alt_shortcuts_do_not_type_their_letter_into_the_field() {
     let search = &harness.state().state.search_state;
     assert_eq!(search.query(), "needles4", "only what was typed");
     assert_eq!(search.scope(), SearchScope::AllOpenTabs);
+    assert!(search.ignore_accents());
     assert_eq!(
         search.mode(),
         crate::app::services::search::SearchMode::Regex

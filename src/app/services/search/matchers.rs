@@ -1,3 +1,4 @@
+pub(super) mod accents;
 mod ascii;
 mod word_boundary;
 
@@ -21,6 +22,12 @@ where
     F: FnMut() -> bool,
 {
     let whole_word = program.options.whole_word;
+    if let Some(query) = &program.accentless
+        && !(text.is_ascii() && program.query.is_ascii())
+    {
+        let find = accents::find_matches_ignoring_accents;
+        return find(text, query, whole_word, limit, should_continue);
+    }
     if let Some(finder) = &program.finder {
         return find_matches_case_sensitive_impl(text, finder, whole_word, limit, should_continue);
     }

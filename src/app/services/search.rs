@@ -1,5 +1,6 @@
 mod matchers;
 
+use matchers::accents::AccentlessQuery;
 use matchers::{collect_regex_matches, plain_text_matches};
 use memchr::memmem;
 use regex::RegexBuilder;
@@ -53,6 +54,8 @@ pub struct SearchOptions {
     pub mode: SearchMode,
     pub match_case: bool,
     pub whole_word: bool,
+    /// For plain text only; a regex says itself what it finds.
+    pub ignore_accents: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -62,6 +65,8 @@ pub struct SearchProgram {
     regex: Option<regex::Regex>,
     /// Finds the query as typed: for plain text with match-case only.
     finder: Option<memmem::Finder<'static>>,
+    /// For plain text that is searched without regard to accents.
+    accentless: Option<AccentlessQuery>,
     max_match_chars: usize,
     result_budget: Option<std::sync::Arc<SearchResultBudget>>,
 }
@@ -142,8 +147,12 @@ impl SearchProgram {
             SearchMode::PlainText => None,
             SearchMode::Regex => Some(compile_regex(query, options)?),
         };
+        let accentless = (options.mode == SearchMode::PlainText && options.ignore_accents)
+            .then(|| AccentlessQuery::new(query, options.match_case));
         let max_match_chars = match options.mode {
-            SearchMode::PlainText => query.chars().count(),
+            SearchMode::PlainText => accentless
+                .as_ref()
+                .map_or_else(|| query.chars().count(), AccentlessQuery::max_match_chars),
             SearchMode::Regex => regex_max_match_chars(query).ok_or_else(|| {
                 SearchError::UnsupportedRegex(
                     "Regex search requires a bounded maximum match length.".to_owned(),
@@ -156,6 +165,7 @@ impl SearchProgram {
             options,
             regex,
             finder: exact.then(|| memmem::Finder::new(query).into_owned()),
+            accentless,
             max_match_chars: max_match_chars.max(1),
             result_budget: None,
         })
@@ -461,6 +471,7 @@ mod tests {
                 mode,
                 match_case,
                 whole_word: false,
+                ignore_accents: false,
             };
             let program = SearchProgram::compile(query, options).unwrap();
             let outcome = search_program_interruptible(&text, &program, || {
@@ -478,6 +489,7 @@ mod tests {
             mode: SearchMode::Regex,
             match_case: true,
             whole_word: false,
+            ignore_accents: false,
         };
         let error = SearchProgram::compile("a*", options).unwrap_err();
         assert_matches!(error, SearchError::UnsupportedRegex(_));

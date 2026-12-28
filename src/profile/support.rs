@@ -329,6 +329,7 @@ pub fn search_capacity_program() -> SearchProgram {
             mode: SearchMode::PlainText,
             match_case: true,
             whole_word: false,
+            ignore_accents: false,
         },
     )
     .expect("literal search program compiles")

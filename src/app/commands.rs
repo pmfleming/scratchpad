@@ -105,6 +105,9 @@ pub(crate) enum SearchCommand {
     SetSearchWholeWord {
         enabled: bool,
     },
+    SetSearchIgnoreAccents {
+        enabled: bool,
+    },
     ActivateSearchMatch {
         match_index: usize,
     },

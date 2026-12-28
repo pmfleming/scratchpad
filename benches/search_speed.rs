@@ -17,6 +17,7 @@ fn plain_options() -> SearchOptions {
         mode: SearchMode::PlainText,
         match_case: true,
         whole_word: false,
+        ignore_accents: false,
     }
 }
 

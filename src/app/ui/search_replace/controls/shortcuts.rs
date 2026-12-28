@@ -89,7 +89,7 @@ pub(super) fn drop_shortcut_text(ui: &egui::Ui) {
 }
 
 fn is_alt_shortcut(event: &egui::Event) -> bool {
-    use egui::Key::{C, Num1, Num2, Num3, Num4, Num5, P, R, W};
+    use egui::Key::{A, C, Num1, Num2, Num3, Num4, Num5, P, R, W};
     let egui::Event::Key {
         key,
         pressed: true,
@@ -100,7 +100,7 @@ fn is_alt_shortcut(event: &egui::Event) -> bool {
         return false;
     };
     let alone = modifiers.alt && !modifiers.ctrl && !modifiers.command;
-    alone && matches!(key, Num1 | Num2 | Num3 | Num4 | Num5 | R | C | P | W)
+    alone && matches!(key, Num1 | Num2 | Num3 | Num4 | Num5 | A | R | C | P | W)
 }
 
 fn consume_search_scope_shortcuts(ui: &mut egui::Ui, state: &mut SearchStripState) {
@@ -130,6 +130,9 @@ fn consume_search_option_shortcuts(ui: &mut egui::Ui, state: &mut SearchStripSta
     }
     if consume_key(ui, egui::Modifiers::ALT, egui::Key::W) {
         state.whole_word = !state.whole_word;
+    }
+    if consume_key(ui, egui::Modifiers::ALT, egui::Key::A) {
+        state.ignore_accents = !state.ignore_accents;
     }
 }
 

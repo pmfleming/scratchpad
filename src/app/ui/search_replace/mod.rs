@@ -115,6 +115,7 @@ fn apply_panel_actions(
         );
         api::set_search_match_case(app, recent.match_case);
         api::set_search_whole_word(app, recent.whole_word);
+        api::set_search_ignore_accents(app, recent.ignore_accents);
     }
     if actions.next_requested || actions.previous_requested {
         recent::commit(app);
@@ -166,7 +167,7 @@ fn activate_a_row(app: &mut ScratchpadApp) {
 type InputChange = fn(&SearchStripState, &SearchState) -> Option<SearchCommand>;
 
 /// Checked in order, each against the state the previous commands left behind.
-const INPUT_CHANGES: [InputChange; 7] = [
+const INPUT_CHANGES: [InputChange; 8] = [
     |strip, search| {
         (strip.query != search.query()).then(|| SearchCommand::SetSearchQuery {
             query: strip.query.clone(),
@@ -200,6 +201,13 @@ const INPUT_CHANGES: [InputChange; 7] = [
         (strip.whole_word != search.whole_word()).then_some(SearchCommand::SetSearchWholeWord {
             enabled: strip.whole_word,
         })
+    },
+    |strip, search| {
+        (strip.ignore_accents != search.ignore_accents()).then_some(
+            SearchCommand::SetSearchIgnoreAccents {
+                enabled: strip.ignore_accents,
+            },
+        )
     },
 ];
 

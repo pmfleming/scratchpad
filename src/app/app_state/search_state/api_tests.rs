@@ -148,11 +148,13 @@ fn active_buffer_search_counts_matches() {
         },
         SearchCommand::SetSearchMatchCase { enabled: true },
         SearchCommand::SetSearchWholeWord { enabled: true },
+        SearchCommand::SetSearchIgnoreAccents { enabled: true },
     ] {
         assert!(search(&mut app, command));
     }
     wait_for_search_results(&mut app);
     assert!(app.state.search_state.query.match_case && app.state.search_state.query.whole_word);
+    assert!(app.state.search_state.query.ignore_accents);
     assert_eq!(
         app.state.search_state.query.mode,
         crate::app::services::search::SearchMode::Regex

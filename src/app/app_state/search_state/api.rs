@@ -148,6 +148,12 @@ pub(crate) fn set_search_whole_word(app: &mut ScratchpadApp, enabled: bool) {
     }
 }
 
+pub(crate) fn set_search_ignore_accents(app: &mut ScratchpadApp, enabled: bool) {
+    if app.state.search_state.set_ignore_accents(enabled) {
+        after_search_param_change(app);
+    }
+}
+
 pub(crate) fn activate_search_match_at(app: &mut ScratchpadApp, index: usize) -> bool {
     activate_search_match(app, index)
 }

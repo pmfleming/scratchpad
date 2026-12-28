@@ -41,6 +41,7 @@ futures-lite = "2.6.1"
 blake3 = "1.8.2"
 unicode-segmentation = "1.13.3"
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
+icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 fastcdc = { version = "4.0.0", default-features = false }
 sysinfo = { version = "0.39.5", default-features = false, features = ["system"] }
 sha2 = "0.10.9"

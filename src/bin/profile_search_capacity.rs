@@ -11,6 +11,7 @@ fn main() {
         mode: SearchMode::PlainText,
         match_case: true,
         whole_word: false,
+        ignore_accents: false,
     };
     let program = SearchProgram::compile("needle", options).expect("literal program compiles");
     for bytes in CAPACITY_SIZES {

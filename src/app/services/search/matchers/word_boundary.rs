@@ -80,7 +80,7 @@ where
     !before_is_word && !after_is_word
 }
 
-fn is_word_char(ch: char) -> bool {
+pub(super) fn is_word_char(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
 }
 

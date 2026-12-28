@@ -121,6 +121,7 @@ fn names_match_with_the_query_options_and_never_become_matches() {
         mode,
         match_case,
         whole_word,
+        ignore_accents: false,
     };
     let plain = SearchOptions::default();
     let cases = [

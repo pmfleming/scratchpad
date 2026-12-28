@@ -94,6 +94,7 @@ pub(crate) struct SearchQueryState {
     pub(crate) mode: SearchMode,
     pub(crate) match_case: bool,
     pub(crate) whole_word: bool,
+    pub(crate) ignore_accents: bool,
     pub(crate) preserve_case: bool,
     pub(crate) selection: Option<selection::LockedSelection>,
 }
@@ -109,6 +110,7 @@ impl Default for SearchQueryState {
             mode: SearchMode::PlainText,
             match_case: false,
             whole_word: false,
+            ignore_accents: false,
             preserve_case: false,
             selection: None,
         }
@@ -272,6 +274,10 @@ impl SearchState {
         self.query.whole_word
     }
 
+    pub(crate) fn ignore_accents(&self) -> bool {
+        self.query.ignore_accents
+    }
+
     pub(crate) fn match_count(&self) -> usize {
         self.results.total_match_count
     }
@@ -365,6 +371,15 @@ impl SearchState {
         true
     }
 
+    fn set_ignore_accents(&mut self, enabled: bool) -> bool {
+        if self.query.ignore_accents == enabled {
+            return false;
+        }
+        self.query.ignore_accents = enabled;
+        self.clear_replace_all_confirmation();
+        true
+    }
+
     fn close(&mut self) {
         if self.query.scope == SearchScope::SelectionOnly {
             self.query.scope = self.query.last_non_selection_scope;
@@ -430,6 +445,7 @@ impl SearchState {
             mode: self.query.mode,
             match_case: self.query.match_case,
             whole_word: self.query.whole_word,
+            ignore_accents: self.query.ignore_accents,
         }
     }
 }

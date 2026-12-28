@@ -571,6 +571,7 @@ Search supports:
 - regex search
 - case-sensitive matching
 - whole-word matching
+- matching without regard to accents
 
 When search opens with text selected, Scratchpad starts in selection scope.
 Otherwise it starts in active-file scope.
@@ -587,7 +588,13 @@ Search field commands:
 - `Alt + R`: toggle regex mode.
 - `Alt + C`: toggle case-sensitive matching.
 - `Alt + W`: toggle whole-word matching.
+- `Alt + A`: toggle ignoring accents.
 - `Esc`: close search when search is focused.
+
+With accents ignored (the **é** button in the find field), a letter typed
+without an accent finds it with any: `cafe` finds "café" and `lodz` finds
+"Łódź". An accent that you type must be there, so `café` does not find "cafe".
+It is off by default and has no effect on a regex.
 
 Search results are one flat list, one row per match: the line around the match,
 with the file's name under it and the line number on the right. Click a row, or
@@ -1056,7 +1063,8 @@ Search field shortcuts:
 - `Ctrl + Enter`: replace current.
 - `Alt + Enter`: replace all.
 - `Alt + 1` / `2` / `3` / `4` / `5`: select search scope.
-- `Alt + R` / `C` / `W`: toggle regex / match case / whole word.
+- `Alt + R` / `C` / `W` / `A`: toggle regex / match case / whole word / ignore
+  accents.
 - `Ctrl + Z` / `Ctrl + Y`: undo / redo in the active document when a search
   text field does not own focus.
 

@@ -85,7 +85,7 @@ fn fragment_search_plan<'a>(
     let (chunk_chars, leading_overlap, trailing_overlap, final_boundary) =
         match context.program.options().mode {
             SearchMode::PlainText => {
-                let query_chars = context.program.query().chars().count().max(1);
+                let query_chars = context.program.max_match_chars();
                 let overlap = query_chars + whole_word_context;
                 (
                     SEARCH_FRAGMENT_CHUNK_CHARS.max(query_chars.saturating_mul(4)),
@@ -590,8 +590,7 @@ mod batching_tests {
     fn windows_without_match_case_find_what_the_whole_text_holds() {
         use crate::app::domain::TextDocument;
         use crate::app::services::search::SearchOptions;
-        let plain =
-            "Token aaa caf\u{e9} \u{41f}\u{440}\u{438}\u{432}\u{435}\u{442} \u{6771}\u{4eac}\n";
+        let plain = "Token aaa cafe\u{301} caf\u{e9} \u{41f}\u{440}\u{438}\u{432}\u{435}\u{442} \u{6771}\u{4eac}\n";
         // Some windows hold a Kelvin sign, which matches "k", and others none.
         let text = format!(
             "{}to\u{212a}en\n{}aaa",
@@ -600,16 +599,21 @@ mod batching_tests {
         );
         let snapshot = TextDocument::new(text.clone()).snapshot();
         assert!(snapshot.piece_tree().metrics().pieces > 4);
-        for (query, whole_word) in [
-            ("tOKen", false),
-            ("token", true),
-            ("aa", false),
-            ("caf", true),
-            ("\u{43f}\u{420}\u{418}", false),
-            ("\u{6771}\u{4eac}", true),
+        for (query, whole_word, ignore_accents) in [
+            ("tOKen", false, false),
+            ("token", true, false),
+            ("aa", false, false),
+            ("caf", true, false),
+            ("\u{43f}\u{420}\u{418}", false, false),
+            ("\u{6771}\u{4eac}", true, false),
+            ("cafe", false, true),
+            ("cafe", true, true),
+            ("caf\u{e9} CAFE", false, true),
+            ("token", true, true),
         ] {
             let options = SearchOptions {
                 whole_word,
+                ignore_accents,
                 ..SearchOptions::default()
             };
             let program = SearchProgram::compile(query, options).unwrap();
