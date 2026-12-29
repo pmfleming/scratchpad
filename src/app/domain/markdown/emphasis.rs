@@ -176,19 +176,30 @@ fn with_whole_spans(
         let before = selected.clone();
         selected = with_whole_links(text, selected);
         for (span, kind) in spans {
-            let outer = whole_span(span, *kind);
-            let keeps_inside = *kind != InlineKind::Code && !is_kind(*kind, emphasis);
-            let inside = span.start <= selected.start && selected.end <= span.end;
-            let touches = outer.start < selected.end && selected.start < outer.end;
-            if touches && !(keeps_inside && inside) {
-                selected = selected.start.min(outer.start)..selected.end.max(outer.end);
-            }
+            selected = with_whole_span(selected, span, *kind, emphasis);
         }
         // One that was taken in whole can reach into another.
         if selected == before {
             return selected;
         }
     }
+}
+
+/// `selected` and all of `span` if that is partly in it. Inside of another
+/// emphasis there is room for the markers of `emphasis`.
+fn with_whole_span(
+    selected: Range<usize>,
+    span: &Range<usize>,
+    kind: InlineKind,
+    emphasis: Emphasis,
+) -> Range<usize> {
+    let outer = whole_span(span, kind);
+    let inside = span.start <= selected.start && selected.end <= span.end;
+    let has_room = inside && kind != InlineKind::Code && !is_kind(kind, emphasis);
+    if has_room || outer.end <= selected.start || selected.end <= outer.start {
+        return selected;
+    }
+    selected.start.min(outer.start)..selected.end.max(outer.end)
 }
 
 /// `span` with its markers.
