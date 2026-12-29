@@ -144,6 +144,8 @@ impl Default for SearchResultsState {
 pub(crate) struct SearchRuntimeState {
     pub(crate) repaint: RepaintSignal,
     pub(crate) dirty: bool,
+    /// Tabs that the search is about are being loaded.
+    pub(crate) tabs_loading: bool,
     pub(crate) requested_generation: u64,
     pub(crate) applied_generation: u64,
     pub(crate) searching: bool,
@@ -162,6 +164,7 @@ impl Default for SearchRuntimeState {
             spawn_search_worker(latest_generation.clone(), repaint.clone());
         Self {
             dirty: false,
+            tabs_loading: false,
             requested_generation: 0,
             applied_generation: 0,
             searching: false,

@@ -364,6 +364,17 @@ impl ScratchpadApp {
         }
     }
 
+    /// Goes on with loading the tabs whose text is still only in the store.
+    /// False once they are loaded, but for those that cannot be read.
+    pub(crate) fn keep_loading_tabs(&mut self) -> bool {
+        if self.tab_manager.cold_session_tabs().is_empty() {
+            return false;
+        }
+        self.queue_next_progressive_session_hydration();
+        let background = &self.state.background_io;
+        background.has_pending_session_hydration() || background.hydration_waits
+    }
+
     pub(crate) fn queue_next_progressive_session_hydration(&mut self) {
         if self.state.background_io.has_pending_session_hydration()
             || self.hydration_waits_for_closes()

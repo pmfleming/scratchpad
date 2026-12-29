@@ -9,6 +9,7 @@ use crate::app::{
     },
     shortcut_tooltips, theme,
     theme::text_muted,
+    utils::pluralize,
 };
 use eframe::egui;
 use egui_phosphor as icons;
@@ -179,6 +180,12 @@ fn status_text(
     if state.names.len() > 0 {
         text.push_str(" · ");
         text.push_str(&name_hit_label(state.names.len()));
+    }
+    let unread = app.tab_manager.cold_session_tabs().len();
+    if state.scope == SearchScope::AllOpenTabs && !state.query.is_empty() && unread > 0 {
+        text.push_str(" · ");
+        text.push_str(&pluralize(unread, "tab"));
+        text.push_str(" could not be read");
     }
     if app.state.search_state.scope_origin() == SearchScopeOrigin::SelectionDefault {
         text.push_str(" · selected text");

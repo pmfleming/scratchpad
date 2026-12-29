@@ -41,6 +41,7 @@ pub(crate) fn refresh_search_state(app: &mut ScratchpadApp) {
         clear_inactive_search_state(app);
         return;
     }
+    follow_tab_loading(app);
     if !app.state.search_state.runtime.dirty {
         return;
     }
@@ -56,10 +57,25 @@ pub(crate) fn refresh_search_state(app: &mut ScratchpadApp) {
     app.state.search_state.runtime.dirty = false;
 }
 
+/// Has the tabs loaded that a search of all tabs is about. The search goes
+/// through the loaded ones meanwhile, counts as out of date, and runs again
+/// when all are there.
+fn follow_tab_loading(app: &mut ScratchpadApp) {
+    let loading =
+        app.state.search_state.query.scope == SearchScope::AllOpenTabs && app.keep_loading_tabs();
+    let runtime = &mut app.state.search_state.runtime;
+    let was_loading = std::mem::replace(&mut runtime.tabs_loading, loading);
+    runtime.dirty |= was_loading && !loading;
+    if loading {
+        runtime.freshness = SearchFreshness::Stale;
+    }
+}
+
 /// The text or the tabs changed. A search of closed documents is about
-/// neither: only a new query runs it again.
+/// neither: only a new query runs it again. While tabs are loading, one search
+/// at the end serves them all.
 pub(crate) fn mark_search_dirty(app: &mut ScratchpadApp) {
-    if !super::closed::is_scope(app) {
+    if !super::closed::is_scope(app) && !app.state.search_state.runtime.tabs_loading {
         request_search(app);
     }
 }

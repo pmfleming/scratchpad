@@ -733,3 +733,57 @@ fn replace_all_replaces_repeated_text_in_any_letter_case() {
         assert_eq!(active_buffer_text(&app), after);
     }
 }
+
+fn search_all_tabs(app: &mut ScratchpadApp, query: &str) {
+    super::api::open_search_and_replace(app);
+    super::api::set_search_scope(app, super::SearchScope::AllOpenTabs);
+    super::api::set_search_query(app, query);
+}
+
+/// Four tabs with "findme", of which only the first is loaded.
+fn app_with_unloaded_text(root: &std::path::Path) -> ScratchpadApp {
+    let tabs = (0..4).map(|index| {
+        let text = format!("findme {index}");
+        WorkspaceTab::new(BufferState::new(format!("{index}.txt"), text, None))
+    });
+    crate::app::app_state::test_support::partly_loaded_app(root, tabs.collect(), 1)
+}
+
+#[test]
+fn a_search_of_all_tabs_loads_those_that_were_not_loaded_yet() {
+    use crate::app::app_state::test_support::wait_for_background_io;
+    let root = tempfile::tempdir().unwrap();
+    let mut app = app_with_unloaded_text(root.path());
+    search_all_tabs(&mut app, "findme");
+    app.poll_search();
+    assert!(!app.replace_all_search_matches(), "tabs are still loading");
+    wait_for_background_io(&mut app);
+    wait_for_search_results(&mut app);
+    assert_eq!(app.state.search_state.results.matches.len(), 4);
+    assert!(app.tab_manager.cold_session_tabs().is_empty());
+
+    skip_replace_review(&mut app);
+    super::api::set_search_replacement(&mut app, "found");
+    wait_for_search_results(&mut app);
+    assert!(app.replace_all_search_matches());
+    wait_for_background_io(&mut app);
+    app.poll_search();
+    for tab in &app.tab_manager.tabs {
+        assert!(tab.active_buffer().text().starts_with("found"));
+    }
+}
+
+#[test]
+fn a_search_of_all_tabs_ends_when_some_cannot_be_read() {
+    use crate::app::app_state::test_support::wait_for_background_io;
+    let root = tempfile::tempdir().unwrap();
+    let mut app = app_with_unloaded_text(root.path());
+    app.state.persistence.session_store =
+        crate::app::services::session_store::SessionStore::new(root.path().join("elsewhere"));
+    search_all_tabs(&mut app, "findme");
+    app.poll_search();
+    wait_for_background_io(&mut app);
+    wait_for_search_results(&mut app);
+    assert_eq!(app.state.search_state.results.matches.len(), 1);
+    assert_eq!(app.tab_manager.cold_session_tabs().len(), 3);
+}

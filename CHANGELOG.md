@@ -156,6 +156,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- Search and Replace All in all tabs include tabs that had not been loaded yet; Replace All waits until they are
 - Text typed right after closing a tab is no longer lost when the next tab had not been loaded yet; that tab is loaded first
 - Text typed while the last session is still being restored stays in a tab of its own
 - Close tab in the prompt about a missing file closes the tab when the file is alone in it
