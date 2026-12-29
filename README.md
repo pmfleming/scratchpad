@@ -193,7 +193,7 @@ docs/                  user, configuration, architecture, and review documents
 ## Documentation
 
 Most of the documentation is AI generated. It is verbose & probably a bit useless. (Nobody should read it)
-If you need to use documentation to understand a text editor that exposes most of its functions under right click - maybe this not the text editor for you.
+If you need to use documentation to understand a text editor that exposes most of its functions under right click - maybe this is not the text editor for you.
 
 - [User manual](docs/user-manual.md)
 - [Configuration guide](docs/configuration.md)

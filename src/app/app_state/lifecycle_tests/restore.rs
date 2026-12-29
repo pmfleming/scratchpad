@@ -250,9 +250,9 @@ fn a_saved_tab_that_cannot_be_read_does_not_stop_the_others_from_loading() {
     let mut tabs = saved_tabs();
     tabs.extend(saved_tabs());
     let mut app = crate::app::app_state::test_support::partly_loaded_app(root.path(), tabs, 1);
-    // The worker goes on, but its answers are not heard.
+    // The app hears that each tab is damaged in place of what the worker found.
     let (answers, rx) = std::sync::mpsc::channel();
-    let _unheard = std::mem::replace(&mut app.state.background_io.rx, rx);
+    let worker = std::mem::replace(&mut app.state.background_io.rx, rx);
     let mut loading = Vec::new();
     loop {
         app.queue_next_progressive_session_hydration();
@@ -268,6 +268,8 @@ fn a_saved_tab_that_cannot_be_read_does_not_stop_the_others_from_loading() {
         };
         assert!(!loading.contains(&documents), "asked for again");
         loading.push(documents);
+        // Its queue is short: a request that does not fit is carried out at once.
+        worker.recv_timeout(Duration::from_secs(20)).unwrap();
         let failed = BackgroundIoResult::SessionTabHydrated {
             request_id,
             tab_index: 0,
