@@ -10,6 +10,7 @@ use std::sync::mpsc::Sender;
 mod incomplete;
 mod many_files;
 mod observation;
+mod queued;
 mod reload;
 mod slow_disk;
 mod unloaded;

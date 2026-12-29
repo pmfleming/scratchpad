@@ -156,6 +156,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- A file that another program changes while its save is waiting, or before its tab is renamed, is no longer overwritten without asking
 - Save As and Save copy no longer write only the first part of a large file that is still loading
 - While a private file is saved on Linux, other users of the computer can no longer read the temporary copy of it in the same folder.
 - Tab and Shift+Tab on a list item leave the tabs in its code blocks alone. They became spaces, which breaks a Makefile, for one.

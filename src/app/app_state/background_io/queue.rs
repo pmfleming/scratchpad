@@ -314,7 +314,7 @@ impl ScratchpadApp {
         snapshot: crate::app::domain::DocumentSnapshot,
         format: crate::app::domain::TextFormatMetadata,
         action: PendingSavePathAction,
-        is_new: bool,
+        expected: crate::app::services::file_service::ExpectedFile,
     ) -> bool {
         let request_id = self.state.background_io.allocate_background_request_id();
         self.state.background_io.insert_pending_background_action(
@@ -327,7 +327,7 @@ impl ScratchpadApp {
             path,
             snapshot,
             format,
-            is_new,
+            expected,
         };
         self.send_background_request(request)
     }

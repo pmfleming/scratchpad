@@ -1,5 +1,6 @@
 #[cfg(target_os = "linux")]
 use crate::app::diagnostics;
+use crate::app::domain::DiskFileState;
 #[cfg(not(target_os = "linux"))]
 use crate::app::services::store_io::write_atomic_with;
 use std::fs::File;
@@ -28,16 +29,58 @@ where
     imp::write_new_document_with(path, write)
 }
 
-fn already_exists() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        "another program has made this file; save again to choose which to keep",
-    )
+/// What a save expects to find under its path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ExpectedFile {
+    /// Whatever is there may be replaced.
+    Any,
+    /// No file: this is the document's first save.
+    Missing,
+    /// The file as it was when it was last compared with the document.
+    Unchanged(DiskFileState),
+}
+
+impl ExpectedFile {
+    /// The error is [`changed_on_disk`] if the file is another one by now. A
+    /// disk that cannot say is left to the write.
+    pub(super) fn check(&self, path: &Path) -> io::Result<()> {
+        let Self::Unchanged(expected) = self else {
+            return Ok(());
+        };
+        match super::FileService::read_disk_state(path) {
+            Ok(found) if found == *expected => Ok(()),
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Ok(()),
+            _ => Err(changed_on_disk()),
+        }
+    }
+}
+
+/// Another program made, changed or removed the file before a save got to it.
+#[derive(Debug)]
+struct ChangedOnDisk;
+
+impl std::fmt::Display for ChangedOnDisk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("another program has changed this file; save again to choose which to keep")
+    }
+}
+
+impl std::error::Error for ChangedOnDisk {}
+
+fn changed_on_disk() -> io::Error {
+    io::Error::new(io::ErrorKind::AlreadyExists, ChangedOnDisk)
+}
+
+/// Whether a save stopped because the file was not the expected one.
+pub(crate) fn is_changed_on_disk(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|cause| cause.is::<ChangedOnDisk>())
 }
 
 #[cfg(not(target_os = "linux"))]
 mod imp {
-    use super::{File, Path, already_exists, io, write_atomic_with};
+    use super::{File, Path, changed_on_disk, io, write_atomic_with};
 
     /// A file made between the look and the write is not noticed here.
     pub(super) fn write_new_document_with<F>(path: &Path, write: F) -> io::Result<()>
@@ -49,7 +92,7 @@ mod imp {
             match std::fs::symlink_metadata(path) {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
                 Err(error) => Err(error),
-                Ok(_) => Err(already_exists()),
+                Ok(_) => Err(changed_on_disk()),
             }
         })
     }
@@ -66,7 +109,7 @@ mod imp {
 mod imp {
     use super::super::free_name::rename_to_free_name;
     use super::{
-        File, OpenOptions, Path, PathBuf, Seek, Write, already_exists, diagnostics, fs, io,
+        File, OpenOptions, Path, PathBuf, Seek, Write, changed_on_disk, diagnostics, fs, io,
     };
     use rustix::fs::XattrFlags;
     use std::ffi::{OsStr, OsString};
@@ -131,7 +174,7 @@ mod imp {
         write_and_sync(&mut stage_file, write)?;
         drop(stage_file);
         rename_to_free_name(stage.as_path(), &target).map_err(|error| match error.kind() {
-            io::ErrorKind::AlreadyExists => already_exists(),
+            io::ErrorKind::AlreadyExists => changed_on_disk(),
             _ => error,
         })?;
         sync_parent(&target)

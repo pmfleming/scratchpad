@@ -7,7 +7,7 @@ pub(crate) use dispatcher::{
 };
 pub(crate) use types::{
     BackgroundIoRequest, BackgroundIoResult, ColdFileShellResult, LineBaseline, LoadedPathResult,
-    OutstandingFenceBatch, PathLoadRequest, RestoredTabResult,
+    OutstandingFenceBatch, PathLoadRequest, RestoredTabResult, SaveError,
 };
 #[cfg(test)]
 pub(crate) use worker::{AnalysisLaneForTest, serve_analysis_request_for_test};

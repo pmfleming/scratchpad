@@ -11,6 +11,7 @@ use std::time::UNIX_EPOCH;
 mod compare;
 pub(crate) use compare::COMPARE_LIMIT;
 mod document_write;
+pub(crate) use document_write::{ExpectedFile, is_changed_on_disk};
 mod free_name;
 mod observation;
 mod read;
@@ -334,20 +335,25 @@ impl FileService {
         snapshot: &DocumentSnapshot,
         format: &TextFormatMetadata,
     ) -> io::Result<()> {
-        Self::write_snapshot(path, snapshot, format, false)
+        Self::write_snapshot(path, snapshot, format, &ExpectedFile::Any)
     }
 
-    /// [`Self::write_snapshot_with_format`]; with `is_new`, a file that is
-    /// there is not replaced.
+    /// [`Self::write_snapshot_with_format`], unless the file is not the
+    /// `expected` one: then it is kept and [`is_changed_on_disk`] tells the
+    /// error from others.
     pub(crate) fn write_snapshot(
         path: &Path,
         snapshot: &DocumentSnapshot,
         format: &TextFormatMetadata,
-        is_new: bool,
+        expected: &ExpectedFile,
     ) -> io::Result<()> {
-        let write =
-            |file: &mut std::fs::File| write::write_snapshot_to_writer(file, snapshot, format);
-        let written = if is_new {
+        // Before the work, and again when the text is ready to replace the file.
+        expected.check(path)?;
+        let write = |file: &mut std::fs::File| {
+            write::write_snapshot_to_writer(file, snapshot, format)?;
+            expected.check(path)
+        };
+        let written = if *expected == ExpectedFile::Missing {
             document_write::write_new_document_with(path, write)
         } else {
             document_write::write_document_with(path, write)

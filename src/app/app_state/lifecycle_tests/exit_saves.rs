@@ -52,9 +52,8 @@ impl Saving {
     }
     /// The disk answers; whether the window closes by itself then.
     fn answer(&mut self) -> bool {
-        for request in self.held.try_iter() {
-            self.lane.send(request).unwrap();
-        }
+        let lanes = &mut self.app.state.background_io.tx;
+        lanes.release_path_lane_for_test(&self.held, &self.lane);
         let deadline = Instant::now() + Duration::from_secs(10);
         while self.app.state.background_io.pending_file_saves() > 0 {
             assert!(Instant::now() < deadline);

@@ -3,6 +3,7 @@ use crate::app::CanonicalPathKey;
 use crate::app::app_state::{PendingSavePathAction, ScratchpadApp};
 use crate::app::diagnostics;
 use crate::app::domain::{DiskFileState, buffer::SavedText};
+use crate::app::services::background_io::SaveError;
 use std::path::{Path, PathBuf};
 
 impl FileController {
@@ -67,7 +68,7 @@ impl FileController {
         path: PathBuf,
         disk_state: Option<DiskFileState>,
         saved: Option<SavedText>,
-        result: Result<(), String>,
+        result: Result<(), SaveError>,
     ) {
         if !crate::app::paths_match(&path, &action.expected_path) {
             return;
@@ -87,7 +88,8 @@ impl FileController {
             Ok(()) => {
                 Self::finalize_save(app, index, path, disk_state, saved, action);
             }
-            Err(error) => {
+            Err(SaveError::ChangedOnDisk) => Self::save_again_after_change(app, &action),
+            Err(SaveError::Failed(error)) => {
                 diagnostics::record_background_failure(
                     if action.update_buffer_path {
                         "save_as_result"
@@ -104,6 +106,22 @@ impl FileController {
                 app.state.status.report_save_failed(error);
                 app.state.window.saves_before_exit.stay_open();
             }
+        }
+    }
+}
+
+impl FileController {
+    /// The file changed while its save was waiting. Saving again compares the
+    /// two first, and asks what to do if both have changes.
+    fn save_again_after_change(app: &mut ScratchpadApp, action: &PendingSavePathAction) {
+        let Some(index) = Self::activate_buffer_in_its_tab(app, action.buffer_id) else {
+            return;
+        };
+        if let Some(format) = &action.format_override {
+            let (encoding, bom) = (&format.encoding_name, Some(format.has_bom));
+            Self::save_file_with_encoding_at(app, index, encoding, bom);
+        } else {
+            Self::save_file_at(app, index);
         }
     }
 }

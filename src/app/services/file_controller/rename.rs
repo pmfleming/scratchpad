@@ -211,7 +211,10 @@ fn finish_rename(
         buffer.set_name(normalized_name.clone());
         if let Some(target_path) = target_path {
             buffer.set_path(Some(target_path.clone()));
-            buffer.sync_to_disk_state(FileService::read_disk_state(&target_path).ok());
+            // The state it was last compared with stays: if another program
+            // changed the file meanwhile, the next check has to notice.
+            buffer.document_mut().seal_history_group();
+            buffer.freshness = BufferFreshness::InSync;
             buffer.is_settings_file = crate::app::paths_match(&target_path, &settings_path);
         }
     }

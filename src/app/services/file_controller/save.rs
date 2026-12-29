@@ -5,10 +5,10 @@ use crate::app::app_state::{
 };
 use crate::app::diagnostics;
 use crate::app::domain::{
-    BufferFreshness, BufferId, DiskFileState, DocumentSnapshot, EditorViewState, EncodingSource,
-    PendingAction, TextFormatMetadata, WorkspaceTab,
+    BufferFreshness, BufferId, BufferState, DiskFileState, DocumentSnapshot, EditorViewState,
+    EncodingSource, PendingAction, TextFormatMetadata, WorkspaceTab,
 };
-use crate::app::services::file_service::FileService;
+use crate::app::services::file_service::{ExpectedFile, FileService};
 use std::path::{Path, PathBuf};
 
 mod dialog;
@@ -285,7 +285,7 @@ impl FileController {
         }
 
         let buffer = app.tab_manager.tabs.as_slice()[index].active_buffer();
-        let is_new = !update_buffer_path && buffer.awaits_first_save();
+        let expected = expected_file(buffer, update_buffer_path);
         let request = {
             SaveWriteRequest {
                 buffer_id: buffer.id,
@@ -313,7 +313,7 @@ impl FileController {
                 update_buffer_path,
                 format_override,
             },
-            is_new,
+            expected,
         )
     }
 
@@ -395,6 +395,19 @@ impl FileController {
             .buffer_by_id(buffer_id)
             .map(|buffer| (tab_index, buffer.path.clone()))
     }
+}
+
+/// Which file a save of `buffer` may replace: one just chosen in the save
+/// dialog, or else the one its text was compared with.
+fn expected_file(buffer: &BufferState, chosen_now: bool) -> ExpectedFile {
+    if chosen_now {
+        return ExpectedFile::Any;
+    }
+    if buffer.awaits_first_save() {
+        return ExpectedFile::Missing;
+    }
+    let known = buffer.disk_state.clone();
+    known.map_or(ExpectedFile::Any, ExpectedFile::Unchanged)
 }
 
 fn incomplete_text_message(tab: &WorkspaceTab) -> Option<&'static str> {

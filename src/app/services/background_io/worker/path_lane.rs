@@ -4,10 +4,10 @@ use crate::app::domain::buffer::{PrepareTextRequest, SavedText};
 use crate::app::domain::{DocumentSnapshot, PieceSource, TextFormatMetadata, WorkspaceTab};
 use crate::app::services::background_io::types::{
     BackgroundIoRequest, BackgroundIoResult, ColdFileShellResult, LoadedPathResult,
-    PathLoadRequest, RestoredTabResult,
+    PathLoadRequest, RestoredTabResult, SaveError,
 };
 use crate::app::services::chunk_store::{ChunkStoreHandle, ImportContext};
-use crate::app::services::file_service::{ChosenEncoding, FileContent, FileService};
+use crate::app::services::file_service::{ChosenEncoding, ExpectedFile, FileContent, FileService};
 use crate::app::services::repaint::WakeSender as Sender;
 use crate::app::services::session_store::{ReopenBatch, RetainedTarget, SessionStore};
 use crate::app::{CanonicalPathKey, domain::BufferState};
@@ -73,8 +73,8 @@ pub(in crate::app::services::background_io) fn spawn_path_lane(endpoints: LaneEn
                 path,
                 snapshot,
                 format,
-                is_new,
-            } => LaneOutcome::result(save_path(request_id, path, snapshot, format, is_new)),
+                expected,
+            } => LaneOutcome::result(save_path(request_id, path, snapshot, format, &expected)),
             _ => LaneOutcome::Skip,
         },
     );
@@ -449,18 +449,20 @@ fn save_path(
     path: PathBuf,
     snapshot: DocumentSnapshot,
     format: TextFormatMetadata,
-    is_new: bool,
+    expected: &ExpectedFile,
 ) -> BackgroundIoResult {
-    let saved = SavedText::of(&snapshot).map_err(|error| error.to_string());
-    let result = saved.as_ref().map_err(Clone::clone).and_then(|_| {
-        FileService::write_snapshot(&path, &snapshot, &format, is_new)
-            .map_err(|error| error.to_string())
+    let written = SavedText::of(&snapshot).and_then(|saved| {
+        FileService::write_snapshot(&path, &snapshot, &format, expected)?;
+        Ok(saved)
     });
+    let (saved, result) = match written {
+        Ok(saved) => (Some(saved), Ok(())),
+        Err(error) => (None, Err(SaveError::from(error))),
+    };
     let disk_state = result
         .as_ref()
         .ok()
         .and_then(|()| FileService::read_disk_state(&path).ok());
-    let saved = if result.is_ok() { saved.ok() } else { None };
     BackgroundIoResult::PathSaved {
         request_id,
         path,

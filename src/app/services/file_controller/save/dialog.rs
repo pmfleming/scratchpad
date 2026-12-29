@@ -139,7 +139,10 @@ impl FileController {
 
     /// Saves act on a tab's active buffer; make `buffer_id` active again in
     /// case the user switched views while the dialog was open.
-    fn activate_buffer_in_its_tab(app: &mut ScratchpadApp, buffer_id: BufferId) -> Option<usize> {
+    pub(super) fn activate_buffer_in_its_tab(
+        app: &mut ScratchpadApp,
+        buffer_id: BufferId,
+    ) -> Option<usize> {
         let (index, _) = Self::find_buffer_location_for_save(app, buffer_id)?;
         let tab = app.tab_manager.tabs.as_mut_slice().get_mut(index)?;
         tab.activate_buffer(buffer_id).then_some(index)

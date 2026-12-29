@@ -110,6 +110,19 @@ impl BackgroundIoDispatcher {
         (held, std::mem::replace(&mut self.path_tx, path_tx))
     }
 
+    /// Sends on what [`Self::hold_path_lane_for_test`] held, and holds no more.
+    #[cfg(test)]
+    pub(crate) fn release_path_lane_for_test(
+        &mut self,
+        held: &Receiver<BackgroundIoRequest>,
+        lane: &Sender<BackgroundIoRequest>,
+    ) {
+        self.path_tx = lane.clone();
+        for request in held.try_iter() {
+            let _ = lane.send(request);
+        }
+    }
+
     pub(crate) fn bind_repaint(&self, ctx: &eframe::egui::Context) {
         self.repaint.bind(ctx);
     }

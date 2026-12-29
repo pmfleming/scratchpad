@@ -9,7 +9,7 @@ use crate::app::diagnostics;
 use crate::app::domain::{OpenFileAliases, StreamedTabs, WorkspaceTab};
 use crate::app::services::background_io::{
     BackgroundIoRequest, BackgroundIoResult, BackgroundIoSendError, ColdFileShellResult,
-    LoadedPathResult, OutstandingFenceBatch, PathLoadRequest, RestoredTabResult,
+    LoadedPathResult, OutstandingFenceBatch, PathLoadRequest, RestoredTabResult, SaveError,
 };
 use crate::app::services::file_controller::FileController;
 use crate::app::services::session_manager;
@@ -439,7 +439,7 @@ impl ScratchpadApp {
         path: PathBuf,
         disk_state: Option<crate::app::domain::DiskFileState>,
         saved: Option<crate::app::domain::buffer::SavedText>,
-        result: Result<(), String>,
+        result: Result<(), SaveError>,
     ) {
         let Some(PendingBackgroundAction::SavePath(action)) =
             self.take_pending_action(request_id, PendingActionKind::SavePath)

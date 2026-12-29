@@ -2,6 +2,7 @@ use crate::app::domain::buffer::{BufferLength, SavedText};
 use crate::app::domain::{
     BufferState, DiskFileState, TextArtifactSummary, TextFormatMetadata, WorkspaceTab,
 };
+use crate::app::services::file_service::is_changed_on_disk;
 use crate::app::services::session_store::{
     ColdSessionTab, RestoreStatus, RestoredSession, SessionActiveSurface,
 };
@@ -9,6 +10,24 @@ use std::path::PathBuf;
 
 /// A restored workspace tab and the status to report for its restore.
 pub(crate) type RestoredTabResult = Result<(Box<WorkspaceTab>, Option<RestoreStatus>), String>;
+
+/// Why a file was not saved.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SaveError {
+    /// The file is not the one the document was compared with; it was kept.
+    ChangedOnDisk,
+    Failed(String),
+}
+
+impl From<std::io::Error> for SaveError {
+    fn from(error: std::io::Error) -> Self {
+        if is_changed_on_disk(&error) {
+            Self::ChangedOnDisk
+        } else {
+            Self::Failed(error.to_string())
+        }
+    }
+}
 
 pub(crate) enum BackgroundIoResult {
     TextPrepared {
@@ -40,7 +59,7 @@ pub(crate) enum BackgroundIoResult {
         disk_state: Option<DiskFileState>,
         /// The text written, when it was.
         saved: Option<SavedText>,
-        result: Result<(), String>,
+        result: Result<(), SaveError>,
     },
     SessionRestored {
         request_id: u64,

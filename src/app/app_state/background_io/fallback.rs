@@ -1,5 +1,5 @@
 use crate::app::services::background_io::{
-    BackgroundIoRequest, BackgroundIoResult, ColdFileShellResult, LoadedPathResult,
+    BackgroundIoRequest, BackgroundIoResult, ColdFileShellResult, LoadedPathResult, SaveError,
 };
 
 /// The result applied in place of a request that could not be queued, so its
@@ -47,7 +47,7 @@ pub(super) fn unavailable_result(request: BackgroundIoRequest) -> Option<Backgro
             path,
             disk_state: None,
             saved: None,
-            result: unavailable("file saver"),
+            result: unavailable("file saver").map_err(SaveError::Failed),
         },
         BackgroundIoRequest::RestoreSession { request_id, .. } => {
             BackgroundIoResult::SessionRestored {
@@ -126,10 +126,17 @@ mod tests {
     use super::unavailable_result;
     use crate::app::domain::{TextDocument, TextFormatMetadata};
     use crate::app::services::background_io::{
-        BackgroundIoRequest, BackgroundIoResult, PathLoadRequest,
+        BackgroundIoRequest, BackgroundIoResult, PathLoadRequest, SaveError,
     };
     use crate::app::services::session_store::SessionStore;
     use std::path::PathBuf;
+
+    fn failure(error: SaveError) -> String {
+        match error {
+            SaveError::Failed(message) => message,
+            SaveError::ChangedOnDisk => "changed".to_owned(),
+        }
+    }
 
     /// Request id and every error message carried by a fallback result.
     fn errors(result: BackgroundIoResult) -> (u64, Vec<String>) {
@@ -155,8 +162,8 @@ mod tests {
             ),
             BackgroundIoResult::PathSaved {
                 request_id, result, ..
-            }
-            | BackgroundIoResult::SessionPersisted { request_id, result } => {
+            } => (request_id, one(result.map_err(failure))),
+            BackgroundIoResult::SessionPersisted { request_id, result } => {
                 (request_id, one(result))
             }
             BackgroundIoResult::SessionRestored { request_id, result } => {
@@ -221,7 +228,7 @@ mod tests {
                     path: paths[0].clone(),
                     snapshot: snapshot(),
                     format: format(),
-                    is_new: false,
+                    expected: crate::app::services::file_service::ExpectedFile::Any,
                 },
                 "file saver",
                 1,

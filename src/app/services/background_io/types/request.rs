@@ -1,6 +1,7 @@
 use crate::app::capacity_metrics::BackgroundIoLane;
 use crate::app::domain::markdown::FenceScanJob;
 use crate::app::domain::{DocumentSnapshot, TextFormatMetadata};
+use crate::app::services::file_service::ExpectedFile;
 use crate::app::services::session_store::{
     ColdSessionTab, ReopenBatch, SessionPersistRequest, SessionStore,
 };
@@ -98,8 +99,8 @@ pub(crate) enum BackgroundIoRequest {
         path: PathBuf,
         snapshot: DocumentSnapshot,
         format: TextFormatMetadata,
-        /// The document's first save: a file that is there is not replaced.
-        is_new: bool,
+        /// Any other file under `path` is not replaced.
+        expected: ExpectedFile,
     },
     RestoreSession {
         request_id: u64,
