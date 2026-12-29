@@ -402,3 +402,35 @@ fn an_archive_with_one_file_under_two_names_gets_one_owner() {
     texts.sort();
     assert_eq!(texts, ["first", "second"]);
 }
+
+#[test]
+fn a_large_file_that_fails_to_load_leaves_the_documents_beside_it_open() {
+    use crate::app::app_state::test_support::{test_app_with_tabs, wait_for_background_io};
+    use crate::app::commands::{AppCommand, WorkspaceCommand, handle_command};
+    let root = tempfile::tempdir().unwrap();
+    let mut note = BufferState::new("note".into(), "only here".into(), None);
+    note.is_dirty = true;
+    let note_id = note.id;
+    let mut app = test_app_with_tabs(root.path(), vec![WorkspaceTab::new(note)]);
+    let path = root.path().join("large.txt");
+    std::fs::write(&path, "first visible then fully hydrated").unwrap();
+    let (held, lane) = app.state.background_io.tx.hold_path_lane_for_test();
+    FileController::open_paths_async(&mut app, vec![path.clone()]);
+    let combine = WorkspaceCommand::CombineTabIntoTab {
+        source_index: 1,
+        target_index: 0,
+    };
+    handle_command(&mut app, AppCommand::Workspace(combine));
+    assert_eq!(app.tab_manager.tabs.len(), 1);
+    assert_eq!(app.tab_manager.tabs[0].buffers().count(), 2);
+
+    std::fs::remove_file(path).unwrap();
+    let lanes = &mut app.state.background_io.tx;
+    lanes.release_path_lane_for_test(&held, &lane);
+    wait_for_background_io(&mut app);
+
+    let tab = &app.tab_manager.tabs[0];
+    assert_eq!(tab.layout.leaf_count(), 1);
+    assert_eq!(tab.active_buffer().id, note_id);
+    assert_eq!(tab.active_buffer().text(), "only here");
+}

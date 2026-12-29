@@ -551,8 +551,8 @@ impl FileController {
                 .is_some_and(|buffer| buffer.is_loading_preview)
         });
         if let Some(tab) = loaded.retained_tab {
-            if let Some((_, index, _)) = preview {
-                app.tab_manager.close_tab_internal(index);
+            if let Some((buffer_id, index, _)) = preview {
+                Self::remove_preview(app, index, buffer_id);
             }
             let opened = workspace::lifecycle::install_archive_among(app, open_files, tab);
             summary.record_outcome(if opened {
@@ -606,6 +606,31 @@ impl FileController {
         summary.record_outcome(OpenPathOutcome::Opened { artifact_warning });
     }
 
+    /// Takes the preview `buffer_id` out of tab `index`. Other documents that
+    /// were put beside it stay open.
+    fn remove_preview(app: &mut ScratchpadApp, index: usize, buffer_id: BufferId) {
+        let tab = &mut app.tab_manager.tabs.as_mut_slice()[index];
+        if tab.buffers().all(|buffer| buffer.id == buffer_id) {
+            app.tab_manager.close_tab_internal(index);
+            return;
+        }
+        let views: Vec<_> = tab
+            .layout
+            .views()
+            .iter()
+            .filter(|view| view.buffer_id == buffer_id)
+            .map(|view| view.id)
+            .collect();
+        for view in views {
+            tab.close_view(view);
+        }
+        app.tab_manager.rebuild_buffer_tab_index();
+        app.tab_manager.mark_session_dirty();
+        crate::app::app_state::frame::begin_layout_transition(app);
+        crate::app::app_state::search_runtime::mark_search_dirty(app);
+        workspace::request_focus_for_active_view(app);
+    }
+
     fn replace_staged_large_file_preview(
         app: &mut ScratchpadApp,
         summary: &mut OpenBatchSummary,
@@ -634,7 +659,7 @@ impl FileController {
                 summary.record_outcome(OpenPathOutcome::Opened { artifact_warning });
             }
             Err(error) => {
-                app.tab_manager.close_tab_internal(tab_index);
+                Self::remove_preview(app, tab_index, buffer_id);
                 Self::record_open_failure(app, summary, "open_large_file", &loaded.path, &error);
             }
         }

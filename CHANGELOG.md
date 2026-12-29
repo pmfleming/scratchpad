@@ -156,6 +156,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- A large file that fails to load no longer closes the documents that were put beside it in its tab
 - Save copy of a document whose stored text is damaged reports it instead of closing Scratchpad
 - A file with bytes that its encoding could not read is no longer saved over itself without those bytes; Scratchpad says so, and saves only with an encoding chosen for it
 - A file that another program changes while its save is waiting, or before its tab is renamed, is no longer overwritten without asking
