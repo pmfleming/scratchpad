@@ -1,4 +1,6 @@
 use super::protocol::{BrokerResponse, LaunchRequest, MAX_FRAME_BYTES};
+#[cfg(target_os = "linux")]
+use interprocess::local_socket::traits::StreamCommon as _;
 use interprocess::local_socket::{
     GenericNamespaced, ListenerOptions, Name, Stream, ToNsName as _, traits::Stream as _,
 };
@@ -24,6 +26,8 @@ pub(super) fn bind_listener(endpoint: &str) -> io::Result<interprocess::local_so
 
 pub(super) fn connect(endpoint: &str) -> io::Result<Stream> {
     let stream = Stream::connect(local_socket_name(endpoint)?)?;
+    #[cfg(target_os = "linux")]
+    require_peer(&stream, rustix::process::geteuid())?;
     #[cfg(not(target_os = "windows"))]
     configure_timeouts(&stream)?;
     Ok(stream)
@@ -38,9 +42,24 @@ pub(super) fn send_request(
 }
 
 pub(super) fn receive_request(stream: &mut Stream) -> io::Result<LaunchRequest> {
+    #[cfg(target_os = "linux")]
+    require_peer(stream, rustix::process::geteuid())?;
     #[cfg(not(target_os = "windows"))]
     configure_timeouts(stream)?;
     LaunchRequest::decode(&read_frame(stream)?)
+}
+
+/// Fails unless the other end runs as `user`. The names of abstract sockets have no owner or
+/// permissions: every user of the machine can connect to one, or take it first.
+#[cfg(target_os = "linux")]
+pub(super) fn require_peer(stream: &Stream, user: rustix::process::Uid) -> io::Result<()> {
+    if stream.peer_creds()?.euid() == Some(user.as_raw()) {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "the other end of the launch connection belongs to another user",
+    ))
 }
 
 #[cfg(not(target_os = "windows"))]

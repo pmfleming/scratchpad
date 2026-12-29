@@ -53,7 +53,7 @@ windows_file_watch = { path = "crates/windows_file_watch" }
 [target.'cfg(target_os = "linux")'.dependencies]
 eframe = { version = "=0.38.1", features = ["glow"] }
 linux_file_watch = { path = "crates/linux_file_watch" }
-rustix = { version = "1.1.4", features = ["fs"] }
+rustix = { version = "1.1.4", features = ["fs", "process"] }
 
 [dev-dependencies]
 comrak = { version = "1.4.0", default-features = false }

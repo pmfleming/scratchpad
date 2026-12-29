@@ -66,3 +66,25 @@ fn clean_request_is_rejected_by_primary() {
     let validation = request.validate_for_existing_primary();
     assert_matches!(validation, Err(reason) if reason.contains("/clean"));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn only_a_peer_of_the_same_user_is_accepted() {
+    use super::transport;
+    use interprocess::local_socket::traits::Listener as _;
+    use rustix::process::{Uid, geteuid};
+
+    let endpoint = format!("scratchpad-peer-test-{}", std::process::id());
+    let listener = transport::bind_listener(&endpoint).unwrap();
+    let client = transport::connect(&endpoint).expect("the test's own listener is accepted");
+    let server = listener.accept().unwrap();
+
+    let stranger = Uid::from_raw(geteuid().as_raw() + 1);
+    for stream in [&client, &server] {
+        assert!(transport::require_peer(stream, geteuid()).is_ok());
+        assert_matches!(
+            transport::require_peer(stream, stranger),
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied
+        );
+    }
+}
