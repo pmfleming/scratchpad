@@ -5,7 +5,10 @@ use crate::app::domain::{BufferState, PieceSource, WorkspaceTab};
 use crate::app::services::chunk_store::{ChunkStoreHandle, ImportContext};
 use crate::app::services::file_service::{ChosenEncoding, FileService};
 use futures_lite::future::block_on;
-use std::{io, path::Path};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 mod batch;
 #[cfg(test)]
@@ -70,31 +73,42 @@ fn restore_reopened_with_context(
             buffer.recover_as_untitled("recovered");
             continue;
         }
-        let chosen = ChosenEncoding::of(&buffer.format);
-        match FileService::observe_decoded_digest_with_context(&path, chosen.as_ref(), context) {
-            Ok((state, digest)) => {
-                buffer.disk_state = Some(state);
-                let digest = reconcile_disk_text(buffer, &path, digest, preferences, context)?;
-                buffer.set_path(Some(path));
-                buffer.observed_disk_digest = Some(digest);
-                buffer.observed_disk_missing = false;
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                buffer.set_path(Some(path));
-                if buffer.awaits_first_save() {
-                    continue;
-                }
-                buffer.recover_as_untitled("recovered");
-            }
-            Err(error) => {
-                return Err(io::Error::new(
-                    error.kind(),
-                    format!("Could not reopen {}: {error}", path.display()),
-                ));
-            }
-        }
+        return_to_file(buffer, path, preferences, context)?;
     }
     Ok(restored)
+}
+
+/// Gives a restored buffer its file back, with the text that is on disk now. Without the
+/// file the buffer becomes an untitled one, unless there has never been one.
+fn return_to_file(
+    buffer: &mut BufferState,
+    path: PathBuf,
+    preferences: Preferences,
+    context: &ImportContext,
+) -> io::Result<()> {
+    let chosen = ChosenEncoding::of(&buffer.format);
+    match FileService::observe_decoded_digest_with_context(&path, chosen.as_ref(), context) {
+        Ok((state, digest)) => {
+            buffer.disk_state = Some(state);
+            let digest = reconcile_disk_text(buffer, &path, digest, preferences, context)?;
+            buffer.set_path(Some(path));
+            buffer.observed_disk_digest = Some(digest);
+            buffer.observed_disk_missing = false;
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            buffer.set_path(Some(path));
+            if !buffer.awaits_first_save() {
+                buffer.recover_as_untitled("recovered");
+            }
+        }
+        Err(error) => {
+            return Err(io::Error::new(
+                error.kind(),
+                format!("Could not reopen {}: {error}", path.display()),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Replaces the restored text with the file's when it changed on disk since it
