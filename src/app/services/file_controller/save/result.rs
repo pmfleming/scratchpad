@@ -34,6 +34,8 @@ impl FileController {
             if action.update_buffer_path {
                 Self::assign_saved_path(buffer, &path);
             }
+            // The file holds the text as it is shown now.
+            buffer.format.has_decoding_warnings = false;
             buffer.finish_save(saved, action.saved_revision);
             buffer.document_mut().seal_history_group();
             buffer.disk_state = disk_state;

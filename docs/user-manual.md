@@ -263,6 +263,10 @@ The Encoding dialog offers:
 - Save: write the active file using the selected encoding. Untitled files open
   Save As.
 
+A file with bytes that its encoding cannot read is not saved over itself with
+the ordinary Save, because those bytes would be lost. Reopen it with its real
+encoding, or use Save in the Encoding dialog to keep the text as it is shown.
+
 Choosing the wrong encoding can permanently change characters on disk, so the
 warning in that dialog is intentional.
 

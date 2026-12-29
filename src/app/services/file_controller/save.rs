@@ -195,6 +195,26 @@ impl FileController {
         true
     }
 
+    /// Whether the file at `path` holds bytes that its encoding could not read
+    /// and the text of tab `index` therefore lacks. Says how to save anyway.
+    fn would_lose_unreadable_bytes(app: &mut ScratchpadApp, index: usize, path: &Path) -> bool {
+        let buffer = app.tab_manager.tabs.as_slice()[index].active_buffer();
+        let own = buffer.path.as_deref();
+        if !buffer.format.has_decoding_warnings
+            || !own.is_some_and(|own| crate::app::paths_match(own, path))
+        {
+            return false;
+        }
+        let encoding = &buffer.format.encoding_name;
+        let message = format!(
+            "Not saved: part of this file is not {encoding} and would be lost. Reopen it with its real encoding, or choose Save under Encoding to keep the text as shown."
+        );
+        app.state
+            .status
+            .set_warning_status_in_domain(StatusDomain::Encoding, message);
+        true
+    }
+
     /// Whether the active text of tab `index` is not whole yet, so that it
     /// must not be written to any file. Says what it waits for.
     fn must_wait_to_save(app: &mut ScratchpadApp, index: usize) -> bool {
@@ -262,6 +282,9 @@ impl FileController {
             return false;
         }
         if Self::must_wait_to_save(app, index) {
+            return false;
+        }
+        if format_override.is_none() && Self::would_lose_unreadable_bytes(app, index, &path) {
             return false;
         }
         if update_buffer_path && Self::activate_conflicting_open_path(app, index, &path) {

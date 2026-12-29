@@ -34,3 +34,62 @@ fn a_file_that_is_still_loading_is_not_saved_under_any_name() {
     assert!(!copy.exists());
     assert_eq!(app.tab_manager.tabs.len(), tabs, "no copy opened");
 }
+
+/// Opens a file that is UTF-8 up to its last byte, 0xe9.
+fn app_with_lossy_file(root: &std::path::Path) -> (crate::app::ScratchpadApp, std::path::PathBuf) {
+    let path = root.join("latin.txt");
+    let mut bytes = vec![b'a'; 4096];
+    bytes.extend_from_slice(b"caf\xe9");
+    std::fs::write(&path, bytes).unwrap();
+    let mut app = test_app(root);
+    FileController::open_paths_async(&mut app, vec![path.clone()]);
+    wait_for_background_io(&mut app);
+    let index = app.tab_manager.active_tab_index;
+    assert!(buffer_at(&app, index).format.has_decoding_warnings);
+    (app, path)
+}
+
+#[test]
+fn a_file_with_unreadable_bytes_is_only_saved_with_a_chosen_encoding() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut app, path) = app_with_lossy_file(root.path());
+    let index = app.tab_manager.active_tab_index;
+    let document = buffer_at(&app, index).id;
+    let bytes = std::fs::read(&path).unwrap();
+    let over_itself = SavePathPurpose::SaveAs {
+        format_override: None,
+    };
+
+    assert!(!FileController::save_file_at(&mut app, index));
+    assert!(!FileController::save_to_chosen_path(
+        &mut app,
+        document,
+        over_itself,
+        path.clone()
+    ));
+    wait_for_background_io(&mut app);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    let message = &app.state.status.current.as_ref().unwrap().text;
+    assert!(message.contains("Reopen it with"), "{message}");
+
+    assert!(FileController::save_file_with_encoding_at(
+        &mut app, index, "UTF-8", None
+    ));
+    wait_for_background_io(&mut app);
+    assert!(read(&path).ends_with("caf\u{fffd}"));
+    assert!(!buffer_at(&app, index).format.has_decoding_warnings);
+    assert!(FileController::save_file_at(&mut app, index));
+}
+
+#[test]
+fn text_with_unreadable_bytes_can_be_saved_as_another_file() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut app, path) = app_with_lossy_file(root.path());
+    let bytes = std::fs::read(&path).unwrap();
+    let index = app.tab_manager.active_tab_index;
+    let other = root.path().join("other.txt");
+    assert!(super::save_as(&mut app, index, &other));
+    wait_for_background_io(&mut app);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert!(read(&other).ends_with("caf\u{fffd}"));
+}

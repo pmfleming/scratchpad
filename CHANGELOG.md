@@ -156,6 +156,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- A file with bytes that its encoding could not read is no longer saved over itself without those bytes; Scratchpad says so, and saves only with an encoding chosen for it
 - A file that another program changes while its save is waiting, or before its tab is renamed, is no longer overwritten without asking
 - Save As and Save copy no longer write only the first part of a large file that is still loading
 - While a private file is saved on Linux, other users of the computer can no longer read the temporary copy of it in the same folder.
