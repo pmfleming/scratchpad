@@ -335,6 +335,7 @@ impl FileController {
                 saved_revision: request.revision,
                 update_buffer_path,
                 format_override,
+                close: None,
             },
             expected,
         )

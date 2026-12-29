@@ -12,7 +12,10 @@ pub(crate) mod workspace;
 
 #[cfg(test)]
 pub(crate) use workspace::perform_close_view;
-pub(crate) use workspace::{activate_pending_view_command, finish_prompt, finish_save_dialog};
+pub(crate) use workspace::{
+    activate_pending_view_command, close_after_save, discard_on_close, finish_prompt,
+    finish_prompt_after_save, finish_save_dialog, next_unsaved,
+};
 
 pub(crate) enum AppCommand {
     Workspace(WorkspaceCommand),

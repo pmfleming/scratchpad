@@ -2,7 +2,7 @@
 use super::common::{Choice, Confirm, show_confirm};
 use crate::app::app_state::ScratchpadApp;
 use crate::app::commands::{AppCommand, FileCommand};
-use crate::app::domain::{BufferFreshness, DocumentSnapshot, PendingAction, ViewId};
+use crate::app::domain::{BufferFreshness, BufferId, DocumentSnapshot, PendingAction, ViewId};
 use crate::app::theme;
 use crate::app::ui::recovery as query;
 use eframe::egui;
@@ -71,21 +71,23 @@ pub(crate) fn show_pending_action_modal(ctx: &egui::Context, app: &mut Scratchpa
     }
 }
 
+/// Asks about each document of tab `index` that has changes, then closes it.
 fn handle_pending_close_tab(ctx: &egui::Context, app: &mut ScratchpadApp, index: usize) {
-    match app.tab_manager.tabs.as_slice().get(index) {
-        None => clear_pending_action(app),
-        Some(tab) if !tab.buffers.buffer.is_dirty => close_pending_tab(app, index),
-        Some(tab) => {
-            let buffer = &tab.buffers.buffer;
-            let path = buffer.path_or_name();
-            let untitled = buffer.path.is_none();
-            match ask_unsaved(ctx, app, &path, untitled) {
-                Some(UnsavedChoice::Save) => save_and_close_pending_tab(app, index),
-                Some(UnsavedChoice::Discard) => close_pending_tab(app, index),
-                Some(UnsavedChoice::Cancel) => clear_pending_action(app),
-                None => {}
-            }
-        }
+    let Some(tab) = app.tab_manager.tabs.as_slice().get(index) else {
+        clear_pending_action(app);
+        return;
+    };
+    let unsaved = crate::app::commands::next_unsaved(app, index);
+    let Some(buffer) = unsaved.and_then(|buffer_id| tab.buffer_by_id(buffer_id)) else {
+        close_pending_tab(app, index);
+        return;
+    };
+    let (buffer_id, path, untitled) = (buffer.id, buffer.path_or_name(), buffer.path.is_none());
+    match ask_unsaved(ctx, app, &path, untitled) {
+        Some(UnsavedChoice::Save) => save_and_close_pending_tab(app, index, buffer_id),
+        Some(UnsavedChoice::Discard) => crate::app::commands::discard_on_close(app, buffer_id),
+        Some(UnsavedChoice::Cancel) => clear_pending_action(app),
+        None => {}
     }
 }
 
@@ -361,10 +363,14 @@ fn show_missing(
 }
 
 // An untitled document returns `false` here and opens the save dialog; the
-// prompt closes once that dialog's save queues (see `poll_save_dialog`).
-fn save_and_close_pending_tab(app: &mut ScratchpadApp, index: usize) {
-    if crate::app::app_state::workspace_controller::save_file_at(app, index) {
-        close_pending_tab(app, index);
+// prompt clears once that dialog's save queues (see `poll_save_dialog`).
+fn save_and_close_pending_tab(app: &mut ScratchpadApp, index: usize, buffer_id: BufferId) {
+    let tab = app.tab_manager.tabs.as_mut_slice().get_mut(index);
+    if tab.is_some_and(|tab| tab.activate_buffer(buffer_id))
+        && crate::app::app_state::workspace_controller::save_file_at(app, index)
+    {
+        let prompt = PendingAction::CloseTab(index);
+        crate::app::commands::finish_prompt_after_save(app, prompt, buffer_id);
     }
 }
 
@@ -373,8 +379,10 @@ fn save_and_close_pending_view(app: &mut ScratchpadApp, tab_index: usize, view_i
         clear_pending_action(app);
         return;
     }
+    let buffer_id = app.tab_manager.tabs[tab_index].active_buffer().id;
     if crate::app::app_state::workspace_controller::save_file_at(app, tab_index) {
-        close_pending_view(app, tab_index, view_id);
+        let prompt = PendingAction::CloseView { tab_index, view_id };
+        crate::app::commands::finish_prompt_after_save(app, prompt, buffer_id);
     }
 }
 

@@ -54,7 +54,7 @@ pub(crate) use search_state::{
 };
 pub(crate) use settings_state::mutators as settings_controller;
 pub(crate) use types::{
-    AppSurface, DeferredSave, PendingActionKind, PendingBackgroundAction,
+    AppSurface, CloseAfterSave, DeferredSave, PendingActionKind, PendingBackgroundAction,
     PendingEncodingComplianceAction, PendingOpenHereAction, PendingOpenTabsAction,
     PendingReloadBufferAction, PendingReloadMode, PendingRetainedOpenAction, PendingSavePathAction,
     PendingSessionHydrationAction, PendingSessionPersistAction, PendingStartupRestoreAction,
@@ -168,6 +168,9 @@ pub(crate) struct ScratchpadAppState {
     pub(crate) pending_save_dialog: Option<crate::app::services::file_controller::SaveDialogState>,
     /// Views Save All has yet to save; it resumes when the save dialog closes.
     pub(crate) save_all_remaining: Vec<crate::app::domain::ViewId>,
+    /// Documents of the closing tab whose changes were given up, each as it
+    /// was then.
+    pub(crate) discarded_on_close: Vec<(BufferId, crate::app::domain::buffer::DocumentRevision)>,
     /// The Settings folder picker for the save folder.
     pub(crate) pending_save_folder_dialog: Option<std::sync::mpsc::Receiver<Option<PathBuf>>>,
     pub(crate) recently_closed_files: VecDeque<RecentlyClosedFile>,

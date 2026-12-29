@@ -129,7 +129,7 @@ impl FileController {
     /// empty. Returns where the tab is afterwards, with the same view active,
     /// or `None` if there is no such tab or its text cannot be read, which is
     /// reported.
-    pub(super) fn load_for_file_change(app: &mut ScratchpadApp, index: usize) -> Option<usize> {
+    pub(crate) fn load_for_file_change(app: &mut ScratchpadApp, index: usize) -> Option<usize> {
         let view = app.tab_manager.tabs.get(index)?.layout.active_view_id;
         if !app.tab_manager.cold_session_tabs().contains_key(&index) {
             return Some(index);

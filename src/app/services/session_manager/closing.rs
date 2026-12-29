@@ -179,7 +179,12 @@ pub(crate) fn persist_view_close(app: &mut ScratchpadApp, view: ViewId) -> io::R
         return Ok(());
     }
     if persistence_unavailable(app) {
-        retain_ram_close(app, app.tab_manager.active_tab_index, Some(view));
+        if let Some(index) = app
+            .tab_manager
+            .tab_index_of_view(view, app.tab_manager.active_tab_index)
+        {
+            retain_ram_close(app, index, Some(view));
+        }
         return Ok(());
     }
     if app.startup_restore_pending() {
@@ -187,7 +192,8 @@ pub(crate) fn persist_view_close(app: &mut ScratchpadApp, view: ViewId) -> io::R
             "session is still restoring; view was kept open",
         ));
     }
-    let Some(tab) = app.tab_manager.active_tab() else {
+    let mut tabs = app.tab_manager.tabs.iter();
+    let Some(tab) = tabs.find(|tab| tab.layout.contains_view(view)) else {
         return Err(io::Error::other("tab is no longer open"));
     };
     let close = CloseAfterPersist::capture(tab, Some(view));

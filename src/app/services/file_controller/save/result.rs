@@ -15,6 +15,8 @@ impl FileController {
         saved: Option<SavedText>,
         action: PendingSavePathAction,
     ) {
+        let close = action.close;
+        let buffer_id = action.buffer_id;
         let settings_path = crate::app::app_state::settings_state::settings_path(app).to_path_buf();
         let old_key = app.tab_manager.tabs.as_slice()[index]
             .buffer_by_id(action.buffer_id)
@@ -62,6 +64,11 @@ impl FileController {
         app.tab_manager.mark_session_dirty();
         app.apply_current_tab_ordering();
         crate::app::app_state::workspace::request_session_persist(app);
+        // What was typed while the file was written keeps it open.
+        let saved = app.tab_manager.buffer_by_id(buffer_id);
+        if let Some(close) = close.filter(|_| saved.is_some_and(|buffer| !buffer.is_dirty)) {
+            crate::app::commands::close_after_save(app, close);
+        }
     }
 
     pub(crate) fn apply_async_save_result(

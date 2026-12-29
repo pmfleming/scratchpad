@@ -156,6 +156,9 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- Close tab in the prompt about a missing file closes the tab when the file is alone in it
+- Save in the prompt of a closing tab closes it only once the file is written; if that fails, the tab stays open with its text
+- Closing a tab with several documents asks about each one with unsaved changes, not only the active one
 - Shift+Tab marks the file as changed, so that its edit is saved and is not lost to a reload or by closing the tab
 - Tab on a list item that has nothing to go under no longer marks the file as changed
 - Replace All works on repeated text such as rows of dashes or spaces without match case, and the matches it counts no longer overlap

@@ -4,6 +4,11 @@ use crate::app::domain::{BufferId, PendingAction, SplitAxis, SplitPath, TileDire
 use crate::app::services::file_controller::FileController;
 use std::path::PathBuf;
 
+mod prompts;
+pub(crate) use prompts::{
+    close_after_save, discard_on_close, finish_prompt, finish_prompt_after_save,
+    finish_save_dialog, next_unsaved,
+};
 #[cfg(test)]
 mod tests;
 
@@ -216,14 +221,17 @@ fn tab_buffer_paths(app: &ScratchpadApp, index: usize) -> Vec<(BufferId, PathBuf
 }
 
 fn request_close_tab(app: &mut ScratchpadApp, index: usize) -> bool {
-    if index < app.tab_manager.tabs.as_slice().len() {
-        crate::app::app_state::workspace::set_pending_action(
-            app,
-            Some(PendingAction::CloseTab(index)),
-        );
-        return true;
+    let Some(tab) = app.tab_manager.tabs.get(index) else {
+        return false;
+    };
+    app.state.discarded_on_close.clear();
+    let mut index = index;
+    if tab.buffers().filter(|buffer| buffer.is_dirty).count() > 1 {
+        // The answers go by the texts, which must be there when they are given.
+        index = FileController::load_for_file_change(app, index).unwrap_or(index);
     }
-    false
+    workspace::set_pending_action(app, Some(PendingAction::CloseTab(index)));
+    true
 }
 
 fn reorder_tab_command(app: &mut ScratchpadApp, from_index: usize, to_index: usize) -> bool {
@@ -372,45 +380,4 @@ fn removed_buffer_ids(before: Vec<BufferId>, after: &[BufferId]) -> Vec<BufferId
         .into_iter()
         .filter(|buffer_id| !after.contains(buffer_id))
         .collect()
-}
-
-/// Clears `prompt` and does the close it asked for. A save conflict only
-/// clears; its resolution already ran.
-pub(crate) fn finish_prompt(app: &mut ScratchpadApp, prompt: PendingAction) {
-    workspace::set_pending_action(app, None);
-    match prompt {
-        PendingAction::CloseTab(index) => {
-            super::handle_command(
-                app,
-                AppCommand::Workspace(WorkspaceCommand::CloseTab { index }),
-            );
-        }
-        PendingAction::CloseView { tab_index, view_id } => {
-            if activate_pending_view_command(app, tab_index, view_id) {
-                perform_close_view(app, view_id);
-            }
-        }
-        PendingAction::SaveConflict { .. } => {}
-    }
-}
-
-/// After a save dialog closes: remembers the chosen folder, finishes the prompt
-/// whose save queued if it is still on screen, and resumes a waiting Save All.
-pub(crate) fn finish_save_dialog(
-    app: &mut ScratchpadApp,
-    chosen: Option<&std::path::Path>,
-    answered_prompt: Option<PendingAction>,
-) {
-    if let Some(path) = chosen {
-        settings_controller::remember_save_folder(app, path);
-    }
-    if let Some(prompt) =
-        answered_prompt.filter(|prompt| workspace::pending_action(app) == Some(*prompt))
-    {
-        finish_prompt(app, prompt);
-    }
-    let remaining = std::mem::take(&mut app.state.save_all_remaining);
-    if !remaining.is_empty() {
-        workspace_controller::save_views(app, remaining);
-    }
 }

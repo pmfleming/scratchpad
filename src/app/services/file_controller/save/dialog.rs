@@ -108,6 +108,7 @@ impl FileController {
         crate::app::commands::finish_save_dialog(
             app,
             answer.as_deref(),
+            pending.buffer_id,
             pending.prompt.filter(|_| queued),
         );
     }

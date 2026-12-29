@@ -239,7 +239,7 @@ impl FileController {
             } else {
                 Self::save_file_at(app, index)
             };
-            Self::finish_deferred_save(app, &save, queued);
+            Self::finish_deferred_save(app, action.buffer_id, &save, queued);
             true
         })
     }
@@ -260,7 +260,7 @@ impl FileController {
         } else {
             Self::save_checked_file_at(app, index)
         };
-        Self::finish_deferred_save(app, save, queued);
+        Self::finish_deferred_save(app, buffer_id, save, queued);
     }
 
     fn view_of(app: &ScratchpadApp, index: usize, buffer_id: BufferId) -> Option<ViewId> {
@@ -270,12 +270,17 @@ impl FileController {
     }
 
     /// The prompt that asked for `save` is answered once the save queues.
-    fn finish_deferred_save(app: &mut ScratchpadApp, save: &DeferredSave, queued: bool) {
+    fn finish_deferred_save(
+        app: &mut ScratchpadApp,
+        buffer_id: BufferId,
+        save: &DeferredSave,
+        queued: bool,
+    ) {
         let on_screen = app.tab_manager.pending_action;
         if let Some(prompt) = save.prompt.filter(|prompt| on_screen == Some(*prompt))
             && queued
         {
-            crate::app::commands::finish_prompt(app, prompt);
+            crate::app::commands::finish_prompt_after_save(app, prompt, buffer_id);
         }
     }
 }

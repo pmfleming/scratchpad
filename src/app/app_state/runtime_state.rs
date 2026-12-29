@@ -1,4 +1,4 @@
-use super::PendingBackgroundAction;
+use super::{CloseAfterSave, PendingBackgroundAction};
 use crate::app::diagnostics;
 use crate::app::domain::BufferId;
 use crate::app::platform_file::OpenFileDialogKind;
@@ -135,6 +135,17 @@ impl BackgroundIoState {
         self.any_pending(|action| {
             matches!(action, PendingBackgroundAction::SavePath(save) if save.buffer_id == buffer_id)
         })
+    }
+
+    /// Has `close` done once the save of `buffer_id` that is queued succeeds.
+    pub(crate) fn close_after_save(&mut self, buffer_id: BufferId, close: CloseAfterSave) {
+        for action in self.pending_background_actions.values_mut() {
+            if let PendingBackgroundAction::SavePath(save) = action
+                && save.buffer_id == buffer_id
+            {
+                save.close = Some(close);
+            }
+        }
     }
 
     /// Whether the file of `buffer_id` is being saved, or will be once it is

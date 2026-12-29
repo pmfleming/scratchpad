@@ -114,6 +114,14 @@ pub(crate) struct DeferredSave {
     pub(crate) since: Instant,
 }
 
+/// What to close once a file is saved, as the prompt about it asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CloseAfterSave {
+    /// The tab with this layout id.
+    Tab(u64),
+    View(ViewId),
+}
+
 pub(crate) struct PendingSavePathAction {
     pub(crate) since: Instant,
     pub(crate) buffer_id: BufferId,
@@ -123,6 +131,7 @@ pub(crate) struct PendingSavePathAction {
     pub(crate) saved_revision: crate::app::domain::buffer::DocumentRevision,
     pub(crate) update_buffer_path: bool,
     pub(crate) format_override: Option<TextFormatMetadata>,
+    pub(crate) close: Option<CloseAfterSave>,
 }
 
 pub(crate) struct PendingSessionPersistAction {

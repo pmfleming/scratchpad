@@ -128,6 +128,7 @@ impl ScratchpadApp {
                 pending_open_file_dialog: None,
                 pending_save_dialog: None,
                 save_all_remaining: Vec::new(),
+                discarded_on_close: Vec::new(),
                 pending_save_folder_dialog: None,
                 recently_closed_files: VecDeque::default(),
                 workspace_reflow_axis: crate::app::domain::SplitAxis::Vertical,
