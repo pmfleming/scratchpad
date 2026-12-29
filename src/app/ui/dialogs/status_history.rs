@@ -167,7 +167,7 @@ fn notices(ui: &mut egui::Ui, app: &mut ScratchpadApp, actions: &mut Actions) {
 }
 
 fn session_notice(ui: &mut egui::Ui, app: &ScratchpadApp, actions: &mut Actions) {
-    if !app.state.persistence.session_store.storage_unavailable() {
+    if !crate::app::services::session_manager::needs_new_session(app) {
         return;
     }
     ui.label(egui::RichText::new("Start a new session").strong());

@@ -276,6 +276,12 @@ pub(crate) struct PendingSessionReset {
     acknowledgement: crate::app::services::session_store::SessionCaptureAck,
 }
 
+/// Whether nothing is saved until a new session is started.
+pub(crate) fn needs_new_session(app: &ScratchpadApp) -> bool {
+    let persistence = &app.state.persistence;
+    persistence.session_restore_failed || persistence.session_store.storage_unavailable()
+}
+
 /// Starts a new session now, or as soon as current file operations finish.
 pub(crate) fn start_new_session(app: &mut ScratchpadApp, ctx: &egui::Context) {
     app.state.persistence.session_start_requested = true;
@@ -285,12 +291,11 @@ pub(crate) fn start_new_session(app: &mut ScratchpadApp, ctx: &egui::Context) {
 /// Begins a requested new session once nothing else is writing; each frame
 /// tries again until then.
 pub(crate) fn start_requested_session(app: &mut ScratchpadApp, ctx: &egui::Context) {
-    let persistence = &mut app.state.persistence;
-    if !persistence.session_start_requested {
+    if !app.state.persistence.session_start_requested {
         return;
     }
-    if !persistence.session_store.storage_unavailable() || persistence.session_reset.is_some() {
-        persistence.session_start_requested = false;
+    if !needs_new_session(app) || app.state.persistence.session_reset.is_some() {
+        app.state.persistence.session_start_requested = false;
         return;
     }
     if reset_must_wait(app) {

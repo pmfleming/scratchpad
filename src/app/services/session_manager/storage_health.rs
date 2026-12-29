@@ -48,6 +48,7 @@ pub(crate) fn poll_storage_health(app: &mut ScratchpadApp) {
     }
     if kind == HEALTHY && previous.0 == HEALTHY {
         refresh_read_fault_attention(app, store.as_ref());
+        warn_of_failed_restore(app);
         return;
     }
     let tails = count_ram_and_attention(app, store.as_ref(), kind, previous.0);
@@ -62,9 +63,11 @@ pub(crate) fn poll_storage_health(app: &mut ScratchpadApp) {
     let key = (kind, pressure);
     if kind == HEALTHY {
         app.state.persistence.storage.refusal = None;
-        app.state
-            .status
-            .set_info_status_in_domain(StatusDomain::Session, "Session saving has resumed");
+        if !app.state.persistence.session_restore_failed {
+            app.state
+                .status
+                .set_info_status_in_domain(StatusDomain::Session, "Session saving has resumed");
+        }
     } else if key != previous
         && let Some(warning) = &warning
     {
@@ -77,6 +80,23 @@ pub(crate) fn poll_storage_health(app: &mut ScratchpadApp) {
     }
     app.state.persistence.storage.last = key;
     app.state.persistence.storage.warning = warning;
+}
+
+/// Keeps a warning up while nothing is saved because the previous session was
+/// not restored. The store itself can be healthy then, as when the disk was
+/// full only for a while.
+fn warn_of_failed_restore(app: &mut ScratchpadApp) {
+    let persistence = &mut app.state.persistence;
+    if !persistence.session_restore_failed {
+        persistence.storage.warning = None;
+    } else if persistence.storage.warning.is_none() {
+        persistence.storage.warning = Some(StorageWarning {
+            message: "Session not saving. The previous one was not restored.".to_owned(),
+            detail: "The previous session is kept as it is. Restart Scratchpad to try to restore it again, or start a new session.\nUntil then, text that is not saved to a file will be lost on exit.".to_owned(),
+            red: false,
+            unavailable: true,
+        });
+    }
 }
 
 /// While storage stays healthy, only buffers with read faults need attention:

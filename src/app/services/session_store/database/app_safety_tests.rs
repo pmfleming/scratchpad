@@ -66,6 +66,44 @@ fn failed_blocking_restore_cannot_erase_healthy_tabs_after_quarantine() {
     assert_eq!(restored.tabs[0].active_buffer().text(), "healthy");
 }
 
+/// The disk was full only while the session was read, so the store is healthy.
+#[test]
+fn a_session_that_was_not_restored_is_warned_of_until_a_new_one_is_started() {
+    let root = tempfile::tempdir().unwrap();
+    let store = SessionStore::new(root.path().join("session"));
+    store.persist(&tabs(), 0, 16.0, false).unwrap();
+    let mut app = app_on(store, root.path());
+    let warning = |app: &mut ScratchpadApp| {
+        session_manager::poll_storage_health(app);
+        let warning = app.state.persistence.storage.warning.as_ref();
+        warning.map(|warning| (warning.message.clone(), warning.unavailable))
+    };
+    assert_eq!(warning(&mut app), None);
+
+    app.state.persistence.session_restore_failed = true;
+    assert!(!app.state.persistence.session_store.storage_unavailable());
+    for _ in 0..3 {
+        let (message, can_start) = warning(&mut app).expect("a lasting warning");
+        assert!(message.starts_with("Session not saving."), "{message}");
+        assert!(can_start);
+    }
+    app.tab_manager
+        .set_tabs(vec![WorkspaceTab::new(note("new", "new"))], 0);
+    session_manager::start_new_session(&mut app, &egui::Context::default());
+    wait_for_reset(&mut app);
+    let (backup, _) = reset_backup(&app);
+    assert!(backup.join("session.db").exists());
+    assert!(!app.state.persistence.session_restore_failed);
+    assert_eq!(warning(&mut app), None);
+    app.tab_manager.mark_session_dirty();
+    save_on_time(&mut app);
+    wait_for_background_io(&mut app);
+    let saved = app.state.persistence.session_store.load().unwrap().unwrap();
+    assert_eq!(saved.tabs.len(), 1);
+    assert_eq!(saved.tabs[0].active_buffer().text(), "new");
+    std::fs::remove_dir_all(backup).unwrap();
+}
+
 /// What the app does for the session in the first frame after its interval.
 fn save_on_time(app: &mut ScratchpadApp) {
     app.state.persistence.last_session_persist = Instant::now()
