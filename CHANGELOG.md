@@ -156,6 +156,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- With accents ignored, a search for `=`, `<` or another symbol no longer finds the ones with a stroke through them, such as `≠` and `≮`.
 - The window can be closed when `settings.toml` cannot be written: the first try says so, and closing again closes without saving the settings. It could not be closed at all before.
 - A file named on the command line that is not on disk yet can be renamed before its first save; it reported an error.
 - F1 opens the user manual in the Linux archive and the Nix package, which did not contain it.

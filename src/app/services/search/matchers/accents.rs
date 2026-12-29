@@ -60,8 +60,11 @@ impl Letter {
         Self { base, accents }
     }
 
+    /// A stroke makes another symbol, as of "=" and "≠", so only letters and
+    /// digits are found without theirs.
     fn is_found_in(&self, text: &Self) -> bool {
-        self.base == text.base && (self.accents.is_empty() || self.accents == text.accents)
+        let is_bare = || self.accents.is_empty() && self.base.is_alphanumeric();
+        self.base == text.base && (self.accents == text.accents || is_bare())
     }
 }
 

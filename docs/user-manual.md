@@ -602,6 +602,7 @@ Search field commands:
 With accents ignored (the **é** button in the find field), a letter typed
 without an accent finds it with any: `cafe` finds "café" and `lodz` finds
 "Łódź". An accent that you type must be there, so `café` does not find "cafe".
+A symbol with a stroke is another symbol: `=` does not find "≠".
 The vowel points of Hebrew and Arabic are left out in the same way. It is off by
 default and has no effect on a regex.
 

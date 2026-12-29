@@ -26,7 +26,7 @@ fn found(text: &str, query: &str) -> Vec<String> {
 
 #[test]
 fn a_bare_letter_finds_it_with_any_accent_and_a_typed_accent_only_itself() {
-    let cases: [(&str, &str, &[&str]); 21] = [
+    let cases: [(&str, &str, &[&str]); 24] = [
         ("Café cafe CAFÈ", "cafe", &["Café", "cafe", "CAFÈ"]),
         ("Café cafe CAFÈ", "café", &["Café"]),
         // An accent of its own belongs to the letter, in the text and the query.
@@ -52,6 +52,10 @@ fn a_bare_letter_finds_it_with_any_accent_and_a_typed_accent_only_itself() {
         ("각 が é", "가", &[]),
         ("ёлка Ελλάδα", "елка", &["ёлка"]),
         ("plain ascii", "ascïi", &[]),
+        // A stroke through a symbol makes another one.
+        ("a = b ≠ c =\u{338} d ≮ e", "=", &["="]),
+        ("a = b ≠ c =\u{338} d ≮ e", "≠", &["≠", "=\u{338}"]),
+        ("1 1\u{332} < ≮", "1", &["1", "1\u{332}"]),
     ];
     for (text, query, expected) in cases {
         assert_eq!(found(text, query), expected, "{query:?} in {text:?}");
