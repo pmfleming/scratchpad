@@ -156,6 +156,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- Text typed while the last session is still being restored stays in a tab of its own
 - Close tab in the prompt about a missing file closes the tab when the file is alone in it
 - Save in the prompt of a closing tab closes it only once the file is written; if that fails, the tab stays open with its text
 - Closing a tab with several documents asks about each one with unsaved changes, not only the active one

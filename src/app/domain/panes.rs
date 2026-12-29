@@ -1,5 +1,5 @@
 use crate::app::domain::ViewId;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 mod movement;
 mod split;
@@ -50,6 +50,17 @@ impl PaneNode {
         match self {
             Self::Leaf { .. } => 1,
             Self::Split { first, second, .. } => first.leaf_count() + second.leaf_count(),
+        }
+    }
+
+    /// Gives each view the id that `new_ids` has for it.
+    pub(crate) fn rename_views(&mut self, new_ids: &HashMap<ViewId, ViewId>) {
+        match self {
+            Self::Leaf { view_id } => *view_id = new_ids.get(view_id).copied().unwrap_or(*view_id),
+            Self::Split { first, second, .. } => {
+                first.rename_views(new_ids);
+                second.rename_views(new_ids);
+            }
         }
     }
 

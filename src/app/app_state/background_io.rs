@@ -527,8 +527,14 @@ impl ScratchpadApp {
         };
         let tab = (tab, cold_session_tab);
         let tabs = &mut self.tab_manager;
-        let Some(installed) = tabs.install_streamed_tab(&mut action.streamed, tab_index, tab)
-        else {
+        let first = action.streamed.is_empty();
+        let installed = tabs.install_streamed_tab(&mut action.streamed, tab_index, tab);
+        if first && action.streamed.keeps_active_tab() {
+            // The keys go on to the tab they went to.
+            crate::app::app_state::workspace::request_focus_for_active_view(self);
+            self.tab_manager.mark_session_dirty();
+        }
+        let Some(installed) = installed else {
             // Its files are open already.
             return;
         };
@@ -707,7 +713,9 @@ impl ScratchpadApp {
     ) {
         self.tab_manager
             .settle_restored_tabs(streamed, Some(restored.active_tab_index));
-        session_manager::apply_restored_active_surface(self, restored.active_surface);
+        if !streamed.keeps_active_tab() {
+            session_manager::apply_restored_active_surface(self, restored.active_surface);
+        }
         self.tab_manager.evict_inactive_tab_state();
         if let Some(status) = restored.restore_status {
             self.apply_session_restore_status(status);

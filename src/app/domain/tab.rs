@@ -81,6 +81,26 @@ impl WorkspaceTab {
         tab
     }
 
+    /// Gives the tab, its documents and its views ids that no other has.
+    pub(crate) fn take_new_ids(&mut self) {
+        self.layout_id = next_layout_id();
+        let mut documents = std::collections::HashMap::new();
+        for buffer in self.buffers.all_mut() {
+            documents.insert(buffer.id, buffer.take_new_id());
+        }
+        let mut views = std::collections::HashMap::new();
+        for view in &mut self.layout.views {
+            views.insert(view.id, view.take_new_id());
+            view.buffer_id = documents
+                .get(&view.buffer_id)
+                .copied()
+                .unwrap_or(view.buffer_id);
+        }
+        self.layout.root_pane.rename_views(&views);
+        let active = self.layout.active_view_id;
+        self.layout.active_view_id = views.get(&active).copied().unwrap_or(active);
+    }
+
     #[must_use]
     pub(crate) fn untitled() -> Self {
         Self::new(BufferState::new(UNTITLED.to_owned(), String::new(), None))

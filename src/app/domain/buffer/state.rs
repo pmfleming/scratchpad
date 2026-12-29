@@ -704,6 +704,12 @@ impl BufferState {
         self.saved_text.as_deref().map(SavedText::digest)
     }
 
+    /// Gives the document an id that no other has, and returns it.
+    pub(crate) fn take_new_id(&mut self) -> BufferId {
+        self.id = next_buffer_id();
+        self.id
+    }
+
     /// Whether the document has a path where no file has been yet.
     pub(crate) fn awaits_first_save(&self) -> bool {
         self.path.is_some()

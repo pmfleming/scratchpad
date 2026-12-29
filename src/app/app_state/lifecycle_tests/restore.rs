@@ -189,3 +189,57 @@ fn automatic_exit_failure_is_attempted_once_and_explicit_close_can_retry() {
     frame::request_exit(&mut app, &ctx);
     assert!(app.state.window.close_in_progress);
 }
+
+#[test]
+fn text_typed_before_the_session_is_restored_stays_in_its_own_tab() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = test_app(root.path());
+    let request_id = hold_restore(&mut app);
+    // The saved tabs can have the ids that the empty tab was given.
+    let taken = app.tab_manager.tabs[0].active_buffer().id;
+    let taken_view = app.tab_manager.tabs[0].layout.active_view_id();
+    let mut harness = crate::app::app_state::test_support::app_ui_harness(app);
+    harness.event(egui::Event::Text("typed".into()));
+    harness.run_steps(1);
+
+    for (tab_index, mut tab) in saved_tabs().into_iter().enumerate() {
+        if tab_index == 0 {
+            tab.buffers_mut().next().unwrap().id = taken;
+            let view = &mut tab.layout.views_mut()[0];
+            (view.id, view.buffer_id) = (taken_view, taken);
+            tab.layout.root_pane = crate::app::domain::PaneNode::leaf(taken_view);
+            tab.layout.active_view_id = taken_view;
+        }
+        let tab = BackgroundIoResult::SessionTabRestored {
+            request_id,
+            tab_index,
+            tab: Box::new(tab),
+            cold_session_tab: None,
+        };
+        deliver(harness.state_mut(), tab);
+        harness.run_steps(2);
+        harness.event(egui::Event::Text("+".into()));
+        harness.run_steps(1);
+    }
+    let restored = crate::app::services::session_store::RestoredSession {
+        tabs: Vec::new(),
+        active_tab_index: 1,
+        active_surface: crate::app::services::session_store::SessionActiveSurface::Workspace,
+        restore_status: None,
+    };
+    let end = BackgroundIoResult::SessionRestored {
+        request_id,
+        result: Ok(Some(restored)),
+    };
+    deliver(harness.state_mut(), end);
+    harness.run_steps(2);
+
+    let tabs = &harness.state().tab_manager;
+    let texts: Vec<_> = tabs
+        .tabs
+        .iter()
+        .map(|tab| tab.active_buffer().text())
+        .collect();
+    assert_eq!(texts, ["saved a.txt", "saved b.txt", "typed++"]);
+    assert_eq!(tabs.active_tab_index, 2);
+}

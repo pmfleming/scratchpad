@@ -242,6 +242,12 @@ impl EditorViewState {
         }
     }
 
+    /// Gives the view an id that no other has, and returns it.
+    pub(crate) fn take_new_id(&mut self) -> ViewId {
+        self.id = next_view_id();
+        self.id
+    }
+
     #[must_use]
     pub(crate) fn new(buffer_id: BufferId) -> Self {
         Self::with_id(next_view_id(), buffer_id, ViewLook::default())

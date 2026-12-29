@@ -2,7 +2,7 @@
 //! content as it is loaded, and the saved order and one owner per file at the
 //! end. Each install is work for one tab, whatever the size of the session.
 use super::{MovedTab, OpenFileAliases, TabManager, WorkspaceTab, unindex_tab};
-use crate::app::domain::BufferId;
+use crate::app::domain::{BufferId, EditorViewState};
 use crate::app::path_identity::alias_index::AliasIndex;
 use crate::app::services::session_store::ColdSessionTab;
 use std::collections::HashMap;
@@ -14,6 +14,9 @@ pub(crate) struct StreamedTabs {
     saved_positions: HashMap<BufferId, usize>,
     /// The open files, as the tabs were checked against them.
     open_files: OpenFileAliases,
+    /// The active tab was in use before the first tab came through, and stays
+    /// the active one.
+    active_was_used: bool,
 }
 
 impl StreamedTabs {
@@ -21,11 +24,17 @@ impl StreamedTabs {
     pub(crate) fn is_empty(&self) -> bool {
         self.saved_positions.is_empty()
     }
+
+    /// Whether the window goes on with a tab that was in use before the
+    /// restore, not with the one that was saved as active.
+    pub(crate) fn keeps_active_tab(&self) -> bool {
+        self.active_was_used
+    }
 }
 
 impl TabManager {
     /// Installs the next streamed tab, saved at `position`. The first one takes
-    /// the place of whatever the strip held. The index of the tab, or none when
+    /// the place of the empty tabs the strip held. The index of the tab, or none when
     /// it was not added: see `append_restored_tab`.
     pub(crate) fn install_streamed_tab(
         &mut self,
@@ -34,10 +43,7 @@ impl TabManager {
         (tab, unloaded): MovedTab,
     ) -> Option<usize> {
         if streamed.is_empty() {
-            self.tabs.clear();
-            self.cold_session_tabs.clear();
-            self.active_tab_index = 0;
-            self.rebuild_buffer_tab_index();
+            streamed.active_was_used = self.keep_used_tabs();
         }
         if !self.append_restored_tab(&mut streamed.open_files, tab, unloaded) {
             return None;
@@ -48,6 +54,25 @@ impl TabManager {
             .saved_positions
             .extend(buffers.map(|buffer| (buffer.id, position)));
         Some(index)
+    }
+
+    /// Leaves only the tabs that were used while the saved session was still
+    /// being read, and says whether the active one is among them. They get new
+    /// ids: theirs were given before those of the saved tabs were known.
+    fn keep_used_tabs(&mut self) -> bool {
+        let active_was_used = self.active_tab().is_some_and(is_used);
+        let unused: Vec<_> = (0..self.tabs.len())
+            .filter(|&index| !is_used(&self.tabs[index]))
+            .collect();
+        let used_before = (0..self.active_tab_index).len()
+            - unused.partition_point(|&index| index < self.active_tab_index);
+        self.remove_tabs(&unused);
+        self.active_tab_index = if active_was_used { used_before } else { 0 };
+        for tab in &mut self.tabs {
+            tab.take_new_ids();
+        }
+        self.rebuild_buffer_tab_index();
+        active_was_used
     }
 
     /// Adds a streamed tab after the others, with its unloaded content. A file
@@ -123,10 +148,11 @@ impl TabManager {
 
     /// Ends a streamed restore: puts the tabs in their saved order, those
     /// opened meanwhile after them, looks at every file once more, and makes
-    /// the tab saved at `focus` active, or without one keeps the active tab.
+    /// the tab saved at `focus` active, or keeps the active tab without one
+    /// and if that one was in use before.
     pub(crate) fn settle_restored_tabs(&mut self, streamed: &StreamedTabs, focus: Option<usize>) {
         let saved = &streamed.saved_positions;
-        let focused: Vec<BufferId> = match focus {
+        let focused: Vec<BufferId> = match focus.filter(|_| !streamed.active_was_used) {
             Some(focus) => saved
                 .iter()
                 .filter(|&(_, &position)| position == focus)
@@ -207,6 +233,14 @@ impl TabManager {
         }
         self.inactive_cleanup_key = Some((self.path_index_generation, self.active_tab_index));
     }
+}
+
+/// Whether the tab is more than the empty one a window starts with.
+fn is_used(tab: &WorkspaceTab) -> bool {
+    let has_input = |view: &EditorViewState| !view.deferred_editor_events.is_empty();
+    tab.buffers().any(|buffer| {
+        buffer.path.is_some() || buffer.is_dirty || buffer.document().piece_tree().len_chars() > 0
+    }) || tab.layout.views().iter().any(has_input)
 }
 
 /// Whether any document of the tab has a file, there or missing.

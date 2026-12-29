@@ -86,6 +86,7 @@ fn a_restore_looks_at_each_file_twice_and_at_no_other_tab() {
             .map(|(index, tab)| (tab.active_buffer().id, index))
             .collect(),
         open_files,
+        active_was_used: false,
     };
     manager.settle_restored_tabs(&streamed, Some(5));
     let settling = probe_counts::take();
