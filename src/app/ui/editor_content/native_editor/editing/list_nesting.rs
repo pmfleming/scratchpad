@@ -11,7 +11,7 @@ use crate::app::domain::markdown::{
 use crate::app::domain::{BufferState, PieceSource};
 use crate::app::services::settings_store::IndentationStyle;
 use std::borrow::Cow;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 
 /// Chars at the start of a line that are looked at for its marker.
 const START_CHARS: usize = 512;
@@ -26,6 +26,9 @@ struct LineStart {
     /// Its spaces and tabs.
     indentation: String,
     columns: usize,
+    /// Bytes of the indentation that move with a list item. The rest is part
+    /// of a line of code, whose tabs have to stay tabs.
+    movable: usize,
     /// The width of its marker, if it is a list item.
     item: Option<usize>,
     blank: bool,
@@ -42,6 +45,7 @@ impl LineStart {
             char: info.start_char,
             columns: columns(indentation),
             item: item_width(text),
+            movable: indentation.len(),
             blank: indentation.len() == text.len(),
             indentation: indentation.to_owned(),
         })
@@ -53,11 +57,20 @@ impl LineStart {
         self.item.is_some() || self.blank || self.columns > 0
     }
 
-    /// The edit that puts the line `to` columns in, as chars removed after
-    /// the indentation they leave, and the text put there.
-    fn moved(&self, to: usize, tabs: bool) -> (Range<usize>, String) {
-        let new = indentation_of(to, tabs || self.indentation.contains('\t'));
-        let old = self.indentation.as_bytes();
+    /// The same line in a code block whose first line is `block` columns in.
+    fn in_code(mut self, block: usize) -> Self {
+        let is_past = |end: &usize| columns(&self.indentation[..*end]) >= block;
+        let own = (0..self.movable).find(is_past);
+        self.movable = own.unwrap_or(self.movable);
+        self
+    }
+
+    /// The edit that moves the line from `from` to `to` columns, as chars
+    /// removed after the indentation they leave, and the text put there.
+    fn moved(&self, from: usize, to: usize, tabs: bool) -> (Range<usize>, String) {
+        let old = &self.indentation[..self.movable];
+        let new = indentation_of(columns(old) + to - from, tabs || old.contains('\t'));
+        let old = old.as_bytes();
         let same = old.iter().zip(new.as_bytes()).take_while(|(a, b)| a == b);
         let same = same.count();
         let kept = self.char + same;
@@ -87,14 +100,7 @@ pub(in crate::app::ui::editor_content::native_editor) fn apply_list_nesting(
     {
         return None;
     }
-    let mut lines = Vec::new();
-    for line in first..=last {
-        let line = LineStart::read(tree, line).ok()?;
-        if !line.may_continue() {
-            return None;
-        }
-        lines.push(line);
-    }
+    let mut lines = moving_lines(fences, tree, first..=last)?;
     lines.retain(|line| !line.blank);
     let own_width = lines.first()?.item?;
     let above = items_above(tree, first);
@@ -107,7 +113,7 @@ pub(in crate::app::ui::editor_content::native_editor) fn apply_list_nesting(
     };
     let tabs = style == IndentationStyle::TabCharacter;
     let moved = lines.iter().rev().map(|line| {
-        let (range, text) = line.moved(line.columns + to - from, tabs);
+        let (range, text) = line.moved(from, to, tabs);
         (range, Cow::Owned(text))
     });
     let mut edits: Vec<_> = moved.collect();
@@ -116,6 +122,28 @@ pub(in crate::app::ui::editor_content::native_editor) fn apply_list_nesting(
         return Some(*cursor);
     }
     apply_edits(buffer, &mut edits, (*cursor, next), PieceSource::Edit).then_some(next)
+}
+
+/// The starts of `lines`, or `None` when one of them can be in no list.
+fn moving_lines(
+    fences: &DocumentFences,
+    tree: &PieceTreeLite,
+    lines: RangeInclusive<usize>,
+) -> Option<Vec<LineStart>> {
+    let mut block = 0;
+    lines
+        .map(|line| {
+            let start = LineStart::read(tree, line).ok()?;
+            if !start.may_continue() {
+                return None;
+            }
+            if line_kind(fences, tree, line) == LineKind::Code {
+                return Some(start.in_code(block));
+            }
+            block = start.columns;
+            Some(start)
+        })
+        .collect()
 }
 
 /// The list items above `line`, the nearest first, as far as their list may

@@ -156,6 +156,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- Tab and Shift+Tab on a list item leave the tabs in its code blocks alone. They became spaces, which breaks a Makefile, for one.
 - Undoing a formatting key (Ctrl+B, Ctrl+I, Ctrl+K) takes back only the formatting, not the words typed just before it.
 - The first save of a document works on network and other drives that can neither rename without replacing nor give a file a second name.
 - Renaming a tab never replaces another file. When a file in the folder has the new name already, nothing is renamed and the status bar says so. A file that is still being saved is renamed only after that; the save was lost.

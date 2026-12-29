@@ -143,6 +143,23 @@ fn selected_items_move_by_one_step_and_no_farther_than_the_edge() {
 }
 
 #[test]
+fn tabs_in_a_code_block_stay_tabs_when_its_item_moves() {
+    let _guard = metrics_guard();
+    let list = "- a\n- b\n  ```make\n  all:\n  \tcc a.c\n  \t  \tb.c\n  ```\ntext";
+    let mut ed = editor(&format!("|{list}"), true);
+    let depth = ed.undo_depth();
+    ed.select(4, list.find("text").unwrap());
+    ed.press(&[Key::Tab]);
+    let block = "      ```make\n      all:\n      \tcc a.c\n      \t  \tb.c\n      ```";
+    assert_eq!(ed.text(), format!("- a\n    - b\n{block}\ntext"));
+    assert_eq!(ed.undo_depth(), depth + 1);
+    // As the app does in the background after the fence lines changed.
+    ed.set_markdown(true);
+    ed.press_with(Key::Tab, Modifiers::SHIFT);
+    assert_eq!(ed.text(), list);
+}
+
+#[test]
 fn tab_outside_of_list_items_is_the_plain_one() {
     let _guard = metrics_guard();
     for (text, after) in [
