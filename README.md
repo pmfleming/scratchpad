@@ -1,13 +1,32 @@
 # Scratchpad
 
-Scratchpad is a local-first plain-text workspace for Windows and Linux. It is
-built for notes, logs, reports, terminal output, encoded files, and temporary
-text work that needs more structure and recovery than a basic editor provides.
+This is my text editor.
 
-Scratchpad is intentionally not an IDE: there are no language servers, plugin
-runtime, project index, or cloud account. The focus is fast text editing,
-resilient session restore, explicit file-format handling, and flexible
-multi-file workspaces.
+It began because Notepad crashed a lot when looking at large files.
+I wanted to explore Rust, and I wanted to play with Robot Friends helping me
+write code.
+
+Initially I built quality and speed tests into the project.
+
+Quality became Rust Quality Lens: it helps you (and/or your robot friend) find
+stupid solutions and fix them. Speed is harder to generalize, so the speed lens
+only works against this project.
+
+Formal verification and actually useful end-to-end tests: haven't quite worked
+that out yet.
+
+So, what is Scratchpad?
+
+1. An implementation of piece trees (see Zed, Fedit).
+2. A workspace inspired by Qedit: infinitely (ish) dividable, across one or many
+   files.
+3. Speed: it tries to be fast, even when dealing with a lot of data.
+4. Session storage in Turso (who knows why; someone said JSON is bad, so I
+   replaced it).
+5. The application followed me to Hyprland.
+6. Some Markdown interpretation, focused mainly on tables.
+
+This app makes no sense. I use it every day. I solve problems as I meet them.
 
 ## How Fast Is Scratchpad?
 
