@@ -156,6 +156,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- Replace All works on repeated text such as rows of dashes or spaces without match case, and the matches it counts no longer overlap
 - A large file that fails to load no longer closes the documents that were put beside it in its tab
 - Save copy of a document whose stored text is damaged reports it instead of closing Scratchpad
 - A file with bytes that its encoding could not read is no longer saved over itself without those bytes; Scratchpad says so, and saves only with an encoding chosen for it

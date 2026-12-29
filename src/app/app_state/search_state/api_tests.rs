@@ -717,3 +717,19 @@ fn stale_replacement_preview_rejects_old_identity_and_out_of_scope_ranges() {
     active_mut(&mut app).replace_text("different".into());
     assert!(super::replace::replacement_for_match(&app, &matched).is_err());
 }
+
+#[test]
+fn replace_all_replaces_repeated_text_in_any_letter_case() {
+    for (text, query, replacement, after) in [
+        ("aaa Aaaa", "aa", "b", "ba bb"),
+        ("a   b    c", "  ", " ", "a  b  c"),
+        ("-----", "--", "-", "---"),
+    ] {
+        let mut app = app_with_search_text(text);
+        skip_replace_review(&mut app);
+        start_replace(&mut app, query, replacement);
+        wait_for_search_results(&mut app);
+        assert!(app.replace_all_search_matches(), "{text:?}");
+        assert_eq!(active_buffer_text(&app), after);
+    }
+}

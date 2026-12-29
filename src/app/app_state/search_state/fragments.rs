@@ -48,8 +48,7 @@ pub(super) fn search_target_ranges(
         })
         .ok_or_else(|| SearchStop::of_matcher(program))?;
         debug_assert!(outcome.error.is_none());
-        return Ok(outcome
-            .matches
+        return Ok(without_overlaps(outcome.matches)
             .into_iter()
             .map(|range| range.start + normalized.start..range.end + normalized.start)
             .collect());
@@ -163,10 +162,25 @@ fn search_fragmented(
         stop => stop,
     })?;
     if context.program.accept_match_count(matches.len()) {
-        Ok(matches)
+        Ok(without_overlaps(matches))
     } else {
         Err(SearchStop::LimitReached)
     }
+}
+
+/// Leaves out the matches that overlap the one before, so that all of the
+/// rest can be replaced. Without match-case the matchers find those as well,
+/// and with it neighbouring windows can.
+fn without_overlaps(mut matches: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    let mut free_from = 0;
+    matches.retain(|range| {
+        let free = range.start >= free_from;
+        if free {
+            free_from = range.end;
+        }
+        free
+    });
+    matches
 }
 
 /// Overlapping windows report a match only from the chunk whose core owns its
@@ -436,7 +450,7 @@ fn append_owned_matches(
 mod batching_tests {
     use super::{
         DocumentChunk, SearchStop, process_chunks_concurrent, search_target_prefix,
-        search_target_ranges,
+        search_target_ranges, without_overlaps,
     };
     use crate::app::services::search::{self, SearchMode, SearchProgram};
     use std::io;
@@ -617,23 +631,16 @@ mod batching_tests {
                 ..SearchOptions::default()
             };
             let program = SearchProgram::compile(query, options).unwrap();
-            let expected = search::search_program(&text, &program).matches;
+            let expected = without_overlaps(search::search_program(&text, &program).matches);
             let generation = AtomicU64::new(1);
             for workers in [1, 4] {
                 let found =
                     search_target_ranges(&snapshot, None, &program, 1, &generation, workers);
                 assert!(found.unwrap() == expected, "{query}, {workers} workers");
             }
-            // A list of matches leaves out those that overlap the one before.
-            let mut listed: Vec<std::ops::Range<usize>> = Vec::new();
-            for range in expected {
-                if listed.last().is_none_or(|last| last.end <= range.start) {
-                    listed.push(range);
-                }
-            }
             let prefix =
                 search_target_prefix(&snapshot, None, &program, 1, &generation, usize::MAX);
-            assert!(prefix.unwrap() == listed, "{query}, listed");
+            assert!(prefix.unwrap() == expected, "{query}, listed");
         }
     }
 }
