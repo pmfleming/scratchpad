@@ -1,5 +1,8 @@
 //! Saves that meet text which is not whole, or cannot be read.
-use super::{FileController, SavePathPurpose, buffer_at, read, test_app, wait_for_background_io};
+use super::{
+    FileController, SavePathPurpose, SavedBufferFixture, buffer_at, read, test_app,
+    wait_for_background_io,
+};
 use crate::app::app_state::test_support::write_file;
 
 const TEXT: &str = "first visible then fully hydrated";
@@ -92,4 +95,27 @@ fn text_with_unreadable_bytes_can_be_saved_as_another_file() {
     wait_for_background_io(&mut app);
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     assert!(read(&other).ends_with("caf\u{fffd}"));
+}
+
+#[test]
+fn a_copy_of_text_that_cannot_be_read_is_refused_and_the_tab_stays() {
+    let mut f = SavedBufferFixture::new("a.txt", "old", "old");
+    let store = f.app.state.persistence.session_store.clone();
+    let chunks = store.chunk_store_handle().unwrap();
+    let bound = f.buffer_mut().document_mut().bind_store(chunks.clone());
+    bound.unwrap();
+    f.edit_locally(&"some text.\n".repeat(60_000));
+    let tabs = f.app.tab_manager.tabs.as_slice();
+    store.persist(tabs, 0, 16.0, false).unwrap();
+    store.flush_text_chunks().unwrap();
+    chunks.set_limits(0, 0);
+    chunks.set_limits(16 * 1024 * 1024, 4 * 1024 * 1024);
+    store.exec_for_test("UPDATE chunk_bodies SET body=x'00'");
+
+    let copy = f.directory.path().join("copy.txt");
+    let queued = FileController::save_copy_to_path(&mut f.app, 0, copy.clone());
+    assert!(!queued && !copy.exists());
+    assert_eq!(f.app.tab_manager.tabs.len(), 1);
+    let message = &f.app.state.status.current.as_ref().unwrap().text;
+    assert_eq!(message, "Could not save this file.");
 }

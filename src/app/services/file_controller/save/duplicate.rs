@@ -25,7 +25,14 @@ impl FileController {
             return false;
         };
         let original = tab.active_buffer();
-        let mut copy = BufferState::new(original.name.clone(), original.text(), None);
+        let text = match original.document().try_extract_text() {
+            Ok(text) => text,
+            Err(error) => {
+                app.state.status.report_save_failed(error);
+                return false;
+            }
+        };
+        let mut copy = BufferState::new(original.name.clone(), text, None);
         copy.replace_format_without_text_change(original.format.clone());
         copy.show_control_chars = original.show_control_chars;
         copy.markdown = original.markdown;
