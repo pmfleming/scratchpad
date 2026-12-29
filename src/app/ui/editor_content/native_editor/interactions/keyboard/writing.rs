@@ -18,6 +18,10 @@ pub(super) fn format(
 ) -> TableOutcome {
     let cursor = view.cursor_range.unwrap_or_default();
     let before = buffer.document().revision_key();
+    if fences.is_some() {
+        // What was typed before stays when the key is undone.
+        buffer.document_mut().seal_history_group();
+    }
     let next = fences.and_then(|fences| match key {
         ShortcutAction::FormatBold => {
             editing::apply_emphasis(buffer, &cursor, fences, Emphasis::Strong)

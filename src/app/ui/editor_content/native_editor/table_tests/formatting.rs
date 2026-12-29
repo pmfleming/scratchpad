@@ -259,3 +259,18 @@ fn typing_after_a_new_item_or_a_marker_is_undone_on_its_own() {
     ed.press_with(Key::B, CTRL);
     assert_eq!(undone(ed), "a ****");
 }
+
+#[test]
+fn undoing_a_formatting_key_keeps_what_was_typed_before_it() {
+    let _guard = metrics_guard();
+    for key in [Key::B, Key::I, Key::K] {
+        let mut ed = editor("say |", true);
+        for letter in ["h", "i", " "] {
+            ed.type_text(letter);
+        }
+        ed.press_with(key, CTRL);
+        assert_ne!(ed.text(), "say hi ");
+        ed.press_with(Key::Z, CTRL);
+        assert_eq!(ed.text(), "say hi ");
+    }
+}
