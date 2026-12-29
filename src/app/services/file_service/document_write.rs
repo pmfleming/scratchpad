@@ -84,7 +84,10 @@ mod imp {
     {
         let target = resolve_write_target(path)?;
         let existing = existing_regular_file(&target)?;
-        let (stage, mut stage_file) = create_artifact(&target, "write", 0o666)?;
+        // It gets the permissions of the file it replaces at the end; until
+        // then others may not read what could be private.
+        let mode = if existing.is_some() { 0o600 } else { 0o666 };
+        let (stage, mut stage_file) = create_artifact(&target, "write", mode)?;
 
         write_and_sync(&mut stage_file, write)?;
         drop(stage_file);
@@ -353,6 +356,21 @@ mod imp {
             assert_eq!(fs::read(&path).unwrap(), b"mine");
             let left = fs::read_dir(directory.path()).unwrap().count();
             assert_eq!(left, 1, "no temporary file stays");
+        }
+
+        #[test]
+        fn a_private_file_stays_private_while_it_is_saved() {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("secret.txt");
+            fs::write(&path, b"old").unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+            let mode = |file: &fs::Metadata| file.permissions().mode() & 0o777;
+            write_document_with(&path, |file| {
+                assert_eq!(mode(&file.metadata()?), 0o600);
+                file.write_all(b"new")
+            })
+            .unwrap();
+            assert_eq!(mode(&fs::metadata(&path).unwrap()), 0o600);
         }
 
         #[test]

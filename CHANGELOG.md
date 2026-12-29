@@ -156,6 +156,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- While a private file is saved on Linux, other users of the computer can no longer read the temporary copy of it in the same folder.
 - Tab and Shift+Tab on a list item leave the tabs in its code blocks alone. They became spaces, which breaks a Makefile, for one.
 - Undoing a formatting key (Ctrl+B, Ctrl+I, Ctrl+K) takes back only the formatting, not the words typed just before it.
 - The first save of a document works on network and other drives that can neither rename without replacing nor give a file a second name.
