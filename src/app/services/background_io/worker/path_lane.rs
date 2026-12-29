@@ -7,7 +7,7 @@ use crate::app::services::background_io::types::{
     PathLoadRequest, RestoredTabResult,
 };
 use crate::app::services::chunk_store::{ChunkStoreHandle, ImportContext};
-use crate::app::services::file_service::{FileContent, FileService};
+use crate::app::services::file_service::{ChosenEncoding, FileContent, FileService};
 use crate::app::services::repaint::WakeSender as Sender;
 use crate::app::services::session_store::{ReopenBatch, RetainedTarget, SessionStore};
 use crate::app::{CanonicalPathKey, domain::BufferState};
@@ -329,7 +329,11 @@ fn load_one_with_context(request: PathLoadRequest, mut context: ImportContext) -
             path,
             materialize,
             observed_digest,
-        } => load_observed(path, materialize, observed_digest.as_deref(), &context),
+            encoding,
+        } => {
+            let digest = observed_digest.as_deref();
+            load_observed(path, materialize, digest, encoding.as_ref(), &context)
+        }
         PathLoadRequest::Retained { path, batch } => {
             if context.store.is_none() {
                 context.store = available_chunk_store(batch.store());
@@ -470,10 +474,16 @@ fn load_observed(
     path: PathBuf,
     materialize: bool,
     known_digest: Option<&str>,
+    encoding: Option<&ChosenEncoding>,
     context: &ImportContext,
 ) -> LoadedPathResult {
-    match FileService::read_observed_buffer_with_context(&path, materialize, known_digest, context)
-    {
+    match FileService::read_observed_buffer_with_context(
+        &path,
+        materialize,
+        known_digest,
+        encoding,
+        context,
+    ) {
         Ok(buffer) => LoadedPathResult {
             path,
             disk_state: buffer.disk_state.clone(),

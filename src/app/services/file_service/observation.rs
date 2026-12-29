@@ -1,4 +1,4 @@
-use super::{FileContent, FileService};
+use super::{ChosenEncoding, FileContent, FileService};
 use crate::app::domain::{BufferState, DiskFileState, buffer::SavedText};
 use crate::app::services::chunk_store::ImportContext;
 use std::{
@@ -26,6 +26,7 @@ impl FileService {
             path,
             materialize,
             known_digest,
+            None,
             &ImportContext::default(),
         )
     }
@@ -33,10 +34,11 @@ impl FileService {
         path: &Path,
         materialize: bool,
         known_digest: Option<&str>,
+        chosen: Option<&ChosenEncoding>,
         context: &ImportContext,
     ) -> io::Result<BufferState> {
         context.check()?;
-        let (state, digest) = Self::observe_decoded_digest_with_context(path, context)?;
+        let (state, digest) = Self::observe_decoded_digest_with_context(path, chosen, context)?;
         if !materialize || known_digest == Some(digest.as_str()) {
             // Transport only: callers apply its observation metadata and never
             // adopt its empty document. No original/add chunks are imported.
@@ -44,7 +46,7 @@ impl FileService {
             buffer.synchronise_with(Some(SavedText::new(digest, None)));
             return Ok(buffer);
         }
-        let observed = Self::read_observed_file_with_context(path, context)?;
+        let observed = Self::read_observed_file_with_context(path, chosen, context)?;
         let mut buffer = Self::buffer_from_observed(path, observed);
         buffer.replacement_ready = true;
         Ok(buffer)
@@ -54,33 +56,35 @@ impl FileService {
     /// Decoder state preserves split code points/BOMs and CRLF across reads.
     #[cfg(test)]
     pub(crate) fn observe_decoded_digest(path: &Path) -> io::Result<(DiskFileState, String)> {
-        Self::observe_decoded_digest_with_context(path, &ImportContext::default())
+        Self::observe_decoded_digest_with_context(path, None, &ImportContext::default())
     }
     pub(crate) fn observe_decoded_digest_with_context(
         path: &Path,
+        chosen: Option<&ChosenEncoding>,
         context: &ImportContext,
     ) -> io::Result<(DiskFileState, String)> {
         Self::read_while_unchanged(
             path,
             "File kept changing during observation. Current text was kept.",
-            || hash_decoded_file(path, context),
+            || hash_decoded_file(path, chosen, context),
         )
     }
     /// Run on an I/O worker. Hash decoded text before accepting its metadata;
     /// retry replacements/writes that occur while the file is being read.
     #[cfg(test)]
     pub(crate) fn read_observed_file(path: &Path) -> io::Result<ObservedFile> {
-        Self::read_observed_file_with_context(path, &ImportContext::default())
+        Self::read_observed_file_with_context(path, None, &ImportContext::default())
     }
     pub(crate) fn read_observed_file_with_context(
         path: &Path,
+        chosen: Option<&ChosenEncoding>,
         context: &ImportContext,
     ) -> io::Result<ObservedFile> {
         let (state, (content, digest)) = Self::read_while_unchanged(
             path,
             "File kept changing while it was being read. Current text was kept.",
             || {
-                let content = Self::read_file_with_context(path, context)?;
+                let content = Self::read_file_in_encoding(path, chosen, context)?;
                 let digest = content
                     .decoded_digest
                     .clone()
@@ -127,8 +131,12 @@ const OBSERVATION_ATTEMPTS: usize = 3;
 
 /// Hash the same decoded UTF-8 as adoption while retaining bounded buffers.
 /// Decoder state preserves split code points/BOMs and CRLF across reads.
-fn hash_decoded_file(path: &Path, context: &ImportContext) -> io::Result<String> {
-    let prefix = super::read::inspect_file_prefix(path)?;
+fn hash_decoded_file(
+    path: &Path,
+    chosen: Option<&ChosenEncoding>,
+    context: &ImportContext,
+) -> io::Result<String> {
+    let prefix = super::read::inspect_file_prefix(path, chosen)?;
     let mut decoder = if prefix.has_bom {
         prefix.encoding.new_decoder_with_bom_removal()
     } else {
@@ -176,8 +184,8 @@ fn hash_decoded_chunk(
 
 #[cfg(test)]
 mod tests {
-    use super::FileService;
-    use crate::app::domain::BufferState;
+    use super::{ChosenEncoding, FileService, ImportContext};
+    use crate::app::domain::{BufferState, EncodingSource, TextFormatMetadata};
     use std::io::{self, Write};
 
     #[test]
@@ -233,13 +241,14 @@ mod tests {
             store: Some(store.clone()),
             ..Default::default()
         };
-        let initial = FileService::read_observed_file_with_context(&path, &context).unwrap();
+        let initial = FileService::read_observed_file_with_context(&path, None, &context).unwrap();
         session.flush_text_chunks().unwrap();
         let hashed = store.hashed_bytes();
         let unchanged = FileService::read_observed_buffer_with_context(
             &path,
             true,
             Some(&initial.digest),
+            None,
             &context,
         )
         .unwrap();
@@ -264,6 +273,45 @@ mod tests {
             initial.content.document.try_content_digest().unwrap(),
             initial.digest
         );
+    }
+
+    #[test]
+    fn a_file_is_observed_in_the_encoding_chosen_for_it() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("chosen.txt");
+        let context = ImportContext::default();
+        // Nothing in the start of the file, where the guess is made, gives the
+        // encoding away.
+        let text = "plain line\n".repeat(400) + "café\n";
+        let latin = text.chars().map(|c| c as u8).collect::<Vec<_>>();
+        let utf16 = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let marked = [b"\xef\xbb\xbf", text.as_bytes()].concat();
+        for (chosen, bytes, read_as) in [
+            ("windows-1252", latin, "windows-1252"),
+            ("UTF-16LE", utf16, "UTF-16LE"),
+            // Another program saved it with a byte order mark since.
+            ("windows-1252", marked, "UTF-8"),
+        ] {
+            std::fs::write(&path, bytes).unwrap();
+            let source = EncodingSource::ExplicitUserChoice;
+            let format =
+                TextFormatMetadata::detected(&text, chosen.to_owned(), false, source, false);
+            let chosen = ChosenEncoding::of(&format);
+            let read = FileService::read_observed_buffer_with_context(
+                &path,
+                true,
+                None,
+                chosen.as_ref(),
+                &context,
+            )
+            .unwrap();
+            assert_eq!(read.text(), text);
+            assert_eq!(read.format.encoding_name, read_as);
+            let (_, digest) =
+                FileService::observe_decoded_digest_with_context(&path, chosen.as_ref(), &context)
+                    .unwrap();
+            assert_eq!(read.observed_disk_digest, Some(digest));
+        }
     }
 
     #[test]
@@ -324,7 +372,7 @@ mod reference_adoption_tests {
             store: Some(store.clone()),
             ..Default::default()
         };
-        let observed = FileService::read_observed_file_with_context(&path, &context).unwrap();
+        let observed = FileService::read_observed_file_with_context(&path, None, &context).unwrap();
         let mut buffer = FileService::buffer_from_observed(&path, observed);
         session
             .persist(
@@ -340,6 +388,7 @@ mod reference_adoption_tests {
             &path,
             true,
             buffer.observed_disk_digest.as_deref(),
+            None,
             &context,
         )
         .unwrap();

@@ -318,3 +318,31 @@ fn saving_pasted_newlines_does_not_create_false_external_changes() {
         }
     }
 }
+
+#[test]
+fn a_chosen_encoding_outlasts_checks_and_reloads() {
+    let mut f = SavedBufferFixture::new("latin.txt", "", "");
+    let plain = "plain line\n".repeat(400);
+    let latin = |last: &[u8]| [plain.as_bytes(), last].concat();
+    std::fs::write(&f.path, latin(b"caf\xe9")).unwrap();
+    observe(&mut f);
+    assert!(FileController::reopen_buffer_with_encoding(
+        &mut f.app,
+        0,
+        "windows-1252"
+    ));
+    wait_for_background_io(&mut f.app);
+    assert!(f.buffer().text().ends_with("café"));
+
+    f.buffer_mut().disk_state = None;
+    observe(&mut f);
+    assert!(f.buffer().text().ends_with("café"));
+    std::fs::write(&f.path, latin(b"cr\xe8me")).unwrap();
+    observe(&mut f);
+    assert!(f.buffer().text().ends_with("crème"));
+    std::fs::write(&f.path, latin(b"gar\xe7on")).unwrap();
+    assert!(FileController::reload_buffer_from_disk(&mut f.app, 0));
+    wait_for_background_io(&mut f.app);
+    assert!(f.buffer().text().ends_with("garçon"));
+    assert_eq!(f.buffer().format.encoding_name, "windows-1252");
+}

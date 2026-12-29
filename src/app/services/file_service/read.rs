@@ -1,6 +1,6 @@
 use super::{FileContent, FileVisibleWindow};
 use crate::app::domain::buffer::{StreamedTextInspection, StreamingTextInspector};
-use crate::app::domain::{EncodingSource, TextDocument};
+use crate::app::domain::{EncodingSource, TextDocument, TextFormatMetadata};
 use crate::app::services::chunk_store::ImportContext;
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::Encoding;
@@ -75,12 +75,56 @@ impl StagedDocument {
     }
 }
 
-pub(super) fn inspect_file_prefix(path: &Path) -> io::Result<PrefixInspection> {
+/// The encoding chosen for a document. Its file is read in it again, since a
+/// guess from the start of the file can come out different.
+#[derive(Clone, Debug)]
+pub(crate) struct ChosenEncoding {
+    name: String,
+    has_bom: bool,
+}
+
+impl ChosenEncoding {
+    /// `None` when the encoding was not chosen but found in the file.
+    pub(crate) fn of(format: &TextFormatMetadata) -> Option<Self> {
+        (format.encoding_source == EncodingSource::ExplicitUserChoice).then(|| Self {
+            name: format.encoding_name.clone(),
+            has_bom: format.has_bom,
+        })
+    }
+
+    /// How a file that starts with `prefix` is read. `None` when it has a byte
+    /// order mark that was not there: it was written anew in that encoding.
+    fn inspect(&self, prefix: &[u8]) -> io::Result<Option<PrefixInspection>> {
+        let has_bom = Encoding::for_bom(prefix).is_some();
+        if has_bom && !self.has_bom {
+            return Ok(None);
+        }
+        let encoding = super::resolve_encoding(&self.name)?;
+        // Without a mark, the zero bytes of UTF-16 look like binary content.
+        let is_utf16 = encoding == encoding_rs::UTF_16LE || encoding == encoding_rs::UTF_16BE;
+        ensure_text_prefix(prefix, has_bom || is_utf16)?;
+        Ok(Some(PrefixInspection {
+            encoding,
+            has_bom,
+            encoding_source: EncodingSource::ExplicitUserChoice,
+        }))
+    }
+}
+
+pub(super) fn inspect_file_prefix(
+    path: &Path,
+    chosen: Option<&ChosenEncoding>,
+) -> io::Result<PrefixInspection> {
     let mut file = File::open(path)?;
     let mut prefix = [0_u8; 4096];
     let prefix_len = file.read(&mut prefix)?;
     let prefix = &prefix[..prefix_len];
 
+    if let Some(chosen) = chosen
+        && let Some(inspection) = chosen.inspect(prefix)?
+    {
+        return Ok(inspection);
+    }
     let (encoding, has_bom, encoding_source) =
         if let Some((encoding, _)) = Encoding::for_bom(prefix) {
             (encoding, true, EncodingSource::Bom)

@@ -1,8 +1,9 @@
 //! Reopening restores one retained document tree, then reconciles observed disk text.
 use super::{Restorer, SessionStore, model::SessionTab};
+use crate::app::CanonicalPathKey;
 use crate::app::domain::{BufferState, PieceSource, WorkspaceTab};
 use crate::app::services::chunk_store::{ChunkStoreHandle, ImportContext};
-use crate::app::{CanonicalPathKey, services::file_service::FileService};
+use crate::app::services::file_service::{ChosenEncoding, FileService};
 use futures_lite::future::block_on;
 use std::{io, path::Path};
 
@@ -69,7 +70,8 @@ fn restore_reopened_with_context(
             buffer.recover_as_untitled("recovered");
             continue;
         }
-        match FileService::observe_decoded_digest_with_context(&path, context) {
+        let chosen = ChosenEncoding::of(&buffer.format);
+        match FileService::observe_decoded_digest_with_context(&path, chosen.as_ref(), context) {
             Ok((state, digest)) => {
                 buffer.disk_state = Some(state);
                 let digest = reconcile_disk_text(buffer, &path, digest, preferences, context)?;
@@ -116,7 +118,8 @@ fn reconcile_disk_text(
     if !changed {
         return Ok(digest);
     }
-    let observed = FileService::read_observed_file_with_context(path, context)?;
+    let chosen = ChosenEncoding::of(&buffer.format);
+    let observed = FileService::read_observed_file_with_context(path, chosen.as_ref(), context)?;
     let digest = observed.digest.clone();
     let original_document = Box::new(buffer.document().clone());
     let previous = buffer.document().history_now();

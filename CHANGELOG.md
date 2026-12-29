@@ -156,6 +156,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- A document keeps the encoding chosen for it when its file is checked, reloaded or opened again. The encoding was guessed anew from the start of the file, so accented letters further down could turn into `�`, and be saved that way. A file that another program has since written with a byte order mark is read in that encoding.
 - Save All, and any other save of a tab that had not been loaded since the start, writes the document's text. The file was emptied, and the text was left only in the session. When the text cannot be read, the file is left as it is and the status bar says so.
 - A view scrolls to three blank rows below the last line and no farther; text that fits its pane does not scroll. In a file with long wrapped lines, or after much of its text was deleted, it could scroll on past the end until half of the pane or more was empty. Ctrl+End in such a file shows the last line, where it could stop well above it.
 - With the scrollbar held still in a file with long wrapped lines, the text no longer flickers between two places a few rows apart.

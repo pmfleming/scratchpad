@@ -28,6 +28,7 @@ pub(crate) enum PathLoadRequest {
         path: PathBuf,
         materialize: bool,
         observed_digest: Option<String>,
+        encoding: Option<crate::app::services::file_service::ChosenEncoding>,
     },
     Retained {
         path: PathBuf,

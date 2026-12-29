@@ -13,6 +13,7 @@ pub(crate) use compare::COMPARE_LIMIT;
 mod document_write;
 mod observation;
 mod read;
+pub(crate) use read::ChosenEncoding;
 #[cfg(test)]
 mod tests;
 mod write;
@@ -137,8 +138,17 @@ impl FileService {
         path: &Path,
         context: &super::chunk_store::ImportContext,
     ) -> io::Result<FileContent> {
+        Self::read_file_in_encoding(path, None, context)
+    }
+
+    /// Reads `path` in the encoding chosen for it, or in the one found in it.
+    fn read_file_in_encoding(
+        path: &Path,
+        chosen: Option<&ChosenEncoding>,
+        context: &super::chunk_store::ImportContext,
+    ) -> io::Result<FileContent> {
         context.check()?;
-        let prefix = read::inspect_file_prefix(path).inspect_err(|error| {
+        let prefix = read::inspect_file_prefix(path, chosen).inspect_err(|error| {
             diagnostics::record_io_error(
                 "read_file",
                 Some(path),
@@ -170,7 +180,7 @@ impl FileService {
         path: &Path,
         max_bytes: usize,
     ) -> io::Result<FileVisibleWindow> {
-        let prefix = read::inspect_file_prefix(path)?;
+        let prefix = read::inspect_file_prefix(path, None)?;
         read::read_first_visible_window(path, prefix.encoding, prefix.has_bom, max_bytes)
     }
 
@@ -186,7 +196,7 @@ impl FileService {
         encoding_name: &str,
         context: &super::chunk_store::ImportContext,
     ) -> io::Result<FileContent> {
-        let prefix = read::inspect_file_prefix(path).inspect_err(|error| {
+        let prefix = read::inspect_file_prefix(path, None).inspect_err(|error| {
             diagnostics::record_io_error_with_details(
                 "read_file_with_encoding",
                 Some(path),

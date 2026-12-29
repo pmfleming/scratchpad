@@ -272,3 +272,24 @@ fn assert_failed_and_retried_reopen(
     assert_buffer(&tab, id, None, retained);
     assert!(tab.active_buffer().is_dirty);
 }
+
+#[test]
+fn a_file_is_reopened_in_the_encoding_chosen_for_it() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("latin.txt");
+    let latin = |last: &[u8]| [&b"plain line\n".repeat(400), last].concat();
+    std::fs::write(&path, latin(b"caf\xe9")).unwrap();
+    let content = FileService::read_file_with_encoding(&path, "windows-1252").unwrap();
+    let state = FileService::read_disk_state(&path).ok();
+    let buffer = FileService::build_buffer_from_file_content(&path, content, state);
+    let store = SessionStore::new(root.path().join("session"));
+    for (on_disk, last) in [(b"caf\xe9", "café"), (b"cl\xe9s", "clés")] {
+        std::fs::write(&path, latin(on_disk)).unwrap();
+        let tab = WorkspaceTab::new(buffer.clone());
+        let token = store.archive_for_test(&[&tab]).remove(0);
+        let reopened = store.reopen_archive(&token).unwrap();
+        let reopened = reopened.active_buffer();
+        assert!(reopened.text().ends_with(last), "{last}");
+        assert_eq!(reopened.format.encoding_name, "windows-1252");
+    }
+}

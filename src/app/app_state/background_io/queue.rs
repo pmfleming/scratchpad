@@ -6,6 +6,7 @@ use super::{
     cold_session_tab_buffer_ids, record_background_send_error,
 };
 use crate::app::domain::{DocumentSnapshot, TextFormatMetadata};
+use crate::app::services::file_service::ChosenEncoding;
 use crate::app::services::session_store::ReopenBatch;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -220,6 +221,10 @@ impl ScratchpadApp {
                 } else {
                     None
                 },
+                encoding: self
+                    .tab_manager
+                    .buffer_by_id(load.buffer_id)
+                    .and_then(|buffer| ChosenEncoding::of(&buffer.format)),
             };
         }
         let persistence = &self.state.persistence;
@@ -517,6 +522,7 @@ enum PathLoadLeaf {
     Observed {
         materialize: bool,
         observed_digest: Option<String>,
+        encoding: Option<ChosenEncoding>,
     },
     Retained(Arc<ReopenBatch>),
 }
@@ -528,10 +534,12 @@ impl PathLoadLeaf {
             Self::Observed {
                 materialize,
                 observed_digest,
+                encoding,
             } => PathLoadRequest::Observed {
                 path,
                 materialize: *materialize,
                 observed_digest: observed_digest.clone(),
+                encoding: encoding.clone(),
             },
             Self::Retained(batch) => PathLoadRequest::Retained {
                 path,
