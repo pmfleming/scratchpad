@@ -6,6 +6,7 @@ The archive contains a dynamically linked Linux build:
 - `bin/scratchpad-hyprland` — forces native Wayland and the Hyprland profile
 - `share/applications/scratchpad.desktop` — desktop entry
 - `share/icons/hicolor/scalable/apps/scratchpad.svg` — application icon
+- `share/doc/scratchpad/user-manual.md` — user manual, opened with `F1`
 
 To install for the current user from the extracted directory:
 
@@ -16,6 +17,8 @@ install -Dm644 share/applications/scratchpad.desktop \
   "$HOME/.local/share/applications/scratchpad.desktop"
 install -Dm644 share/icons/hicolor/scalable/apps/scratchpad.svg \
   "$HOME/.local/share/icons/hicolor/scalable/apps/scratchpad.svg"
+install -Dm644 share/doc/scratchpad/user-manual.md \
+  "$HOME/.local/share/doc/scratchpad/user-manual.md"
 ```
 
 Ensure `$HOME/.local/bin` is on `PATH`. The binary requires standard GTK 3,

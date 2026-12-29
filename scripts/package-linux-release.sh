@@ -29,6 +29,8 @@ install -Dm644 packaging/linux/scratchpad.desktop \
     "$package_root/share/applications/scratchpad.desktop"
 install -Dm644 assets/Scratchpad.svg \
     "$package_root/share/icons/hicolor/scalable/apps/scratchpad.svg"
+install -Dm644 docs/user-manual.md \
+    "$package_root/share/doc/scratchpad/user-manual.md"
 install -Dm644 packaging/linux/README.md "$package_root/README.md"
 
 tar -C dist -czf "$archive" "$package_name"

@@ -156,6 +156,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- F1 opens the user manual in the Linux archive and the Nix package, which did not contain it.
 - On Linux, a running Scratchpad takes files to open only from programs of the same user, and hands its own only to such a window. Every other user of the machine could send it some before.
 - Search and Replace All in all tabs include tabs that had not been loaded yet; Replace All waits until they are
 - Text typed right after closing a tab is no longer lost when the next tab had not been loaded yet; that tab is loaded first

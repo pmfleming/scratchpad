@@ -132,6 +132,8 @@
               $out/share/applications/scratchpad.desktop
             install -Dm644 ${./assets/Scratchpad.svg} \
               $out/share/icons/hicolor/scalable/apps/scratchpad.svg
+            install -Dm644 ${./docs/user-manual.md} \
+              $out/share/doc/scratchpad/user-manual.md
 
             wrapProgram $out/bin/scratchpad \
               --prefix LD_LIBRARY_PATH : ${runtimeLibraryPath}
