@@ -156,6 +156,8 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- Shift+Tab marks the file as changed, so that its edit is saved and is not lost to a reload or by closing the tab
+- Tab on a list item that has nothing to go under no longer marks the file as changed
 - Replace All works on repeated text such as rows of dashes or spaces without match case, and the matches it counts no longer overlap
 - A large file that fails to load no longer closes the documents that were put beside it in its tab
 - Save copy of a document whose stored text is damaged reports it instead of closing Scratchpad

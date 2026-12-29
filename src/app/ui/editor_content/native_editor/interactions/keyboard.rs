@@ -604,10 +604,11 @@ fn handle_tab_key(
         return true;
     }
 
-    if let Some(next_cursor) = editing::apply_outdent(buffer, cursor, indentation.width) {
-        view.set_cursor_range_anchored(buffer, next_cursor);
-    }
-    false
+    let Some(next_cursor) = editing::apply_outdent(buffer, cursor, indentation.width) else {
+        return false;
+    };
+    view.set_cursor_range_anchored(buffer, next_cursor);
+    true
 }
 
 fn handle_delete_key(

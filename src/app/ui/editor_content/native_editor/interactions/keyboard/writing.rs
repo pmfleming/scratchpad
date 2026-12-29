@@ -3,7 +3,7 @@
 //! Tab moves its list item in or out. The formatting keys are here as well.
 use super::super::super::{CursorRange, editing, table_input::TableOutcome};
 use super::{IndentationInput, PressedKeyEvent, RelevantInputEvent};
-use crate::app::domain::buffer::BULK_TEXT_BYTES;
+use crate::app::domain::buffer::{BULK_TEXT_BYTES, DocumentRevision};
 use crate::app::domain::markdown::{DocumentFences, Emphasis};
 use crate::app::domain::{BufferState, EditorViewState};
 use crate::app::shortcut_keymap::ShortcutAction;
@@ -32,13 +32,11 @@ pub(super) fn format(
         ShortcutAction::InsertLink => editing::apply_link(buffer, &cursor, fences),
         _ => None,
     });
-    done(next, buffer, view);
-    // Some of them only move the caret.
-    let changed = buffer.document().revision_key() != before;
-    if changed {
+    let outcome = done(next, &before, buffer, view);
+    if let TableOutcome::Done { changed: true } = outcome {
         buffer.document_mut().seal_history_group();
     }
-    TableOutcome::Done { changed }
+    outcome
 }
 
 /// Makes a link of the selected text when an address is pasted over it.
@@ -53,13 +51,16 @@ pub(super) fn paste_link(
         return None;
     };
     let cursor = view.cursor_range.unwrap_or_default();
+    let before = buffer.document().revision_key();
     let next = editing::apply_link_paste(buffer, &cursor, fences, text)?;
-    Some(done(Some(next), buffer, view))
+    Some(done(Some(next), &before, buffer, view))
 }
 
-/// Puts the caret at `next`, if the key did something.
+/// Puts the caret at `next`, if the key did something. Some keys only move
+/// it: the text changed if it is not the one of `before`.
 fn done(
     next: Option<CursorRange>,
+    before: &DocumentRevision,
     buffer: &mut BufferState,
     view: &mut EditorViewState,
 ) -> TableOutcome {
@@ -68,7 +69,7 @@ fn done(
         view.set_cursor_range_anchored(buffer, next);
     }
     TableOutcome::Done {
-        changed: next.is_some(),
+        changed: buffer.document().revision_key() != *before,
     }
 }
 
@@ -89,6 +90,7 @@ pub(super) fn dispatch(
         return TableOutcome::Plain;
     }
     let step = (indentation.style, indentation.width);
+    let before = buffer.document().revision_key();
     let next = match (key, fences) {
         (egui::Key::Enter, fences) if modifiers.is_none() => {
             editing::apply_line_break(buffer, &cursor, fences, step)
@@ -107,5 +109,5 @@ pub(super) fn dispatch(
     };
     // What is typed on the new line is undone before the line is.
     buffer.document_mut().seal_history_group();
-    done(next, buffer, view)
+    done(next, &before, buffer, view)
 }

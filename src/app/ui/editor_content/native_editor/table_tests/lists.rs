@@ -209,3 +209,32 @@ fn the_step_follows_the_settings_as_far_as_markdown_does() {
     ed.press_with(Key::Tab, Modifiers::SHIFT);
     assert_eq!(shown(&ed), "- b|");
 }
+
+#[test]
+fn tab_reports_an_edit_only_when_the_text_changes() {
+    let _guard = metrics_guard();
+    for (text, shift, after) in [
+        ("    hello|", true, "hello|"),
+        ("|    hello", true, "|hello"),
+        ("hello|", true, "hello|"),
+        ("- a\n    - b|", true, "- a\n- b|"),
+        ("- a|", true, "- a|"),
+        ("- a|", false, "- a|"),
+        ("- a\n- b|", false, "- a\n    - b|"),
+    ] {
+        for markdown in [false, true] {
+            if !markdown && text.starts_with('-') {
+                continue;
+            }
+            let mut ed = editor(text, markdown);
+            let modifiers = if shift {
+                Modifiers::SHIFT
+            } else {
+                Modifiers::NONE
+            };
+            let frame = ed.frame(vec![super::support::key_event(Key::Tab, modifiers)]);
+            assert_eq!(shown(&ed), after, "{text:?}");
+            assert_eq!(frame.changed, text != after, "{text:?}");
+        }
+    }
+}

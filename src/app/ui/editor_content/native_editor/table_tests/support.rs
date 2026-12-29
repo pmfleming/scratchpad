@@ -57,6 +57,8 @@ pub(super) struct Frame {
     pub(super) galley: Arc<egui::Galley>,
     /// Screen position of galley-local (0, 0).
     pub(super) origin: egui::Pos2,
+    /// Whether the editor reported an edit, which marks the document as changed.
+    pub(super) changed: bool,
 }
 
 impl Ed {
@@ -196,6 +198,8 @@ impl Ed {
             ..
         } = self;
         self.frames += 1;
+        let before = buffer.document().revision_key();
+        let mut changed = false;
         let mut output = ctx.run_ui(input, |ui| {
             let row_height = super::super::editor_row_height(ui, font);
             let top = egui::pos2(0.0, (*top_line as f32 + *top_rows) * row_height);
@@ -209,14 +213,19 @@ impl Ed {
             }
             options.line_changes = line_changes.as_ref();
             options.unzoomed_font_size = font.size / *zoom;
-            super::super::render_editor_text_edit(ui, buffer, view, options, Some(viewport));
+            let rendered =
+                super::super::render_editor_text_edit(ui, buffer, view, options, Some(viewport));
+            changed |= rendered.changed;
         });
+        let edited = buffer.document().revision_key() != before;
+        assert!(changed || !edited, "an edit was not reported");
         output.textures_delta.clear();
         let (galley, origin) = painted_galley(&output);
         Frame {
             output,
             galley,
             origin,
+            changed,
         }
     }
 
