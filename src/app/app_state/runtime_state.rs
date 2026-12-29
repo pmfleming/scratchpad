@@ -137,6 +137,18 @@ impl BackgroundIoState {
         })
     }
 
+    /// Whether the file of `buffer_id` is being saved, or will be once it is
+    /// checked.
+    pub(crate) fn is_saving_buffer(&self, buffer_id: BufferId) -> bool {
+        let after_check = |action: &PendingBackgroundAction| {
+            matches!(action, PendingBackgroundAction::ReloadBuffer(check)
+                if check.buffer_id == buffer_id && check.resume_save.is_some())
+        };
+        self.has_pending_save_for_buffer(buffer_id)
+            || self.any_pending(after_check)
+            || self.file_checks.has_deferred_save(buffer_id)
+    }
+
     /// Files that are being saved, or will be once they are checked.
     pub(crate) fn pending_file_saves(&self) -> usize {
         let saves = |action: &&PendingBackgroundAction| match action {

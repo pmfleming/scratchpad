@@ -11,6 +11,7 @@ use std::time::UNIX_EPOCH;
 mod compare;
 pub(crate) use compare::COMPARE_LIMIT;
 mod document_write;
+mod free_name;
 mod observation;
 mod read;
 pub(crate) use read::ChosenEncoding;
@@ -378,8 +379,15 @@ impl FileService {
         Self::write_file_with_format(path, content, &format)
     }
 
+    /// Renames a file. Another one that has the name already is not replaced:
+    /// the error is `AlreadyExists`.
     pub(crate) fn rename_path(from: &Path, to: &Path) -> io::Result<()> {
-        std::fs::rename(from, to).inspect_err(|error| {
+        let renamed = if free_name::is_recased(from, to) {
+            std::fs::rename(from, to)
+        } else {
+            free_name::rename_to_free_name(from, to)
+        };
+        renamed.inspect_err(|error| {
             diagnostics::record_io_error_with_details(
                 "rename_path",
                 Some(from),

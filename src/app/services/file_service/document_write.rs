@@ -64,10 +64,11 @@ mod imp {
 
 #[cfg(target_os = "linux")]
 mod imp {
+    use super::super::free_name::rename_to_free_name;
     use super::{
         File, OpenOptions, Path, PathBuf, Seek, Write, already_exists, diagnostics, fs, io,
     };
-    use rustix::fs::{CWD, RenameFlags, XattrFlags};
+    use rustix::fs::XattrFlags;
     use std::ffi::{OsStr, OsString};
     use std::mem::DropGuard;
     use std::os::linux::fs::MetadataExt;
@@ -126,25 +127,11 @@ mod imp {
         let (stage, mut stage_file) = create_artifact(&target, "write", 0o666)?;
         write_and_sync(&mut stage_file, write)?;
         drop(stage_file);
-        publish_new(stage.as_path(), &target)?;
-        sync_parent(&target)
-    }
-
-    /// Gives `stage` the name `target`, unless a file has it.
-    fn publish_new(stage: &Path, target: &Path) -> io::Result<()> {
-        let renamed = rustix::fs::renameat_with(CWD, stage, CWD, target, RenameFlags::NOREPLACE);
-        let published = match renamed.map_err(io::Error::from) {
-            // Not every file system can do that; a second name for the file
-            // does not replace one either.
-            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
-                fs::hard_link(stage, target)
-            }
-            renamed => renamed,
-        };
-        published.map_err(|error| match error.kind() {
+        rename_to_free_name(stage.as_path(), &target).map_err(|error| match error.kind() {
             io::ErrorKind::AlreadyExists => already_exists(),
             _ => error,
-        })
+        })?;
+        sync_parent(&target)
     }
 
     fn resolve_write_target(path: &Path) -> io::Result<PathBuf> {

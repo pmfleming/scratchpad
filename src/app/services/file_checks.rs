@@ -78,6 +78,12 @@ impl FileChecks {
         }
     }
 
+    /// Whether a save of `buffer` goes on once its file is checked.
+    pub(crate) fn has_deferred_save(&self, buffer: BufferId) -> bool {
+        let check = self.late.get(&buffer);
+        check.is_some_and(|check| check.save.is_some())
+    }
+
     /// The state of `path` now, or `None` when the answer comes later.
     pub(crate) fn ask(
         &mut self,

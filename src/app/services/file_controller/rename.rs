@@ -38,7 +38,8 @@ impl FileController {
             crate::app::app_state::workspace::clear_status_message(app);
             return true;
         }
-        if let Some((domain, message)) = rename_blocked(buffer) {
+        let saving = buffer.path.is_some() && app.state.background_io.is_saving_buffer(buffer.id);
+        if let Some((domain, message)) = rename_blocked(buffer, saving) {
             app.state
                 .status
                 .set_warning_status_in_domain(domain, message);
@@ -70,12 +71,17 @@ impl FileController {
     }
 }
 
-/// Why the buffer cannot be renamed now: it is the settings file, or its file's
-/// on-disk state has to be resolved first.
-fn rename_blocked(buffer: &BufferState) -> Option<(StatusDomain, String)> {
+/// Why the buffer cannot be renamed now: it is the settings file, its file is
+/// still being saved under the old name, or the file's on-disk state has to be
+/// resolved first.
+fn rename_blocked(buffer: &BufferState, saving: bool) -> Option<(StatusDomain, String)> {
     if buffer.is_settings_file {
         let message = "Rename is unavailable for the settings file.";
         return Some((StatusDomain::Settings, message.to_owned()));
+    }
+    if saving {
+        let message = "This file is still being saved. Rename it once that is done.";
+        return Some((StatusDomain::File, message.to_owned()));
     }
     let unresolved = matches!(
         buffer.freshness,
@@ -168,6 +174,13 @@ fn rename_path_on_disk(
             &error,
             [("target_path", target_path.display().to_string())],
         );
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            app.state.status.set_warning_status_in_domain(
+                StatusDomain::File,
+                "Another file in this folder has that name. Choose a different one.",
+            );
+            return false;
+        }
         app.state.status.set_status_with_detail(
             StatusSeverity::Error,
             StatusDomain::File,
@@ -280,6 +293,9 @@ fn renamed_path(path: &Path, file_name: &str) -> io::Result<PathBuf> {
 mod tests {
     use super::FileController;
     use crate::app::ScratchpadApp;
+    use crate::app::app_state::test_support::{
+        disk_buffer, test_app_with_tabs, wait_for_background_io, write_file,
+    };
     use crate::app::domain::{BufferState, TabManager, WorkspaceTab};
     use crate::app::services::file_service::FileService;
     use crate::app::services::session_store::SessionStore;
@@ -311,6 +327,39 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_has_the_new_name_is_not_replaced() {
+        let root = tempfile::tempdir().unwrap();
+        let mine = write_file(root.path(), "mine.txt", "mine");
+        let theirs = write_file(root.path(), "theirs.txt", "theirs");
+        let tab = WorkspaceTab::new(disk_buffer(&mine, "mine"));
+        let mut app = test_app_with_tabs(root.path(), vec![tab]);
+        assert!(!FileController::rename_tab(&mut app, 0, "theirs.txt"));
+        assert_eq!(std::fs::read_to_string(&mine).unwrap(), "mine");
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "theirs");
+        let buffer = app.tab_manager.tabs[0].active_buffer();
+        assert_eq!(buffer.path.as_deref(), Some(mine.as_path()));
+        let message = &app.state.status.current.as_ref().unwrap().text;
+        assert!(message.contains("has that name"), "{message}");
+    }
+
+    #[test]
+    fn a_file_is_renamed_only_after_its_save() {
+        let root = tempfile::tempdir().unwrap();
+        let path = write_file(root.path(), "a.txt", "on disk");
+        let mut buffer = disk_buffer(&path, "edited");
+        buffer.is_dirty = true;
+        let mut app = test_app_with_tabs(root.path(), vec![WorkspaceTab::new(buffer)]);
+        assert!(FileController::save_file_at(&mut app, 0));
+        assert!(!FileController::rename_tab(&mut app, 0, "b.txt"));
+        wait_for_background_io(&mut app);
+        assert!(FileController::rename_tab(&mut app, 0, "b.txt"));
+        let renamed = std::fs::read_to_string(root.path().join("b.txt"));
+        assert_eq!(renamed.unwrap(), "edited");
+        assert!(!path.exists());
+        assert!(!app.tab_manager.tabs[0].active_buffer().is_dirty);
+    }
+
+    #[test]
     fn rename_is_blocked_for_the_settings_file_and_unresolved_disk_state() {
         use super::rename_blocked;
         use crate::app::app_state::StatusDomain;
@@ -320,7 +369,7 @@ mod tests {
             (buffer.freshness, buffer.is_settings_file) = (freshness, settings);
             buffer
         };
-        let blocked = |b: BufferState| rename_blocked(&b).map(|(domain, _)| domain);
+        let blocked = |b: BufferState| rename_blocked(&b, false).map(|(domain, _)| domain);
         let settings = buffer(Some("a.txt"), BufferFreshness::InSync, true);
         assert_eq!(blocked(settings), Some(StatusDomain::Settings));
         for freshness in [BufferFreshness::InSync, BufferFreshness::AutoReloaded] {
@@ -335,7 +384,7 @@ mod tests {
             let on_disk = buffer(Some("a.txt"), freshness, false);
             let message = on_disk.disk_status_message();
             assert_eq!(
-                rename_blocked(&on_disk),
+                rename_blocked(&on_disk, false),
                 Some((StatusDomain::Disk, message.unwrap()))
             );
         }
