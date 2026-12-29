@@ -128,7 +128,7 @@ fn settings_that_cannot_be_saved_stop_a_close_once() {
     std::fs::create_dir_all(&in_the_way).unwrap();
     let mut app = test_app_with_tabs(root.path(), vec![WorkspaceTab::untitled()]);
     let ctx = egui::Context::default();
-    let mut close = |app: &mut ScratchpadApp| {
+    let close = |app: &mut ScratchpadApp| {
         let _ = logic(app, &ctx, &close_input());
         app.state.window.close_in_progress
     };
