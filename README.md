@@ -32,8 +32,8 @@ This app makes no sense. I use it every day. I solve problems as I meet them.
 
 The archived baseline below reported seven passing performance promises on a
 16-thread AMD Ryzen 7 PRO 8840HS. These are historical measurements, not current
-compliance guarantees: fresh [session-migration runs](docs/turso-migration.md)
-identify existing failures and coverage risks. Timings are not cross-platform guarantees.
+compliance guarantees: fresh session-migration runs identify existing failures
+and coverage risks. Timings are not cross-platform guarantees.
 
 | Promise | Result | Measured workload |
 | --- | --- | --- |
@@ -44,9 +44,6 @@ identify existing failures and coverage risks. Timings are not cross-platform gu
 | Many Views | Pass | 1,000-view prepared operation in under 0.1 ms |
 | Large Text Mutation | Pass | 128 MiB paste in about 136 ms |
 | Session Persistence & Restore | Pass | 10,000-tab startup-visible restore in 14.9 ms; steady-state persistence in 66.8 ms |
-
-See the [performance baseline](docs/performance-lens-baseline-2026-07-25.md)
-for methodology, budgets, and additional results.
 
 ## A Jumble of Functions I needed/wanted.
 
@@ -106,9 +103,7 @@ nix run .#scratchpad-hyprland
 Scratchpad uses eframe's WGPU renderer by default. The local eframe patch prevents
 Wayland busy-polling while waiting for compositor redraw callbacks. On Linux,
 set `SCRATCHPAD_RENDERER=glow` to use the fallback OpenGL renderer; its presentation
-path remains nonblocking and compositor-paced. See the
-[WGPU recovery investigation](docs/wgpu-recovery-investigation.md) and
-[Wayland startup validation](docs/wayland-startup.md) for the fixes and native probe.
+path remains nonblocking and compositor-paced.
 
 UI inspection support is optional:
 
@@ -148,7 +143,7 @@ Settings are available in the app with `Ctrl + ,` and are stored as TOML:
 | Windows | `%APPDATA%\Scratchpad\settings.toml` | `%LOCALAPPDATA%\Scratchpad` |
 | Linux | `$XDG_CONFIG_HOME/scratchpad/settings.toml` or `~/.config/scratchpad/settings.toml` | `$XDG_STATE_HOME/scratchpad` or `~/.local/state/scratchpad` |
 
-Sessions use a local embedded Turso `session.db`; 
+Sessions use a local embedded Turso `session.db`.
 
 ## Build and Package
 
@@ -207,8 +202,6 @@ If you need to use documentation to understand a text editor that exposes most o
 - [History storage](docs/SESSION-RETENTION.md)
 - [Build-cache maintenance](docs/BUILD-CACHE.md)
 - [Archived plans, reviews, and profiling charts](docs/archive/)
-- [NixOS/Hyprland configuration](docs/hyprland-nixos-configuration.md)
-- [Measurement tools](docs/measurement-tools.md)
 
 Scratchpad uses Rust 2024 and upstream `eframe`/`egui` 0.38.1.
 

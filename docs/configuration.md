@@ -262,8 +262,7 @@ show the resolved binding and are the best reference after profile selection
 and user overrides have been combined.
 
 Hyprland's defaults use `Alt` as the focused-app equivalent of the compositor's
-`Super` leader. See [NixOS/Hyprland Configuration Notes](hyprland-nixos-configuration.md)
-for the complete mapping.
+`Super` leader.
 
 ## Runtime environment
 
@@ -272,7 +271,7 @@ for the complete mapping.
 | `SCRATCHPAD_PLATFORM_PROFILE` | Override automatic platform-profile detection for the launch. |
 | `SCRATCHPAD_RENDERER=wgpu` | Explicitly select WGPU, the default renderer. Unset, empty, or unrecognized values also select WGPU. The local scheduler patch prevents the former Wayland busy-polling problem. |
 | `SCRATCHPAD_RENDERER=glow` | On Linux, select the fallback Glow (OpenGL) renderer. Renderer names are case-insensitive. |
-| `SCRATCHPAD_TRACE_WINDOW=1` | Write timestamped lifecycle, viewport-state, and eframe repaint diagnostics to stderr; disabled by default. See [visibility investigation](startup-visibility-investigation.md). |
+| `SCRATCHPAD_TRACE_WINDOW=1` | Write timestamped lifecycle, viewport-state, and eframe repaint diagnostics to stderr; disabled by default. |
 | `SCRATCHPAD_SYSTEM_APPEARANCE_FILE` | Read a system-appearance bridge TOML from an explicit path. |
 | `EGUI_INSPECTION=1` | With the `inspection` Cargo feature, expose egui inspection support. |
 | `CARGO_TARGET_MAX_GIB` | Manual cleanup command's Cargo cache budget in GiB (default 4; 0 disables). Shutdown cleanup uses the host's module configuration. See [cache policy](BUILD-CACHE.md); not an app setting. |

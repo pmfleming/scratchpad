@@ -928,11 +928,16 @@ Startup behavior is controlled in Settings > Opening. Choose whether Scratchpad
 continues the previous session or starts fresh.
 
 A new release can change the session format; the release notes say so. The
-first start after such an upgrade shows the incompatible-session warning, and
-**Start new session** moves the old session to a temporary backup: tabs with
-unsaved text from it do not come back. Save or export unsaved tabs before
-upgrading. Saved files and settings are not affected. The Markdown switch is one
-such change (session format 14).
+sessions of earlier formats are never converted: open tabs, layouts and text
+that was never saved to a file do not come back. Save unsaved tabs to files
+before upgrading. Upgrading deletes no files, and saved files and settings are
+not affected.
+
+Coming from 0.4.2 or earlier, Scratchpad starts with an empty session and shows
+no warning; the old session's files stay in the session folder, unread. From 0.5
+on, the first start with a session of another format shows the
+incompatible-session warning, and **Start new session** moves that session to a
+temporary backup.
 
 Clean restored files load changed disk text as one reversible **External changes
 loaded** edit. Dirty restored files keep local text, their path, identity and Now,
@@ -1159,7 +1164,6 @@ overrides are reported and fall back to the profile default.
 
 - [Configuration guide](configuration.md)
 - [Example settings file](settings.toml)
-- [NixOS/Hyprland configuration](hyprland-nixos-configuration.md)
 
 ## About This Manual
 

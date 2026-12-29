@@ -26,11 +26,12 @@ pages once neither durable roots nor live process handles need a chunk. It does
 not promise immediate database-file shrinkage. Cache budgets exclude tree
 metadata, mutable tails and pending uncommitted bodies.
 
-Schema 14 (recovery export version 11) does not migrate incompatible older or newer session formats.
-Schema 14 added the per-tab Markdown flag to each document row; a schema 13 session from
-an earlier build is incompatible. Save or export unsaved tabs before upgrading: **Start new
-session** moves the old session, including its unsaved text, to the backup and does not
-bring those tabs back. The `tables` column of `documents` (how Markdown tables are
+Sessions of other formats, older or newer, are never migrated. This is schema 14 (recovery
+export version 11). The `session.json` and `buffer-*.tmp` files of 0.4.2 and earlier are not
+read: Scratchpad starts with an empty session beside them, without a warning, and does not
+delete them. A `session.db` of another schema is reported as incompatible. Save or export
+unsaved tabs before upgrading: **Start new session** moves the old session, including its
+unsaved text, to the backup and does not bring those tabs back. The `tables` column of `documents` (how Markdown tables are
 shown: wrapped or not, and column widths) came later within schema 14 and is added to a
 session without it when the session is opened. A failed
 restore opens Status with the error and a **Start new session** action. The warning
