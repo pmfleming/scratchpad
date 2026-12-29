@@ -233,6 +233,15 @@ fn caret_in_view(pane: &Pane, context: &str) {
     );
 }
 
+/// Presses `key` `count` times, with the caret in view after each.
+fn press_in_view(pane: &mut Pane, name: &str, key: egui::Key, count: usize) {
+    for press in 0..count {
+        pane.key(key, egui::Modifiers::NONE);
+        pane.harness.run_steps(1);
+        caret_in_view(pane, &format!("{name}, {key:?} {press}"));
+    }
+}
+
 /// The caret stays in view on its way through, and jumps are followed.
 #[test]
 fn the_caret_is_revealed_in_and_past_a_wrapped_table() {
@@ -242,30 +251,16 @@ fn the_caret_is_revealed_in_and_past_a_wrapped_table() {
         pane.point_at(at);
         pane.button(at, true);
         pane.button(at, false);
-        for (jump, reveal) in [(egui::Key::End, true), (egui::Key::Home, true)] {
-            pane.key(jump, egui::Modifiers::COMMAND);
-            pane.harness.run_steps(5);
-            if jump == egui::Key::End && reveal {
-                pane.assert_at_the_end(name);
-            }
-        }
-        for (key, count) in [(egui::Key::ArrowDown, 160), (egui::Key::ArrowUp, 160)] {
-            for press in 0..count {
-                pane.key(key, egui::Modifiers::NONE);
-                pane.harness.run_steps(1);
-                caret_in_view(&pane, &format!("{name}, {key:?} {press}"));
-            }
-        }
-        for (key, count) in [(egui::Key::PageDown, 20), (egui::Key::PageUp, 20)] {
-            for press in 0..count {
-                pane.key(key, egui::Modifiers::NONE);
-                pane.harness.run_steps(1);
-                caret_in_view(&pane, &format!("{name}, {key:?} {press}"));
-            }
-            if key == egui::Key::PageDown {
-                pane.assert_at_the_end(name);
-            }
-        }
+        pane.key(egui::Key::End, egui::Modifiers::COMMAND);
+        pane.harness.run_steps(5);
+        pane.assert_at_the_end(name);
+        pane.key(egui::Key::Home, egui::Modifiers::COMMAND);
+        pane.harness.run_steps(5);
+        press_in_view(&mut pane, name, egui::Key::ArrowDown, 160);
+        press_in_view(&mut pane, name, egui::Key::ArrowUp, 160);
+        press_in_view(&mut pane, name, egui::Key::PageDown, 20);
+        pane.assert_at_the_end(name);
+        press_in_view(&mut pane, name, egui::Key::PageUp, 20);
     }
 }
 

@@ -82,6 +82,29 @@ fn cell_area(
     )
 }
 
+/// Where the glyphs of a cell are, but for blanks: where a row wraps they
+/// hang over.
+fn cell_glyphs(
+    table: &TableGeometry,
+    galley: &egui::Galley,
+    row: usize,
+    column: usize,
+) -> Vec<egui::Rect> {
+    let cell = table.cell(row, column).unwrap();
+    let mut rects = Vec::new();
+    for (galley_row, chars) in super::super::layout::line_pieces(table, galley, row) {
+        let placed = &galley.rows[galley_row];
+        let in_cell = chars.start.max(cell.start)..chars.end.min(cell.end);
+        let glyphs = in_cell.map(|index| &placed.glyphs[index - chars.start]);
+        rects.extend(glyphs.filter(|glyph| glyph.chr != ' ').map(|glyph| {
+            let left = placed.pos.x + glyph.pos.x;
+            let x = left..=left + glyph.advance_width;
+            egui::Rect::from_x_y_ranges(x, placed.rect().y_range())
+        }));
+    }
+    rects
+}
+
 #[test]
 fn a_wrapped_table_fits_the_pane_and_holds_the_text_as_written() {
     let _metrics = metrics_guard();
@@ -103,24 +126,11 @@ fn a_wrapped_table_fits_the_pane_and_holds_the_text_as_written() {
         }
         let after = frame.galley.rows.iter().rev().nth(2).unwrap();
         assert!((after.min_y() - bottom).abs() < 0.9, "{case}");
-        // Every glyph of a cell is in its cell.
         for row in (0..table.row_count()).filter(|row| table.hidden_row() != Some(*row)) {
             for column in 0..table.columns {
                 let area = cell_area(&table, &frame.galley, row, column).expand(0.6);
-                let cell = table.cell(row, column).unwrap();
-                let pieces = super::super::layout::line_pieces(&table, &frame.galley, row);
-                for (galley_row, chars) in pieces {
-                    let placed = &frame.galley.rows[galley_row];
-                    for index in chars.start.max(cell.start)..chars.end.min(cell.end) {
-                        let glyph = &placed.glyphs[index - chars.start];
-                        if glyph.chr == ' ' {
-                            continue; // Blanks where a row wraps hang over.
-                        }
-                        let left = placed.pos.x + glyph.pos.x;
-                        let x = left..=left + glyph.advance_width;
-                        let glyph = egui::Rect::from_x_y_ranges(x, placed.rect().y_range());
-                        assert!(area.contains_rect(glyph), "{case}: {index} {glyph} {area}");
-                    }
+                for glyph in cell_glyphs(&table, &frame.galley, row, column) {
+                    assert!(area.contains_rect(glyph), "{case}: {glyph} {area}");
                 }
             }
         }
@@ -452,31 +462,37 @@ fn column_line(ed: &Ed, frame: &Frame, column: usize) -> egui::Pos2 {
     frame.origin + egui::vec2(left + table.line_x(pipe).unwrap(), y)
 }
 
+/// Tables whose column lines are dragged, in either reading order and wrapped
+/// or not, with the caret above them.
+fn draggable_grids() -> impl Iterator<Item = (String, Ed, Frame)> {
+    let cases = [(false, false), (false, true), (true, true)].into_iter();
+    cases.map(|(right_to_left, wraps)| {
+        let (mut ed, _) = wrapped_grid(1.0, right_to_left);
+        wrap(&ed, HEADER, wraps);
+        ed.caret_at(2);
+        let frame = ed.settle();
+        (format!("{right_to_left} {wraps}"), ed, frame)
+    })
+}
+
 #[test]
 fn dragging_a_column_line_sets_its_width() {
     let _metrics = metrics_guard();
-    for (right_to_left, wraps) in [(false, false), (false, true), (true, true)] {
-        let case = format!("{right_to_left} {wraps}");
-        let (mut ed, _) = wrapped_grid(1.0, right_to_left);
-        wrap(&ed, HEADER, wraps);
-        let frame = ed.settle();
-        ed.caret_at(2);
-        ed.settle();
+    for (case, mut ed, frame) in draggable_grids() {
         let line = column_line(&ed, &frame, 1);
         let hover = ed.send(pointer(line, None));
         let icon = hover.output.platform_output.cursor_icon;
         assert_eq!(icon, egui::CursorIcon::ResizeColumn, "{case}");
         let _ = ed.frame(pointer(line, Some(true)));
-        let sign = -1.0;
         for by in [10.0, 30.0, 60.0] {
-            let at = line + egui::vec2(sign * by, 40.0);
+            let at = line + egui::vec2(-by, 40.0);
             let frame = ed.frame(pointer(at, None));
             // In the same frame, the line is where the pointer is.
             let now = column_line(&ed, &frame, 1).x;
             assert!((now - at.x).abs() <= 1.0, "{case}: {now} {}", at.x);
         }
         // Moved and released in one frame: that counts, too.
-        let at = line + egui::vec2(sign * 75.0, 0.0);
+        let at = line + egui::vec2(-75.0, 0.0);
         let _ = ed.frame(pointer(at, Some(false)));
         let frame = ed.settle();
         let now = column_line(&ed, &frame, 1).x;
@@ -485,13 +501,23 @@ fn dragging_a_column_line_sets_its_width() {
         assert!(width_of(&ed, HEADER, 3, 1).is_some(), "{case}");
         assert_eq!(ed.text(), TEXT);
         assert_eq!(ed.undo_depth(), Ed::new(TEXT, true).undo_depth());
+    }
+}
+
+#[test]
+fn a_column_keeps_one_character_and_gets_its_width_back() {
+    let _metrics = metrics_guard();
+    for (case, mut ed, frame) in draggable_grids() {
+        let line = column_line(&ed, &frame, 1);
+        let _ = ed.frame(pointer(line, Some(true)));
+        let _ = ed.frame(pointer(line - egui::vec2(75.0, 0.0), Some(false)));
         // Down to one character and no farther.
         let frame = ed.settle();
         let line = column_line(&ed, &frame, 1);
         let _ = ed.frame(pointer(line, Some(true)));
-        let _ = ed.frame(pointer(line + egui::vec2(sign * 3000.0, 0.0), None));
+        let _ = ed.frame(pointer(line - egui::vec2(3000.0, 0.0), None));
         let _ = ed.send(pointer(line, None));
-        let _ = ed.frame(pointer(line + egui::vec2(sign * 3000.0, 0.0), None));
+        let _ = ed.frame(pointer(line - egui::vec2(3000.0, 0.0), None));
         let frame = ed.settle();
         let table = table(&ed);
         let width = table.pipe_x[2] - table.pipe_x[1] - table.pipe_width;
