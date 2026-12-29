@@ -47,6 +47,12 @@ impl FileController {
         }
         let (buffer_id, current_name, current_path) =
             (buffer.id, buffer.name.clone(), buffer.path.clone());
+        // Without a file yet, only the name it will be saved under changes.
+        let move_file = if buffer.awaits_first_save() {
+            require_free_name
+        } else {
+            FileService::rename_path
+        };
 
         let Ok(target_path) =
             target_path_for_rename(app, current_path.as_deref(), &normalized_name)
@@ -54,7 +60,12 @@ impl FileController {
             return false;
         };
         if activate_conflicting_rename_target(app, buffer_id, target_path.as_deref())
-            || !rename_path_on_disk(app, current_path.as_deref(), target_path.as_deref())
+            || !rename_path_on_disk(
+                app,
+                current_path.as_deref(),
+                target_path.as_deref(),
+                move_file,
+            )
         {
             return false;
         }
@@ -155,10 +166,20 @@ fn activate_conflicting_rename_target(
     true
 }
 
+/// The check that takes the place of moving a file where there is none yet.
+fn require_free_name(_current: &Path, target: &Path) -> io::Result<()> {
+    match std::fs::symlink_metadata(target) {
+        Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 fn rename_path_on_disk(
     app: &mut ScratchpadApp,
     current_path: Option<&Path>,
     target_path: Option<&Path>,
+    move_file: fn(&Path, &Path) -> io::Result<()>,
 ) -> bool {
     let (Some(current_path), Some(target_path)) = (current_path, target_path) else {
         return true;
@@ -166,7 +187,7 @@ fn rename_path_on_disk(
     if current_path == target_path {
         return true;
     }
-    if let Err(error) = FileService::rename_path(current_path, target_path) {
+    if let Err(error) = move_file(current_path, target_path) {
         diagnostics::record_io_error_with_details(
             "rename_file",
             Some(current_path),
@@ -343,6 +364,29 @@ mod tests {
         assert_eq!(buffer.path.as_deref(), Some(mine.as_path()));
         let message = &app.state.status.current.as_ref().unwrap().text;
         assert!(message.contains("has that name"), "{message}");
+    }
+
+    #[test]
+    fn a_file_that_is_not_on_disk_yet_is_renamed_before_its_first_save() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = write_file(root.path(), "theirs.txt", "theirs");
+        let path = root.path().join("new.txt");
+        let mut buffer = BufferState::new("new.txt".into(), "text".into(), Some(path.clone()));
+        (buffer.is_dirty, buffer.observed_disk_missing) = (true, true);
+        assert!(buffer.awaits_first_save());
+        let mut app = test_app_with_tabs(root.path(), vec![WorkspaceTab::new(buffer)]);
+
+        assert!(!FileController::rename_tab(&mut app, 0, "theirs.txt"));
+        assert!(FileController::rename_tab(&mut app, 0, "better.txt"));
+        assert!(app.tab_manager.tabs[0].active_buffer().awaits_first_save());
+        let better = root.path().join("better.txt");
+        assert!(!path.exists() && !better.exists(), "nothing is written yet");
+
+        assert!(FileController::save_file_at(&mut app, 0));
+        wait_for_background_io(&mut app);
+        assert_eq!(std::fs::read_to_string(&better).unwrap(), "text");
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "theirs");
+        assert!(!path.exists());
     }
 
     #[test]
