@@ -90,6 +90,9 @@ pub struct BufferState {
     /// True while this buffer contains only the bounded first-visible prefix of
     /// a large file and full hydration is still running.
     pub(crate) is_loading_preview: bool,
+    /// True in the shell of a restored tab whose text is still only in the
+    /// session store: anything typed there would go with the shell.
+    pub(crate) is_unloaded: bool,
     pub(crate) pending_source_check: bool,
     pub(crate) show_control_chars: bool,
     /// Markdown display (heading colour) for this document. Off by default
@@ -508,7 +511,7 @@ impl BufferState {
         previous_selection: CursorRange,
         next_selection: CursorRange,
     ) -> Result<(), TextReplacementError> {
-        if self.is_loading_preview {
+        if self.awaits_text() {
             return Err(TextReplacementError::InvalidRange);
         }
         self.document.replace_char_ranges_with_undo(
@@ -632,6 +635,7 @@ impl BufferState {
             is_dirty: state.is_dirty,
             is_settings_file: false,
             is_loading_preview: false,
+            is_unloaded: false,
             pending_source_check: false,
             show_control_chars: state.show_control_chars,
             markdown: state.markdown,
@@ -702,6 +706,12 @@ impl BufferState {
     /// Digest of the text the document was last synchronised with on disk.
     pub(crate) fn saved_digest(&self) -> Option<&str> {
         self.saved_text.as_deref().map(SavedText::digest)
+    }
+
+    /// Whether the document is only a stand-in until its text is loaded, so
+    /// that it cannot be edited.
+    pub(crate) fn awaits_text(&self) -> bool {
+        self.is_loading_preview || self.is_unloaded
     }
 
     /// Gives the document an id that no other has, and returns it.

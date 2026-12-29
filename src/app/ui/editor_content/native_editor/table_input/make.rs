@@ -88,7 +88,7 @@ fn pointed_lines(
     view: &EditorViewState,
     position: impl Fn(&PieceTreeLite, usize) -> Option<(usize, usize)>,
 ) -> Option<PointedLines> {
-    if buffer.is_preparing_text() || buffer.is_loading_preview {
+    if buffer.is_preparing_text() || buffer.awaits_text() {
         return None;
     }
     let cursor = view.cursor_range?;

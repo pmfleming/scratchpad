@@ -557,13 +557,18 @@ impl ScratchpadApp {
         if action.progressive && self.hydration_waits_for_closes() {
             return;
         }
-        let Some((tab, restore_status)) = self.restored_tab_or_report(result) else {
-            return;
-        };
-        if let Some(current_tab_index) =
-            self.find_cold_session_tab_index(&action.expected_buffer_ids)
-        {
-            self.install_hydrated_tabs(vec![(current_tab_index, *tab, restore_status)]);
+        match self.restored_tab_or_report(result) {
+            Some((tab, restore_status)) => {
+                let index = self.find_cold_session_tab_index(&action.expected_buffer_ids);
+                if let Some(index) = index {
+                    self.install_hydrated_tabs(vec![(index, *tab, restore_status)]);
+                }
+            }
+            // It is tried again when it is asked for, the others go on.
+            None => {
+                let unread = &mut self.state.background_io.unread_documents;
+                unread.extend(action.expected_buffer_ids);
+            }
         }
         if action.progressive {
             self.queue_next_progressive_session_hydration();

@@ -257,7 +257,7 @@ fn describe_editor(ui: &egui::Ui, response: &egui::Response, buffer: &BufferStat
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::Role::MultilineTextInput,
-            !buffer.is_loading_preview && ui.is_enabled(),
+            !buffer.awaits_text() && ui.is_enabled(),
             format!("Editor: {}", buffer.name),
         )
     });
@@ -280,7 +280,7 @@ fn render_awaited_text(
     }
     request_editor_focus(ui, &response, options.request_focus);
     let focused = takes_keyboard(ui, &response, options);
-    if focused && !buffer.is_loading_preview {
+    if focused && !buffer.awaits_text() {
         queue_input(ui, view);
     }
     view.editor_has_focus = focused;
@@ -676,7 +676,7 @@ fn handle_focused_keyboard_input(
     request: &EditorInputRequest<'_>,
     focused: bool,
 ) -> bool {
-    if buffer.is_loading_preview {
+    if buffer.awaits_text() {
         return false;
     }
     if focused && request.input_waits {
@@ -719,7 +719,7 @@ pub(crate) fn cut_selected_text(
     buffer: &mut BufferState,
     cursor: CursorRange,
 ) -> Option<(CursorRange, String)> {
-    (!buffer.is_loading_preview && !cursor.is_empty())
+    (!buffer.awaits_text() && !cursor.is_empty())
         .then(|| editing::apply_cut(buffer, &cursor))
         .flatten()
 }
@@ -728,7 +728,7 @@ pub(crate) fn delete_selected_text(
     buffer: &mut BufferState,
     cursor: CursorRange,
 ) -> Option<CursorRange> {
-    (!buffer.is_loading_preview && !cursor.is_empty())
+    (!buffer.awaits_text() && !cursor.is_empty())
         .then(|| editing::apply_delete_selection(buffer, &cursor))
         .flatten()
 }

@@ -175,7 +175,7 @@ pub(super) fn command_cell(
     view: &EditorViewState,
     fences: &mut DocumentFences,
 ) -> Option<(Arc<GridTable>, CellIndex)> {
-    if buffer.is_preparing_text() || buffer.is_loading_preview {
+    if buffer.is_preparing_text() || buffer.awaits_text() {
         return None;
     }
     let (revision, parts) = view.drawn_grids.as_ref()?;

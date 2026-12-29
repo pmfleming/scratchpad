@@ -246,7 +246,7 @@ impl BufferState {
         )> + Send
         + 'static,
     ) -> bool {
-        if self.is_preparing_text() || self.is_loading_preview {
+        if self.is_preparing_text() || self.awaits_text() {
             return false;
         }
         let metadata = BufferTextMetadata {
@@ -281,7 +281,7 @@ impl BufferState {
         origin_view: Option<u64>,
         event: super::TextHistoryEvent,
     ) -> bool {
-        if self.is_preparing_text() || self.is_loading_preview {
+        if self.is_preparing_text() || self.awaits_text() {
             return false;
         }
         let request = PrepareTextRequest {
@@ -345,7 +345,7 @@ impl BufferState {
             self.storage_refusal = Some(cause.to_string().into());
             return false;
         }
-        if self.is_loading_preview
+        if self.awaits_text()
             || self.is_preparing_text()
             || replacements.is_empty()
             || self.document.piece_tree().read_fault().is_some()

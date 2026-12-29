@@ -372,10 +372,14 @@ impl ScratchpadApp {
         }
 
         let active_tab_index = self.tab_manager.active_tab_index;
+        let unread = &self.state.background_io.unread_documents;
         let Some((tab_index, cold_session_tab)) = self
             .tab_manager
             .cold_session_tabs()
             .iter()
+            .filter(|(_, tab)| {
+                unread.is_empty() || !tab.buffer_ids().any(|buffer| unread.contains(&buffer))
+            })
             .min_by_key(|(index, _)| index.abs_diff(active_tab_index))
             .map(|(index, tab)| (*index, tab.clone()))
         else {

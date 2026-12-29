@@ -102,3 +102,38 @@ fn a_tab_whose_text_cannot_be_loaded_leaves_its_files_alone() {
     assert!(app.state.status.current.is_some());
     assert_eq!(app.tab_manager.cold_session_tabs().len(), 2);
 }
+
+#[test]
+fn closing_a_tab_loads_the_one_that_becomes_active() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = app_with_unloaded_edits(root.path());
+    crate::app::app_state::workspace::lifecycle::close_tabs_internal(&mut app, &[0]);
+    assert_eq!(app.tab_manager.active_tab_index, 0);
+    assert!(!app.tab_manager.cold_session_tabs().contains_key(&0));
+    let texts: Vec<_> = app.tab_manager.tabs[0]
+        .buffers()
+        .map(BufferState::text)
+        .collect();
+    assert!(texts.contains(&"edited a.txt".to_owned()), "{texts:?}");
+}
+
+#[test]
+fn a_tab_that_cannot_be_loaded_takes_no_text() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = app_with_unloaded_edits(root.path());
+    lose_the_session_store(&mut app, root.path());
+    crate::app::app_state::workspace::lifecycle::close_tabs_internal(&mut app, &[0]);
+    assert!(app.tab_manager.cold_session_tabs().contains_key(&0));
+    let mut harness = crate::app::app_state::test_support::app_ui_harness(app);
+    harness.event(eframe::egui::Event::Text("typed".into()));
+    harness.event(eframe::egui::Event::Paste("pasted".into()));
+    harness.run_steps(2);
+    let app = harness.state();
+    assert_eq!(app.tab_manager.tabs[0].active_buffer().text(), "");
+    let views = app.tab_manager.tabs[0].layout.views();
+    assert!(
+        views
+            .iter()
+            .all(|view| view.deferred_editor_events.is_empty())
+    );
+}

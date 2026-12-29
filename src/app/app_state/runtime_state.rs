@@ -5,7 +5,7 @@ use crate::app::platform_file::OpenFileDialogKind;
 use crate::app::services::background_io::{BackgroundIoDispatcher, BackgroundIoResult};
 use crate::app::services::file_checks::FileChecks;
 use crate::app::services::file_watch::{FileWatchEvent, FileWatchService};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
@@ -23,6 +23,8 @@ pub(crate) struct BackgroundIoState {
     pub(crate) preparations_pending: bool,
     /// Loading the tabs one after another stopped for tabs that close.
     pub(crate) hydration_waits: bool,
+    /// Documents of unloaded tabs that could not be read in the background.
+    pub(crate) unread_documents: HashSet<BufferId>,
     pub(crate) tx: BackgroundIoDispatcher,
     pub(crate) rx: Receiver<BackgroundIoResult>,
     pub(crate) next_request_id: u64,
@@ -69,6 +71,7 @@ impl BackgroundIoState {
             bound_store_epoch: None,
             preparations_pending: false,
             hydration_waits: false,
+            unread_documents: HashSet::new(),
             tx,
             rx,
             next_request_id: 1,

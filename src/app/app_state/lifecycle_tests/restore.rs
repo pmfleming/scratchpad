@@ -243,3 +243,38 @@ fn text_typed_before_the_session_is_restored_stays_in_its_own_tab() {
     assert_eq!(texts, ["saved a.txt", "saved b.txt", "typed++"]);
     assert_eq!(tabs.active_tab_index, 2);
 }
+
+#[test]
+fn a_saved_tab_that_cannot_be_read_does_not_stop_the_others_from_loading() {
+    let root = tempfile::tempdir().unwrap();
+    let mut tabs = saved_tabs();
+    tabs.extend(saved_tabs());
+    let mut app = crate::app::app_state::test_support::partly_loaded_app(root.path(), tabs, 1);
+    // The worker goes on, but its answers are not heard.
+    let (answers, rx) = std::sync::mpsc::channel();
+    let _unheard = std::mem::replace(&mut app.state.background_io.rx, rx);
+    let mut loading = Vec::new();
+    loop {
+        app.queue_next_progressive_session_hydration();
+        let actions = &app.state.background_io.pending_background_actions;
+        let hydration = actions.iter().find_map(|(id, action)| match action {
+            PendingBackgroundAction::HydrateSessionTab(tab) => {
+                Some((*id, tab.expected_buffer_ids.clone()))
+            }
+            _ => None,
+        });
+        let Some((request_id, documents)) = hydration else {
+            break;
+        };
+        assert!(!loading.contains(&documents), "asked for again");
+        loading.push(documents);
+        let failed = BackgroundIoResult::SessionTabHydrated {
+            request_id,
+            tab_index: 0,
+            result: Err("damaged".into()),
+        };
+        answers.send(failed).unwrap();
+        app.drain_background_io_results();
+    }
+    assert_eq!(loading.len(), 3);
+}
