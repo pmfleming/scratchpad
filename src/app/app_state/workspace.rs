@@ -57,6 +57,17 @@ pub(crate) fn should_focus_view(app: &ScratchpadApp, view_id: ViewId) -> bool {
     app.state.focus.should_focus_view(view_id)
 }
 
+/// Whether another pane of the tab on screen was made the active one and gets
+/// the focus in this frame. The pane that has it until then does not count as
+/// chosen by the user.
+pub(crate) fn focus_moves_from_view(app: &ScratchpadApp, view_id: ViewId) -> bool {
+    let next = app.state.focus.requested_view();
+    next.is_some_and(|next| {
+        let tab = app.tab_manager.active_tab();
+        next != view_id && tab.is_some_and(|tab| tab.layout.contains_view(next))
+    })
+}
+
 pub(crate) fn consume_focus_request(app: &mut ScratchpadApp, view_id: ViewId) {
     app.state.focus.consume_focus_request(view_id);
 }

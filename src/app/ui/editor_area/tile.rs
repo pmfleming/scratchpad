@@ -119,7 +119,7 @@ fn render_tile_contents(
     let body_outcome = render_tile_body(ui, app, &request);
     *state.any_editor_changed |= body_outcome.changed;
     apply_tile_body_focus(
-        body_outcome.focused,
+        body_outcome.focused && !workspace::focus_moves_from_view(app, request.view_id),
         request.is_active,
         request.view_id,
         state.actions,

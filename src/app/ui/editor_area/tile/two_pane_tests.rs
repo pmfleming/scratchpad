@@ -309,3 +309,24 @@ fn a_pane_below_markdown_grids_stays_put() {
         }
     }
 }
+
+/// As a file that is opened again does it: the pane in use still has the
+/// keyboard when the other one is made active, whichever is drawn first.
+#[test]
+fn a_pane_made_active_by_a_command_keeps_the_focus() {
+    use crate::app::app_state::test_support::{split_tab, test_app_with_tabs};
+    use crate::app::commands::{AppCommand, WorkspaceCommand, handle_command};
+
+    let root = tempfile::tempdir().unwrap();
+    let (tab, _) = split_tab(note("one", ""), note("two", ""));
+    let panes: Vec<_> = tab.layout.views().iter().map(|view| view.id).collect();
+    let mut harness = app_ui_harness(test_app_with_tabs(root.path(), vec![tab]));
+    for view_id in [panes[0], panes[1], panes[0]] {
+        let activate = AppCommand::Workspace(WorkspaceCommand::ActivateView { view_id });
+        handle_command(harness.state_mut(), activate);
+        harness.run_steps(4);
+        let tab = harness.state().tab_manager.active_tab().unwrap();
+        assert_eq!(tab.layout.active_view_id(), view_id);
+        assert!(tab.layout.view(view_id).unwrap().editor_has_focus);
+    }
+}
