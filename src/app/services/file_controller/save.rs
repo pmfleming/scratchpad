@@ -49,11 +49,9 @@ impl FileController {
     }
 
     pub(crate) fn save_file_at(app: &mut ScratchpadApp, index: usize) -> bool {
-        if app.tab_manager.tabs.as_slice().is_empty()
-            || index >= app.tab_manager.tabs.as_slice().len()
-        {
+        let Some(index) = Self::load_for_file_change(app, index) else {
             return false;
-        }
+        };
 
         let _ = Self::refresh_buffer_disk_state(app, index);
         if Self::defer_save_for_observation(app, index, None, None) {
@@ -83,11 +81,9 @@ impl FileController {
         encoding_name: &str,
         bom: Option<bool>,
     ) -> bool {
-        if app.tab_manager.tabs.as_slice().is_empty()
-            || index >= app.tab_manager.tabs.as_slice().len()
-        {
+        let Some(index) = Self::load_for_file_change(app, index) else {
             return false;
-        }
+        };
 
         let _ = Self::refresh_buffer_disk_state(app, index);
         if Self::defer_save_for_observation(app, index, Some(encoding_name.to_owned()), bom) {
@@ -142,6 +138,9 @@ impl FileController {
     }
 
     pub(crate) fn save_conflict_overwrite(app: &mut ScratchpadApp, index: usize) -> bool {
+        let Some(index) = Self::load_for_file_change(app, index) else {
+            return false;
+        };
         let Some(target) = Self::active_buffer_path(app, index) else {
             return false;
         };
@@ -248,6 +247,14 @@ impl FileController {
         update_buffer_path: bool,
         format_override: Option<TextFormatMetadata>,
     ) -> bool {
+        if app.tab_manager.cold_session_tabs().contains_key(&index) {
+            // Its text is still only in the store: the file would be emptied.
+            app.state.status.set_warning_status_in_domain(
+                StatusDomain::File,
+                "This document is not loaded yet, so it was not saved.",
+            );
+            return false;
+        }
         let tab = &app.tab_manager.tabs.as_slice()[index];
         let buffer = tab.active_buffer();
         if buffer.is_preparing_text()

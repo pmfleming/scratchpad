@@ -10,9 +10,9 @@ use std::path::{Component, Path, PathBuf};
 
 impl FileController {
     pub(crate) fn rename_tab(app: &mut ScratchpadApp, index: usize, requested_name: &str) -> bool {
-        if index >= app.tab_manager.tabs.as_slice().len() {
+        let Some(index) = Self::load_for_file_change(app, index) else {
             return false;
-        }
+        };
 
         let normalized_name = match normalize_requested_name(requested_name) {
             Ok(name) => name,

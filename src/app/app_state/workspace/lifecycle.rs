@@ -129,6 +129,9 @@ fn save_targets_until_prompt(app: &mut ScratchpadApp, targets: Vec<(usize, ViewI
     let mut queued_count = 0;
     let mut targets = targets.into_iter();
     while let Some((tab_index, view_id)) = targets.next() {
+        let Some(tab_index) = app.tab_manager.tab_index_of_view(view_id, tab_index) else {
+            continue;
+        };
         app.tab_manager.set_active_tab_index_clamped(tab_index);
         if let Some(tab) = app.tab_manager.tabs.as_mut_slice().get_mut(tab_index) {
             tab.activate_view(view_id);

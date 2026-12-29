@@ -1,6 +1,6 @@
 use super::super::{AppCommand, WorkspaceCommand, handle_command};
 use crate::app::app_state::ScratchpadApp;
-use crate::app::app_state::test_support::test_app;
+use crate::app::app_state::test_support::{partly_loaded_app, test_app};
 use crate::app::domain::{BufferState, PaneNode, SplitAxis, WorkspaceTab};
 use crate::app::services::session_manager;
 
@@ -26,41 +26,6 @@ fn texts(tabs: &[WorkspaceTab]) -> TabTexts {
             texts
         })
         .collect()
-}
-
-/// An app partway through restoring `tabs`: those from `first_cold` on are
-/// shells whose text is still only in the store, but for the active one, which
-/// is the first or, when that is to be unloaded, the last.
-fn partly_loaded_app(
-    root: &std::path::Path,
-    tabs: Vec<WorkspaceTab>,
-    first_cold: usize,
-) -> ScratchpadApp {
-    let mut app = test_app(root);
-    let store = app.state.persistence.session_store.clone();
-    let active = if first_cold == 0 { tabs.len() - 1 } else { 0 };
-    store.persist(&tabs, active, 16.0, false).unwrap();
-    let mut shells = Vec::new();
-    let on_tab = |index, tab, cold| {
-        shells.push((index, tab, cold));
-        true
-    };
-    store.load_streaming(|_, _| true, on_tab).unwrap();
-    shells.sort_by_key(|(index, _, _)| *index);
-    let (installed, cold): (Vec<_>, Vec<_>) =
-        shells.into_iter().map(|(_, tab, cold)| (tab, cold)).unzip();
-    app.tab_manager.set_tabs(installed, active);
-    for (index, cold) in cold.into_iter().enumerate() {
-        if let Some(cold) = cold {
-            app.tab_manager.set_cold_session_tab(index, cold);
-        }
-        if index < first_cold {
-            app.hydrate_tab_if_needed(index);
-        }
-    }
-    let unloaded = tabs.len() - first_cold.max(1);
-    assert_eq!(app.tab_manager.cold_session_tabs().len(), unloaded);
-    app
 }
 
 fn run(app: &mut ScratchpadApp, command: WorkspaceCommand) {

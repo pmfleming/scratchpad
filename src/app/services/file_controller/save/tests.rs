@@ -11,6 +11,7 @@ mod many_files;
 mod observation;
 mod reload;
 mod slow_disk;
+mod unloaded;
 
 struct SavedBufferFixture {
     directory: tempfile::TempDir,

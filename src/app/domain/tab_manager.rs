@@ -105,6 +105,15 @@ impl TabManager {
         self.active_tab_index = index;
     }
 
+    /// The tab that shows `view`, looked for at `expected` first.
+    pub(crate) fn tab_index_of_view(&self, view: ViewId, expected: usize) -> Option<usize> {
+        let shows = |tab: &WorkspaceTab| tab.layout.contains_view(view);
+        if self.tabs.get(expected).is_some_and(shows) {
+            return Some(expected);
+        }
+        self.tabs.iter().position(shows)
+    }
+
     pub(crate) fn mark_session_dirty(&mut self) {
         self.session_dirty = true;
     }

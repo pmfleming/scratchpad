@@ -124,6 +124,24 @@ impl FileController {
         !reserved.pending_paths.is_empty()
     }
 
+    /// Makes sure that the text of tab `index` is there before its file is
+    /// written or renamed: until a restored tab is loaded its documents look
+    /// empty. Returns where the tab is afterwards, with the same view active,
+    /// or `None` if there is no such tab or its text cannot be read, which is
+    /// reported.
+    pub(super) fn load_for_file_change(app: &mut ScratchpadApp, index: usize) -> Option<usize> {
+        let view = app.tab_manager.tabs.get(index)?.layout.active_view_id;
+        if !app.tab_manager.cold_session_tabs().contains_key(&index) {
+            return Some(index);
+        }
+        app.load_tabs(&[index]);
+        let manager = &mut app.tab_manager;
+        // Loading can close a tab whose files are open elsewhere.
+        let index = manager.tab_index_of_view(view, index)?;
+        manager.tabs[index].activate_view(view);
+        (!manager.cold_session_tabs().contains_key(&index)).then_some(index)
+    }
+
     /// Ends the reservation of a path whose load has arrived, and returns the
     /// path as it is now, for the rest of the delivery.
     pub(super) fn release_pending_open_path(app: &mut ScratchpadApp, path: &Path) -> ObservedPath {

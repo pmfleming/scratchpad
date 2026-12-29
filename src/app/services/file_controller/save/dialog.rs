@@ -110,7 +110,7 @@ impl FileController {
     }
 
     /// Queues the save of `buffer_id` to `path`; `true` when it queued.
-    fn save_to_chosen_path(
+    pub(super) fn save_to_chosen_path(
         app: &mut ScratchpadApp,
         buffer_id: BufferId,
         purpose: SavePathPurpose,
@@ -121,6 +121,9 @@ impl FileController {
                 StatusDomain::File,
                 "The document closed before it could be saved.",
             );
+            return false;
+        };
+        let Some(index) = Self::load_for_file_change(app, index) else {
             return false;
         };
         match purpose {
