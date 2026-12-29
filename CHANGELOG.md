@@ -156,6 +156,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- Ctrl+I over a selection that starts or ends inside bold text, and Ctrl+B in italic text, take that text in whole. Their markers crossed before, so neither showed as it should.
 - With accents ignored, a search for `=`, `<` or another symbol no longer finds the ones with a stroke through them, such as `≠` and `≮`.
 - The window can be closed when `settings.toml` cannot be written: the first try says so, and closing again closes without saving the settings. It could not be closed at all before.
 - A file named on the command line that is not on disk yet can be renamed before its first save; it reported an error.

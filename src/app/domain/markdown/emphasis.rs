@@ -89,25 +89,11 @@ pub(crate) fn emphasis_in(
     if let Some(content) = enclosing(&spans, &selected, emphasis) {
         return Some(InSelection::On(without(&content, emphasis).into()));
     }
-    selected = with_whole_links(text, selected);
-    // Spans that are partly selected are taken in whole.
-    let mut inner = Vec::new();
-    for (span, kind) in &spans {
-        let outer = match kind {
-            InlineKind::Code => span.clone(),
-            _ if is_kind(*kind, emphasis) => {
-                let length = emphasis.marker().len();
-                span.start - length..span.end + length
-            }
-            _ => continue,
-        };
-        if outer.start < selected.end && selected.start < outer.end {
-            selected = selected.start.min(outer.start)..selected.end.max(outer.end);
-            if *kind != InlineKind::Code {
-                inner.extend(without(span, emphasis));
-            }
-        }
-    }
+    selected = with_whole_spans(text, &spans, selected, emphasis);
+    let within = |span: &Range<usize>| selected.start <= span.start && span.end <= selected.end;
+    let same = spans.iter().filter(|(_, kind)| is_kind(*kind, emphasis));
+    let same = same.map(|(span, _)| span).filter(|span| within(span));
+    let mut inner: Vec<_> = same.flat_map(|span| without(span, emphasis)).collect();
     let [open, close] = with(&selected, emphasis);
     inner.push(open);
     inner.push(close);
@@ -176,6 +162,43 @@ fn with_whole_links(text: &str, mut range: Range<usize>) -> Range<usize> {
         }
     }
     range
+}
+
+/// `selected` and all of each span and link that is partly in it: markers
+/// around only a part would cross those of the span.
+fn with_whole_spans(
+    text: &str,
+    spans: &[(Range<usize>, InlineKind)],
+    mut selected: Range<usize>,
+    emphasis: Emphasis,
+) -> Range<usize> {
+    loop {
+        let before = selected.clone();
+        selected = with_whole_links(text, selected);
+        for (span, kind) in spans {
+            let outer = whole_span(span, *kind);
+            let keeps_inside = *kind != InlineKind::Code && !is_kind(*kind, emphasis);
+            let inside = span.start <= selected.start && selected.end <= span.end;
+            let touches = outer.start < selected.end && selected.start < outer.end;
+            if touches && !(keeps_inside && inside) {
+                selected = selected.start.min(outer.start)..selected.end.max(outer.end);
+            }
+        }
+        // One that was taken in whole can reach into another.
+        if selected == before {
+            return selected;
+        }
+    }
+}
+
+/// `span` with its markers.
+fn whole_span(span: &Range<usize>, kind: InlineKind) -> Range<usize> {
+    let length = match kind {
+        InlineKind::Strong => Emphasis::Strong.marker().len(),
+        InlineKind::Italic => Emphasis::Italic.marker().len(),
+        _ => 0,
+    };
+    span.start - length..span.end + length
 }
 
 /// The code spans and the text of the emphasised ones.
@@ -292,6 +315,13 @@ mod tests {
             ("[a *b* c]", Strong, false, "**a *b* c**"),
             ("x `co[d]e` y", Strong, false, "x **`code`** y"),
             ("[é漢]", Strong, false, "**é漢**"),
+            // Partly in the other emphasis, which is taken in whole.
+            ("**a [b** c]", Italic, false, "***a b** c*"),
+            ("[a **b] c**", Italic, false, "*a **b c***"),
+            ("__a [b__ c]", Italic, false, "*__a b__ c*"),
+            ("*a [b* c]", Strong, false, "***a b* c**"),
+            ("**a [b] c**", Italic, false, "**a *b* c**"),
+            ("**[a** b *c] d*", Italic, false, "***a** b c d*"),
         ] {
             let (plain, range) = selected(text);
             let (was_on, edits) = match emphasis_in(&plain, range, emphasis).unwrap() {
@@ -302,6 +332,42 @@ mod tests {
             assert_eq!(applied(&plain, &edits), after, "{text:?}");
         }
         assert_eq!(emphasis_in("a   b", 1..4, Strong), None);
+    }
+
+    /// The letters of `text` that have the emphasis.
+    fn letters_in(text: &str, emphasis: Emphasis) -> String {
+        let spans = super::spans(text);
+        let is_in = |at: usize| {
+            let mut spans = spans.iter();
+            spans.any(|(span, kind)| super::is_kind(*kind, emphasis) && span.contains(&at))
+        };
+        let letters = text.char_indices().filter(|(_, ch)| ch.is_alphabetic());
+        letters
+            .filter(|(at, _)| is_in(*at))
+            .map(|(_, ch)| ch)
+            .collect()
+    }
+
+    #[test]
+    fn whatever_is_selected_gets_the_emphasis_and_the_other_one_stays() {
+        let text = "a **b c** d *e f* g **h *i j* k** l ***m n*** o `p q` r";
+        for (emphasis, other) in [(Italic, Strong), (Strong, Italic)] {
+            for start in 0..text.len() {
+                for end in start + 1..=text.len() {
+                    let Some(InSelection::Off(edits)) = emphasis_in(text, start..end, emphasis)
+                    else {
+                        continue;
+                    };
+                    let after = applied(text, &edits);
+                    let context = format!("{:?} {emphasis:?}: {after}", &text[start..end]);
+                    let now = letters_in(&after, emphasis);
+                    let selected = text[start..end].chars().filter(|ch| ch.is_alphabetic());
+                    assert!(selected.clone().all(|ch| now.contains(ch)), "{context}");
+                    let (kept, was) = (letters_in(&after, other), letters_in(text, other));
+                    assert_eq!(kept, was, "{context}");
+                }
+            }
+        }
     }
 
     #[test]

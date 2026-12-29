@@ -369,7 +369,8 @@ goes to the cell below.
 
 - `Ctrl + B` and `Ctrl + I` put bold (`**`) or italic (`*`) markers around the
   selection, and take them away if it has them. Several selected lines are
-  marked one by one, without their list, quote or heading markers.
+  marked one by one, without their list, quote or heading markers. Bold,
+  italic, code or a link that is only partly selected is taken in whole.
 - Without a selection they act on the word the caret is in. Elsewhere they put
   a pair of markers around the caret; type the text, and press the key again to
   go on after the closing marker.
