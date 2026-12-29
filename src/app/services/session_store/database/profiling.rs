@@ -191,7 +191,9 @@ impl SessionMaintenanceFixture {
     /// Flushes dirty pages only in this disposable fixture, before timed reads.
     fn sync_database_files(&self) -> io::Result<()> {
         for name in ["session.db", "session.db-wal"] {
-            if let Ok(file) = std::fs::File::open(self.store.root().join(name)) {
+            // Windows flushes only a file that is open for writing.
+            let mut open = std::fs::OpenOptions::new();
+            if let Ok(file) = open.write(true).open(self.store.root().join(name)) {
                 file.sync_all()?;
             }
         }

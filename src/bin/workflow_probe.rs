@@ -4,7 +4,7 @@
 //! and pasting into a CR LF document. A diagnostic beside the capacity and resource probes,
 //! whose scenario tables the performance lens reads.
 //!
-//! cargo run --release --bin workflow_probe -- <workflow>... [--tabs N] [--limit-s N]
+//! `cargo run --release --bin workflow_probe -- <workflow>... [--tabs N] [--limit-s N]`
 use scratchpad::profile::fixtures::FileSet;
 use scratchpad::profile::process_metrics::{ProcessMeasurement, process_snapshot};
 use scratchpad::profile::{

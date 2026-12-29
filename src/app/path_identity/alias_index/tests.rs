@@ -1,6 +1,6 @@
 use super::{AliasIndex, CanonicalPathKey, ObservedPath, Path, SeenFile};
 use crate::app::app_state::test_support::write_file;
-use std::fs::{create_dir, hard_link, remove_file};
+use std::fs::{hard_link, remove_file};
 
 /// Paths under `root`, looked at now, each kept with its own name.
 fn index_of<const N: usize>(root: &Path, names: [&'static str; N]) -> AliasIndex<&'static str> {
@@ -90,7 +90,7 @@ fn a_path_that_could_not_be_looked_at_is_compared_with_every_other() {
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
     let locked = root.join("locked");
-    create_dir(&locked).unwrap();
+    std::fs::create_dir(&locked).unwrap();
     write_file(&locked, "a", "shared");
     hard_link(locked.join("a"), root.join("b")).unwrap();
     write_file(root, "other", "other");

@@ -4,7 +4,7 @@
 use super::{LineRun, MAX_RUNS};
 use crate::app::app_state::test_support::Lcg;
 use crate::app::domain::buffer::{PieceSource, TextDocument};
-use crate::app::domain::{CharCursor, CursorRange};
+use crate::app::domain::{CharCursor, CursorRange, LineEndingStyle};
 use std::ops::Range;
 
 enum Edit {
@@ -16,7 +16,9 @@ enum Edit {
 }
 
 fn tracked(text: &str) -> TextDocument {
-    let mut document = TextDocument::new(text.to_owned());
+    // The tests write line feeds; Windows would make CR LF of typed ones.
+    let mut document =
+        TextDocument::with_preferred_line_ending(text.to_owned(), LineEndingStyle::Lf);
     document.start_save_delta(true);
     document
 }

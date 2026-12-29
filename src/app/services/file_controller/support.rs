@@ -118,7 +118,7 @@ impl FileController {
         true
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn reserve_pending_open_path(app: &mut ScratchpadApp, path: &Path) -> bool {
         let reserved = Self::prepare_open_batch(app, vec![path.to_owned()], |_, _, _| (), || ());
         !reserved.pending_paths.is_empty()
