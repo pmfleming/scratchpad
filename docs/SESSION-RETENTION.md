@@ -60,6 +60,9 @@ External changes are observed when discovered. Clean open/restored files receive
 one reversible external replacement. Dirty files keep local text and Now and record
 one conflict per observed disk version; restarting an unresolved conflict does not
 record it again. Explicitly reopening a closed file loads changed disk text as one
-external edit, regardless of intermediate changes while closed. Missing or unreadable
-closed files recover as untitled with the same identity. Saved files are changed
-only by explicit Save; Overwrite follows the conflict warning.
+external edit, regardless of intermediate changes while closed. A closed file
+that is gone from disk reopens as an untitled document with the same identity. One
+that is there but cannot be read is not reopened: the error is shown, and its text
+and history stay retained for a later try. An open file that is missing at startup
+keeps its path and is marked as missing. Saved files are changed only by explicit
+Save; Overwrite follows the conflict warning.

@@ -13,8 +13,9 @@ be reproduced across machines.
 | Linux | `$XDG_CONFIG_HOME/scratchpad/settings.toml`, falling back to `~/.config/scratchpad/settings.toml` | `$XDG_STATE_HOME/scratchpad`, falling back to `~/.local/state/scratchpad` |
 
 If the platform root cannot be resolved, Scratchpad falls back to the system
-temporary directory under `scratchpad`. Older settings and session data from
-that temporary location are migrated when possible.
+temporary directory under `scratchpad`. Older settings from that temporary
+location are taken over when there are none at the location above; sessions are
+not.
 
 Open the active settings file from **Settings → Advanced → Settings file**. A
 settings-file tab behaves like an ordinary text buffer. Scratchpad validates and
@@ -197,8 +198,9 @@ section have been removed. External changes never create a separate document.
 Clean documents load changed disk text as a reversible external edit. Dirty open
 or restored documents keep their local text and path and report a disk conflict.
 A retained closed document loads changed disk text on explicit reopening, with
-its preceding unsaved state still reachable. Missing dirty startup files recover
-as untitled documents with the same identity.
+its preceding unsaved state still reachable. An open file that is missing at
+startup keeps its path and is marked as missing; a closed one that is gone reopens
+as an untitled document with the same identity.
 
 **Settings > History & Recovery** provides memory limits and measured storage
 usage. Durable history, activity and branches remain until **Forget history**
@@ -269,7 +271,7 @@ Hyprland's defaults use `Alt` as the focused-app equivalent of the compositor's
 | Variable | Purpose |
 | --- | --- |
 | `SCRATCHPAD_PLATFORM_PROFILE` | Override automatic platform-profile detection for the launch. |
-| `SCRATCHPAD_RENDERER=wgpu` | Explicitly select WGPU, the default renderer. Unset, empty, or unrecognized values also select WGPU. The local scheduler patch prevents the former Wayland busy-polling problem. |
+| `SCRATCHPAD_RENDERER=wgpu` | Explicitly select WGPU, the default renderer. Unset, empty, or unrecognized values also select WGPU. |
 | `SCRATCHPAD_RENDERER=glow` | On Linux, select the fallback Glow (OpenGL) renderer. Renderer names are case-insensitive. |
 | `SCRATCHPAD_TRACE_WINDOW=1` | Write timestamped lifecycle, viewport-state, and eframe repaint diagnostics to stderr; disabled by default. |
 | `SCRATCHPAD_SYSTEM_APPEARANCE_FILE` | Read a system-appearance bridge TOML from an explicit path. |
