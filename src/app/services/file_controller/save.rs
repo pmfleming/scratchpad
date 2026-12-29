@@ -5,8 +5,8 @@ use crate::app::app_state::{
 };
 use crate::app::diagnostics;
 use crate::app::domain::{
-    BufferFreshness, BufferId, DiskFileState, DocumentSnapshot, EncodingSource, PendingAction,
-    TextFormatMetadata,
+    BufferFreshness, BufferId, DiskFileState, DocumentSnapshot, EditorViewState, EncodingSource,
+    PendingAction, TextFormatMetadata, WorkspaceTab,
 };
 use crate::app::services::file_service::FileService;
 use std::path::{Path, PathBuf};
@@ -162,22 +162,12 @@ impl FileController {
     }
 
     fn can_save_existing_path(app: &mut ScratchpadApp, index: usize) -> bool {
-        let buffer = app.tab_manager.tabs.as_slice()[index].active_buffer();
-        if buffer.is_preparing_text() {
-            app.state.status.set_info_status_in_domain(
-                StatusDomain::File,
-                "Wait for text preparation to finish before saving.",
-            );
+        if Self::must_wait_to_save(app, index) {
             return false;
         }
-        if buffer.is_loading_preview {
-            app.state.status.set_info_status_in_domain(
-                StatusDomain::File,
-                "Wait for the large file to finish loading before saving.",
-            );
-            return false;
-        }
-        let freshness = buffer.freshness;
+        let freshness = app.tab_manager.tabs.as_slice()[index]
+            .active_buffer()
+            .freshness;
         if matches!(
             freshness,
             BufferFreshness::ConflictOnDisk
@@ -203,6 +193,22 @@ impl FileController {
         }
 
         true
+    }
+
+    /// Whether the active text of tab `index` is not whole yet, so that it
+    /// must not be written to any file. Says what it waits for.
+    fn must_wait_to_save(app: &mut ScratchpadApp, index: usize) -> bool {
+        let waits = app
+            .tab_manager
+            .tabs
+            .get(index)
+            .and_then(incomplete_text_message);
+        if let Some(message) = waits {
+            app.state
+                .status
+                .set_info_status_in_domain(StatusDomain::File, message);
+        }
+        waits.is_some()
     }
 
     /// Opens the save dialog; the save queues when it answers, so this
@@ -255,19 +261,7 @@ impl FileController {
             );
             return false;
         }
-        let tab = &app.tab_manager.tabs.as_slice()[index];
-        let buffer = tab.active_buffer();
-        if buffer.is_preparing_text()
-            || tab
-                .layout
-                .views()
-                .iter()
-                .any(|view| view.buffer_id == buffer.id && !view.deferred_editor_events.is_empty())
-        {
-            app.state.status.set_info_status_in_domain(
-                StatusDomain::File,
-                "Wait for accepted input to finish before saving.",
-            );
+        if Self::must_wait_to_save(app, index) {
             return false;
         }
         if update_buffer_path && Self::activate_conflicting_open_path(app, index, &path) {
@@ -401,6 +395,18 @@ impl FileController {
             .buffer_by_id(buffer_id)
             .map(|buffer| (tab_index, buffer.path.clone()))
     }
+}
+
+fn incomplete_text_message(tab: &WorkspaceTab) -> Option<&'static str> {
+    let buffer = tab.active_buffer();
+    if buffer.is_loading_preview {
+        return Some("Wait for the large file to finish loading before saving.");
+    }
+    let has_input_waiting = |view: &EditorViewState| {
+        view.buffer_id == buffer.id && !view.deferred_editor_events.is_empty()
+    };
+    (buffer.is_preparing_text() || tab.layout.views().iter().any(has_input_waiting))
+        .then_some("Wait for accepted input to finish before saving.")
 }
 
 fn default_save_as_file_name(buffer_name: &str) -> String {

@@ -36,6 +36,9 @@ impl FileController {
                 .set_info_status_in_domain(StatusDomain::File, "The save dialog is already open.");
             return false;
         }
+        if Self::must_wait_to_save(app, index) {
+            return false;
+        }
         crate::app::app_state::note_titles::settle(app);
         let Some(buffer) = app
             .tab_manager

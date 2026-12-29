@@ -10,6 +10,9 @@ impl FileController {
     }
 
     pub(super) fn save_copy_to_path(app: &mut ScratchpadApp, index: usize, path: PathBuf) -> bool {
+        if Self::must_wait_to_save(app, index) {
+            return false;
+        }
         if Self::activate_existing_path(app, &path) {
             app.state.status.set_warning_status_in_domain(
                 StatusDomain::File,
