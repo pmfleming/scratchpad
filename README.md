@@ -48,7 +48,7 @@ identify existing failures and coverage risks. Timings are not cross-platform gu
 See the [performance baseline](docs/performance-lens-baseline-2026-07-25.md)
 for methodology, budgets, and additional results.
 
-## Highlights
+## A Jumble of Functions I needed/wanted.
 
 - Workspace tabs containing one editor or a tiled set of file views.
 - Multiple views of the same document, directional splits, resizing, tile
@@ -69,19 +69,6 @@ for methodology, budgets, and additional results.
   send their incoming files to it.
 
 See the [user manual](docs/user-manual.md) for workflows and shortcuts.
-
-### Pane zoom
-
-Each editor pane has independent zoom, from 25% to 400%. **Ctrl + + / −** adjusts
-it in 10-percentage-point steps; **Ctrl + 0** resets to 100% of the configured
-editor font size. **Ctrl + 9** toggles line numbers. Mouse-wheel zoom affects the
-pane under the pointer; keyboard zoom affects the active pane.
-
-The status bar shows the active pane's percentage without any click action. The
-editor context menu has one **Zoom · 100% [−] [+] [↺]** row and stays open while
-adjusting. New splits inherit their source pane's zoom and then zoom independently;
-new tabs start at 100%. Pane zoom is preserved in sessions and closed-tab recovery.
-Changing the font size in Settings changes the baseline, not the pane percentages.
 
 ## Platforms
 
@@ -123,10 +110,6 @@ path remains nonblocking and compositor-paced. See the
 [WGPU recovery investigation](docs/wgpu-recovery-investigation.md) and
 [Wayland startup validation](docs/wayland-startup.md) for the fixes and native probe.
 
-The host's Rust storage daemon manages [development cache cleanup](docs/BUILD-CACHE.md).
-Use `shelllist storage` to inspect usage and clean eligible caches.
-Development-shell entry does not trim caches.
-
 UI inspection support is optional:
 
 ```sh
@@ -165,68 +148,7 @@ Settings are available in the app with `Ctrl + ,` and are stored as TOML:
 | Windows | `%APPDATA%\Scratchpad\settings.toml` | `%LOCALAPPDATA%\Scratchpad` |
 | Linux | `$XDG_CONFIG_HOME/scratchpad/settings.toml` or `~/.config/scratchpad/settings.toml` | `$XDG_STATE_HOME/scratchpad` or `~/.local/state/scratchpad` |
 
-Sessions use a local embedded Turso `session.db`; settings remain TOML and user
-files keep their existing save paths. If a session cannot be opened, including an
-older or newer incompatible format, the `[]` status panel shows the full error
-and offers **Start new session**. After warning you, this action moves the old
-database to a temporary backup and creates a fresh session at the usual location.
-The backup path remains visible in Status; temporary-file cleanup may delete it.
-Saved text files and settings are preserved. See [history storage](docs/SESSION-RETENTION.md).
-
-Closing during startup restore leaves the previous session intact. If startup
-restore fails, session saving stays paused until you start a new session. If you
-choose not to, save new edits to files before closing. A protected/unavailable session
-store does not prevent exit. Retryable save errors still keep the window open,
-without retrying automatic last-tab shutdown every frame.
-
-**Scrubber** appears when you undo or redo (`Ctrl+Z` / `Ctrl+Y`) and follows your
-position through the active file's retained edits. It stays visible until you
-resume editing or press Escape. Switch freely between the shortcuts and dragging
-the timeline to update the file live, with a subtle highlight on each change;
-Left/Right and Home/End navigate while the scrubber has focus. **History…** (`Ctrl+H`)
-shows each file's edit tree, with a visible **Now** at the selected state. Click an
-edit to select the text after it; hovering does not change text. Escape or clicking
-outside keeps the selected state. Undo moves to the parent; redo follows the selected
-branch. Editing after undo keeps the old branch available in History.
-
-The scrubber shows one selected file and branch, with start/end and previous/next
-buttons alongside the live track. Open in History shows the full tree. History
-offers **This file** for branch inspection and a searchable, newest-first
-**Timeline** across open and retained closed documents. Timeline includes grouped
-edits, Created, Opened, Closed, missing-file and disk-conflict observations. Only
-edit rows select a text state; other rows are informational. Selecting a closed
-file's edit opens that document alone, then selects the retained state without
-saving it to disk. Use **This file** on an edit to inspect its branches.
-
-Each file has its own Now. Undo, redo, saves and file switches add no activity.
-Timeline uses recording order, local dates and times, and a closed-file marker.
-Up/Down, Home/End and Enter navigate loaded edit rows, skipping informational rows;
-scrolling fetches older pages. **Latest** returns to the top without changing text.
-
-All branches and activity survive closing and restarting. **Close without saving**
-retains unsaved text in history. Reopening unchanged disk text restores that local
-work; changed disk text becomes one **External changes loaded** edit with the
-previous state reachable. Dirty files changed while open or before restart keep
-local text and their path, show **Disk conflict**, and offer the usual save choices.
-Metadata-only touches add no activity. Missing files are recorded once and checked
-again when they return. Same-size changes with an identical modified time are not
-detected by the metadata watcher.
-
-**Forget history** requires confirmation and removes that file's branches and
-activity, establishing a baseline from current text. It does not save the file.
-**Settings > History & Recovery** contains memory limits and measured disk usage.
-See [history storage and schema changes](docs/SESSION-RETENTION.md).
-
-Start with [the configuration guide](docs/configuration.md). It documents the
-TOML sections, shortcut syntax, platform overrides, runtime environment
-variables, and Home Manager integration. A complete example is available at
-[`examples/settings.toml`](examples/settings.toml).
-Saved `settings.toml` files list every configurable shortcut under `[shortcuts]`:
-existing overrides remain active, and platform defaults are commented out for easy
-customization. Fixed editor, search, and history shortcuts follow as a reference.
-
-For compositor setup, see the
-[NixOS/Hyprland notes](docs/hyprland-nixos-configuration.md).
+Sessions use a local embedded Turso `session.db`; 
 
 ## Build and Package
 
@@ -276,6 +198,9 @@ docs/                  user, configuration, architecture, and review documents
 
 ## Documentation
 
+Most of the documentation is AI generated. It is verbose & probably a bit useless. (Nobody should read it)
+If you need to use documentation to understand a text editor that exposes most of its functions under right click - maybe this not the text editor for you.
+
 - [User manual](docs/user-manual.md)
 - [Configuration guide](docs/configuration.md)
 - [History navigation](docs/HISTORY-NAVIGATION.md)
@@ -286,9 +211,6 @@ docs/                  user, configuration, architecture, and review documents
 - [Measurement tools](docs/measurement-tools.md)
 
 Scratchpad uses Rust 2024 and upstream `eframe`/`egui` 0.38.1.
-See [the upgrade validation notes](docs/archive/EGUI-UPGRADE.md) for backend coverage and limitations. Unsafe Rust is forbidden
-at the crate level. Generated performance and capacity artifacts are written to
-`target/analysis/`; the measurement boundary is described in
-[docs/measurement-tools.md](docs/measurement-tools.md).
+
 
 Scratchpad is available under the [MIT License](LICENSE).
