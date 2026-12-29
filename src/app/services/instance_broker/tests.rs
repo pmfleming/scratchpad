@@ -98,6 +98,55 @@ fn a_launch_that_reads_an_old_name_waits_for_the_new_one() {
     drop(primary);
 }
 
+/// Programs that connect and send nothing, or only a part, or do not take the
+/// answer, hold up a launch no longer than their time.
+#[test]
+fn a_silent_program_does_not_keep_a_launch_waiting() {
+    use std::io::Write as _;
+
+    let directory = tempfile::tempdir().unwrap();
+    let primary = PrimaryInstance::elect(directory.path(), &request(1)).unwrap();
+    let name = std::fs::read_to_string(endpoint_file(directory.path())).unwrap();
+    let silent = super::transport::connect(&name).unwrap();
+    let mut halting = super::transport::connect(&name).unwrap();
+    halting.write_all(&[9, 0]).unwrap();
+
+    let started = Instant::now();
+    let forwarded = PrimaryInstance::elect(directory.path(), &request(2)).unwrap();
+    assert!(matches!(forwarded, ElectionResult::Forwarded));
+    assert!(started.elapsed() < 6 * super::transport::CONNECTION_TIMEOUT);
+    drop((silent, halting, primary));
+}
+
+#[test]
+fn a_launch_with_many_files_arrives_whole() {
+    use crate::app::startup::StartupOptions;
+
+    let directory = tempfile::tempdir().unwrap();
+    let ElectionResult::Primary(primary) =
+        PrimaryInstance::elect(directory.path(), &request(1)).unwrap()
+    else {
+        panic!("first election should become primary");
+    };
+    let inbox = primary.start(&eframe::egui::Context::default()).unwrap();
+    let files: Vec<_> = (0..20_000)
+        .map(|n| directory.path().join(format!("{n}.txt")))
+        .collect();
+    let launch = LaunchRequest {
+        options: StartupOptions {
+            files,
+            ..StartupOptions::default()
+        },
+        ..request(2)
+    };
+    let forwarded = PrimaryInstance::elect(directory.path(), &launch).unwrap();
+    assert!(matches!(forwarded, ElectionResult::Forwarded));
+    assert_eq!(
+        inbox.try_recv().unwrap().options.files,
+        launch.options.files
+    );
+}
+
 #[test]
 fn clean_request_is_rejected_by_primary() {
     let request = LaunchRequest {

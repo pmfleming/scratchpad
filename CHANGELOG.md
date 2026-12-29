@@ -156,6 +156,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- On Windows, a program that connects to the running window and sends nothing no longer keeps files from opening in it: like on Linux, it has half a second.
 - Another user of the same Linux computer can no longer keep Scratchpad from starting, or from opening files in the running window, by taking the name of its launch connection first. Each window now listens under a new random name, kept in `instance.endpoint` in the state directory. Close a window of an earlier version before you start this one.
 - Ctrl+I over a selection that starts or ends inside bold text, and Ctrl+B in italic text, take that text in whole. Their markers crossed before, so neither showed as it should.
 - With accents ignored, a search for `=`, `<` or another symbol no longer finds the ones with a stroke through them, such as `≠` and `≮`.

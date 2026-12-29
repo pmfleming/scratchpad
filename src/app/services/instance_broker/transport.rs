@@ -4,12 +4,13 @@ use interprocess::local_socket::traits::StreamCommon as _;
 use interprocess::local_socket::{
     GenericNamespaced, ListenerOptions, Name, Stream, ToNsName as _, traits::Stream as _,
 };
-use std::io::{self, Read, Write};
 #[cfg(not(target_os = "windows"))]
+use std::io::Read as _;
+use std::io::{self, Write as _};
 use std::time::Duration;
 
-#[cfg(not(target_os = "windows"))]
-const CONNECTION_TIMEOUT: Duration = Duration::from_millis(500);
+/// How long either end waits for the other to send or to take what was sent.
+pub(super) const CONNECTION_TIMEOUT: Duration = Duration::from_millis(500);
 
 pub(super) fn local_socket_name(endpoint: &str) -> io::Result<Name<'static>> {
     endpoint
@@ -29,7 +30,7 @@ pub(super) fn connect(endpoint: &str) -> io::Result<Stream> {
     #[cfg(target_os = "linux")]
     require_peer(&stream, rustix::process::geteuid())?;
     #[cfg(not(target_os = "windows"))]
-    configure_timeouts(&stream)?;
+    limit_waiting(&stream)?;
     Ok(stream)
 }
 
@@ -37,15 +38,19 @@ pub(super) fn send_request(
     stream: &mut Stream,
     request: &LaunchRequest,
 ) -> io::Result<BrokerResponse> {
-    write_frame(stream, &request.encode()?)?;
+    stream.write_all(&request.encode()?)?;
+    stream.flush()?;
+    // Not before: a pipe that does not block takes a long request in small
+    // parts. The window reads it to the end or hangs up.
+    #[cfg(target_os = "windows")]
+    limit_waiting(stream)?;
     BrokerResponse::decode(&read_frame(stream)?)
 }
 
 pub(super) fn receive_request(stream: &mut Stream) -> io::Result<LaunchRequest> {
     #[cfg(target_os = "linux")]
     require_peer(stream, rustix::process::geteuid())?;
-    #[cfg(not(target_os = "windows"))]
-    configure_timeouts(stream)?;
+    limit_waiting(stream)?;
     LaunchRequest::decode(&read_frame(stream)?)
 }
 
@@ -63,23 +68,36 @@ pub(super) fn require_peer(stream: &Stream, user: rustix::process::Uid) -> io::R
 }
 
 #[cfg(not(target_os = "windows"))]
-fn configure_timeouts(stream: &Stream) -> io::Result<()> {
+fn limit_waiting(stream: &Stream) -> io::Result<()> {
     stream.set_recv_timeout(Some(CONNECTION_TIMEOUT))?;
     stream.set_send_timeout(Some(CONNECTION_TIMEOUT))
 }
 
-pub(super) fn send_response(stream: &mut Stream, response: &BrokerResponse) -> io::Result<()> {
-    write_frame(stream, &response.encode()?)
+/// Named pipes have no timeouts, so [`pipe`] asks again until time is up.
+#[cfg(target_os = "windows")]
+fn limit_waiting(stream: &Stream) -> io::Result<()> {
+    stream.set_nonblocking(true)
 }
 
-fn write_frame(stream: &mut Stream, frame: &[u8]) -> io::Result<()> {
-    stream.write_all(frame)?;
-    stream.flush()
+pub(super) fn send_response(stream: &mut Stream, response: &BrokerResponse) -> io::Result<()> {
+    let response = response.encode()?;
+    #[cfg(target_os = "windows")]
+    return pipe::write_all(stream, &response);
+    #[cfg(not(target_os = "windows"))]
+    stream.write_all(&response).and_then(|()| stream.flush())
 }
+
+#[cfg(not(target_os = "windows"))]
+fn read_exact(stream: &mut Stream, bytes: &mut [u8]) -> io::Result<()> {
+    stream.read_exact(bytes)
+}
+
+#[cfg(target_os = "windows")]
+use pipe::read_exact;
 
 fn read_frame(stream: &mut Stream) -> io::Result<Vec<u8>> {
     let mut prefix = [0_u8; 4];
-    stream.read_exact(&mut prefix)?;
+    read_exact(stream, &mut prefix)?;
     let length = u32::from_le_bytes(prefix) as usize;
     if length > MAX_FRAME_BYTES {
         return Err(io::Error::new(
@@ -89,6 +107,52 @@ fn read_frame(stream: &mut Stream) -> io::Result<Vec<u8>> {
     }
     let mut frame = vec![0_u8; length + 4];
     frame[..4].copy_from_slice(&prefix);
-    stream.read_exact(&mut frame[4..])?;
+    read_exact(stream, &mut frame[4..])?;
     Ok(frame)
+}
+
+/// Reading and writing a pipe that does not block, for as long as the other
+/// end may take. A pipe with nothing in it, or no room, passes no bytes.
+#[cfg(target_os = "windows")]
+mod pipe {
+    use super::CONNECTION_TIMEOUT;
+    use std::io::{self, Read, Write};
+    use std::time::{Duration, Instant};
+
+    const PAUSE: Duration = Duration::from_millis(1);
+    /// A pipe takes nothing of a part that is larger than its buffer.
+    const PART: usize = 256;
+
+    pub(super) fn read_exact(stream: &mut impl Read, bytes: &mut [u8]) -> io::Result<()> {
+        let length = bytes.len();
+        pass_all(length, |done| stream.read(&mut bytes[done..]))
+    }
+
+    pub(super) fn write_all(stream: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
+        pass_all(bytes.len(), |done| {
+            let end = bytes.len().min(done + PART);
+            stream.write(&bytes[done..end])
+        })
+    }
+
+    /// Calls `pass` with the number of bytes that are through until all
+    /// `length` are.
+    fn pass_all(length: usize, mut pass: impl FnMut(usize) -> io::Result<usize>) -> io::Result<()> {
+        let mut last_passed = Instant::now();
+        let mut done = 0;
+        while done < length {
+            match pass(done) {
+                Ok(0) if last_passed.elapsed() >= CONNECTION_TIMEOUT => {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                Ok(0) => std::thread::sleep(PAUSE),
+                Ok(passed) => {
+                    done += passed;
+                    last_passed = Instant::now();
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
 }
