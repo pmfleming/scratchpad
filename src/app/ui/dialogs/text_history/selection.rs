@@ -51,6 +51,7 @@ pub(super) fn activate(ctx: &egui::Context, app: &mut ScratchpadApp, buffer: u64
     settings_controller::activate_workspace_surface(app);
     app.tab_manager.set_active_tab_index_clamped(index);
     app.tab_manager.tabs.as_mut_slice()[index].activate_view(view);
+    app.load_shown_tab(index);
     workspace::ensure_active_tab_slot_selected(app);
     app.tab_manager.pending_scroll_to_active = true;
     workspace::consume_focus_request(app, view);

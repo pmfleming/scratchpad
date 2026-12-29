@@ -121,6 +121,10 @@ impl ScratchpadApp {
             return;
         };
         let buffer = tab.active_buffer();
+        if buffer.is_unloaded {
+            // Its text counts at once when it is there.
+            return;
+        }
         let view = tab.layout.active_view();
         let selection = view.and_then(|view| view.cursor_range.or(view.pending_cursor_range));
         let selection = selection.map(|range| {

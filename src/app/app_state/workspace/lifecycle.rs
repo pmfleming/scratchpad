@@ -359,7 +359,7 @@ pub(crate) fn close_tabs_internal(app: &mut ScratchpadApp, indices: &[usize]) {
         refreshes.find_map(|&index| app.settings_toml_refresh_on_tab_close(index));
     crate::app::app_state::frame::begin_layout_transition(app);
     app.tab_manager.close_tabs(indices);
-    app.hydrate_tab_if_needed(app.tab_manager.active_tab_index);
+    app.load_shown_tab(app.tab_manager.active_tab_index);
     record_recently_closed_file_paths(app, closed_file_paths);
     crate::app::app_state::workspace::ensure_active_tab_slot_selected(app);
     crate::app::app_state::search_runtime::mark_search_dirty(app);

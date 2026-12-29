@@ -10,6 +10,9 @@ use crate::app::{
 
 impl FileController {
     pub(crate) fn reload_buffer_from_disk(app: &mut ScratchpadApp, index: usize) -> bool {
+        let Some(index) = Self::load_for_file_change(app, index) else {
+            return false;
+        };
         let Some(action) = app.tab_manager.tabs.as_slice().get(index).and_then(|tab| {
             PendingReloadBufferAction::new(tab.active_buffer(), PendingReloadMode::ExplicitReload)
         }) else {
@@ -30,10 +33,10 @@ impl FileController {
         index: usize,
         encoding_name: &str,
     ) -> bool {
-        let Some(tab) = app.tab_manager.tabs.as_slice().get(index) else {
+        let Some(index) = Self::load_for_file_change(app, index) else {
             return false;
         };
-        let buffer = tab.active_buffer();
+        let buffer = app.tab_manager.tabs[index].active_buffer();
         if buffer.is_dirty {
             app.state.status.set_warning_status_in_domain(
                 StatusDomain::Encoding,

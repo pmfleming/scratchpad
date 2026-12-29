@@ -24,6 +24,9 @@ const BACKGROUND_IO_POLL_INTERVAL: Duration = Duration::from_millis(16);
 mod fallback;
 mod preparation;
 mod queue;
+mod shown_tab;
+
+pub(super) use shown_tab::PATIENCE as SHOWN_TAB_PATIENCE;
 
 impl ScratchpadApp {
     fn apply_retained_reopened_result(&mut self, request_id: u64, result: RestoredTabResult) {
@@ -561,8 +564,12 @@ impl ScratchpadApp {
             let index = self.find_cold_session_tab_index(&action.expected_buffer_ids);
             if let Some(index) = index {
                 self.install_hydrated_tabs(vec![(index, *tab, restore_status)]);
+                self.finish_shown_tab(&action.expected_buffer_ids);
+            } else {
+                self.ask_again_for_shown_tab(&action.expected_buffer_ids);
             }
         } else {
+            self.give_up_on_shown_tab(&action.expected_buffer_ids);
             // It is tried again when it is asked for, the others go on.
             let unread = &mut self.state.background_io.unread_documents;
             unread.extend(action.expected_buffer_ids);

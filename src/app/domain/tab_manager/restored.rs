@@ -122,12 +122,7 @@ impl TabManager {
             let Some(shell) = self.tabs.get_mut(index) else {
                 continue;
             };
-            // A background load may have started before the user adjusted zoom.
-            for view in tab.layout.views_mut() {
-                if let Some(current) = shell.layout.view(view.id) {
-                    view.set_zoom_factor(current.zoom_factor());
-                }
-            }
+            tab.take_over_from_shell(shell);
             same_files &= has_same_files(shell, &tab);
             unindex_tab(&mut self.buffer_tab_index, &mut self.path_tab_index, shell);
             *shell = tab;

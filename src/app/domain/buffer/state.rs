@@ -93,6 +93,9 @@ pub struct BufferState {
     /// True in the shell of a restored tab whose text is still only in the
     /// session store: anything typed there would go with the shell.
     pub(crate) is_unloaded: bool,
+    /// True in such a shell while its text is being loaded to be shown: what
+    /// is typed is kept for the text, and the editor says that it comes.
+    pub(crate) text_is_coming: bool,
     pub(crate) pending_source_check: bool,
     pub(crate) show_control_chars: bool,
     /// Markdown display (heading colour) for this document. Off by default
@@ -636,6 +639,7 @@ impl BufferState {
             is_settings_file: false,
             is_loading_preview: false,
             is_unloaded: false,
+            text_is_coming: false,
             pending_source_check: false,
             show_control_chars: state.show_control_chars,
             markdown: state.markdown,

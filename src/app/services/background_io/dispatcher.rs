@@ -20,6 +20,7 @@ pub(crate) struct BackgroundIoDispatcher {
     analysis_tx: SyncSender<BackgroundIoRequest>,
     lane_depths: Arc<LaneDepths>,
     repaint: RepaintSignal,
+    results: WakeSender<BackgroundIoResult>,
 }
 
 #[derive(Default)]
@@ -129,6 +130,10 @@ impl BackgroundIoDispatcher {
     pub(crate) fn repaint_signal(&self) -> RepaintSignal {
         self.repaint.clone()
     }
+    /// For work outside the lanes: publishes a result like theirs.
+    pub(crate) fn result_sender(&self) -> WakeSender<BackgroundIoResult> {
+        self.results.clone()
+    }
     pub(crate) fn notify_repaint(&self) {
         self.repaint.notify();
     }
@@ -193,7 +198,7 @@ pub(crate) fn spawn_background_io_worker() -> (BackgroundIoDispatcher, Receiver<
     });
     spawn_analysis_lane(LaneEndpoints {
         request_rx: analysis_rx,
-        result_tx,
+        result_tx: result_tx.clone(),
         lane_depths: Arc::clone(&lane_depths),
     });
 
@@ -204,6 +209,7 @@ pub(crate) fn spawn_background_io_worker() -> (BackgroundIoDispatcher, Receiver<
             analysis_tx,
             lane_depths,
             repaint,
+            results: result_tx,
         },
         result_rx,
     )
@@ -245,6 +251,7 @@ mod tests {
                 analysis_tx,
                 lane_depths: Arc::new(LaneDepths::default()),
                 repaint: super::RepaintSignal::default(),
+                results: super::WakeSender::new(mpsc::channel().0, super::RepaintSignal::default()),
             },
             path_rx,
             session_rx,

@@ -29,6 +29,7 @@ use crate::app::domain::{BufferId, BufferState, TabManager, TextDocument};
 use crate::app::services::background_io::{
     BackgroundIoDispatcher, BackgroundIoRequest, BackgroundIoSendError,
 };
+use crate::app::services::file_controller::FileController;
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -305,9 +306,12 @@ impl ScratchpadApp {
     }
 
     /// The tab menu's "Markdown": switches the flag of the tab's active file,
-    /// the file "Encoding" acts on. The menu activates the tab first, which
-    /// hydrates a cold tab, so the change lands on the real document.
+    /// the file "Encoding" acts on. The change is for the document itself: a
+    /// tab whose text is still on its way is loaded first.
     pub(crate) fn toggle_tab_markdown(&mut self, tab_index: usize) {
+        let Some(tab_index) = FileController::load_for_file_change(self, tab_index) else {
+            return;
+        };
         let Some(buffer) = self
             .tab_manager
             .tabs
@@ -322,13 +326,13 @@ impl ScratchpadApp {
     }
 
     /// Starts the index of a document with Markdown on that is about to be
-    /// drawn and has none yet. A loading preview waits for its full text.
+    /// drawn and has none yet. One without its text waits for that.
     pub(crate) fn ensure_markdown_fence_index(&mut self, buffer_id: BufferId) {
         if self.state.background_io.markdown_fences.contains(buffer_id) {
             return;
         }
         let wanted = find_buffer_mut(&mut self.tab_manager, buffer_id)
-            .is_some_and(|buffer| buffer.markdown && !buffer.is_loading_preview);
+            .is_some_and(|buffer| buffer.markdown && !buffer.awaits_text());
         if wanted {
             self.start_markdown_fence_index(buffer_id);
         }

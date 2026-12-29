@@ -315,7 +315,7 @@ pub(crate) fn is_settings_file_path(app: &ScratchpadApp, path: &Path) -> bool {
 
 pub(crate) fn mark_active_buffer_as_settings_file(app: &mut ScratchpadApp) {
     let settings_path = settings_path(app).to_path_buf();
-    let Some(tab) = app.tab_manager.active_tab_mut() else {
+    let Some(tab) = app.active_tab_to_change() else {
         return;
     };
     let buffer = tab.active_buffer_mut();

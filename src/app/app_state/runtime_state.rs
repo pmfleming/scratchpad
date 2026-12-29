@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub(crate) struct OpenFileDialogState {
     pub(crate) kind: OpenFileDialogKind,
@@ -25,6 +25,8 @@ pub(crate) struct BackgroundIoState {
     pub(crate) hydration_waits: bool,
     /// Documents of unloaded tabs that could not be read in the background.
     pub(crate) unread_documents: HashSet<BufferId>,
+    /// How long the window waits for the text of a tab that is selected.
+    pub(crate) shown_tab_patience: Duration,
     pub(crate) tx: BackgroundIoDispatcher,
     pub(crate) rx: Receiver<BackgroundIoResult>,
     pub(crate) next_request_id: u64,
@@ -72,6 +74,7 @@ impl BackgroundIoState {
             preparations_pending: false,
             hydration_waits: false,
             unread_documents: HashSet::new(),
+            shown_tab_patience: super::background_io::SHOWN_TAB_PATIENCE,
             tx,
             rx,
             next_request_id: 1,
@@ -125,6 +128,13 @@ impl BackgroundIoState {
 
     pub(crate) fn has_pending_session_hydration(&self) -> bool {
         self.any_pending(|action| matches!(action, PendingBackgroundAction::HydrateSessionTab(_)))
+    }
+
+    /// Whether one of the tabs that load one after another is on its way.
+    pub(crate) fn is_loading_tabs(&self) -> bool {
+        self.any_pending(|action| {
+            matches!(action, PendingBackgroundAction::HydrateSessionTab(tab) if tab.progressive)
+        })
     }
 
     pub(crate) fn has_pending_retained_open(&self, document: &str) -> bool {

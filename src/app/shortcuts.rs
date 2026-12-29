@@ -137,7 +137,7 @@ fn handle_view_shortcuts(app: &mut ScratchpadApp, ctx: &egui::Context) {
         }
     }
     if consume_app_shortcut(app, ctx, ShortcutAction::ToggleLineNumbers)
-        && let Some(tab) = app.tab_manager.active_tab_mut()
+        && let Some(tab) = app.active_tab_to_change()
     {
         let next_visible = !tab.layout.line_numbers_visible();
         tab.layout.set_line_numbers_visible(next_visible);

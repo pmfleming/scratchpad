@@ -30,6 +30,38 @@ impl WorkspaceTab {
         }
     }
 
+    /// Whether the tab is shown while its text is still being loaded.
+    pub(crate) fn text_is_coming(&self) -> bool {
+        self.active_buffer().text_is_coming
+    }
+
+    pub(crate) fn set_text_is_coming(&mut self, coming: bool) {
+        for buffer in self.buffers_mut() {
+            buffer.text_is_coming = coming;
+        }
+    }
+
+    pub(crate) fn forget_queued_input(&mut self) {
+        for view in self.layout.views_mut() {
+            view.deferred_editor_events.clear();
+        }
+    }
+
+    /// Takes over what the user did to `shell`, the tab as it was shown before
+    /// its text was there: the zoom, the view in use and the queued input.
+    pub(crate) fn take_over_from_shell(&mut self, shell: &mut Self) {
+        for view in self.layout.views_mut() {
+            if let Some(shown) = shell.layout.view_mut(view.id) {
+                view.set_zoom_factor(shown.zoom_factor());
+                view.deferred_editor_events = std::mem::take(&mut shown.deferred_editor_events);
+            }
+        }
+        let shown = shell.layout.active_view_id();
+        if shown != self.layout.active_view_id() {
+            self.activate_view(shown);
+        }
+    }
+
     /// Invalidate every view before replacing the document, preserving its buffer id.
     pub(crate) fn replace_buffer_from_loaded(
         &mut self,

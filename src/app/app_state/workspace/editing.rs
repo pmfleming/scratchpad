@@ -13,7 +13,7 @@ use crate::app::ui::editor_content::native_editor::{
 mod tests;
 
 pub(crate) fn toggle_active_buffer_reading_order(app: &mut ScratchpadApp) {
-    if let Some(tab) = app.tab_manager.active_tab_mut()
+    if let Some(tab) = app.active_tab_to_change()
         && let Some(buffer_id) = tab.layout.active_view().map(|view| view.buffer_id)
     {
         if let Some(buffer) = tab.buffer_by_id_mut(buffer_id) {
@@ -29,7 +29,7 @@ pub(crate) fn toggle_active_buffer_reading_order(app: &mut ScratchpadApp) {
 }
 
 pub(crate) fn toggle_active_buffer_control_chars(app: &mut ScratchpadApp) {
-    if let Some(tab) = app.tab_manager.active_tab_mut()
+    if let Some(tab) = app.active_tab_to_change()
         && let Some(buffer_id) = tab.layout.active_view().map(|view| view.buffer_id)
     {
         if let Some(buffer) = tab.buffer_by_id_mut(buffer_id) {
@@ -49,7 +49,7 @@ pub(crate) fn toggle_active_tab_reading_width(app: &mut ScratchpadApp) {
         );
         return;
     }
-    if let Some(tab) = app.tab_manager.active_tab_mut() {
+    if let Some(tab) = app.active_tab_to_change() {
         let reading_width = !tab.layout.reading_width();
         tab.layout.set_reading_width(reading_width);
         app.tab_manager.mark_session_dirty();
@@ -83,8 +83,7 @@ pub(crate) fn redo_active_buffer_text_operation(app: &mut ScratchpadApp) -> bool
 }
 
 pub(crate) fn select_all_in_active_view(app: &mut ScratchpadApp) -> bool {
-    let active_tab_index = app.tab_manager.active_tab_index;
-    let (total_chars, active_view_id) = match app.tab_manager.active_tab() {
+    let (total_chars, active_view_id) = match app.active_tab_to_change() {
         Some(tab) => (
             tab.active_buffer().current_file_length().chars,
             tab.layout.active_view_id,
@@ -93,6 +92,7 @@ pub(crate) fn select_all_in_active_view(app: &mut ScratchpadApp) -> bool {
     };
     let selection = select_all_cursor(total_chars);
 
+    let active_tab_index = app.tab_manager.active_tab_index;
     let tab = &mut app.tab_manager.tabs.as_mut_slice()[active_tab_index];
     let Some((buffer, view)) = tab.buffer_and_view_mut(active_view_id) else {
         return false;
@@ -150,11 +150,11 @@ enum MenuInsert {
 /// text for a grid cell is written (or queued) as cell text, never queued as
 /// plain text, whatever its size.
 pub(crate) fn insert_text_in_active_view(app: &mut ScratchpadApp, text: &str) -> bool {
-    let active_tab_index = app.tab_manager.active_tab_index;
-    let active_view_id = match app.tab_manager.active_tab() {
+    let active_view_id = match app.active_tab_to_change() {
         Some(tab) => tab.layout.active_view_id,
         None => return false,
     };
+    let active_tab_index = app.tab_manager.active_tab_index;
     let inserted = {
         let registry = &mut app.state.background_io.markdown_fences;
         let tab = &mut app.tab_manager.tabs.as_mut_slice()[active_tab_index];
@@ -461,6 +461,7 @@ fn finish_active_view_edit(app: &mut ScratchpadApp, tab_index: usize, selection:
 }
 
 fn apply_active_buffer_text_operation(app: &mut ScratchpadApp, undo: bool) -> bool {
+    let _ = app.active_tab_to_change();
     let active_tab_index = app.tab_manager.active_tab_index;
     let Some(active_buffer_label) = active_buffer_transaction_label(app) else {
         return false;

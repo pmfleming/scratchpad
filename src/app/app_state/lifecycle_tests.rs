@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 mod exit_saves;
 mod restore;
 mod retained;
+mod shown_tab;
 mod streamed;
 
 fn hidden_input() -> egui::RawInput {

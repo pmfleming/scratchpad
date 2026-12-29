@@ -376,9 +376,7 @@ impl ScratchpadApp {
     }
 
     pub(crate) fn queue_next_progressive_session_hydration(&mut self) {
-        if self.state.background_io.has_pending_session_hydration()
-            || self.hydration_waits_for_closes()
-        {
+        if self.state.background_io.is_loading_tabs() || self.hydration_waits_for_closes() {
             return;
         }
 
@@ -388,6 +386,7 @@ impl ScratchpadApp {
             .tab_manager
             .cold_session_tabs()
             .iter()
+            .filter(|(index, _)| !self.tab_manager.tabs[**index].text_is_coming())
             .filter(|(_, tab)| {
                 unread.is_empty() || !tab.buffer_ids().any(|buffer| unread.contains(&buffer))
             })
@@ -397,21 +396,20 @@ impl ScratchpadApp {
             return;
         };
 
-        self.queue_session_tab_hydration(tab_index, cold_session_tab, true);
+        self.queue_session_tab_hydration(tab_index, cold_session_tab);
     }
 
-    pub(crate) fn queue_session_tab_hydration(
+    fn queue_session_tab_hydration(
         &mut self,
         tab_index: usize,
         cold_session_tab: crate::app::services::session_store::ColdSessionTab,
-        progressive: bool,
     ) {
         let expected_buffer_ids = cold_session_tab_buffer_ids(&cold_session_tab);
         let request_id = self.state.background_io.allocate_background_request_id();
         self.state.background_io.insert_pending_background_action(
             request_id,
             PendingBackgroundAction::HydrateSessionTab(PendingSessionHydrationAction {
-                progressive,
+                progressive: true,
                 expected_buffer_ids,
             }),
         );

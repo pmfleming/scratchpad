@@ -402,9 +402,8 @@ impl FileController {
             app.tab_manager.reorder_tab(selected, index);
         }
         app.tab_manager.set_active_tab_index_clamped(index);
-        if let Some(cold) = app.tab_manager.cold_session_tabs().get(&index).cloned() {
-            app.queue_session_tab_hydration(index, cold, false);
-        }
+        // Not a moment's wait: the batch has just taken one.
+        app.load_shown_tab_within(index, std::time::Duration::ZERO);
         Self::activate_workspace_after_staged_open(app);
     }
 

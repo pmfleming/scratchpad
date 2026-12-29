@@ -280,7 +280,7 @@ fn render_awaited_text(
     }
     request_editor_focus(ui, &response, options.request_focus);
     let focused = takes_keyboard(ui, &response, options);
-    if focused && !buffer.awaits_text() {
+    if focused && (buffer.text_is_coming || !buffer.awaits_text()) {
         queue_input(ui, view);
     }
     view.editor_has_focus = focused;
@@ -296,6 +296,10 @@ fn render_awaited_text(
 }
 
 fn show_preparing_text(ui: &mut egui::Ui, buffer: &BufferState) {
+    if buffer.text_is_coming {
+        // The text wakes the window.
+        ui.label("Loading text…");
+    }
     if buffer.is_preparing_text() {
         ui.label("Preparing text…");
         ui.ctx()
@@ -676,6 +680,9 @@ fn handle_focused_keyboard_input(
     request: &EditorInputRequest<'_>,
     focused: bool,
 ) -> bool {
+    if focused && buffer.text_is_coming {
+        queue_input(ui, view);
+    }
     if buffer.awaits_text() {
         return false;
     }

@@ -77,7 +77,7 @@ fn activate_tab(app: &mut ScratchpadApp, index: usize) -> bool {
     app.reload_settings_before_workspace_change();
     settings_controller::activate_workspace_surface(app);
     app.tab_manager.set_active_tab_index_clamped(index);
-    app.hydrate_tab_if_needed(index);
+    app.load_shown_tab(index);
     crate::app::app_state::workspace::ensure_active_tab_slot_selected(app);
     app.tab_manager.pending_scroll_to_active = true;
     crate::app::app_state::search_runtime::refresh_search_view_state(app);
@@ -104,6 +104,7 @@ fn activate_view_command(app: &mut ScratchpadApp, view_id: ViewId) -> bool {
 }
 
 fn close_view_command(app: &mut ScratchpadApp, view_id: ViewId) -> bool {
+    let _ = app.active_tab_to_change();
     let index = app.tab_manager.active_tab_index;
     let Some(tab) = app.tab_manager.tabs.as_slice().get(index) else {
         return false;
@@ -302,7 +303,7 @@ fn edit_active_tab<T>(
     app: &mut ScratchpadApp,
     edit: impl FnOnce(&mut crate::app::domain::WorkspaceTab) -> Option<T>,
 ) -> Option<T> {
-    app.tab_manager.active_tab_mut().and_then(edit)
+    app.active_tab_to_change().and_then(edit)
 }
 
 /// Split ratios changed; the views and their order did not.

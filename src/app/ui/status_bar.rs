@@ -434,7 +434,7 @@ fn show_large_table_warning(ui: &mut egui::Ui, details: &ActiveStatusDetails) {
 
 fn apply_status_actions(app: &mut ScratchpadApp, actions: StatusBarActions) {
     if actions.toggle_line_numbers
-        && let Some(tab) = app.tab_manager.active_tab_mut()
+        && let Some(tab) = app.active_tab_to_change()
     {
         let next_visible = !tab.layout.line_numbers_visible();
         tab.layout.set_line_numbers_visible(next_visible);
@@ -442,7 +442,7 @@ fn apply_status_actions(app: &mut ScratchpadApp, actions: StatusBarActions) {
     }
 
     if actions.toggle_control_chars
-        && let Some(tab) = app.tab_manager.active_tab_mut()
+        && let Some(tab) = app.active_tab_to_change()
     {
         let buffer = tab.active_buffer_mut();
         buffer.show_control_chars = !buffer.show_control_chars;
