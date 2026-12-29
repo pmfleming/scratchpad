@@ -100,9 +100,8 @@ nix run .#scratchpad
 nix run .#scratchpad-hyprland
 ```
 
-Scratchpad uses eframe's WGPU renderer by default. The local eframe patch prevents
-Wayland busy-polling while waiting for compositor redraw callbacks. On Linux,
-set `SCRATCHPAD_RENDERER=glow` to use the fallback OpenGL renderer; its presentation
+Scratchpad uses eframe's WGPU renderer by default. On Linux, set
+`SCRATCHPAD_RENDERER=glow` to use the fallback OpenGL renderer; its presentation
 path remains nonblocking and compositor-paced.
 
 UI inspection support is optional:
