@@ -381,7 +381,7 @@ fn exit_when_settled(app: &mut ScratchpadApp, ctx: &egui::Context) {
     app.state.window.saves_before_exit = SavesBeforeExit::None;
     app.state.persistence.session_store.set_bulk_stopped(true);
     app.record_window_state(ctx);
-    if !persist_settings_with_error_status(app) {
+    if !settings_let_exit_go_on(app) {
         app.state.persistence.session_store.set_bulk_stopped(false);
         return;
     }
@@ -403,14 +403,21 @@ fn exit_when_settled(app: &mut ScratchpadApp, ctx: &egui::Context) {
     }
 }
 
-fn persist_settings_with_error_status(app: &mut ScratchpadApp) -> bool {
-    match crate::app::app_state::settings_state::persist_settings_now(app) {
-        Ok(()) => true,
-        Err(error) => {
-            app.state.status.report_settings_save_failed(error);
-            false
-        }
-    }
+/// Saves the settings. When that fails the window stays open once, to say so; it must not
+/// be impossible to close because of a file that cannot be written.
+fn settings_let_exit_go_on(app: &mut ScratchpadApp) -> bool {
+    let Err(error) = crate::app::app_state::settings_state::persist_settings_now(app) else {
+        app.state.window.settings_stopped_exit = None;
+        return true;
+    };
+    app.state.status.set_status_with_detail(
+        crate::app::app_state::StatusSeverity::Error,
+        crate::app::app_state::StatusDomain::Settings,
+        "Could not save your settings. Close again to close without saving them.",
+        error.to_string(),
+    );
+    let stopped = &mut app.state.window.settings_stopped_exit;
+    stopped.get_or_insert_with(Instant::now).elapsed() >= CLOSE_AGAIN_AFTER
 }
 
 pub(crate) fn window_title(app: &ScratchpadApp) -> String {

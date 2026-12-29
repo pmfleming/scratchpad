@@ -716,7 +716,9 @@ Close:
   tab's only pane. With several panes the icon tells whether the file closes
   too: the pane is struck through when its file stays open in another pane, and
   crossed out when the file closes with it. The tooltip names the file.
-- Window close button: persist settings and session, then close Scratchpad.
+- Window close button: persist settings and session, then close Scratchpad. If the
+  settings cannot be saved, the window stays open and says so; closing it again
+  closes it without them.
 
 Tab context menu groups:
 

@@ -119,3 +119,27 @@ fn a_save_that_fails_keeps_the_window_open() {
     assert!(buffer_mut(&mut saving.app).is_dirty);
     assert!(saving.close(), "nothing is being saved any more");
 }
+
+#[test]
+fn settings_that_cannot_be_saved_stop_a_close_once() {
+    let root = tempfile::tempdir().unwrap();
+    // A folder in the place of the file cannot be replaced by one.
+    let in_the_way = root.path().join("settings/settings.toml/folder");
+    std::fs::create_dir_all(&in_the_way).unwrap();
+    let mut app = test_app_with_tabs(root.path(), vec![WorkspaceTab::untitled()]);
+    let ctx = egui::Context::default();
+    let mut close = |app: &mut ScratchpadApp| {
+        let _ = logic(app, &ctx, &close_input());
+        app.state.window.close_in_progress
+    };
+
+    assert!(!close(&mut app));
+    let status = app.state.status.current.as_ref().unwrap();
+    assert!(status.text.contains("Close again"), "{}", status.text);
+    assert!(!close(&mut app), "the second click of a double click");
+
+    let stopped = app.state.window.settings_stopped_exit.as_mut().unwrap();
+    *stopped = stopped.checked_sub(Duration::from_secs(1)).unwrap();
+    assert!(close(&mut app));
+    assert!(in_the_way.exists());
+}

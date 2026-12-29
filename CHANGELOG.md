@@ -156,6 +156,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- The window can be closed when `settings.toml` cannot be written: the first try says so, and closing again closes without saving the settings. It could not be closed at all before.
 - A file named on the command line that is not on disk yet can be renamed before its first save; it reported an error.
 - F1 opens the user manual in the Linux archive and the Nix package, which did not contain it.
 - On Linux, a running Scratchpad takes files to open only from programs of the same user, and hands its own only to such a window. Every other user of the machine could send it some before.
