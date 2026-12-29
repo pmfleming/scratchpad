@@ -5,7 +5,7 @@ use interprocess::local_socket::traits::Listener;
 use std::collections::{HashSet, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -44,16 +44,17 @@ impl PrimaryInstance {
     pub fn elect(state_root: &Path, request: &LaunchRequest) -> io::Result<ElectionResult> {
         std::fs::create_dir_all(state_root)?;
         let ownership = open_lock_file(&state_root.join("instance.lock"))?;
-        let endpoint = endpoint_name(state_root);
         match ownership.try_lock() {
-            Ok(()) => Self::become_primary(endpoint, ownership).map(ElectionResult::Primary),
-            Err(std::fs::TryLockError::WouldBlock) => forward_until_resolved(&endpoint, request),
+            Ok(()) => Self::become_primary(state_root, ownership).map(ElectionResult::Primary),
+            Err(std::fs::TryLockError::WouldBlock) => forward_until_resolved(state_root, request),
             Err(std::fs::TryLockError::Error(error)) => Err(error),
         }
     }
 
-    fn become_primary(endpoint: String, ownership: File) -> io::Result<Self> {
+    fn become_primary(state_root: &Path, ownership: File) -> io::Result<Self> {
+        let endpoint = new_endpoint_name()?;
         let listener = transport::bind_listener(&endpoint)?;
+        std::fs::write(endpoint_file(state_root), &endpoint)?;
         let (launch_tx, launch_rx) = mpsc::sync_channel(INBOX_BOUND);
         let wake_context = Arc::new(Mutex::new(None));
         let pending = Arc::new(AtomicBool::new(false));
@@ -123,11 +124,18 @@ impl Drop for BrokerInbox {
     }
 }
 
-fn endpoint_name(state_root: &Path) -> String {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    state_root.hash(&mut hasher);
-    format!("scratchpad-single-instance-v1-{:016x}", hasher.finish())
+/// The names of sockets and pipes belong to whoever takes them first, on Linux
+/// also to other users. One that cannot be guessed cannot be taken in advance.
+fn new_endpoint_name() -> io::Result<String> {
+    let mut id = [0_u8; 16];
+    getrandom::fill(&mut id).map_err(io::Error::other)?;
+    let id = u128::from_le_bytes(id);
+    Ok(format!("scratchpad-single-instance-v2-{id:032x}"))
+}
+
+/// Where the running window leaves its endpoint's name for later launches.
+pub(super) fn endpoint_file(state_root: &Path) -> PathBuf {
+    state_root.join("instance.endpoint")
 }
 
 fn open_lock_file(path: &Path) -> io::Result<File> {
@@ -139,12 +147,20 @@ fn open_lock_file(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
-fn forward_until_resolved(endpoint: &str, request: &LaunchRequest) -> io::Result<ElectionResult> {
+fn forward(state_root: &Path, request: &LaunchRequest) -> io::Result<BrokerResponse> {
+    let endpoint = std::fs::read_to_string(endpoint_file(state_root))?;
+    transport::send_request(&mut transport::connect(&endpoint)?, request)
+}
+
+fn forward_until_resolved(
+    state_root: &Path,
+    request: &LaunchRequest,
+) -> io::Result<ElectionResult> {
     let deadline = Instant::now() + FORWARD_TIMEOUT;
     loop {
-        match transport::connect(endpoint)
-            .and_then(|mut stream| transport::send_request(&mut stream, request))
-        {
+        // The name is read each time: one that a window left behind is replaced
+        // once the next window has started to listen.
+        match forward(state_root, request) {
             Ok(BrokerResponse::Accepted) => return Ok(ElectionResult::Forwarded),
             Ok(BrokerResponse::Rejected(reason)) => return Ok(ElectionResult::Rejected(reason)),
             Ok(BrokerResponse::Busy) => {
@@ -159,7 +175,12 @@ fn forward_until_resolved(endpoint: &str, request: &LaunchRequest) -> io::Result
                 ));
             }
             Err(_) if Instant::now() < deadline => thread::sleep(RETRY_INTERVAL),
-            Err(error) => return Err(error),
+            Err(error) => {
+                return Err(io::Error::new(
+                    error.kind(),
+                    format!("Scratchpad is already running but does not answer: {error}"),
+                ));
+            }
         }
     }
 }
