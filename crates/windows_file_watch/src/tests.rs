@@ -18,6 +18,18 @@ fn notifications_rearm_and_follow_replacement_roots() {
 }
 
 #[test]
+fn caller_is_woken_once_events_are_there() {
+    let root = tempfile::tempdir().unwrap();
+    let (woken, wakes) = mpsc::channel();
+    let mut service = FileWatchService::new(move || woken.send(()).unwrap());
+    let missing = root.path().join("missing");
+    service.set_watched_directories(BTreeSet::from([missing]));
+    assert!(wakes.recv_timeout(PATIENCE).is_ok(), "not woken");
+    assert_eq!(service.drain_events().len(), 1);
+    assert!(wakes.recv_timeout(RETRY * 2).is_err(), "woken for nothing");
+}
+
+#[test]
 fn directory_is_reported_as_it_was_spelled() {
     let root = tempfile::tempdir().unwrap();
     for dir in [
@@ -116,7 +128,7 @@ fn stop_terminates_idle_and_active_watchers() {
         let (finished, completion) = mpsc::channel();
         let notified = messages.clone();
         let worker = thread::spawn(move || {
-            watch_loop(&incoming, notified, &events).unwrap();
+            watch_loop(&incoming, notified, &events, &|| {}).unwrap();
             finished.send(()).unwrap();
         });
         messages.send(Message::SetDirectories(directories)).unwrap();
@@ -133,7 +145,7 @@ fn made(dir: PathBuf) -> PathBuf {
 }
 
 fn watching(directories: impl IntoIterator<Item = PathBuf>) -> FileWatchService {
-    let mut service = FileWatchService::new();
+    let mut service = FileWatchService::new(|| {});
     service.set_watched_directories(directories.into_iter().collect());
     service
 }

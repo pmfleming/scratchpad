@@ -19,11 +19,10 @@ mod fallback {
         },
     }
 
-    #[derive(Default)]
     pub(crate) struct FileWatchService;
 
     impl FileWatchService {
-        pub(crate) fn new() -> Self {
+        pub(crate) fn new(_wake: impl Fn() + Send + 'static) -> Self {
             Self
         }
 

@@ -8,6 +8,9 @@ use std::time::{Duration, Instant};
 
 /// How long to wait before trying again to watch what could not be.
 pub(crate) const RETRY: Duration = Duration::from_millis(250);
+/// And how many times as long as the last try took: one that waits for a server
+/// that does not answer holds up the news of every other directory.
+const REST: u32 = 10;
 /// How often to look whether a watched directory is still the one of its path:
 /// the watch of one that was moved away goes with it, and nothing says so.
 #[cfg(not(test))]
@@ -89,8 +92,10 @@ impl<W: Watcher> Watches<W> {
             self.look(now);
         }
         if !self.is_complete() && self.retry_at.is_none_or(|at| at <= now) {
-            self.retry_at = Some(now + RETRY);
+            let started = Instant::now();
             self.watch_missing(now);
+            let pause = started.elapsed() * (REST + 1);
+            self.retry_at = Some(now + RETRY.max(pause));
         }
     }
 

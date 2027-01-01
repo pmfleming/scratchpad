@@ -6,6 +6,8 @@ use crate::app::platform_file::OpenFileDialogKind;
 use crate::app::services::background_io::{BackgroundIoDispatcher, BackgroundIoResult};
 use crate::app::services::file_checks::FileChecks;
 use crate::app::services::file_watch::{FileWatchEvent, FileWatchService};
+use crate::app::services::folder_places::FolderPlaces;
+use crate::app::services::repaint::RepaintSignal;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -316,6 +318,9 @@ impl BackgroundIoState {
 }
 
 pub(crate) struct FileWatchState {
+    /// Wakes the window for a change on disk while nothing else happens.
+    pub(super) repaint: RepaintSignal,
+    pub(super) places: FolderPlaces,
     pub(super) directories: super::file_watch::WatchDirectories,
     pub(crate) file_watch_service: FileWatchService,
     pub(super) pending_file_watch_rescans: super::file_watch::PendingRescans,
@@ -323,9 +328,14 @@ pub(crate) struct FileWatchState {
 
 impl Default for FileWatchState {
     fn default() -> Self {
+        let repaint = RepaintSignal::default();
+        let signal = repaint.clone();
+        let wake = move || signal.notify_after(super::file_watch::FILE_WATCH_DEBOUNCE);
         Self {
+            places: FolderPlaces::new(repaint.clone()),
+            repaint,
             directories: super::file_watch::WatchDirectories::default(),
-            file_watch_service: FileWatchService::new(),
+            file_watch_service: FileWatchService::new(wake),
             pending_file_watch_rescans: super::file_watch::PendingRescans::default(),
         }
     }

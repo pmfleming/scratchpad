@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::mem::MaybeUninit;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A disk-state invalidation hint or a watcher failure.
 #[derive(Clone, Debug)]
@@ -53,7 +53,7 @@ enum WatchCommand {
 /// use linux_file_watch::{FileWatchEvent, FileWatchService};
 /// use std::collections::BTreeSet;
 ///
-/// let mut watcher = FileWatchService::new();
+/// let mut watcher = FileWatchService::new(|| {});
 /// watcher.set_watched_directories(BTreeSet::new());
 /// for event in watcher.drain_events() {
 ///     match event {
@@ -79,15 +79,19 @@ impl FileWatchService {
     /// Thread-creation and inotify-startup failures are delivered as
     /// [`FileWatchEvent::WatchError`] with no path through [`Self::drain_events`],
     /// rather than returned from this constructor.
-    pub fn new() -> Self {
+    ///
+    /// `wake` is called on the worker thread each time events were queued.
+    #[must_use]
+    pub fn new(wake: impl Fn() + Send + 'static) -> Self {
         let (command_tx, command_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
         let startup_errors = event_tx.clone();
         let spawned = std::thread::Builder::new()
             .name("scratchpad-file-watch".to_owned())
             .spawn(move || {
-                if let Err(error) = linux_watch_loop(command_rx, &event_tx) {
+                if let Err(error) = linux_watch_loop(command_rx, &event_tx, &wake) {
                     report_error(&event_tx, None, error);
+                    wake();
                 }
             });
         if let Err(error) = spawned {
@@ -123,12 +127,6 @@ impl FileWatchService {
     }
 }
 
-impl Default for FileWatchService {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Drop for FileWatchService {
     fn drop(&mut self) {
         let _ = self.command_tx.send(WatchCommand::Stop);
@@ -149,11 +147,22 @@ const INVALIDATED: ReadFlags = ReadFlags::IGNORED
     .union(ReadFlags::MOVE_SELF)
     .union(ReadFlags::UNMOUNT);
 
+/// How often the worker looks for changes and for missing directories.
+const TICK: Duration = Duration::from_millis(250);
+/// A try to watch the missing directories is followed by a rest this many times
+/// as long: a server that does not answer holds up the news of all the others.
+const REST: u32 = 10;
+
 #[derive(Default)]
 struct Watches {
     by_wd: HashMap<i32, PathBuf>,
     desired: BTreeSet<PathBuf>,
     reported_failures: BTreeSet<PathBuf>,
+    /// Directories that could not be watched, or no longer are. They count as
+    /// changed once they are watched.
+    lost: BTreeSet<PathBuf>,
+    changed: BTreeSet<PathBuf>,
+    errors: Vec<(PathBuf, Errno)>,
 }
 
 impl Watches {
@@ -166,11 +175,12 @@ impl Watches {
             let _ = inotify::remove_watch(&fd, *wd);
             false
         });
-        self.reported_failures
-            .retain(|dir| self.desired.contains(dir));
+        for known in [&mut self.reported_failures, &mut self.lost] {
+            known.retain(|dir| self.desired.contains(dir));
+        }
     }
 
-    fn retry_missing(&mut self, fd: impl AsFd, events: &Sender<FileWatchEvent>) {
+    fn retry_missing(&mut self, fd: impl AsFd) {
         // Borrow paths during discovery; clone only when a new watch/error owns one.
         let missing: Vec<_> = {
             let watched: HashSet<_> = self.by_wd.values().collect();
@@ -184,64 +194,91 @@ impl Watches {
                 Ok(wd) => {
                     self.by_wd.insert(wd, dir.clone());
                     self.reported_failures.remove(dir);
+                    // What happened to it in the meantime is not known.
+                    self.changed.extend(self.lost.take(dir));
                 }
-                Err(error) if self.reported_failures.insert(dir.clone()) => {
-                    report_error(events, Some(dir.clone()), error)
+                Err(error) => {
+                    self.lost.insert(dir.clone());
+                    if self.reported_failures.insert(dir.clone()) {
+                        self.errors.push((dir.clone(), error));
+                    }
                 }
-                Err(_) => {}
             }
         }
     }
 
-    fn dispatch(&mut self, wd: i32, mask: ReadFlags, events: &Sender<FileWatchEvent>) {
+    fn dispatch(&mut self, wd: i32, mask: ReadFlags) {
         if mask.contains(ReadFlags::QUEUE_OVERFLOW) {
-            for dir in self.by_wd.values() {
-                let _ = events.send(FileWatchEvent::DirectoryChanged(dir.clone()));
-            }
+            self.changed.extend(self.by_wd.values().cloned());
         } else if mask
             .intersects(ReadFlags::from_bits_retain(WATCH_FLAGS.bits()) | ReadFlags::UNMOUNT)
             && let Some(dir) = self.by_wd.get(&wd)
+            && !self.changed.contains(dir)
         {
-            let _ = events.send(FileWatchEvent::DirectoryChanged(dir.clone()));
+            self.changed.insert(dir.clone());
         }
         if mask.intersects(INVALIDATED) {
-            self.by_wd.remove(&wd);
+            self.lost.extend(self.by_wd.remove(&wd));
         }
     }
 
-    fn drain(
-        &mut self,
-        reader: &mut Reader<'_, impl AsFd>,
-        events: &Sender<FileWatchEvent>,
-    ) -> Result<(), Errno> {
+    fn drain(&mut self, reader: &mut Reader<'_, impl AsFd>) -> Result<(), Errno> {
         loop {
             match reader.next() {
-                Ok(event) => self.dispatch(event.wd(), event.events(), events),
+                Ok(event) => self.dispatch(event.wd(), event.events()),
                 Err(Errno::INTR) => continue,
                 Err(Errno::AGAIN) => return Ok(()),
                 Err(error) => return Err(error),
             }
         }
     }
+
+    /// What to report since the last call: each directory at most once.
+    fn take_events(&mut self) -> impl Iterator<Item = FileWatchEvent> + use<> {
+        let errors = std::mem::take(&mut self.errors).into_iter();
+        let changed = std::mem::take(&mut self.changed).into_iter();
+        errors
+            .map(|(path, error)| FileWatchEvent::WatchError {
+                path: Some(path),
+                message: error.to_string(),
+            })
+            .chain(changed.map(FileWatchEvent::DirectoryChanged))
+    }
 }
 
 fn linux_watch_loop(
     commands: Receiver<WatchCommand>,
     events: &Sender<FileWatchEvent>,
+    wake: &impl Fn(),
 ) -> Result<(), Errno> {
     let fd = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)?;
     // Reader owns initialization/alignment checks; no application-side FFI or casts.
     let mut buffer = [MaybeUninit::uninit(); 16 * 1024];
     let mut reader = Reader::new(&fd, &mut buffer);
     let mut watches = Watches::default();
+    let mut retry_at = Instant::now();
     loop {
-        match commands.recv_timeout(Duration::from_millis(250)) {
-            Ok(WatchCommand::SetDirectories(dirs)) => watches.configure(&fd, dirs),
+        match commands.recv_timeout(TICK) {
+            Ok(WatchCommand::SetDirectories(dirs)) => {
+                watches.configure(&fd, dirs);
+                retry_at = Instant::now();
+            }
             Ok(WatchCommand::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
-        watches.retry_missing(&fd, events);
-        watches.drain(&mut reader, events)?;
+        let started = Instant::now();
+        if started >= retry_at {
+            watches.retry_missing(&fd);
+            retry_at = Instant::now() + started.elapsed() * REST;
+        }
+        watches.drain(&mut reader)?;
+        let mut queued = false;
+        for event in watches.take_events() {
+            queued |= events.send(event).is_ok();
+        }
+        if queued {
+            wake();
+        }
     }
 }
 
@@ -258,7 +295,7 @@ fn report_error(
 
 #[cfg(test)]
 mod tests {
-    use super::{CreateFlags, FileWatchEvent, FileWatchService, ReadFlags, Watches, inotify};
+    use super::{CreateFlags, FileWatchEvent, FileWatchService, ReadFlags, TICK, Watches, inotify};
     use std::assert_matches;
     use std::{
         collections::BTreeSet,
@@ -274,7 +311,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("watched");
         fs::create_dir(&dir).unwrap();
-        let mut service = FileWatchService::new();
+        let mut service = FileWatchService::new(|| {});
         service.set_watched_directories(BTreeSet::from([dir.clone()]));
         wait_for(
             &mut service,
@@ -290,6 +327,8 @@ mod tests {
             |event| matches!(event, FileWatchEvent::WatchError { path: Some(path), .. } if path == &dir),
         );
         fs::create_dir(&dir).unwrap();
+        // Found without a change inside it.
+        wait_for(&mut service, || {}, |event| changed(event, &dir));
         wait_for(
             &mut service,
             || {
@@ -311,32 +350,58 @@ mod tests {
     fn overflow_invalidation_and_missing_path_errors_preserve_watch_contract() {
         let root = tempfile::tempdir().unwrap();
         let fd = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC).unwrap();
-        let (events, received) = mpsc::channel();
         let mut watches = Watches::default();
         let missing = root.path().join("missing");
         watches.configure(
             &fd,
             BTreeSet::from([root.path().to_owned(), missing.clone()]),
         );
-        watches.retry_missing(&fd, &events);
-        assert_matches!(received.try_recv().unwrap(), FileWatchEvent::WatchError { path: Some(path), .. } if path == missing);
-        watches.retry_missing(&fd, &events);
-        assert!(
-            received.try_recv().is_err(),
+        watches.retry_missing(&fd);
+        let told: Vec<_> = watches.take_events().collect();
+        assert_matches!(&told[..], [FileWatchEvent::WatchError { path: Some(path), .. }] if *path == missing);
+        watches.retry_missing(&fd);
+        assert_eq!(
+            watches.take_events().count(),
+            0,
             "missing path failures must not flood the UI"
         );
         let wd = *watches.by_wd.keys().next().unwrap();
-        watches.dispatch(wd, ReadFlags::ACCESS, &events);
-        assert!(received.try_recv().is_err());
-        watches.dispatch(-1, ReadFlags::QUEUE_OVERFLOW, &events);
-        assert!(changed(&received.try_recv().unwrap(), root.path()));
-        watches.dispatch(wd, ReadFlags::IGNORED, &events);
+        watches.dispatch(wd, ReadFlags::ACCESS);
+        assert_eq!(watches.take_events().count(), 0);
+        watches.dispatch(-1, ReadFlags::QUEUE_OVERFLOW);
+        assert!(only_change(&mut watches, root.path()));
+        for _ in 0..3 {
+            watches.dispatch(wd, ReadFlags::MODIFY);
+        }
+        assert!(
+            only_change(&mut watches, root.path()),
+            "told more than once"
+        );
+        watches.dispatch(wd, ReadFlags::IGNORED);
         assert!(watches.by_wd.is_empty());
-        watches.retry_missing(&fd, &events);
+        watches.retry_missing(&fd);
         assert_eq!(watches.by_wd.len(), 1);
+        assert!(only_change(&mut watches, root.path()), "found again");
         watches.configure(&fd, BTreeSet::new());
         assert!(watches.by_wd.is_empty());
         assert!(watches.reported_failures.is_empty());
+    }
+
+    #[test]
+    fn caller_is_woken_once_events_are_there() {
+        let root = tempfile::tempdir().unwrap();
+        let (woken, wakes) = mpsc::channel();
+        let mut service = FileWatchService::new(move || woken.send(()).unwrap());
+        service.set_watched_directories(BTreeSet::from([root.path().join("missing")]));
+        let patience = Duration::from_secs(3);
+        assert!(wakes.recv_timeout(patience).is_ok(), "not woken");
+        assert_eq!(service.drain_events().len(), 1);
+        assert!(wakes.recv_timeout(TICK * 2).is_err(), "woken for nothing");
+    }
+
+    fn only_change(watches: &mut Watches, dir: &Path) -> bool {
+        let events: Vec<_> = watches.take_events().collect();
+        matches!(&events[..], [event] if changed(event, dir))
     }
 
     fn changed(event: &FileWatchEvent, dir: &Path) -> bool {

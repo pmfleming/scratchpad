@@ -4,6 +4,7 @@ pub(crate) mod file_checks;
 pub(crate) mod file_controller;
 pub mod file_service;
 pub(crate) mod file_watch;
+pub(crate) mod folder_places;
 pub mod instance_broker;
 pub(crate) mod manual_files;
 pub(crate) mod patience;

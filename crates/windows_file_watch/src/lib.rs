@@ -57,8 +57,10 @@ pub struct FileWatchService {
 impl FileWatchService {
     /// Starts a watcher of no directories. Failing to start is delivered as a
     /// [`FileWatchEvent::WatchError`] without a path.
+    ///
+    /// `wake` is called on the worker thread each time events were queued.
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(wake: impl Fn() + Send + 'static) -> Self {
         let (messages, incoming) = mpsc::channel();
         let (event_tx, events) = mpsc::channel();
         let notified = messages.clone();
@@ -66,8 +68,9 @@ impl FileWatchService {
         let spawned = std::thread::Builder::new()
             .name("scratchpad-file-watch".to_owned())
             .spawn(move || {
-                if let Err(error) = watch_loop(&incoming, notified, &event_tx) {
+                if let Err(error) = watch_loop(&incoming, notified, &event_tx, &wake) {
                     report_error(&event_tx, None, error);
+                    wake();
                 }
             });
         if let Err(error) = spawned {
@@ -95,12 +98,6 @@ impl FileWatchService {
     }
 }
 
-impl Default for FileWatchService {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Drop for FileWatchService {
     fn drop(&mut self) {
         let _ = self.messages.send(Message::Stop);
@@ -111,6 +108,7 @@ fn watch_loop(
     incoming: &Receiver<Message>,
     notified: Sender<Message>,
     events: &Sender<FileWatchEvent>,
+    wake: &impl Fn(),
 ) -> notify::Result<()> {
     let watcher = notify::recommended_watcher(move |event| {
         let _ = notified.send(Message::Notified(event));
@@ -131,8 +129,12 @@ fn watch_loop(
             }
         }
         watches.attend(Instant::now());
+        let mut queued = false;
         for event in watches.take_events() {
-            let _ = events.send(event);
+            queued |= events.send(event).is_ok();
+        }
+        if queued {
+            wake();
         }
     }
 }

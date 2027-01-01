@@ -157,6 +157,8 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- A file changed by another program is noticed within about a second while nothing else happens in the window; it could take up to a minute. On Linux, a folder that was deleted and made again has its files checked at once.
+- A network folder that does not answer no longer stops the window every few seconds while one of its files is open, and does not hold up the news of other folders.
 - On Windows, a file changed by another program is noticed again when its folder was missing for a while or was deleted, moved or replaced. Such a folder is now watched as soon as it is there, and a folder that cannot be watched is recorded in the diagnostics.
 - A file changed by another program is noticed within about a second even while something else in its folder is written all the time, such as a log. Before, the check was put off for as long as that went on.
 - Selecting a restored tab whose text is not loaded yet no longer holds up the window while a save is running or the disk is slow. The tab is shown at once with "Loading text…", and what is typed meanwhile goes into the text when it is there.

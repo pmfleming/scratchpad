@@ -1,4 +1,4 @@
-use super::ScratchpadApp;
+use super::{ScratchpadApp, runtime_state::FileWatchState};
 use crate::app::domain::BufferId;
 use crate::app::services::file_controller::FileController;
 use eframe::egui;
@@ -7,13 +7,14 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// A directory is rescanned once it has been quiet for this long.
-const FILE_WATCH_DEBOUNCE: Duration = Duration::from_millis(150);
+pub(super) const FILE_WATCH_DEBOUNCE: Duration = Duration::from_millis(150);
 /// One that never is, say because a log is written there, is rescanned this
 /// long after the first change.
 const LONGEST_DEBOUNCE: Duration = Duration::from_secs(1);
 
 impl ScratchpadApp {
     pub(crate) fn poll_file_watcher(&mut self, ctx: &egui::Context) {
+        self.state.file_watch.repaint.bind(ctx);
         self.sync_watched_file_directories();
         self.state
             .file_watch
@@ -27,13 +28,12 @@ impl ScratchpadApp {
 
     fn sync_watched_file_directories(&mut self) {
         let now = Instant::now();
+        let watch = &mut self.state.file_watch;
+        if let Some(places) = watch.places.take() {
+            watch.place_directories(places, now);
+        }
         let generation = self.tab_manager.open_files_generation;
-        if !self
-            .state
-            .file_watch
-            .directories
-            .needs_refresh(generation, now)
-        {
+        if !watch.directories.needs_refresh(generation, now) {
             return;
         }
         let paths = self
@@ -42,19 +42,12 @@ impl ScratchpadApp {
             .iter()
             .flat_map(|tab| tab.buffers())
             .filter_map(|buffer| buffer.path.as_deref().map(|path| (buffer.id, path)));
-        let watch = &mut self.state.file_watch;
-        for dir in watch.directories.refresh(generation, now, paths) {
-            watch.pending_file_watch_rescans.changed(dir, now);
+        let folders = watch.directories.refresh(generation, now, paths);
+        if folders.is_empty() {
+            watch.place_directories(folders, now);
+        } else {
+            watch.places.ask(folders);
         }
-        let dirs = self
-            .state
-            .file_watch
-            .directories
-            .members
-            .keys()
-            .cloned()
-            .collect();
-        self.state.file_watch.set_watched_file_directories(dirs);
     }
 
     fn apply_due_file_watch_rescans(&mut self) {
@@ -87,7 +80,7 @@ impl ScratchpadApp {
 }
 
 // Periodic revalidation handles missing/recreated directories and retargeted
-// symlinks without moving filesystem calls back into every logic pass.
+// symlinks.
 const DIRECTORY_REVALIDATE: Duration = Duration::from_secs(5);
 
 /// The directories that changed and wait to be rescanned.
@@ -118,11 +111,34 @@ impl PendingRescans {
     }
 }
 
+/// A lookup that took longer than this may have missed changes in the folders
+/// it was for, which were not watched meanwhile.
+const LONG_LOOKUP: Duration = Duration::from_secs(1);
+
+impl FileWatchState {
+    /// Watches the directories that were asked for, which are at `places`.
+    fn place_directories(&mut self, places: Vec<PathBuf>, now: Instant) {
+        for dir in self.directories.place(places, now) {
+            self.pending_file_watch_rescans.changed(dir, now);
+        }
+        let dirs = self.directories.members.keys().cloned().collect();
+        self.set_watched_file_directories(dirs);
+    }
+}
+
 #[derive(Default)]
 pub(super) struct WatchDirectories {
     generation: Option<u64>,
     refresh_at: Option<Instant>,
+    /// The folders whose places are being looked up.
+    asked: Option<Asked>,
     members: HashMap<PathBuf, Vec<BufferId>>,
+}
+
+struct Asked {
+    since: Instant,
+    /// The files of each folder, in the order the folders were asked for.
+    files: Vec<Vec<BufferId>>,
 }
 
 impl WatchDirectories {
@@ -131,11 +147,12 @@ impl WatchDirectories {
     }
 
     fn needs_refresh(&self, generation: u64, now: Instant) -> bool {
-        self.generation != Some(generation) || self.refresh_at.is_some_and(|at| now >= at)
+        self.asked.is_none()
+            && (self.generation != Some(generation) || self.refresh_at.is_some_and(|at| now >= at))
     }
 
-    /// Returns the directories that files known before are in now instead of
-    /// another one: what happened there until it is watched is not known.
+    /// Begins anew with the folders of `paths`, which are returned to be looked
+    /// up. Until [`Self::place`] is told where they are, those known stay.
     fn refresh<'a>(
         &mut self,
         generation: u64,
@@ -148,13 +165,31 @@ impl WatchDirectories {
                 parents.entry(parent).or_default().push(id);
             }
         }
-        let before = std::mem::take(&mut self.members);
-        for (parent, ids) in parents {
-            let normalized = std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
-            self.members.entry(normalized).or_default().extend(ids);
-        }
+        let (folders, files) = parents
+            .into_iter()
+            .map(|(parent, ids)| (parent.to_path_buf(), ids))
+            .unzip();
         self.generation = Some(generation);
+        self.asked = Some(Asked { since: now, files });
+        folders
+    }
+
+    /// Takes in the places of the folders asked for. Returns the directories
+    /// that files known before are in now instead of another one: what happened
+    /// there until it is watched is not known.
+    fn place(&mut self, places: Vec<PathBuf>, now: Instant) -> Vec<PathBuf> {
+        let Some(asked) = self.asked.take() else {
+            return Vec::new();
+        };
+        let before = std::mem::take(&mut self.members);
+        for (place, ids) in places.into_iter().zip(asked.files) {
+            self.members.entry(place).or_default().extend(ids);
+        }
         self.refresh_at = (!self.members.is_empty()).then_some(now + DIRECTORY_REVALIDATE);
+        if now.duration_since(asked.since) > LONG_LOOKUP {
+            let is_new = |dir: &&PathBuf| !before.contains_key(*dir);
+            return self.members.keys().filter(is_new).cloned().collect();
+        }
         self.taken_over_from(&before)
     }
 
@@ -174,9 +209,52 @@ impl WatchDirectories {
 #[cfg(test)]
 mod tests {
     use super::WatchDirectories;
-    use super::{DIRECTORY_REVALIDATE, FILE_WATCH_DEBOUNCE, LONGEST_DEBOUNCE, PendingRescans};
-    use std::path::PathBuf;
+    use super::{
+        DIRECTORY_REVALIDATE, FILE_WATCH_DEBOUNCE, LONG_LOOKUP, LONGEST_DEBOUNCE, PendingRescans,
+    };
+    use crate::app::services::{folder_places::FolderPlaces, repaint::RepaintSignal};
+    use std::path::{Path, PathBuf};
     use std::time::Instant;
+
+    /// Looks the folders of `paths` up and returns what `place` does.
+    fn refresh(
+        cache: &mut WatchDirectories,
+        generation: u64,
+        now: Instant,
+        paths: &[(u64, &Path)],
+    ) -> Vec<PathBuf> {
+        let places = FolderPlaces::new(RepaintSignal::default());
+        places.ask(cache.refresh(generation, now, paths.iter().copied()));
+        cache.place(places.wait(), now)
+    }
+
+    #[test]
+    fn known_directories_stay_while_others_are_looked_up() {
+        let now = Instant::now();
+        let [a, b] = ["/a/1", "/b/2"].map(Path::new);
+        let places = |names: &[&str]| names.iter().map(PathBuf::from).collect::<Vec<_>>();
+        let mut cache = WatchDirectories::default();
+        cache.refresh(1, now, [(1, a)].into_iter());
+        cache.place(places(&["/a"]), now);
+
+        let asked = cache.refresh(2, now, [(1, a), (2, b)].into_iter());
+        assert_eq!(cache.members[Path::new("/a")], [1]);
+        assert!(!cache.needs_refresh(3, now), "one lookup at a time");
+        let moved = cache.place(asked, now);
+        assert!(moved.is_empty(), "looked up at once");
+        assert_eq!(cache.members[Path::new("/b")], [2]);
+        assert!(cache.needs_refresh(3, now));
+
+        // An error of the watcher in between is not forgotten.
+        let asked = cache.refresh(3, now, [(1, a)].into_iter());
+        cache.invalidate();
+        cache.place(asked, now);
+        assert!(cache.needs_refresh(3, now));
+
+        let asked = cache.refresh(4, now, [(1, a), (2, b)].into_iter());
+        let moved = cache.place(asked, now + LONG_LOOKUP * 2);
+        assert_eq!(moved, places(&["/b"]), "it may have changed meanwhile");
+    }
 
     #[test]
     fn directory_cache_tracks_membership_and_revalidates_missing_parents() {
@@ -186,14 +264,14 @@ mod tests {
         let now = Instant::now();
         let mut cache = WatchDirectories::default();
         let both = [(1, path.as_path()), (2, path.as_path())];
-        let moved = cache.refresh(1, now, both.into_iter());
+        let moved = refresh(&mut cache, 1, now, &both);
         assert!(moved.is_empty(), "files just opened are up to date");
         assert_eq!(cache.members[&missing], vec![1, 2]);
         assert!(!cache.needs_refresh(1, now));
         assert!(cache.needs_refresh(2, now));
         assert!(cache.needs_refresh(1, now + DIRECTORY_REVALIDATE));
         std::fs::create_dir(&missing).unwrap();
-        let moved = cache.refresh(2, now, [(2, path.as_path())].into_iter());
+        let moved = refresh(&mut cache, 2, now, &[(2, path.as_path())]);
         assert_eq!(
             cache.members[&std::fs::canonicalize(&missing).unwrap()],
             vec![2]
@@ -203,9 +281,48 @@ mod tests {
         // Where the path was canonical already, nothing took its place.
         let canonical = std::fs::canonicalize(&missing).unwrap();
         assert_eq!(moved.contains(&canonical), canonical != missing);
-        assert!(cache.refresh(3, now, std::iter::empty()).is_empty());
+        assert!(refresh(&mut cache, 3, now, &[]).is_empty());
         assert!(cache.members.is_empty());
         assert!(!cache.needs_refresh(3, now + DIRECTORY_REVALIDATE));
+    }
+
+    /// Nothing else makes an idle window draw for up to a minute.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn change_on_disk_wakes_an_idle_window() {
+        use crate::app::app_state::test_support::{test_app, wait_for_background_io};
+        use crate::app::services::file_controller::FileController;
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("open.txt");
+        std::fs::write(&path, "text").unwrap();
+        let mut app = test_app(root.path());
+        FileController::open_paths_async(&mut app, vec![path.clone()]);
+        wait_for_background_io(&mut app);
+        let ctx = eframe::egui::Context::default();
+        let (woken, wakes) = mpsc::channel();
+        ctx.set_request_repaint_callback(move |_| {
+            let _ = woken.send(());
+        });
+        // The directory is watched some time after the file is opened.
+        let wakes_for_a_change = (0..20).any(|change| {
+            app.poll_file_watcher(&ctx);
+            for _ in 0..3 {
+                let mut output = ctx.run_ui(eframe::egui::RawInput::default(), |_| {});
+                output.textures_delta.clear();
+            }
+            while wakes.try_recv().is_ok() {}
+            std::fs::write(&path, change.to_string()).unwrap();
+            wakes.recv_timeout(Duration::from_millis(500)).is_ok()
+                && !app
+                    .state
+                    .file_watch
+                    .file_watch_service
+                    .drain_events()
+                    .is_empty()
+        });
+        assert!(wakes_for_a_change);
     }
 
     #[test]
@@ -242,12 +359,12 @@ mod tests {
         let path = alias.join("file");
         let mut cache = WatchDirectories::default();
         let now = Instant::now();
-        cache.refresh(1, now, [(7, path.as_path())].into_iter());
+        refresh(&mut cache, 1, now, &[(7, path.as_path())]);
         assert_eq!(cache.members[&a], vec![7]);
         std::fs::remove_file(&alias).unwrap();
         std::os::unix::fs::symlink(&b, &alias).unwrap();
         let later = now + DIRECTORY_REVALIDATE;
-        let moved = cache.refresh(1, later, [(7, path.as_path())].into_iter());
+        let moved = refresh(&mut cache, 1, later, &[(7, path.as_path())]);
         assert_eq!(
             moved,
             std::slice::from_ref(&b),

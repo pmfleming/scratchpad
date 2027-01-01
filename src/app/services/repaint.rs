@@ -28,6 +28,14 @@ impl RepaintSignal {
             ctx.request_repaint();
         }
     }
+
+    /// For news that can wait for `delay`, however often it comes meanwhile.
+    pub(crate) fn notify_after(&self, delay: std::time::Duration) {
+        let ctx = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(ctx) = ctx {
+            ctx.request_repaint_after(delay);
+        }
+    }
 }
 
 pub(crate) struct WakeSender<T> {

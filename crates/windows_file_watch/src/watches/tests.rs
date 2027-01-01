@@ -5,6 +5,8 @@ use notify::{Config, Error, EventHandler, WatcherKind};
 /// A system that watches everything but the `refused` paths.
 #[derive(Default)]
 struct Pretended {
+    /// How long the system takes to refuse.
+    refusal: Duration,
     refused: BTreeSet<PathBuf>,
     watched: BTreeSet<PathBuf>,
     attempts: usize,
@@ -17,6 +19,7 @@ impl Watcher for Pretended {
     fn watch(&mut self, path: &Path, _: RecursiveMode) -> notify::Result<()> {
         self.attempts += 1;
         if self.refused.contains(path) {
+            std::thread::sleep(self.refusal);
             return Err(Error::path_not_found().add_path(path.to_owned()));
         }
         self.watched.insert(path.to_owned());
@@ -182,6 +185,20 @@ fn missing_directory_is_tried_by_the_clock_and_not_by_other_changes() {
     );
     fixture.attend_after(RETRY);
     assert_eq!(fixture.watches.watcher.attempts, attempts + 1);
+}
+
+#[test]
+fn directory_that_is_slow_to_fail_is_tried_less_often() {
+    let mut fixture = Fixture::watching(&["/a"]);
+    fixture.refuse(&["/b"]);
+    fixture.watches.watcher.refusal = RETRY / 5;
+    fixture.want(&["/a", "/b"]);
+    assert_eq!(fixture.attend(), ["!/b"]);
+    let due = fixture.watches.next_due(fixture.now).unwrap();
+    assert!(due >= fixture.now + RETRY * 2);
+    // A new choice of directories is not held up by that.
+    fixture.want(&["/b", "/c"]);
+    assert_eq!(fixture.watches.next_due(fixture.now), Some(fixture.now));
 }
 
 #[test]
