@@ -110,17 +110,21 @@ fn a_path_that_could_not_be_looked_at_is_compared_with_every_other() {
     assert_eq!(find(&index, root, "b"), None);
     allow(0o700);
     assert_eq!(find(&index, root, "b"), Some("locked/a"));
-    let index = index_of(root, ["other", "b"]);
+    let mut index = index_of(root, ["other", "b"]);
     assert_eq!(index.find(&failed), Some(&"b"));
+    index.insert(failed.clone(), "locked/a");
+    assert_eq!(index.candidates(&failed).count(), 3, "each offered once");
 }
 
 #[test]
 fn a_path_without_an_absolute_form_matches_only_its_own_spelling() {
-    let name = FilePath("relative".into());
+    // The tests run where a file of this name is: it is not the one meant.
+    assert!(Path::new("Cargo.toml").exists());
+    let name = FilePath("Cargo.toml".into());
     let path = ObservedPath::again(&name);
     assert_eq!(path.file, SeenFile::Unknown);
     let mut index = AliasIndex::default();
-    index.insert(path.clone(), "relative");
+    index.insert(path, "relative");
     assert_eq!(index.get(&name), Some(&"relative"));
     let other = FilePath("other".into());
     assert_eq!(index.find(&ObservedPath::again(&other)), None);

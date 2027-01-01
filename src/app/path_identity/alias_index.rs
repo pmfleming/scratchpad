@@ -90,12 +90,14 @@ impl<V> AliasIndex<V> {
             Place::Found(place) => self.by_place.get(place),
             Place::Missing | Place::Unknown(_) => None,
         };
-        let (file, all) = match path.file {
-            SeenFile::Identified(id) => (self.by_file.get(&id), &[][..]),
-            SeenFile::Unidentified => (None, &[][..]),
-            SeenFile::Unknown => (None, self.entries.as_slice()),
+        // Every entry includes the unknown ones.
+        let unknown = self.unknown.as_slice();
+        let (file, unknown, all) = match path.file {
+            SeenFile::Identified(id) => (self.by_file.get(&id), unknown, &[][..]),
+            SeenFile::Unidentified => (None, unknown, &[][..]),
+            SeenFile::Unknown => (None, &[][..], self.entries.as_slice()),
         };
-        [listed(place), listed(file), &self.unknown]
+        [listed(place), listed(file), unknown]
             .into_iter()
             .flatten()
             .map(|&entry| &self.entries[entry])

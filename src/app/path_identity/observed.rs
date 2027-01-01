@@ -51,6 +51,20 @@ pub(super) enum SeenFile {
     Unknown,
 }
 
+impl SeenFile {
+    /// The file at `path`, which leads to `place`. It can be told even where
+    /// the place could not, unless the path is relative: that names no file.
+    fn at(path: &FilePath, place: &Place) -> Self {
+        if !path.as_path().is_absolute() {
+            return Self::Unknown;
+        }
+        match file_id(path.as_path()) {
+            Ok(id) => Self::Identified(id),
+            Err(error) => unidentified(place, error.kind()),
+        }
+    }
+}
+
 /// A path as it was just now: where it led and which file was there.
 #[derive(Clone, Debug)]
 pub(crate) struct ObservedPath {
@@ -75,10 +89,7 @@ impl ObservedPath {
         #[cfg(test)]
         super::probe_counts::note(|counts| &mut counts.observed);
         let place = Place::of(&path);
-        let file = match file_id(path.as_path()) {
-            Ok(id) => SeenFile::Identified(id),
-            Err(error) => unidentified(&place, error.kind()),
-        };
+        let file = SeenFile::at(&path, &place);
         Self { path, place, file }
     }
 
