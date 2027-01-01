@@ -2,7 +2,7 @@
 
 All notable user-visible changes to Scratchpad will be documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 0.5.0 - 2027-01-01
 
 ### Added
 
