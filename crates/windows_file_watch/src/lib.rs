@@ -129,11 +129,7 @@ fn watch_loop(
             }
         }
         watches.attend(Instant::now());
-        let mut queued = false;
-        for event in watches.take_events() {
-            queued |= events.send(event).is_ok();
-        }
-        if queued {
+        if queue(watches.take_events(), events) {
             wake();
         }
     }
@@ -148,6 +144,11 @@ fn next_message(
         Some(due) => incoming.recv_timeout(due.saturating_duration_since(Instant::now())),
         None => incoming.recv().map_err(|_| RecvTimeoutError::Disconnected),
     }
+}
+
+/// Whether there was anything to queue, for a caller that still listens.
+fn queue(news: impl Iterator<Item = FileWatchEvent>, events: &Sender<FileWatchEvent>) -> bool {
+    news.filter_map(|event| events.send(event).ok()).count() > 0
 }
 
 fn report_error(events: &Sender<FileWatchEvent>, path: Option<PathBuf>, error: impl Display) {

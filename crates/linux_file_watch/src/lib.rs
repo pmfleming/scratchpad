@@ -272,14 +272,15 @@ fn linux_watch_loop(
             retry_at = Instant::now() + started.elapsed() * REST;
         }
         watches.drain(&mut reader)?;
-        let mut queued = false;
-        for event in watches.take_events() {
-            queued |= events.send(event).is_ok();
-        }
-        if queued {
+        if queue(watches.take_events(), events) {
             wake();
         }
     }
+}
+
+/// Whether there was anything to queue, for a caller that still listens.
+fn queue(news: impl Iterator<Item = FileWatchEvent>, events: &Sender<FileWatchEvent>) -> bool {
+    news.filter_map(|event| events.send(event).ok()).count() > 0
 }
 
 fn report_error(
