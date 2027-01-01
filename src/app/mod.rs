@@ -47,4 +47,4 @@ pub(crate) mod utils;
 pub use app_state::ScratchpadApp;
 
 mod path_identity;
-pub(crate) use path_identity::{CanonicalPathKey, PathMatch, paths_match};
+pub(crate) use path_identity::{FilePath, PathMatch, paths_match};

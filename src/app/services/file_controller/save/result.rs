@@ -1,5 +1,5 @@
 use super::FileController;
-use crate::app::CanonicalPathKey;
+use crate::app::FilePath;
 use crate::app::app_state::{PendingSavePathAction, ScratchpadApp};
 use crate::app::diagnostics;
 use crate::app::domain::{DiskFileState, buffer::SavedText};
@@ -21,9 +21,7 @@ impl FileController {
         let old_key = app.tab_manager.tabs.as_slice()[index]
             .buffer_by_id(action.buffer_id)
             .and_then(|buffer| buffer.path_key.clone());
-        let new_key = action
-            .update_buffer_path
-            .then(|| CanonicalPathKey::from_path(&path));
+        let new_key = action.update_buffer_path.then(|| FilePath::new(&path));
         {
             let Some(buffer) =
                 app.tab_manager.tabs.as_mut_slice()[index].buffer_by_id_mut(action.buffer_id)
@@ -138,8 +136,8 @@ impl FileController {
 fn validate_save_path_index(
     app: &ScratchpadApp,
     buffer_id: crate::app::domain::BufferId,
-    old_key: Option<CanonicalPathKey>,
-    new_key: Option<CanonicalPathKey>,
+    old_key: Option<FilePath>,
+    new_key: Option<FilePath>,
     update_buffer_path: bool,
 ) {
     if !update_buffer_path {

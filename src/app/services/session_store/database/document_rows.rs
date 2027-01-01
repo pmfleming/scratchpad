@@ -94,8 +94,8 @@ impl DocumentRow {
             path_key: b
                 .path
                 .as_deref()
-                .map(crate::app::CanonicalPathKey::from_path)
-                .map(|key| crate::app::path_identity::encoding::encode(key.as_path())),
+                .map(crate::app::FilePath::new)
+                .map(|path| crate::app::path_identity::encoding::place_key(&path)),
             search_text: format!(
                 "{}\n{}",
                 b.name,

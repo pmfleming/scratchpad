@@ -1,7 +1,7 @@
 //! Which stored document belongs to a file.
-use crate::app::CanonicalPathKey;
-use crate::app::path_identity::alias_index::{AliasIndex, ObservedPath};
+use crate::app::FilePath;
 use crate::app::path_identity::encoding;
+use crate::app::path_identity::{ObservedPath, alias_index::AliasIndex};
 use crate::app::services::session_store::database::StoredPath;
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -46,7 +46,7 @@ impl StoredFiles {
         &self,
         path: &ObservedPath,
     ) -> Option<&StoredPath> {
-        let place = encoding::encode(path.key().as_path());
+        let place = path.place_key();
         let hinted = self.by_key.get(&place).into_iter().flatten().copied();
         if let Some(found) = self.first_match(hinted, path) {
             return Some(found);
@@ -56,7 +56,7 @@ impl StoredFiles {
         }
         let seen = self.seen.get_or_init(|| self.look_at_all());
         let mut candidates: Vec<_> = seen.candidates(path).map(|(_, at)| *at).collect();
-        candidates.extend(seen.get(path.key()));
+        candidates.extend(seen.get(path.path()));
         candidates.sort_unstable();
         self.first_match(candidates, path)
     }
@@ -68,7 +68,7 @@ impl StoredFiles {
     ) -> Option<&StoredPath> {
         let names_it = |stored: &&StoredPath| {
             encoding::decode(&stored.path)
-                .is_ok_and(|stored| CanonicalPathKey::from_path(&stored).matches(path.key()))
+                .is_ok_and(|stored| FilePath::new(&stored).is_same_file(path.path()))
         };
         positions
             .into_iter()

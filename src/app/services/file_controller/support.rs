@@ -1,7 +1,7 @@
 use super::FileController;
 use crate::app::app_state::{OpenFileDialogState, ScratchpadApp, StatusDomain, StatusSeverity};
 use crate::app::domain::{BufferState, OpenFileAliases, PathOwner};
-use crate::app::path_identity::alias_index::{AliasIndex, ObservedPath};
+use crate::app::path_identity::{ObservedPath, alias_index::AliasIndex};
 use crate::app::platform_file::{self, OpenFileDialogKind};
 use eframe::egui;
 use std::path::{Path, PathBuf};
@@ -111,7 +111,7 @@ impl FileController {
                 pending.insert(ObservedPath::again(key), ());
             }
         }
-        if pending.find(&path).is_some() || !reserved.insert(path.key().clone()) {
+        if pending.find(&path).is_some() || !reserved.insert(path.path().clone()) {
             return false;
         }
         pending.insert(path, ());
@@ -146,7 +146,7 @@ impl FileController {
     /// path as it is now, for the rest of the delivery.
     pub(super) fn release_pending_open_path(app: &mut ScratchpadApp, path: &Path) -> ObservedPath {
         let observed = ObservedPath::new(path);
-        app.state.pending_open_file_paths.remove(observed.key());
+        app.state.pending_open_file_paths.remove(observed.path());
         observed
     }
 

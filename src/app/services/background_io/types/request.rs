@@ -76,7 +76,7 @@ pub(crate) enum BackgroundIoRequest {
         request_id: u64,
         session_store: SessionStore,
         target: crate::app::services::session_store::RetainedTarget,
-        claimed: Vec<crate::app::CanonicalPathKey>,
+        claimed: Vec<crate::app::FilePath>,
     },
     LoadPaths {
         request_id: u64,

@@ -8,8 +8,8 @@ mod tests;
 
 /// Compares physical identity while both file handles remain open.
 ///
-/// Returns an error if either path cannot be opened or its filesystem does not
-/// provide a supported file identifier.
+/// Returns an error if either path cannot be opened, of the kind `Unsupported`
+/// if its filesystem does not provide a supported file identifier.
 pub fn same_file(left: &Path, right: &Path) -> io::Result<bool> {
     let left = open(left)?;
     let right = open(right)?;
@@ -35,8 +35,7 @@ pub struct FileId(u64, [u8; 16]);
 /// Reads the identifier of the file at the end of `path`.
 ///
 /// The file can be replaced as soon as this returns, so equal identifiers are
-/// a hint for [`same_file`] to confirm. Returns an error if the path cannot be
-/// opened or its filesystem does not provide a supported file identifier.
+/// a hint for [`same_file`] to confirm. Returns an error like `same_file`.
 pub fn file_id(path: &Path) -> io::Result<FileId> {
     identity(&open(path)?)
 }
@@ -60,7 +59,7 @@ fn identity(file: &File) -> io::Result<FileId> {
         )
     };
     if success == 0 {
-        return Err(io::Error::last_os_error());
+        return Err(or_unsupported(io::Error::last_os_error()));
     }
     if info.FileId.Identifier == [0; 16] || info.FileId.Identifier == [255; 16] {
         return Err(io::Error::new(
@@ -69,4 +68,24 @@ fn identity(file: &File) -> io::Result<FileId> {
         ));
     }
     Ok(FileId(info.VolumeSerialNumber, info.FileId.Identifier))
+}
+
+/// The query itself is valid, so a filesystem that refuses its form (FAT and
+/// some network drives do) has no such identifiers.
+fn or_unsupported(error: io::Error) -> io::Error {
+    use windows_sys::Win32::Foundation::{
+        ERROR_INVALID_FUNCTION, ERROR_INVALID_LEVEL, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED,
+    };
+    const REFUSALS: [u32; 4] = [
+        ERROR_INVALID_FUNCTION,
+        ERROR_INVALID_LEVEL,
+        ERROR_INVALID_PARAMETER,
+        ERROR_NOT_SUPPORTED,
+    ];
+    match error.raw_os_error() {
+        Some(code) if REFUSALS.contains(&code.cast_unsigned()) => {
+            io::Error::new(io::ErrorKind::Unsupported, error)
+        }
+        _ => error,
+    }
 }

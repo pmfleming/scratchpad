@@ -1,6 +1,7 @@
-use super::{AliasIndex, CanonicalPathKey, ObservedPath, Path, SeenFile};
+use super::{AliasIndex, FilePath, ObservedPath, SeenFile};
 use crate::app::app_state::test_support::write_file;
 use std::fs::{hard_link, remove_file};
+use std::path::Path;
 
 /// Paths under `root`, looked at now, each kept with its own name.
 fn index_of<const N: usize>(root: &Path, names: [&'static str; N]) -> AliasIndex<&'static str> {
@@ -76,7 +77,7 @@ fn looking_again_sees_what_replaced_the_file() {
     hard_link(&staged, &b).unwrap();
     let before = ObservedPath::new(&a);
     std::fs::rename(&staged, &a).unwrap();
-    let after = ObservedPath::again(before.key());
+    let after = ObservedPath::again(before.path());
     assert_ne!(before.file, after.file);
     assert_eq!(after.file, ObservedPath::new(&b).file);
 }
@@ -115,13 +116,12 @@ fn a_path_that_could_not_be_looked_at_is_compared_with_every_other() {
 
 #[test]
 fn a_path_without_an_absolute_form_matches_only_its_own_spelling() {
-    let relative = Path::new("relative");
-    let key = CanonicalPathKey::from_path_at(relative, relative);
-    let path = ObservedPath::again(&key);
+    let name = FilePath("relative".into());
+    let path = ObservedPath::again(&name);
     assert_eq!(path.file, SeenFile::Unknown);
     let mut index = AliasIndex::default();
     index.insert(path.clone(), "relative");
-    assert_eq!(index.get(&key), Some(&"relative"));
-    let other = CanonicalPathKey::from_path_at(Path::new("other"), relative);
+    assert_eq!(index.get(&name), Some(&"relative"));
+    let other = FilePath("other".into());
     assert_eq!(index.find(&ObservedPath::again(&other)), None);
 }

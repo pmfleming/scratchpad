@@ -1,5 +1,5 @@
 use super::FileController;
-use crate::app::CanonicalPathKey;
+use crate::app::FilePath;
 use crate::app::app_state::{
     PendingBackgroundAction, PendingSavePathAction, ScratchpadApp, StatusDomain, StatusSeverity,
 };
@@ -287,10 +287,7 @@ impl FileController {
         if format_override.is_none() && Self::would_lose_unreadable_bytes(app, index, &path) {
             return false;
         }
-        if update_buffer_path && Self::activate_conflicting_open_path(app, index, &path) {
-            app.state
-                .status
-                .set_warning_status_in_domain(StatusDomain::File, "That file is already open.");
+        if update_buffer_path && Self::is_taken_by_open_file(app, index, &path) {
             return false;
         }
 
@@ -341,17 +338,27 @@ impl FileController {
         )
     }
 
-    fn activate_conflicting_open_path(app: &mut ScratchpadApp, index: usize, path: &Path) -> bool {
-        let key = CanonicalPathKey::from_path(path);
-        let Some((owner_buffer_id, _, _)) = app.tab_manager.path_owner(&key) else {
-            return false;
+    /// Whether another document has the file at `path` open, or may have: that
+    /// is said, and the document shown if it is known.
+    fn is_taken_by_open_file(app: &mut ScratchpadApp, index: usize, path: &Path) -> bool {
+        let own = app.tab_manager.tabs.as_slice()[index].active_buffer().id;
+        let target = FilePath::new(path);
+        let message = match app.tab_manager.path_owner(&target) {
+            Some((buffer, ..)) if buffer == own => return false,
+            Some(owner) => {
+                Self::activate_open_path(app, path, owner);
+                "That file is already open.".to_owned()
+            }
+            None if app.tab_manager.may_have_open(&target, own) => format!(
+                "Not saved: {} may be open in another tab, which cannot be checked now. Close that tab or choose another name.",
+                path.file_name().unwrap_or_default().display()
+            ),
+            None => return false,
         };
-        let active_buffer_id = app.tab_manager.tabs.as_slice()[index].active_buffer().id;
-        if owner_buffer_id == active_buffer_id {
-            return false;
-        }
-
-        Self::activate_existing_path(app, path)
+        app.state
+            .status
+            .set_warning_status_in_domain(StatusDomain::File, message);
+        true
     }
 
     fn format_with_selected_encoding(

@@ -5,7 +5,6 @@
 use super::{ScratchpadApp, SearchFreshness, SearchScope, SearchStatus, api, runtime};
 use crate::app::app_state::workspace;
 use crate::app::domain::{BufferId, CursorRange, CursorRevealMode, ViewId};
-use crate::app::path_identity::encoding;
 use crate::app::services::session_store::RetainedTarget;
 use crate::app::services::session_store::closed_documents::OpenDocuments;
 use std::ops::Range;
@@ -98,8 +97,8 @@ fn open_documents(app: &ScratchpadApp) -> OpenDocuments {
     let buffers = || tabs.iter().flat_map(|tab| tab.buffers());
     OpenDocuments {
         ids: buffers().map(|buffer| buffer.temp_id.clone()).collect(),
-        path_keys: buffers()
-            .filter_map(|buffer| Some(encoding::encode(buffer.path_key.as_ref()?.as_path())))
+        files: buffers()
+            .filter_map(|buffer| buffer.path_key.clone())
             .collect(),
     }
 }

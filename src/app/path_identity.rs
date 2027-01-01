@@ -1,201 +1,133 @@
-//! Native pathname ownership and short-lived observations of physical identity.
+//! Names of files, and what is at them.
+//!
+//! [`FilePath`] is a name: it is compared by its spelling, without the disk,
+//! and can be kept. Whether two names lead to one file is a question about
+//! this moment: [`FilePath::compare`] answers it for two, and
+//! [`alias_index`] for many, from one [`ObservedPath`] of each.
 pub(crate) mod alias_index;
 pub(crate) mod encoding;
+mod observed;
 #[cfg(test)]
 pub(crate) mod probe_counts;
+use super::platform::file_identity::same_file;
+pub(crate) use observed::{ObservedPath, Place};
 use std::{
-    hash::{Hash, Hasher},
+    ffi::{OsStr, OsString},
     io,
-    path::{Path, PathBuf},
+    path::Path,
 };
 
-/// How a comparison pathname was obtained. Failure is retained, never lowercased
-/// or converted lossily into a supposedly canonical identity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PathResolution {
-    Resolved,
-    Unresolved(io::ErrorKind),
-    /// Even an absolute fallback could not be constructed.
-    Unanchored(io::ErrorKind),
-}
+/// The absolute path of a file as it was spelled: a name to keep and look up,
+/// which says nothing about what is there.
+///
+/// Two are equal if they are spelled the same, byte for byte. `a` and `./a`,
+/// or `A` and `a`, are different names even where they lead to one file.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct FilePath(OsString);
 
-/// Evidence from a fresh comparison, not a persistent file identifier.
+/// Whether two names lead to one file, from a look at both just now.
+///
+/// Either can lead elsewhere a moment later; this is not a lock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PathMatch {
-    /// The same absolute pathname, including an exactly spelled missing target.
+    /// One spelling, whatever is there, or two that lead to the same place.
     SameLocation,
-    /// Two simultaneously open handles identify the same file.
+    /// Two places that hold the same file, such as hard links.
     SameFile,
+    /// Two files, or a name with no file: that is the file of no other name.
     Different,
-    /// Resolution or identity inspection failed; no alias match is established.
-    Uncertain,
+    /// A look failed, so they could be one file.
+    Unknown,
 }
 
 impl PathMatch {
+    /// The two are known to be one file. Not being able to tell is `false`
+    /// here; where that matters, match on the variants.
     #[must_use]
-    pub(crate) fn is_match(self) -> bool {
+    pub(crate) fn is_confirmed(self) -> bool {
         matches!(self, Self::SameLocation | Self::SameFile)
     }
 }
 
-/// A native pathname key for an index, with explicit resolution evidence.
-///
-/// Equality/hash compare the exact anchored request spelling, not physical identity.
-/// The original absolute request is retained so decisions can recheck symlinks
-/// and replacements rather than trust this cached observation. No case folding,
-/// lossy Unicode conversion, or lexical `..` simplification is performed.
-///
-/// For example, two existing hard-link paths have distinct keys but `compare`
-/// returns `SameFile`. Missing `note` and `./note` remain uncertain; repeating
-/// exactly the same absolute missing path yields `SameLocation`. That result
-/// describes pathname ownership, not the existence or identity of a file.
-#[derive(Clone, Debug)]
-pub(crate) struct CanonicalPathKey {
-    requested: PathBuf,
-    comparison: PathBuf,
-    resolution: PathResolution,
-}
-
-impl PartialEq for CanonicalPathKey {
-    fn eq(&self, other: &Self) -> bool {
-        self.requested.as_os_str() == other.requested.as_os_str()
-    }
-}
-impl Eq for CanonicalPathKey {}
-impl Hash for CanonicalPathKey {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.requested.as_os_str().hash(state);
-    }
-}
-
-impl CanonicalPathKey {
-    /// Anchor relative paths to the current directory before filesystem lookup.
+impl FilePath {
+    /// `path` as the current directory anchors it. Without that directory a
+    /// relative path stays relative, and is confirmed to match nothing.
     #[must_use]
-    pub(crate) fn from_path(path: &Path) -> Self {
+    pub(crate) fn new(path: &Path) -> Self {
         if path.is_absolute() {
-            return Self::resolve(path.to_owned());
+            return Self(path.into());
         }
-        match std::env::current_dir() {
-            Ok(base) => Self::from_path_at(path, &base),
-            Err(error) => Self {
-                requested: path.to_owned(),
-                comparison: path.to_owned(),
-                resolution: PathResolution::Unanchored(error.kind()),
-            },
-        }
-    }
-
-    /// Use a caller's known absolute base. Windows drive-relative/root-relative
-    /// inputs that cannot be anchored by joining remain explicitly unanchored.
-    #[must_use]
-    pub(crate) fn from_path_at(path: &Path, base: &Path) -> Self {
-        Self::resolve(base.join(path))
-    }
-
-    fn resolve(requested: PathBuf) -> Self {
-        if !requested.is_absolute() {
-            return Self {
-                comparison: requested.clone(),
-                requested,
-                resolution: PathResolution::Unanchored(io::ErrorKind::InvalidInput),
-            };
-        }
-        #[cfg(test)]
-        probe_counts::note(|counts| &mut counts.canonicalized);
-        let (comparison, resolution) = match std::fs::canonicalize(&requested) {
-            Ok(path) => (path, PathResolution::Resolved),
-            Err(error) => (requested.clone(), PathResolution::Unresolved(error.kind())),
-        };
-        Self {
-            requested,
-            comparison,
-            resolution,
-        }
+        let anchored = std::env::current_dir().map(|base| base.join(path));
+        Self(anchored.map_or_else(|_| path.into(), OsString::from))
     }
 
     #[must_use]
-    /// The resolved pathname or fallback spelling, accompanied by `resolution`.
-    /// Use only as an index hint; `compare` re-observes the original requests.
     pub(crate) fn as_path(&self) -> &Path {
-        &self.comparison
+        Path::new(&self.0)
     }
 
-    /// Absolute spelling supplied by the caller, before symlink resolution.
-    #[cfg(test)]
-    #[must_use]
-    pub(crate) fn requested_path(&self) -> &Path {
-        &self.requested
-    }
-
-    #[cfg(test)]
-    #[must_use]
-    pub(crate) fn resolution(&self) -> PathResolution {
-        self.resolution
-    }
-
-    /// Recheck both original requests. Identity handles live only for this check;
-    /// neither inode numbers nor Windows file IDs are retained in session state.
+    /// Whether the two lead to one file now. Equal spellings are answered
+    /// without the disk.
     #[must_use]
     pub(crate) fn compare(&self, other: &Self) -> PathMatch {
-        compare_requests(&self.requested, &other.requested)
+        #[cfg(test)]
+        probe_counts::note(|counts| &mut counts.compared);
+        if !(self.as_path().is_absolute() && other.as_path().is_absolute()) {
+            return PathMatch::Unknown;
+        }
+        if self == other {
+            return PathMatch::SameLocation;
+        }
+        match (Place::of(self), Place::of(other)) {
+            (Place::Missing, _) | (_, Place::Missing) => PathMatch::Different,
+            (Place::Unknown(_), _) | (_, Place::Unknown(_)) => PathMatch::Unknown,
+            (Place::Found(left), Place::Found(right)) if is_spelled_same(&left, &right) => {
+                PathMatch::SameLocation
+            }
+            (Place::Found(_), Place::Found(_)) => self.compare_files(other),
+        }
     }
 
-    /// Deliberate ownership policy: exact absolute location or verified alias.
-    /// An uncertain comparison never redirects an open to a different spelling.
+    /// Compares the files at two places while both are held open.
+    fn compare_files(&self, other: &Self) -> PathMatch {
+        #[cfg(test)]
+        probe_counts::note(|counts| &mut counts.identities);
+        match same_file(self.as_path(), other.as_path()) {
+            Ok(true) => PathMatch::SameFile,
+            Ok(false) => PathMatch::Different,
+            Err(error) if tells_there_is_none(error.kind()) => PathMatch::Different,
+            Err(_) => PathMatch::Unknown,
+        }
+    }
+
+    /// Whether the two are known to lead to one file now.
     #[must_use]
-    pub(crate) fn matches(&self, other: &Self) -> bool {
-        self.compare(other).is_match()
+    pub(crate) fn is_same_file(&self, other: &Self) -> bool {
+        self.compare(other).is_confirmed()
     }
 }
 
-/// Compare current pathname ownership, including verified physical aliases.
-/// Filesystem changes after the check remain possible; this is not a lock.
+/// Whether two paths are known to lead to one file now.
 #[must_use]
 pub(crate) fn paths_match(left: &Path, right: &Path) -> bool {
-    compare_requests(&absolute(left), &absolute(right)).is_match()
+    FilePath::new(left).is_same_file(&FilePath::new(right))
 }
 
-/// The path as the current directory anchors it. Without that directory a
-/// relative path stays relative, and so matches nothing.
-fn absolute(path: &Path) -> PathBuf {
-    if path.is_absolute() {
-        return path.to_owned();
-    }
-    std::env::current_dir().map_or_else(|_| path.to_owned(), |base| base.join(path))
+/// `Path` equality would pass over a `.` and a doubled separator.
+fn is_spelled_same(left: &Path, right: &Path) -> bool {
+    let [left, right]: [&OsStr; 2] = [left.as_os_str(), right.as_os_str()];
+    left == right
 }
 
-/// Observes both requests now, unless their spelling already decides: one
-/// absolute spelling names one place whatever the filesystem holds there.
-fn compare_requests(left: &Path, right: &Path) -> PathMatch {
-    #[cfg(test)]
-    probe_counts::note(|counts| &mut counts.compared);
-    if left.as_os_str() == right.as_os_str() {
-        return if left.is_absolute() {
-            PathMatch::SameLocation
-        } else {
-            PathMatch::Uncertain
-        };
-    }
-    let left = CanonicalPathKey::resolve(left.to_owned());
-    let right = CanonicalPathKey::resolve(right.to_owned());
-    if matches!(left.resolution, PathResolution::Unanchored(_))
-        || matches!(right.resolution, PathResolution::Unanchored(_))
-    {
-        return PathMatch::Uncertain;
-    }
-    if left.resolution == PathResolution::Resolved
-        && right.resolution == PathResolution::Resolved
-        && left.comparison.as_os_str() == right.comparison.as_os_str()
-    {
-        return PathMatch::SameLocation;
-    }
-    #[cfg(test)]
-    probe_counts::note(|counts| &mut counts.identities);
-    match super::platform::file_identity::same_file(&left.requested, &right.requested) {
-        Ok(true) => PathMatch::SameFile,
-        Ok(false) => PathMatch::Different,
-        Err(_) => PathMatch::Uncertain,
-    }
+/// Whether failing to look at a file with `kind` means that it is missing.
+fn is_missing(kind: io::ErrorKind) -> bool {
+    matches!(kind, io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
+}
+
+/// Whether failing to identify a file with `kind` is itself an answer: it is
+/// gone, or its filesystem has no identifiers and so no second names.
+fn tells_there_is_none(kind: io::ErrorKind) -> bool {
+    is_missing(kind) || kind == io::ErrorKind::Unsupported
 }
 
 #[cfg(test)]

@@ -38,7 +38,7 @@ async fn stored_path(db: &Database, id: &str) -> Option<PathBuf> {
 
 /// The document a lookup of `path` finds.
 async fn found(db: &Database, path: &Path) -> Option<String> {
-    db.retained_tab_by_path(&crate::app::CanonicalPathKey::from_path(path))
+    db.retained_tab_by_path(&crate::app::FilePath::new(path))
         .await
         .unwrap()
         .map(|tab| tab.buffers[0].temp_id.clone())

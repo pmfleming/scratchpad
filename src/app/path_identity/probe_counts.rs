@@ -5,9 +5,9 @@ use std::cell::Cell;
 /// Path work done on this thread.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PathProbes {
-    /// Calls of `CanonicalPathKey::compare`.
+    /// Calls of `FilePath::compare`.
     pub(crate) compared: usize,
-    /// Paths canonicalized (a walk of every component), for a new key or
+    /// Paths canonicalized (a walk of every component), for one look or
     /// again inside a comparison.
     pub(crate) canonicalized: usize,
     /// Identity checks: each opens and stats both files.

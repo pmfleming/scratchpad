@@ -3,7 +3,7 @@ use super::quarantine::damaged;
 use super::{Database, ReadScope, StoredSession, error, invalid};
 use crate::app::domain::{BufferState, CharCursor, CursorRange, WorkspaceTab};
 use crate::app::domain::{PersistedHistoryEntry, TextDocument};
-use crate::app::path_identity::alias_index::ObservedPath;
+use crate::app::path_identity::ObservedPath;
 use crate::app::services::session_store::model::SessionTab;
 use crate::app::services::session_store::reopen::StoredFiles;
 use crate::app::services::session_store::timeline::TimelineRow;
@@ -285,7 +285,7 @@ impl Database {
     /// finds it.
     pub(super) async fn retained_tab_by_path(
         &self,
-        key: &crate::app::CanonicalPathKey,
+        key: &crate::app::FilePath,
     ) -> io::Result<Option<SessionTab>> {
         let stored = StoredFiles::new(self.stored_paths().await?);
         match stored.find(&ObservedPath::again(key)) {

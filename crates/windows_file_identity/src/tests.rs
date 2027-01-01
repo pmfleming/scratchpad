@@ -1,4 +1,4 @@
-use super::{file_id, same_file};
+use super::{file_id, or_unsupported, same_file};
 use std::{fs, io};
 
 #[test]
@@ -56,4 +56,15 @@ fn inaccessible_identity_is_an_error_not_a_match() {
         file_id(&missing).unwrap_err().kind(),
         io::ErrorKind::NotFound
     );
+}
+
+#[test]
+fn filesystem_without_identifiers_is_told_from_a_failed_look() {
+    let kind = |code| or_unsupported(io::Error::from_raw_os_error(code)).kind();
+    // ERROR_INVALID_FUNCTION, _NOT_SUPPORTED, _INVALID_PARAMETER, _INVALID_LEVEL
+    for code in [1, 50, 87, 124] {
+        assert_eq!(kind(code), io::ErrorKind::Unsupported, "{code}");
+    }
+    // ERROR_ACCESS_DENIED
+    assert_eq!(kind(5), io::ErrorKind::PermissionDenied);
 }

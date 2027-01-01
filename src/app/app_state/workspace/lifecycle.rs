@@ -4,7 +4,7 @@ use crate::app::app_state::settings_controller;
 use crate::app::app_state::workspace;
 use crate::app::diagnostics;
 use crate::app::domain::{BufferId, OpenFileAliases, ViewId, WorkspaceTab};
-use crate::app::path_identity::alias_index::ObservedPath;
+use crate::app::path_identity::ObservedPath;
 use crate::app::services::file_controller::FileController;
 use crate::app::services::session_store::activity::ActivityKind;
 use crate::app::services::settings_store::{FileOpenDisposition, NewTabPlacement};
@@ -254,7 +254,7 @@ pub(crate) fn install_archive_among(
         if open.is_some()
             || files
                 .iter()
-                .any(|file: &ObservedPath| file.key().matches(path.key()))
+                .any(|file: &ObservedPath| file.path().is_same_file(path.path()))
         {
             if let Some(document) = buffer.pending_reopen_original.take() {
                 *buffer.document_mut() = *document;

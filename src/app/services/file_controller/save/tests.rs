@@ -180,7 +180,7 @@ fn save_as_to_own_path_preserves_ownership_after_replacement() {
     let id = fixture.buffer().id;
     assert!(save_as(&mut fixture.app, 0, &fixture.path));
     wait_for_background_io(&mut fixture.app);
-    let key = crate::app::CanonicalPathKey::from_path(&fixture.path);
+    let key = crate::app::FilePath::new(&fixture.path);
     assert_eq!(fixture.app.tab_manager.path_owner(&key).unwrap().0, id);
     assert_eq!(fixture.disk(), "replacement");
     assert!(!fixture.buffer().is_dirty);
@@ -228,6 +228,56 @@ fn save_as_to_already_open_path_activates_existing_owner() {
     );
     assert_eq!(read(&path), "existing");
     assert_eq!(buffer_at(&app, 0).path, None);
+}
+
+/// One of the two files cannot be looked at, so they could be one.
+#[cfg(unix)]
+#[test]
+fn save_as_stops_where_the_file_may_be_open_in_another_tab() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let folder = |name: &str| {
+        let folder = root.path().join(name);
+        std::fs::create_dir(&folder).unwrap();
+        folder
+    };
+    let (locked, other) = (folder("locked"), folder("other"));
+    let doubtful = locked.join("notes.txt");
+    std::fs::write(&doubtful, "open").unwrap();
+    for name in ["NOTES.txt", "another.txt"] {
+        std::fs::write(other.join(name), "keep").unwrap();
+    }
+    let untitled = BufferState::new("Untitled".to_owned(), "new".to_owned(), None);
+    let mut app = app_with_tabs(
+        root.path(),
+        vec![
+            WorkspaceTab::new(untitled),
+            WorkspaceTab::new(saved_buffer("notes.txt", "open", doubtful.clone())),
+        ],
+    );
+    let allow = |mode| {
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    allow(0o000);
+    if std::fs::metadata(&doubtful).is_ok() {
+        allow(0o700);
+        return; // Root reads everything.
+    }
+    assert!(!save_as(&mut app, 0, &other.join("NOTES.txt")));
+    let status = &app.state.status.current.as_ref().unwrap().text;
+    assert!(
+        status.starts_with("Not saved: NOTES.txt may be open"),
+        "{status}"
+    );
+    assert_eq!(app.tab_manager.active_tab_index, 0);
+    assert_eq!(read(&other.join("NOTES.txt")), "keep");
+    // Neither a new file nor one of another name is in doubt.
+    for free in [root.path().join("notes.txt"), other.join("another.txt")] {
+        assert!(save_as(&mut app, 0, &free), "{free:?}");
+        wait_for_background_io(&mut app);
+        assert_eq!(read(&free), "new");
+    }
+    allow(0o700);
 }
 
 #[test]

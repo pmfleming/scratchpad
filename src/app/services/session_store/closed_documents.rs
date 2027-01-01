@@ -3,6 +3,7 @@
 //! so that saves of the open tabs get their turn in between.
 use super::SessionStore;
 use crate::app::domain::buffer::PieceTreeLite;
+use crate::app::path_identity::{FilePath, encoding};
 use futures_lite::future::block_on;
 use std::io;
 use std::path::PathBuf;
@@ -11,8 +12,7 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct OpenDocuments {
     pub(crate) ids: Vec<String>,
-    /// Canonical paths, encoded as they are stored.
-    pub(crate) path_keys: Vec<String>,
+    pub(crate) files: Vec<FilePath>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,8 +27,10 @@ pub(crate) struct ClosedDocument {
 impl SessionStore {
     /// The closed documents with text, the latest closed first.
     pub(crate) fn closed_documents(&self, open: OpenDocuments) -> io::Result<Vec<ClosedDocument>> {
+        // Looked at here, so that the database does not wait for a slow disk.
+        let places = open.files.iter().map(encoding::place_key).collect();
         self.worker()?
-            .call(move |db| block_on(db.closed_documents(&open)))
+            .call(move |db| block_on(db.closed_documents(&open.ids, &places)))
     }
 
     /// The text of each of `ids`, or why it cannot be had. One that was

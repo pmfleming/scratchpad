@@ -1,5 +1,5 @@
 use super::FileController;
-use crate::app::CanonicalPathKey;
+use crate::app::FilePath;
 use crate::app::app_state::{ScratchpadApp, StatusDomain, StatusSeverity};
 use crate::app::commands::{AppCommand, WorkspaceCommand};
 use crate::app::diagnostics;
@@ -143,7 +143,7 @@ fn activate_conflicting_rename_target(
     let Some(target_path) = target_path else {
         return false;
     };
-    let target_key = CanonicalPathKey::from_path(target_path);
+    let target_key = FilePath::new(target_path);
     let Some((owner_buffer_id, tab_index, view_id)) = app.tab_manager.path_owner(&target_key)
     else {
         return false;
@@ -226,7 +226,7 @@ fn finish_rename(
         .active_buffer()
         .path_key
         .clone();
-    let new_key = target_path.as_deref().map(CanonicalPathKey::from_path);
+    let new_key = target_path.as_deref().map(FilePath::new);
     {
         let buffer = app.tab_manager.tabs.as_mut_slice()[index].active_buffer_mut();
         buffer.set_name(normalized_name.clone());

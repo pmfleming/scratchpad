@@ -7,7 +7,7 @@ use super::{
     TextHistoryApplyError, TextReplacementError, TextReplacements,
     buffer_text_metadata_from_piece_tree, name_changes,
 };
-use crate::app::CanonicalPathKey;
+use crate::app::FilePath;
 use crate::app::domain::CursorRange;
 use crate::app::domain::markdown::SavedTables;
 use std::io;
@@ -84,7 +84,7 @@ pub struct BufferState {
     pub(crate) storage_committed_revision: Option<super::SnapshotRevision>,
     pub(crate) storage_refusal: Option<Box<str>>,
     pub(crate) path: Option<PathBuf>,
-    pub(crate) path_key: Option<CanonicalPathKey>,
+    pub(crate) path_key: Option<FilePath>,
     pub is_dirty: bool,
     pub(crate) is_settings_file: bool,
     /// True while this buffer contains only the bounded first-visible prefix of
@@ -147,7 +147,7 @@ pub(crate) enum TextHistoryEvent {
 struct BufferBuildState {
     name: String,
     path: Option<PathBuf>,
-    path_key: Option<CanonicalPathKey>,
+    path_key: Option<FilePath>,
     is_dirty: bool,
     temp_id: String,
     format: TextFormatMetadata,
@@ -244,7 +244,7 @@ impl BufferState {
             document,
             text_metadata,
             BufferBuildState {
-                path_key: path.as_deref().map(CanonicalPathKey::from_path),
+                path_key: path.as_deref().map(FilePath::new),
                 name,
                 path,
                 is_dirty: false,
@@ -290,7 +290,7 @@ impl BufferState {
             document,
             text_metadata,
             BufferBuildState {
-                path_key: restored.path.as_deref().map(CanonicalPathKey::from_path),
+                path_key: restored.path.as_deref().map(FilePath::new),
                 name: restored.name,
                 path: restored.path,
                 is_dirty: restored.is_dirty,
@@ -498,7 +498,7 @@ impl BufferState {
     }
 
     pub(crate) fn set_path(&mut self, path: Option<PathBuf>) {
-        self.path_key = path.as_deref().map(CanonicalPathKey::from_path);
+        self.path_key = path.as_deref().map(FilePath::new);
         self.path = path;
     }
 

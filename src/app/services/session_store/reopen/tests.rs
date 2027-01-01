@@ -1,4 +1,4 @@
-use super::{CanonicalPathKey, FileService, SessionStore};
+use super::{FilePath, FileService, SessionStore};
 use crate::app::app_state::test_support::loaded_buffer;
 use crate::app::domain::buffer::PieceSource;
 use crate::app::domain::{BufferState, CursorRange, SplitAxis, WorkspaceTab};
@@ -229,7 +229,7 @@ fn assert_claimed_and_cold_reopen(
     id: &str,
     retained: &str,
 ) {
-    let claimed = [CanonicalPathKey::from_path(path)];
+    let claimed = [FilePath::new(path)];
     let tab = store.reopen_archive_with_claimed(token, &claimed).unwrap();
     assert_buffer(&tab, id, None, retained);
     let entries = tab.active_buffer().document().history_entries();

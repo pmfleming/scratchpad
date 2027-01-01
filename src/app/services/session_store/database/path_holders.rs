@@ -9,7 +9,7 @@
 //! The stored `path_key` cannot answer this: it says where the path led at the
 //! last save, and a symbolic link can have been turned to another file since.
 use super::{ContentInventory, Database, document_rows::DocumentRow, error};
-use crate::app::{CanonicalPathKey, PathMatch, path_identity::encoding};
+use crate::app::{FilePath, PathMatch, path_identity::encoding};
 use std::collections::{HashMap, HashSet};
 use std::io;
 
@@ -79,8 +79,8 @@ impl<'a> Claims<'a> {
 /// this looks at both paths again before a document loses its path.
 fn same_location(path: &str, place: &str) -> io::Result<bool> {
     let [path, place] = [encoding::decode(path)?, encoding::decode(place)?];
-    let place = CanonicalPathKey::from_path(&place);
-    Ok(CanonicalPathKey::from_path(&path).compare(&place) == PathMatch::SameLocation)
+    let place = FilePath::new(&place);
+    Ok(FilePath::new(&path).compare(&place) == PathMatch::SameLocation)
 }
 
 impl Database {
@@ -104,8 +104,8 @@ impl Database {
             if let Some((_, place)) = known {
                 holders.hold(&id, &path, place);
             } else {
-                let key = CanonicalPathKey::from_path(&encoding::decode(&path)?);
-                holders.hold(&id, &path, &encoding::encode(key.as_path()));
+                let place = encoding::place_key(&FilePath::new(&encoding::decode(&path)?));
+                holders.hold(&id, &path, &place);
             }
         }
         Ok(holders)

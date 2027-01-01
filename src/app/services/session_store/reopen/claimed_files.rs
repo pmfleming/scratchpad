@@ -1,6 +1,6 @@
 //! The files that were open when documents were asked for.
-use crate::app::CanonicalPathKey;
-use crate::app::path_identity::alias_index::{AliasIndex, ObservedPath};
+use crate::app::FilePath;
+use crate::app::path_identity::{ObservedPath, alias_index::AliasIndex};
 use std::{borrow::Cow, path::Path, sync::OnceLock};
 
 /// The files that were open when documents were asked for. Each is looked at
@@ -8,12 +8,12 @@ use std::{borrow::Cow, path::Path, sync::OnceLock};
 /// be old for the last ones; the tab manager looks again at every document
 /// that arrives.
 pub(super) struct ClaimedFiles<'a> {
-    keys: Cow<'a, [CanonicalPathKey]>,
+    keys: Cow<'a, [FilePath]>,
     seen: OnceLock<AliasIndex<()>>,
 }
 
 impl<'a> ClaimedFiles<'a> {
-    pub(super) fn new(keys: impl Into<Cow<'a, [CanonicalPathKey]>>) -> Self {
+    pub(super) fn new(keys: impl Into<Cow<'a, [FilePath]>>) -> Self {
         Self {
             keys: keys.into(),
             seen: OnceLock::new(),
@@ -28,7 +28,7 @@ impl<'a> ClaimedFiles<'a> {
         if let Some(seen) = self.seen.get() {
             return seen.find(&path).is_some();
         }
-        if self.keys.contains(path.key()) {
+        if self.keys.contains(path.path()) {
             return true;
         }
         let look_at_all = || {

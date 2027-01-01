@@ -1,28 +1,49 @@
-use super::{CanonicalPathKey, Path, PathMatch, PathResolution, io};
+use super::{FilePath, Path, PathMatch, Place, io, paths_match};
+use std::fs::{hard_link, remove_file, write};
+
+/// A name without an absolute form: what is left when the current directory
+/// cannot be read.
+fn unanchored(name: &str) -> FilePath {
+    FilePath(name.into())
+}
 
 #[test]
-fn missing_targets_are_anchored_and_have_explicit_uncertainty() {
+fn relative_path_is_anchored_to_the_current_directory() {
+    let base = std::env::current_dir().unwrap();
+    assert_eq!(
+        FilePath::new(Path::new("notes")),
+        FilePath::new(&base.join("notes"))
+    );
+}
+
+#[test]
+fn name_is_its_exact_spelling() {
     let root = tempfile::tempdir().unwrap();
-    let key = CanonicalPathKey::from_path_at(Path::new("missing"), root.path());
-    assert_eq!(
-        key.resolution(),
-        PathResolution::Unresolved(io::ErrorKind::NotFound)
-    );
-    assert!(key.requested_path().is_absolute());
-    assert_eq!(
-        key.compare(&CanonicalPathKey::from_path(&root.path().join("missing"))),
-        PathMatch::SameLocation
-    );
-    let dotted = CanonicalPathKey::from_path(&root.path().join("./missing"));
-    assert_ne!(key, dotted);
-    assert_eq!(key.compare(&dotted), PathMatch::Uncertain);
-    let other =
-        CanonicalPathKey::from_path_at(Path::new("missing"), &root.path().join("elsewhere"));
-    assert_eq!(key.compare(&other), PathMatch::Uncertain);
-    assert_eq!(
-        CanonicalPathKey::from_path_at(Path::new("missing"), Path::new("relative")).compare(&key),
-        PathMatch::Uncertain
-    );
+    let name = |name: &str| FilePath::new(&root.path().join(name));
+    write(root.path().join("a"), "one file").unwrap();
+    for other in ["./a", ".//a", "A"] {
+        assert_ne!(name("a"), name(other), "{other}");
+    }
+    assert!(name("a").is_same_file(&name("./a")));
+    assert_eq!(name("a"), name("a"));
+}
+
+#[test]
+fn missing_file_is_the_file_of_no_other_name() {
+    let root = tempfile::tempdir().unwrap();
+    let name = |name: &str| FilePath::new(&root.path().join(name));
+    write(root.path().join("present"), "text").unwrap();
+    for missing in ["missing", "present/below_a_file", "no_folder/a"] {
+        assert_eq!(Place::of(&name(missing)), Place::Missing, "{missing}");
+        assert_eq!(
+            name(missing).compare(&name(missing)),
+            PathMatch::SameLocation
+        );
+        for other in ["present", "other", "./missing", "Missing"] {
+            assert_eq!(name(missing).compare(&name(other)), PathMatch::Different);
+            assert_eq!(name(other).compare(&name(missing)), PathMatch::Different);
+        }
+    }
 }
 
 #[test]
@@ -30,27 +51,14 @@ fn hard_links_match_but_replacements_do_not_reuse_stale_identity() {
     let root = tempfile::tempdir().unwrap();
     let a = root.path().join("a");
     let b = root.path().join("b");
-    std::fs::write(&a, "one").unwrap();
-    std::fs::hard_link(&a, &b).unwrap();
-    let key = CanonicalPathKey::from_path(&a);
-    let alias = CanonicalPathKey::from_path(&b);
-    assert_eq!(key.compare(&alias), PathMatch::SameFile);
-    std::fs::remove_file(&a).unwrap();
-    std::fs::write(&a, "replacement").unwrap();
-    assert_eq!(key.compare(&alias), PathMatch::Different);
-    assert_eq!(
-        key.compare(&CanonicalPathKey::from_path(&a)),
-        PathMatch::SameLocation
-    );
-}
-
-#[test]
-fn missing_case_variants_are_not_folded() {
-    let root = tempfile::tempdir().unwrap();
-    let a = CanonicalPathKey::from_path(&root.path().join("Missing"));
-    let b = CanonicalPathKey::from_path(&root.path().join("missing"));
-    assert_ne!(a, b);
-    assert_eq!(a.compare(&b), PathMatch::Uncertain);
+    write(&a, "one").unwrap();
+    hard_link(&a, &b).unwrap();
+    let [first, alias] = [&a, &b].map(|path| FilePath::new(path));
+    assert_eq!(first.compare(&alias), PathMatch::SameFile);
+    remove_file(&a).unwrap();
+    write(&a, "replacement").unwrap();
+    assert_eq!(first.compare(&alias), PathMatch::Different);
+    assert_eq!(first.compare(&FilePath::new(&a)), PathMatch::SameLocation);
 }
 
 #[cfg(unix)]
@@ -60,14 +68,11 @@ fn native_bytes_do_not_collide() {
     let root = tempfile::tempdir().unwrap();
     let a = root.path().join(OsString::from_vec(vec![0xff]));
     let b = root.path().join(OsString::from_vec(vec![0xfe]));
-    std::fs::write(&a, "a").unwrap();
-    std::fs::write(&b, "b").unwrap();
+    write(&a, "a").unwrap();
+    write(&b, "b").unwrap();
     assert_eq!(a.to_string_lossy(), b.to_string_lossy());
-    assert_ne!(
-        CanonicalPathKey::from_path(&a),
-        CanonicalPathKey::from_path(&b)
-    );
-    assert!(!super::paths_match(&a, &b));
+    assert_ne!(FilePath::new(&a), FilePath::new(&b));
+    assert!(!paths_match(&a, &b));
 }
 
 #[cfg(unix)]
@@ -80,40 +85,50 @@ fn symlink_changes_and_parent_components_are_rechecked() {
     let link = root.path().join("link");
     std::fs::create_dir_all(a.join("child")).unwrap();
     std::fs::create_dir(&b).unwrap();
-    std::fs::write(a.join("file"), "a").unwrap();
-    std::fs::write(root.path().join("file"), "other").unwrap();
+    write(a.join("file"), "a").unwrap();
+    write(root.path().join("file"), "other").unwrap();
     symlink(a.join("child"), &link).unwrap();
-    let key = CanonicalPathKey::from_path(&link.join("../file"));
-    assert!(key.matches(&CanonicalPathKey::from_path(&a.join("file"))));
-    assert!(!key.matches(&CanonicalPathKey::from_path(&root.path().join("file"))));
-    std::fs::remove_file(&link).unwrap();
+    let linked = FilePath::new(&link.join("../file"));
+    let [in_a, in_root] = [&a, root.path()].map(|dir| FilePath::new(&dir.join("file")));
+    assert_eq!(linked.compare(&in_a), PathMatch::SameLocation);
+    assert_eq!(linked.compare(&in_root), PathMatch::Different);
+    remove_file(&link).unwrap();
     symlink(&b, &link).unwrap();
-    assert!(!key.matches(&CanonicalPathKey::from_path(&a.join("file"))));
-    assert!(key.matches(&CanonicalPathKey::from_path(&root.path().join("file"))));
+    assert_eq!(linked.compare(&in_a), PathMatch::Different);
+    assert_eq!(linked.compare(&in_root), PathMatch::SameLocation);
 }
 
 #[test]
-fn canonicalization_errors_are_not_reported_as_missing() {
+fn failed_look_is_neither_missing_nor_an_answer() {
     let root = tempfile::tempdir().unwrap();
-    // A child of a regular file can report NotFound on Windows. An embedded
-    // NUL is invalid on both supported platforms and tests error preservation.
-    let invalid = root.path().join("invalid\0name");
-    let expected = std::fs::canonicalize(&invalid).unwrap_err().kind();
+    let present = FilePath::new(&root.path().join("present"));
+    let missing = FilePath::new(&root.path().join("missing"));
+    write(present.as_path(), "text").unwrap();
+    // A NUL is invalid on every platform, and no name of a missing file.
+    let invalid = FilePath::new(&root.path().join("invalid\0name"));
+    let expected = std::fs::canonicalize(invalid.as_path()).unwrap_err().kind();
     assert_ne!(expected, io::ErrorKind::NotFound);
-    let key = CanonicalPathKey::from_path(&invalid);
-    assert_eq!(key.resolution(), PathResolution::Unresolved(expected));
+    assert_eq!(Place::of(&invalid), Place::Unknown(expected));
+    for doubtful in [&invalid, &unanchored("relative")] {
+        for (left, right) in [(doubtful, &present), (&present, doubtful)] {
+            assert_eq!(left.compare(right), PathMatch::Unknown);
+            assert!(!left.is_same_file(right));
+        }
+    }
+    // Whatever the other is, it is not the file of a name that has none.
+    assert_eq!(invalid.compare(&missing), PathMatch::Different);
 }
 
 #[test]
 fn path_work_is_counted_per_comparison() {
     use super::probe_counts::{PathProbes, take};
     let root = tempfile::tempdir().unwrap();
-    let [a, b] = ["a", "b"].map(|name| {
-        let path = root.path().join(name);
-        std::fs::write(&path, name).unwrap();
-        CanonicalPathKey::from_path(&path)
-    });
     let _ = take();
+    let [a, b, missing] = ["a", "b", "missing"].map(|name| FilePath::new(&root.path().join(name)));
+    assert_eq!(take(), PathProbes::default(), "a name needs no disk");
+    for path in [&a, &b] {
+        write(path.as_path(), "text").unwrap();
+    }
     assert_eq!(a.compare(&b), PathMatch::Different);
     let counted = PathProbes {
         compared: 1,
@@ -123,37 +138,31 @@ fn path_work_is_counted_per_comparison() {
     };
     assert_eq!(take(), counted);
     assert_eq!(counted.filesystem(), 6);
-    assert_eq!(take(), PathProbes::default());
+    assert_eq!(a.compare(&missing), PathMatch::Different);
+    assert_eq!(take().filesystem(), 2);
 }
 
-/// A path compared with itself is decided by its spelling: the answer is the
-/// one the filesystem used to give, whether or not a file is there.
+/// A path compared with itself is decided by its spelling, whether or not a
+/// file is there.
 #[test]
 fn equal_spellings_are_compared_without_the_filesystem() {
     use super::probe_counts::take;
     let root = tempfile::tempdir().unwrap();
     let present = root.path().join("present");
-    std::fs::write(&present, "text").unwrap();
-    let relative = Path::new("relative");
-    let cases = [
-        (present.clone(), PathMatch::SameLocation),
-        (root.path().join("missing"), PathMatch::SameLocation),
-        (root.path().join("invalid\0name"), PathMatch::SameLocation),
-    ];
-    for (path, expected) in cases {
-        let [left, right] = [0; 2].map(|_| CanonicalPathKey::from_path(&path));
+    write(&present, "text").unwrap();
+    for name in ["present", "missing", "invalid\0name"] {
+        let path = root.path().join(name);
         let _ = take();
-        assert_eq!(left.compare(&right), expected, "{path:?}");
-        assert!(super::paths_match(&path, &path));
+        let [left, right] = [0; 2].map(|_| FilePath::new(&path));
+        assert_eq!(left.compare(&right), PathMatch::SameLocation, "{name:?}");
+        assert!(paths_match(&path, &path));
         let work = take();
-        assert_eq!((work.compared, work.filesystem()), (2, 0), "{path:?}");
+        assert_eq!((work.compared, work.filesystem()), (2, 0), "{name:?}");
     }
     // Without an absolute form, not even the same spelling is a match.
-    let [left, right] = [0; 2].map(|_| CanonicalPathKey::from_path_at(relative, relative));
-    let _ = take();
-    assert_eq!(left.compare(&right), PathMatch::Uncertain);
+    let relative = unanchored("relative");
+    assert_eq!(relative.compare(&relative), PathMatch::Unknown);
     assert_eq!(take().filesystem(), 0);
-    // Other spellings are observed once a side, not once more to make a key.
-    assert!(super::paths_match(&present, &root.path().join("./present")));
+    assert!(paths_match(&present, &root.path().join("./present")));
     assert_eq!(take().filesystem(), 2);
 }

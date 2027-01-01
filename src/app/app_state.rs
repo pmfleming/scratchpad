@@ -1,4 +1,4 @@
-use crate::app::CanonicalPathKey;
+use crate::app::FilePath;
 use crate::app::domain::{BufferId, SplitAxis, TabManager};
 use crate::app::fonts::EditorFontSelection;
 use crate::app::services::instance_broker::{BrokerInbox, LaunchRequest};
@@ -164,7 +164,7 @@ pub(crate) struct ScratchpadAppState {
     pub(crate) pending_settings_toml_refresh: Option<BufferId>,
     pub(crate) search_state: SearchState,
     pub(crate) workspace_selection: WorkspaceSelectionState,
-    pub(crate) pending_open_file_paths: HashSet<CanonicalPathKey>,
+    pub(crate) pending_open_file_paths: HashSet<FilePath>,
     pub(crate) cancelled_loading_previews: HashSet<std::path::PathBuf>,
     pub(crate) pending_open_file_dialog: Option<OpenFileDialogState>,
     pub(crate) pending_save_dialog: Option<crate::app::services::file_controller::SaveDialogState>,

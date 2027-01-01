@@ -1,5 +1,5 @@
 //! Batches of opened paths against the documents the store still holds.
-use super::{CanonicalPathKey, ImportContext, ReopenBatch, SessionStore};
+use super::{FilePath, ImportContext, ReopenBatch, SessionStore};
 use crate::app::domain::{BufferState, WorkspaceTab};
 use crate::app::path_identity::probe_counts;
 use std::path::{Path, PathBuf};
@@ -39,7 +39,7 @@ fn closed<const N: usize>(
 }
 
 fn batch(store: &SessionStore, claimed: &[PathBuf], paths: usize) -> ReopenBatch {
-    let claimed = claimed.iter().map(|path| CanonicalPathKey::from_path(path));
+    let claimed = claimed.iter().map(|path| FilePath::new(path));
     ReopenBatch::new(store.clone(), claimed.collect(), paths)
 }
 

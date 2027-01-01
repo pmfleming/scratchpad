@@ -1,6 +1,7 @@
 //! Lossless native paths in existing TEXT columns and exported session JSON.
 //! UTF-8 paths retain their old representation. NUL cannot occur in a valid OS
 //! pathname, so the tagged representation cannot collide with a real filename.
+use super::{FilePath, Place};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::{
     io,
@@ -35,6 +36,12 @@ pub(crate) fn encode(path: &Path) -> String {
         }
         text
     }
+}
+
+/// What a document of `path` is found by besides its path: where it leads now,
+/// or its spelling when that cannot be said. Only a hint to paths to compare.
+pub(crate) fn place_key(path: &FilePath) -> String {
+    encode(Place::of(path).or_spelling(path))
 }
 
 pub(crate) fn decode(text: &str) -> io::Result<PathBuf> {

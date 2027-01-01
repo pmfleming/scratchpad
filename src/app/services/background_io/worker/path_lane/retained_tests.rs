@@ -2,7 +2,7 @@
 use super::{
     BackgroundIoResult, LoadedPathResult, PathLoadRequest, load_paths, stream_cold_file_shells,
 };
-use crate::app::CanonicalPathKey;
+use crate::app::FilePath;
 use crate::app::domain::{BufferState, WorkspaceTab};
 use crate::app::services::session_store::{ReopenBatch, SessionStore};
 use std::path::{Path, PathBuf};
@@ -46,7 +46,7 @@ fn hard_links(root: &Path, of: &[PathBuf]) -> Vec<PathBuf> {
 
 /// Loads `paths` as one batch while the files of `claimed` are open.
 fn load(store: &SessionStore, paths: &[PathBuf], claimed: &[PathBuf]) -> Vec<LoadedPathResult> {
-    let claimed = claimed.iter().map(|path| CanonicalPathKey::from_path(path));
+    let claimed = claimed.iter().map(|path| FilePath::new(path));
     let batch = ReopenBatch::new(store.clone(), claimed.collect(), paths.len());
     let batch = Arc::new(batch);
     let requests = paths.iter().map(|path| PathLoadRequest::Retained {

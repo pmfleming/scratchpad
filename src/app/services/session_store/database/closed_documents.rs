@@ -3,7 +3,7 @@
 use super::{Database, error, invalid};
 use crate::app::domain::buffer::PieceTreeLite;
 use crate::app::path_identity::encoding;
-use crate::app::services::session_store::closed_documents::{ClosedDocument, OpenDocuments};
+use crate::app::services::session_store::closed_documents::ClosedDocument;
 use std::io;
 use turso::params;
 
@@ -15,11 +15,12 @@ const LIST: &str = "SELECT d.id,d.name,d.path,h.edited_at,(SELECT max(a.observed
 impl Database {
     pub(in crate::app::services::session_store) async fn closed_documents(
         &self,
-        open: &OpenDocuments,
+        open_ids: &[String],
+        open_places: &Vec<String>,
     ) -> io::Result<Vec<ClosedDocument>> {
         self.ensure_healthy()?;
-        let ids = serde_json::to_string(&open.ids).map_err(invalid)?;
-        let paths = serde_json::to_string(&open.path_keys).map_err(invalid)?;
+        let ids = serde_json::to_string(open_ids).map_err(invalid)?;
+        let paths = serde_json::to_string(open_places).map_err(invalid)?;
         let mut documents = self
             .query_collect(LIST, params![ids, paths], closed_document)
             .await?;

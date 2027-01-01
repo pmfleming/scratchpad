@@ -1,6 +1,6 @@
 use crate::app::domain::buffer::{name_changes, title::UNTITLED};
 use crate::app::domain::{BufferId, BufferState, EditorViewState, PaneNode, ViewId, tab_support};
-use crate::app::path_identity::alias_index::{AliasIndex, ObservedPath};
+use crate::app::path_identity::{ObservedPath, alias_index::AliasIndex};
 use std::collections::HashSet;
 
 mod layout;

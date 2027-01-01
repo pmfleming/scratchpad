@@ -242,7 +242,7 @@ fn open_results_preserve_identity_release_reservations_and_handle_failures() {
         if opened != Opened::New {
             install_split(&mut app, buffer);
         }
-        let key = crate::app::CanonicalPathKey::from_path(&path);
+        let key = crate::app::FilePath::new(&path);
         app.state.pending_open_file_paths.insert(key);
         let mut loaded = disk_buffer(&path, "loaded");
         loaded.refresh_text_metadata_after_operation(None);

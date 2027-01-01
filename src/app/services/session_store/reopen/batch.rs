@@ -10,12 +10,12 @@
 //! A document closed after the list was read is not found: its file is opened
 //! from disk, and the next save keeps the document as a recovered copy.
 use super::{ClaimedFiles, stored_files::StoredFiles};
-use crate::app::path_identity::alias_index::ObservedPath;
+use crate::app::path_identity::ObservedPath;
 use crate::app::services::chunk_store::ImportContext;
 use crate::app::services::session_store::{
     ColdSessionTab, Restorer, SessionStore, database::StoredPath, model::SessionTab,
 };
-use crate::app::{CanonicalPathKey, domain::WorkspaceTab};
+use crate::app::{FilePath, domain::WorkspaceTab};
 use futures_lite::future::block_on;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -38,7 +38,7 @@ pub(crate) struct ReopenBatch {
 }
 
 impl ReopenBatch {
-    pub(crate) fn new(store: SessionStore, claimed: Vec<CanonicalPathKey>, paths: usize) -> Self {
+    pub(crate) fn new(store: SessionStore, claimed: Vec<FilePath>, paths: usize) -> Self {
         Self {
             store,
             claimed: ClaimedFiles::new(claimed),
@@ -69,11 +69,11 @@ impl ReopenBatch {
 
     fn stored_tab(&self, path: &ObservedPath) -> io::Result<Option<SessionTab>> {
         if self.lone {
-            let key = path.key().clone();
+            let path = path.clone();
             let hinted = self
                 .store
                 .worker()?
-                .call(move |db| block_on(db.load_retained_key(&key)))?;
+                .call(move |db| block_on(db.load_retained_at_place(&path)))?;
             if hinted.is_some() {
                 return Ok(hinted);
             }

@@ -1,6 +1,6 @@
 //! Reopening restores one retained document tree, then reconciles observed disk text.
 use super::{Restorer, SessionStore, model::SessionTab};
-use crate::app::CanonicalPathKey;
+use crate::app::FilePath;
 use crate::app::domain::{BufferState, PieceSource, WorkspaceTab};
 use crate::app::services::chunk_store::{ChunkStoreHandle, ImportContext};
 use crate::app::services::file_service::{ChosenEncoding, FileService};
@@ -30,7 +30,7 @@ pub(crate) enum RetainedTarget {
 
 pub(super) fn restore_reopened(
     tab: SessionTab,
-    claimed: &[CanonicalPathKey],
+    claimed: &[FilePath],
     store: Option<ChunkStoreHandle>,
 ) -> io::Result<WorkspaceTab> {
     let context = ImportContext {
@@ -157,7 +157,7 @@ impl SessionStore {
     pub(crate) fn reopen_target(
         &self,
         target: RetainedTarget,
-        claimed: &[CanonicalPathKey],
+        claimed: &[FilePath],
     ) -> io::Result<WorkspaceTab> {
         match target {
             RetainedTarget::Cold(tab) => self.restore_cold_session_tab(tab).map(|r| r.0),
@@ -178,7 +178,7 @@ impl SessionStore {
     pub(crate) fn reopen_archive_with_claimed(
         &self,
         token: &str,
-        claimed: &[CanonicalPathKey],
+        claimed: &[FilePath],
     ) -> io::Result<WorkspaceTab> {
         let token = token.to_owned();
         let tab = self
@@ -189,7 +189,7 @@ impl SessionStore {
     fn restore_reopened_bound(
         &self,
         tab: SessionTab,
-        claimed: &[CanonicalPathKey],
+        claimed: &[FilePath],
     ) -> io::Result<WorkspaceTab> {
         let mut tab = restore_reopened(tab, claimed, self.opened_chunk_store())?;
         self.bind_tab(&mut tab)?;
@@ -211,7 +211,7 @@ impl SessionStore {
     pub(crate) fn reopen_path_with_claimed(
         &self,
         path: &Path,
-        claimed: &[CanonicalPathKey],
+        claimed: &[FilePath],
     ) -> io::Result<Option<WorkspaceTab>> {
         let context = ImportContext {
             store: self.opened_chunk_store(),

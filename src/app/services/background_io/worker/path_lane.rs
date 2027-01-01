@@ -10,7 +10,7 @@ use crate::app::services::chunk_store::{ChunkStoreHandle, ImportContext};
 use crate::app::services::file_service::{ChosenEncoding, ExpectedFile, FileContent, FileService};
 use crate::app::services::repaint::WakeSender as Sender;
 use crate::app::services::session_store::{ReopenBatch, RetainedTarget, SessionStore};
-use crate::app::{CanonicalPathKey, domain::BufferState};
+use crate::app::{FilePath, domain::BufferState};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -102,7 +102,7 @@ fn prepare_text(
 fn reopen_retained(
     session_store: &SessionStore,
     target: RetainedTarget,
-    claimed: &[CanonicalPathKey],
+    claimed: &[FilePath],
 ) -> RestoredTabResult {
     match target {
         RetainedTarget::Cold(cold) => session_store.restore_cold_session_tab(cold),

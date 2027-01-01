@@ -381,7 +381,7 @@ fn owner_of(
     open_files: &mut super::OpenFileAliases,
     path: &std::path::Path,
 ) -> Option<usize> {
-    use crate::app::path_identity::alias_index::ObservedPath;
+    use crate::app::path_identity::ObservedPath;
     let found = manager.path_owner_among(open_files, &ObservedPath::new(path));
     let alone = manager.find_tab_by_path(path);
     assert_eq!(found.map(|(_, tab, view)| (tab, view)), alone, "{path:?}");
@@ -397,7 +397,7 @@ fn owner_of(
 #[test]
 fn a_sweep_follows_the_tabs_it_opens_and_closes() {
     use super::OpenFileAliases;
-    use crate::app::path_identity::alias_index::ObservedPath;
+    use crate::app::path_identity::ObservedPath;
     use crate::app::path_identity::probe_counts;
     let root = tempfile::tempdir().unwrap();
     let names = ["a", "b", "c", "d"].map(|name| {

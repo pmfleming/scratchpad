@@ -1,4 +1,4 @@
-use crate::app::CanonicalPathKey;
+use crate::app::FilePath;
 use crate::app::domain::{BufferId, BufferState, ViewId, WorkspaceTab};
 use crate::app::services::session_store::ColdSessionTab;
 use std::collections::HashMap;
@@ -42,7 +42,7 @@ pub struct TabManager {
     pub(crate) open_files_generation: u64,
     inactive_cleanup_key: Option<(u64, usize)>,
     pub(crate) buffer_tab_index: HashMap<BufferId, usize>,
-    pub(crate) path_tab_index: HashMap<CanonicalPathKey, PathOwner>,
+    pub(crate) path_tab_index: HashMap<FilePath, PathOwner>,
     pub(crate) cold_session_tabs: HashMap<usize, ColdSessionTab>,
 }
 
@@ -286,14 +286,14 @@ impl TabManager {
 
     #[must_use]
     pub(crate) fn find_tab_by_path(&self, candidate: &std::path::Path) -> Option<(usize, ViewId)> {
-        self.path_owner(&CanonicalPathKey::from_path(candidate))
+        self.path_owner(&FilePath::new(candidate))
             .map(|(_, tab, view)| (tab, view))
     }
 
     /// The buffer that has a path open under any name of its file. For a sweep
     /// of many paths, see `path_owner_among`.
     #[must_use]
-    pub(crate) fn path_owner(&self, key: &CanonicalPathKey) -> Option<PathOwner> {
+    pub(crate) fn path_owner(&self, key: &FilePath) -> Option<PathOwner> {
         self.lone_path_owner(key)
     }
 
@@ -448,7 +448,7 @@ impl TabManager {
 /// Forgets the buffers and file paths `tab` owns.
 fn unindex_tab(
     buffer_tab_index: &mut HashMap<BufferId, usize>,
-    path_tab_index: &mut HashMap<CanonicalPathKey, PathOwner>,
+    path_tab_index: &mut HashMap<FilePath, PathOwner>,
     tab: &WorkspaceTab,
 ) {
     for buffer in tab.buffers() {
@@ -465,11 +465,11 @@ fn unindex_tab(
 fn index_tab(
     (buffer_tab_index, path_tab_index): (
         &mut HashMap<BufferId, usize>,
-        &mut HashMap<CanonicalPathKey, PathOwner>,
+        &mut HashMap<FilePath, PathOwner>,
     ),
     tab_index: usize,
     tab: &WorkspaceTab,
-    before: &mut HashMap<CanonicalPathKey, PathOwner>,
+    before: &mut HashMap<FilePath, PathOwner>,
 ) -> bool {
     let mut same_files = true;
     for buffer in tab.buffers() {
@@ -489,7 +489,7 @@ fn index_tab(
         let previous = path_tab_index.insert(key, owner);
         debug_assert!(
             previous.is_none() || previous == Some(owner),
-            "duplicate CanonicalPathKey indexed for buffer {}",
+            "duplicate FilePath indexed for buffer {}",
             buffer.id
         );
     }

@@ -183,6 +183,11 @@ to change it, Reset to go back to Documents). Files that already exist open Save
 As in their own folder. Scratchpad keeps working while the save dialog is open;
 the save happens when you choose a path.
 
+Save As does not replace a file that another tab has open: it shows that tab.
+When a tab has a file of the same name open and Scratchpad cannot tell whether it
+is the same file, for example because its folder cannot be read, Save As stops and
+says so. Close that tab or choose another name.
+
 Before saving, Scratchpad refreshes the file's disk state. If the file changed
 outside Scratchpad, the save-conflict dialog lets you overwrite, reload from
 disk, save a copy, or cancel. If the file is missing, you can recreate it or

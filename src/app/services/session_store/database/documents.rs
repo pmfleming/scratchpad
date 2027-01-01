@@ -1,9 +1,9 @@
 //! Documents own metadata and content independently of workspace layouts.
 use super::{Database, error};
+use crate::app::path_identity::{FilePath, ObservedPath, encoding};
 use crate::app::services::session_store::model::{
     SessionBuffer, SessionPaneNode, SessionTab, SessionView,
 };
-use crate::app::{CanonicalPathKey, path_identity::encoding};
 use std::io;
 
 /// The path of a stored document as the last save left it.
@@ -51,15 +51,15 @@ impl Database {
         self.read_histories(std::slice::from_mut(&mut tab)).await?;
         Ok(tab)
     }
-    /// The document whose key is where `path_key` leads, with its history.
-    pub(in crate::app::services::session_store) async fn load_retained_key(
+    /// The document last saved under the place `path` leads to, with its history.
+    pub(in crate::app::services::session_store) async fn load_retained_at_place(
         &mut self,
-        path_key: &CanonicalPathKey,
+        path: &ObservedPath,
     ) -> io::Result<Option<SessionTab>> {
         self.ensure_healthy()?;
         // Stored keys are only lookup hints: legacy Windows keys were folded,
         // and symlinks can change between saves. Verify original paths afresh.
-        let hint = encoding::encode(path_key.as_path());
+        let hint = path.place_key();
         let candidates = self
             .query_collect(
                 "SELECT id,path,path_key FROM documents WHERE path_key=? ORDER BY rowid DESC",
@@ -69,7 +69,7 @@ impl Database {
             .await?;
         let found = candidates.into_iter().find(|stored| {
             encoding::decode(&stored.path)
-                .is_ok_and(|path| CanonicalPathKey::from_path(&path).matches(path_key))
+                .is_ok_and(|stored| FilePath::new(&stored).is_same_file(path.path()))
         });
         match found {
             Some(stored) => self.load_retained_at(&stored).await,

@@ -36,7 +36,7 @@ fn native_path_documents_round_trip_without_collisions() {
                 serde_json::from_str(&json).unwrap();
             assert_eq!(restored.path, buffer.path);
             let found = db
-                .retained_tab_by_path(&crate::app::CanonicalPathKey::from_path(path))
+                .retained_tab_by_path(&crate::app::FilePath::new(path))
                 .await
                 .unwrap()
                 .unwrap();
@@ -62,7 +62,7 @@ fn retained_lookup_verifies_legacy_key_hints_and_finds_hard_links() {
         second.active_buffer_mut().set_path(Some(b));
         let id = first.active_buffer().temp_id.clone();
         db.persist(request(&[first, second]), 1).await.unwrap();
-        let key = crate::app::CanonicalPathKey::from_path(&a);
+        let key = crate::app::FilePath::new(&a);
         let hint = crate::app::path_identity::encoding::encode(key.as_path());
         db.conn
             .execute("UPDATE documents SET path_key=?", [hint])
@@ -70,7 +70,7 @@ fn retained_lookup_verifies_legacy_key_hints_and_finds_hard_links() {
             .unwrap();
         for path in [&a, &alias] {
             let found = db
-                .retained_tab_by_path(&crate::app::CanonicalPathKey::from_path(path))
+                .retained_tab_by_path(&crate::app::FilePath::new(path))
                 .await
                 .unwrap()
                 .unwrap();
@@ -231,7 +231,7 @@ fn save_as_over_a_retained_path_transfers_lookup_without_reusing_the_replaced_tr
         db.persist(request(&[source.clone()]), 2).await.unwrap();
         source.active_buffer_mut().set_path(Some(path.clone()));
         db.persist(request(&[source]), 3).await.unwrap();
-        let key = crate::app::CanonicalPathKey::from_path(&path);
+        let key = crate::app::FilePath::new(&path);
         let retained = db.retained_tab_by_path(&key).await.unwrap().unwrap();
         assert_eq!(retained.buffers[0].temp_id, source_id);
         let old = db.read_document(&old_id).await.unwrap();
