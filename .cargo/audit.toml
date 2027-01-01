@@ -4,4 +4,8 @@ ignore = [
     # This repository is a desktop editor with the same package name.
     "RUSTSEC-2021-0030",
     "RUSTSEC-2025-0049",
+    # zbus 5.19.2 can deadlock a service that adds or removes objects while it
+    # answers a call. AccessKit, which Scratchpad has it from, does neither.
+    # Only for 0.5.0: 5.19.3 was too new to take. Remove this with the update.
+    "RUSTSEC-2026-0752",
 ]
