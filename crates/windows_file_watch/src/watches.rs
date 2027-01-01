@@ -1,7 +1,7 @@
 //! Which of the desired directories are watched, and what to report of them.
 use crate::{FileWatchEvent, directory_id::DirectoryId};
 use notify::event::{ModifyKind, RenameMode};
-use notify::{Event, EventKind, RecursiveMode, Watcher};
+use notify::{Event, EventKind, RecursiveMode, WatchPathConfig, Watcher};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -17,6 +17,8 @@ pub(crate) const LOOK: Duration = Duration::from_millis(500);
 
 /// A directory that is watched.
 struct Watch {
+    /// What the watcher marks its events with: the number of no other watch.
+    number: u64,
     /// Which directory it was, if its filesystem can tell.
     id: Option<DirectoryId>,
     since: Instant,
@@ -37,6 +39,8 @@ pub(crate) struct Watches<W> {
     /// When to try the directories that are not watched; at once if `None`.
     retry_at: Option<Instant>,
     look_at: Instant,
+    /// How many watches were begun.
+    begun: u64,
 }
 
 impl<W: Watcher> Watches<W> {
@@ -51,6 +55,7 @@ impl<W: Watcher> Watches<W> {
             errors: BTreeMap::new(),
             retry_at: None,
             look_at: now + LOOK,
+            begun: 0,
         }
     }
 
@@ -111,13 +116,17 @@ impl<W: Watcher> Watches<W> {
             // Identified first: if it is replaced in between, the next look
             // finds another directory than this one.
             let id = DirectoryId::of(&dir);
-            match self.watcher.watch(&dir, RecursiveMode::NonRecursive) {
+            self.begun += 1;
+            let number = self.begun;
+            let config = WatchPathConfig::new(RecursiveMode::NonRecursive).with_user_data(number);
+            match self.watcher.watch_with(&dir, config) {
                 Ok(()) => {
                     if self.lost.remove(&dir) {
                         // What happened to it in the meantime is not known.
                         self.changed.insert(dir.clone());
                     }
-                    self.active.insert(dir, Watch { id, since: now });
+                    let since = now;
+                    self.active.insert(dir, Watch { number, id, since });
                 }
                 Err(error) => {
                     self.lost.insert(dir.clone());
@@ -129,7 +138,7 @@ impl<W: Watcher> Watches<W> {
 
     pub(crate) fn take_in(&mut self, event: notify::Result<Event>) {
         match event {
-            Ok(event) if event.need_rescan() => self.changed.extend(self.active.keys().cloned()),
+            Ok(event) if event.need_rescan() => self.take_in_loss(event.user_data()),
             Ok(event) => {
                 for path in &event.paths {
                     self.take_in_path(path, event.kind);
@@ -147,6 +156,15 @@ impl<W: Watcher> Watches<W> {
                 }
             }
         }
+    }
+
+    /// The details of some changes were lost, by the watch of this number if it
+    /// is known. One given up since counts as changed already.
+    fn take_in_loss(&mut self, number: Option<u64>) {
+        let concerned = |watch: &Watch| number.is_none_or(|number| number == watch.number);
+        let active = self.active.iter();
+        let changed = active.filter(|(_, watch)| concerned(watch));
+        self.changed.extend(changed.map(|(dir, _)| dir.clone()));
     }
 
     /// `path` is an entry of a watched directory, or such a directory itself,

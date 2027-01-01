@@ -87,6 +87,11 @@ impl Fixture {
         self.attend()
     }
 
+    /// What the system marks the events of `dir` with.
+    fn number(&self, dir: &str) -> u64 {
+        self.watches.active[Path::new(dir)].number
+    }
+
     fn watched(&self) -> Vec<&str> {
         let watched = self.watches.watcher.watched.iter();
         watched.map(|path| path.to_str().unwrap()).collect()
@@ -108,11 +113,22 @@ fn many_changes_of_one_directory_are_one_event() {
 }
 
 #[test]
-fn lost_details_count_as_a_change_of_every_directory() {
+fn lost_details_count_as_a_change_of_the_directory_or_of_all_if_it_is_not_known() {
     let mut fixture = Fixture::watching(&["/a", "/b"]);
     let lost = Event::new(EventKind::Other).set_flag(Flag::Rescan);
-    fixture.watches.take_in(Ok(lost));
+    fixture.watches.take_in(Ok(lost.clone()));
     assert_eq!(fixture.attend(), ["/a", "/b"]);
+
+    let mut of_b = lost;
+    of_b.attrs.set_user_data(fixture.number("/b"));
+    fixture.watches.take_in(Ok(of_b.clone()));
+    assert_eq!(fixture.attend(), ["/b"]);
+
+    // The watch that lost them is not the one there is now.
+    fixture.take_in(REMOVED, "/b");
+    assert_eq!(fixture.attend_after(RETRY), ["/b"]);
+    fixture.watches.take_in(Ok(of_b));
+    assert!(fixture.attend().is_empty());
 }
 
 #[test]

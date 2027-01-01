@@ -21,8 +21,8 @@ use watches::Watches;
 pub enum FileWatchEvent {
     /// Recheck files in this watched directory, not just a particular filename.
     ///
-    /// Events may be repeated or coalesced. When the system lost the details of
-    /// some changes, every watched directory is reported.
+    /// Events may be repeated or coalesced. A directory is also reported when
+    /// the system lost the details of what changed in it.
     DirectoryChanged(
         /// The directory, spelled as it was given.
         PathBuf,
