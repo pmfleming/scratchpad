@@ -2,21 +2,25 @@ use super::ScratchpadApp;
 use crate::app::domain::BufferId;
 use crate::app::services::file_controller::FileController;
 use eframe::egui;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+/// A directory is rescanned once it has been quiet for this long.
 const FILE_WATCH_DEBOUNCE: Duration = Duration::from_millis(150);
+/// One that never is, say because a log is written there, is rescanned this
+/// long after the first change.
+const LONGEST_DEBOUNCE: Duration = Duration::from_secs(1);
 
 impl ScratchpadApp {
     pub(crate) fn poll_file_watcher(&mut self, ctx: &egui::Context) {
         self.sync_watched_file_directories();
         self.state
             .file_watch
-            .collect_file_watch_events(Instant::now() + FILE_WATCH_DEBOUNCE);
+            .collect_file_watch_events(Instant::now());
         self.apply_due_file_watch_rescans();
 
-        if self.state.file_watch.has_pending_file_watch_rescans() {
+        if !self.state.file_watch.pending_file_watch_rescans.is_empty() {
             ctx.request_repaint_after(FILE_WATCH_DEBOUNCE);
         }
     }
@@ -38,10 +42,10 @@ impl ScratchpadApp {
             .iter()
             .flat_map(|tab| tab.buffers())
             .filter_map(|buffer| buffer.path.as_deref().map(|path| (buffer.id, path)));
-        self.state
-            .file_watch
-            .directories
-            .refresh(generation, now, paths);
+        let watch = &mut self.state.file_watch;
+        for dir in watch.directories.refresh(generation, now, paths) {
+            watch.pending_file_watch_rescans.changed(dir, now);
+        }
         let dirs = self
             .state
             .file_watch
@@ -57,7 +61,8 @@ impl ScratchpadApp {
         let due_dirs = self
             .state
             .file_watch
-            .take_due_file_watch_rescans(Instant::now());
+            .pending_file_watch_rescans
+            .take_due(Instant::now());
         if due_dirs.is_empty() {
             return;
         }
@@ -85,6 +90,34 @@ impl ScratchpadApp {
 // symlinks without moving filesystem calls back into every logic pass.
 const DIRECTORY_REVALIDATE: Duration = Duration::from_secs(5);
 
+/// The directories that changed and wait to be rescanned.
+#[derive(Default)]
+pub(super) struct PendingRescans(HashMap<PathBuf, PendingRescan>);
+
+struct PendingRescan {
+    due_at: Instant,
+    due_by: Instant,
+}
+
+impl PendingRescans {
+    pub(super) fn changed(&mut self, dir: PathBuf, now: Instant) {
+        let rescan = self.0.entry(dir).or_insert_with(|| PendingRescan {
+            due_at: now,
+            due_by: now + LONGEST_DEBOUNCE,
+        });
+        rescan.due_at = rescan.due_by.min(now + FILE_WATCH_DEBOUNCE);
+    }
+
+    fn take_due(&mut self, now: Instant) -> Vec<PathBuf> {
+        let due = self.0.extract_if(|_, rescan| rescan.due_at <= now);
+        due.map(|(dir, _)| dir).collect()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 #[derive(Default)]
 pub(super) struct WatchDirectories {
     generation: Option<u64>,
@@ -101,31 +134,48 @@ impl WatchDirectories {
         self.generation != Some(generation) || self.refresh_at.is_some_and(|at| now >= at)
     }
 
+    /// Returns the directories that files known before are in now instead of
+    /// another one: what happened there until it is watched is not known.
     fn refresh<'a>(
         &mut self,
         generation: u64,
         now: Instant,
         paths: impl Iterator<Item = (BufferId, &'a Path)>,
-    ) {
+    ) -> Vec<PathBuf> {
         let mut parents: HashMap<&Path, Vec<BufferId>> = HashMap::new();
         for (id, path) in paths {
             if let Some(parent) = path.parent() {
                 parents.entry(parent).or_default().push(id);
             }
         }
-        self.members.clear();
+        let before = std::mem::take(&mut self.members);
         for (parent, ids) in parents {
             let normalized = std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
             self.members.entry(normalized).or_default().extend(ids);
         }
         self.generation = Some(generation);
         self.refresh_at = (!self.members.is_empty()).then_some(now + DIRECTORY_REVALIDATE);
+        self.taken_over_from(&before)
+    }
+
+    fn taken_over_from(&self, before: &HashMap<PathBuf, Vec<BufferId>>) -> Vec<PathBuf> {
+        let is_new = |(dir, _): &(&PathBuf, &Vec<BufferId>)| !before.contains_key(*dir);
+        let mut new = self.members.iter().filter(is_new).peekable();
+        if new.peek().is_none() {
+            return Vec::new();
+        }
+        let known: HashSet<_> = before.values().flatten().collect();
+        new.filter(|(_, files)| files.iter().any(|file| known.contains(file)))
+            .map(|(dir, _)| dir.clone())
+            .collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{DIRECTORY_REVALIDATE, WatchDirectories};
+    use super::WatchDirectories;
+    use super::{DIRECTORY_REVALIDATE, FILE_WATCH_DEBOUNCE, LONGEST_DEBOUNCE, PendingRescans};
+    use std::path::PathBuf;
     use std::time::Instant;
 
     #[test]
@@ -135,26 +185,48 @@ mod tests {
         let path = missing.join("file");
         let now = Instant::now();
         let mut cache = WatchDirectories::default();
-        cache.refresh(
-            1,
-            now,
-            [(1, path.as_path()), (2, path.as_path())].into_iter(),
-        );
+        let both = [(1, path.as_path()), (2, path.as_path())];
+        let moved = cache.refresh(1, now, both.into_iter());
+        assert!(moved.is_empty(), "files just opened are up to date");
         assert_eq!(cache.members[&missing], vec![1, 2]);
         assert!(!cache.needs_refresh(1, now));
         assert!(cache.needs_refresh(2, now));
         assert!(cache.needs_refresh(1, now + DIRECTORY_REVALIDATE));
         std::fs::create_dir(&missing).unwrap();
-        cache.refresh(2, now, [(2, path.as_path())].into_iter());
+        let moved = cache.refresh(2, now, [(2, path.as_path())].into_iter());
         assert_eq!(
             cache.members[&std::fs::canonicalize(&missing).unwrap()],
             vec![2]
         );
         cache.invalidate();
         assert!(cache.needs_refresh(2, now));
-        cache.refresh(3, now, std::iter::empty());
+        // Where the path was canonical already, nothing took its place.
+        let canonical = std::fs::canonicalize(&missing).unwrap();
+        assert_eq!(moved.contains(&canonical), canonical != missing);
+        assert!(cache.refresh(3, now, std::iter::empty()).is_empty());
         assert!(cache.members.is_empty());
         assert!(!cache.needs_refresh(3, now + DIRECTORY_REVALIDATE));
+    }
+
+    #[test]
+    fn directory_that_is_never_quiet_is_rescanned_all_the_same() {
+        let dir = PathBuf::from("busy");
+        let start = Instant::now();
+        let mut pending = PendingRescans::default();
+        let step = FILE_WATCH_DEBOUNCE / 3;
+        let mut now = start;
+        while now < start + LONGEST_DEBOUNCE {
+            pending.changed(dir.clone(), now);
+            assert!(pending.take_due(now).is_empty());
+            now += step;
+        }
+        pending.changed(dir.clone(), now);
+        assert_eq!(pending.take_due(now), [dir.clone()]);
+        // One change is waited out as before.
+        pending.changed(dir.clone(), now);
+        assert!(pending.take_due(now + step).is_empty());
+        assert_eq!(pending.take_due(now + FILE_WATCH_DEBOUNCE), [dir]);
+        assert!(pending.is_empty());
     }
 
     #[cfg(unix)]
@@ -174,11 +246,9 @@ mod tests {
         assert_eq!(cache.members[&a], vec![7]);
         std::fs::remove_file(&alias).unwrap();
         std::os::unix::fs::symlink(&b, &alias).unwrap();
-        cache.refresh(
-            1,
-            now + DIRECTORY_REVALIDATE,
-            [(7, path.as_path())].into_iter(),
-        );
+        let later = now + DIRECTORY_REVALIDATE;
+        let moved = cache.refresh(1, later, [(7, path.as_path())].into_iter());
+        assert_eq!(moved, [b.clone()], "its changes until now are unknown");
         assert_eq!(cache.members[&b], vec![7]);
         assert!(!cache.members.contains_key(&a));
     }

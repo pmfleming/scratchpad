@@ -307,7 +307,7 @@ impl BackgroundIoState {
 pub(crate) struct FileWatchState {
     pub(super) directories: super::file_watch::WatchDirectories,
     pub(crate) file_watch_service: FileWatchService,
-    pub(crate) pending_file_watch_rescans: HashMap<PathBuf, Instant>,
+    pub(super) pending_file_watch_rescans: super::file_watch::PendingRescans,
 }
 
 impl Default for FileWatchState {
@@ -315,7 +315,7 @@ impl Default for FileWatchState {
         Self {
             directories: super::file_watch::WatchDirectories::default(),
             file_watch_service: FileWatchService::new(),
-            pending_file_watch_rescans: HashMap::new(),
+            pending_file_watch_rescans: super::file_watch::PendingRescans::default(),
         }
     }
 }
@@ -325,11 +325,11 @@ impl FileWatchState {
         self.file_watch_service.set_watched_directories(dirs);
     }
 
-    pub(crate) fn collect_file_watch_events(&mut self, due_at: Instant) {
+    pub(crate) fn collect_file_watch_events(&mut self, now: Instant) {
         for event in self.file_watch_service.drain_events() {
             match event {
                 FileWatchEvent::DirectoryChanged(dir) => {
-                    self.pending_file_watch_rescans.insert(dir, due_at);
+                    self.pending_file_watch_rescans.changed(dir, now);
                 }
                 FileWatchEvent::WatchError { path, message } => {
                     self.directories.invalidate();
@@ -342,23 +342,5 @@ impl FileWatchState {
                 }
             }
         }
-    }
-
-    pub(crate) fn take_due_file_watch_rescans(&mut self, now: Instant) -> Vec<PathBuf> {
-        let due_dirs = self
-            .pending_file_watch_rescans
-            .iter()
-            .filter_map(|(dir, due_at)| (*due_at <= now).then_some(dir.clone()))
-            .collect::<Vec<_>>();
-
-        for dir in &due_dirs {
-            self.pending_file_watch_rescans.remove(dir);
-        }
-
-        due_dirs
-    }
-
-    pub(crate) fn has_pending_file_watch_rescans(&self) -> bool {
-        !self.pending_file_watch_rescans.is_empty()
     }
 }
