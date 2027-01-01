@@ -3,7 +3,7 @@
 use super::Database;
 use super::test_fixture::{database, exec, insert, request, scalar, tab};
 use crate::app::domain::buffer::{PieceSource, PieceTreeLite, TextPin};
-use crate::app::domain::{BufferState, WorkspaceTab};
+use crate::app::domain::{BufferState, LineEndingStyle, WorkspaceTab};
 use crate::app::services::chunk_store::{ChunkStoreHandle, DiskWait};
 use futures_lite::future::block_on;
 use std::time::{Duration, Instant};
@@ -26,6 +26,8 @@ impl Stored {
         let mut tabs = vec![tab("")];
         let document = tabs[0].buffers.buffer.document_mut();
         document.bind_store(store.clone()).unwrap();
+        // So that a line has 11 characters on Windows too.
+        document.set_preferred_line_ending(LineEndingStyle::Lf);
         insert(&mut tabs[0], 0, &"some text.\n".repeat(60_000));
         db.persist(request(&tabs), 1).await.unwrap();
         while store.pending_bytes() > 0 {

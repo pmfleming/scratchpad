@@ -63,7 +63,12 @@ pub(super) struct Frame {
 
 impl Ed {
     pub(super) fn new(text: &str, markdown: bool) -> Self {
-        let buffer = BufferState::new("table.md".to_owned(), text.to_owned(), None);
+        let mut buffer = BufferState::new("table.md".to_owned(), text.to_owned(), None);
+        if !text.contains('\r') {
+            // New lines are the same on every system the tests run on.
+            let document = buffer.document_mut();
+            document.set_preferred_line_ending(LineEndingStyle::Lf);
+        }
         Self::with_buffer(buffer, markdown, None)
     }
 
