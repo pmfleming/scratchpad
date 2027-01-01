@@ -11,6 +11,9 @@ path = "src/lib.rs"
 # Version 8 loses changes without a word when its buffer overflows.
 notify = { version = "9.0.0", default-features = false }
 
+[target.'cfg(windows)'.dependencies]
+windows_file_identity = { path = "../windows_file_identity" }
+
 [dev-dependencies]
 tempfile = "3.27.0"
 

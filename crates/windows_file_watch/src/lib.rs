@@ -6,17 +6,15 @@
 //! for a directory that is missing, and watches one anew that was replaced.
 #![forbid(unsafe_code)]
 
+mod directory_id;
 mod watches;
 
 use std::collections::BTreeSet;
 use std::fmt::Display;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::Instant;
 use watches::Watches;
-
-/// How long to wait before trying again to watch a directory that could not be.
-const RETRY: Duration = Duration::from_millis(250);
 
 /// A disk-state invalidation hint or a watcher failure.
 #[derive(Clone, Debug)]
@@ -114,16 +112,12 @@ fn watch_loop(
     notified: Sender<Message>,
     events: &Sender<FileWatchEvent>,
 ) -> notify::Result<()> {
-    let mut watches = Watches::new(notify::recommended_watcher(move |event| {
+    let watcher = notify::recommended_watcher(move |event| {
         let _ = notified.send(Message::Notified(event));
-    })?);
+    })?;
+    let mut watches = Watches::new(watcher, Instant::now());
     loop {
-        let first = if watches.is_complete() {
-            incoming.recv().map_err(|_| RecvTimeoutError::Disconnected)
-        } else {
-            incoming.recv_timeout(RETRY)
-        };
-        let first = match first {
+        let first = match next_message(incoming, watches.next_due(Instant::now())) {
             Ok(message) => Some(message),
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
@@ -136,10 +130,21 @@ fn watch_loop(
                 Message::Stop => return Ok(()),
             }
         }
-        watches.watch_missing();
+        watches.attend(Instant::now());
         for event in watches.take_events() {
             let _ = events.send(event);
         }
+    }
+}
+
+/// The next message, waited for until `due` at most.
+fn next_message(
+    incoming: &Receiver<Message>,
+    due: Option<Instant>,
+) -> Result<Message, RecvTimeoutError> {
+    match due {
+        Some(due) => incoming.recv_timeout(due.saturating_duration_since(Instant::now())),
+        None => incoming.recv().map_err(|_| RecvTimeoutError::Disconnected),
     }
 }
 

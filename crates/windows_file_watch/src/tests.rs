@@ -1,7 +1,7 @@
-use super::{
-    BTreeSet, Duration, FileWatchEvent, FileWatchService, Message, PathBuf, mpsc, watch_loop,
-};
-use std::{fs, path::Path, thread, time::Instant};
+use super::watches::RETRY;
+use super::{BTreeSet, FileWatchEvent, FileWatchService, Message, PathBuf, mpsc, watch_loop};
+use std::time::{Duration, Instant};
+use std::{fs, path::Path, thread};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -47,7 +47,7 @@ fn missing_directory_is_reported_once_and_watched_when_it_appears() {
         &mut service,
         |event| matches!(event, FileWatchEvent::WatchError { path: Some(path), .. } if *path == dir),
     );
-    thread::sleep(super::RETRY * 3);
+    thread::sleep(RETRY * 3);
     assert!(service.drain_events().is_empty(), "reported again");
     made(dir.clone());
     // Found without a change inside it.
@@ -69,6 +69,28 @@ fn replaced_directory_is_watched_again() {
         thread::sleep(Duration::from_millis(20));
     }
     wait_for_change(&mut service, &dir);
+}
+
+/// The watch goes with the directory that was moved, and nothing says so.
+#[test]
+fn directory_that_takes_the_place_of_a_moved_one_is_watched() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = made(root.path().join("notes"));
+    let moved = root.path().join("moved");
+    let mut service = watching([dir.clone()]);
+    wait_for_change(&mut service, &dir);
+    fs::rename(&dir, &moved).unwrap();
+    made(dir.clone());
+    wait_for_change(&mut service, &dir);
+    thread::sleep(super::watches::LOOK * 2);
+    service.drain_events();
+    fs::write(moved.join("elsewhere.txt"), "x").unwrap();
+    thread::sleep(RETRY);
+    assert!(
+        service.drain_events().is_empty(),
+        "the moved one is still watched"
+    );
+    fs::remove_dir_all(&moved).unwrap();
 }
 
 #[test]
