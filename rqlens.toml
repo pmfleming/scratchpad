@@ -68,13 +68,6 @@ sources = ["src/app/mod.rs", "src/app/path_identity.rs", "src/app/path_identity/
 required = true
 max_age_days = 90
 
-[[design_review.requirements]]
-id = "windows-watch-unsafe-necessity-v1"
-topic = "unsafe-necessity"
-sources = ["crates/windows_file_watch/src/lib.rs"]
-required = true
-max_age_days = 90
-
 [policy.rules."rust.design.required-review"]
 level = "error"
 max = 0

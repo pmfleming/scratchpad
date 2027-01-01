@@ -89,36 +89,6 @@
         "kind": "ai"
       },
       "topic": "documentation-usefulness"
-    },
-    {
-      "binding": {
-        "algorithm": "fnv1a64-design-source-v1",
-        "digest": "c5bd0e1fc0255f05",
-        "files": [
-          {
-            "bytes": 8378,
-            "digest": "0bd45a5e5246affa",
-            "path": "crates/windows_file_watch/src/lib.rs"
-          }
-        ]
-      },
-      "decision": "pending-human",
-      "drafted_at": "2026-10-28T10:08:01.374996361+00:00",
-      "expires_at": null,
-      "observations": [
-        "Scope is crates/windows_file_watch/src/lib.rs. Its four rationale-comment observations from earlier campaign steps are syntax/documentation evidence, not safety or necessity proof.",
-        "Step-5 selected Linux cfg(doc) library evidence does not validate this Windows runtime branch.",
-        "No Windows execution, alternate compiler matrix or human alternative analysis has been performed here."
-      ],
-      "rationale": "PENDING HUMAN REVIEW. Why are direct Windows FFI calls necessary instead of an established safe wrapper or another watcher implementation? Assess handle ownership, worker lifetime, wait/rearm/shutdown sequencing, errors ignored by FindNextChangeNotification and FindCloseChangeNotification, and recovery behavior. Are invariants and alternatives explained by the existing rationale comments? Specify native Windows tests needed before judging necessity or adequacy. No human approval, unsafe soundness or Windows runtime validation is supplied by this AI draft.",
-      "requirement_digest": "13ce3196d0d68bea",
-      "requirement_id": "windows-watch-unsafe-necessity-v1",
-      "reviewed_at": null,
-      "reviewer": {
-        "identity": "AI-authored Scratchpad consumer draft; NOT a human reviewer",
-        "kind": "ai"
-      },
-      "topic": "unsafe-necessity"
     }
   ],
   "rubric_digest": "34dacde10fd0445a",

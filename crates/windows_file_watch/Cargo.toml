@@ -7,6 +7,10 @@ rust-version = "1.100"
 [lib]
 path = "src/lib.rs"
 
+[dependencies]
+# Version 8 loses changes without a word when its buffer overflows.
+notify = { version = "9.0.0", default-features = false }
+
 [dev-dependencies]
 tempfile = "3.27.0"
 

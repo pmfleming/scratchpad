@@ -156,6 +156,7 @@ All notable user-visible changes to Scratchpad will be documented here. The form
 
 ### Fixed
 
+- On Windows, a file changed by another program is noticed again when its folder was missing for a while or was deleted and made anew. Such a folder is now watched as soon as it is there, and a folder that cannot be watched is recorded in the diagnostics.
 - Selecting a restored tab whose text is not loaded yet no longer holds up the window while a save is running or the disk is slow. The tab is shown at once with "Loading text…", and what is typed meanwhile goes into the text when it is there.
 - Opening a file that is already open in another pane of the tab moves to that pane. When it was to the right of or below the pane in use, the caret went back at once.
 - When the previous session cannot be restored, the status bar keeps saying that the session is not being saved, with **Start new session** beside it. After a cause that passed, such as a full disk, only a message appeared, and the new session it asked for could not be started.
