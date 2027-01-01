@@ -1,4 +1,7 @@
-//! Safe Windows file identity comparison using full 128-bit file IDs.
+//! Safe Windows file identity comparison.
+//!
+//! It uses 128-bit file IDs, which ReFS needs, and the older 64-bit ones where
+//! a filesystem has no others, as FAT and some network drives do.
 #![cfg(windows)]
 
 use std::{fs::File, io, path::Path};
@@ -28,7 +31,8 @@ fn open(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
-/// Volume serial number and 128-bit file ID.
+/// Volume serial number and file ID. Those of one file are of one length, so
+/// comparing it with itself never compares a short ID with a long one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FileId(u64, [u8; 16]);
 
@@ -41,11 +45,17 @@ pub fn file_id(path: &Path) -> io::Result<FileId> {
 }
 
 fn identity(file: &File) -> io::Result<FileId> {
+    long_identity(file).or_else(|error| match error.kind() {
+        io::ErrorKind::Unsupported => short_identity(file),
+        _ => Err(error),
+    })
+}
+
+fn long_identity(file: &File) -> io::Result<FileId> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_ID_INFO, FileIdInfo, GetFileInformationByHandleEx,
     };
-    // Full 128-bit IDs support ReFS; unsupported filesystems yield uncertainty.
     // https://learn.microsoft.com/windows/win32/api/winbase/ns-winbase-file_id_info
     let mut info = FILE_ID_INFO::default();
     // SAFETY: the borrowed File owns a live handle; info is writable,
@@ -61,17 +71,49 @@ fn identity(file: &File) -> io::Result<FileId> {
     if success == 0 {
         return Err(or_unsupported(io::Error::last_os_error()));
     }
-    if info.FileId.Identifier == [0; 16] || info.FileId.Identifier == [255; 16] {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "filesystem did not provide a file identifier",
-        ));
-    }
-    Ok(FileId(info.VolumeSerialNumber, info.FileId.Identifier))
+    checked(info.VolumeSerialNumber, info.FileId.Identifier)
 }
 
-/// The query itself is valid, so a filesystem that refuses its form (FAT and
-/// some network drives do) has no such identifiers.
+fn short_identity(file: &File) -> io::Result<FileId> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    // https://learn.microsoft.com/windows/win32/api/fileapi/ns-fileapi-by_handle_file_information
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the borrowed File owns a live handle; info is writable and is
+    // the structure this function fills.
+    let success = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &raw mut info) };
+    if success == 0 {
+        return Err(or_unsupported(io::Error::last_os_error()));
+    }
+    let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    if index == u64::MAX {
+        return Err(no_identifier());
+    }
+    checked(
+        info.dwVolumeSerialNumber.into(),
+        u128::from(index).to_le_bytes(),
+    )
+}
+
+/// An ID of only zeros or ones is how a filesystem says that it has none.
+fn checked(volume: u64, id: [u8; 16]) -> io::Result<FileId> {
+    if id == [0; 16] || id == [255; 16] {
+        return Err(no_identifier());
+    }
+    Ok(FileId(volume, id))
+}
+
+fn no_identifier() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "filesystem did not provide a file identifier",
+    )
+}
+
+/// The query itself is valid, so a filesystem that refuses its form has no such
+/// identifiers.
 fn or_unsupported(error: io::Error) -> io::Error {
     use windows_sys::Win32::Foundation::{
         ERROR_INVALID_FUNCTION, ERROR_INVALID_LEVEL, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED,

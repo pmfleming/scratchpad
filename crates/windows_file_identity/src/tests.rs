@@ -1,4 +1,4 @@
-use super::{file_id, or_unsupported, same_file};
+use super::{checked, file_id, open, or_unsupported, same_file, short_identity};
 use std::{fs, io};
 
 #[test]
@@ -56,6 +56,30 @@ fn inaccessible_identity_is_an_error_not_a_match() {
         file_id(&missing).unwrap_err().kind(),
         io::ErrorKind::NotFound
     );
+}
+
+/// Short IDs are only used where there are no long ones, such as on FAT. NTFS
+/// has both, and there they have to tell the same files apart.
+#[test]
+fn short_identifiers_tell_files_apart_and_know_hard_links() {
+    let root = tempfile::tempdir().unwrap();
+    let [a, link, b] = ["a", "link", "b"].map(|name| root.path().join(name));
+    fs::write(&a, "same contents").unwrap();
+    fs::write(&b, "same contents").unwrap();
+    fs::hard_link(&a, &link).unwrap();
+    let [a, link, b] = [a, link, b].map(|path| open(&path).unwrap());
+    let id = |file| short_identity(file).unwrap();
+    assert_eq!(id(&a), id(&link));
+    assert_ne!(id(&a), id(&b));
+}
+
+#[test]
+fn empty_identifier_is_none() {
+    for byte in [0, 255] {
+        let error = checked(1, [byte; 16]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    }
+    assert!(checked(0, [1; 16]).is_ok());
 }
 
 #[test]
