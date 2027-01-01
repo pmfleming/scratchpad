@@ -6,7 +6,7 @@ use crate::app::app_state::{
 use crate::app::diagnostics;
 use crate::app::domain::{
     BufferFreshness, BufferId, BufferState, DiskFileState, DocumentSnapshot, EditorViewState,
-    EncodingSource, PendingAction, TextFormatMetadata, WorkspaceTab,
+    EncodingSource, FileHolder, PendingAction, TextFormatMetadata, WorkspaceTab,
 };
 use crate::app::services::file_service::{ExpectedFile, FileService};
 use std::path::{Path, PathBuf};
@@ -343,17 +343,19 @@ impl FileController {
     fn is_taken_by_open_file(app: &mut ScratchpadApp, index: usize, path: &Path) -> bool {
         let own = app.tab_manager.tabs.as_slice()[index].active_buffer().id;
         let target = FilePath::new(path);
-        let message = match app.tab_manager.path_owner(&target) {
-            Some((buffer, ..)) if buffer == own => return false,
-            Some(owner) => {
+        let message = match app.tab_manager.other_holder(&target, own) {
+            FileHolder::Open(owner) => {
                 Self::activate_open_path(app, path, owner);
                 "That file is already open.".to_owned()
             }
-            None if app.tab_manager.may_have_open(&target, own) => format!(
+            FileHolder::MaybeOpen => format!(
                 "Not saved: {} may be open in another tab, which cannot be checked now. Close that tab or choose another name.",
                 path.file_name().unwrap_or_default().display()
             ),
-            None => return false,
+            FileHolder::Nobody if app.state.background_io.is_saving_another_as(&target, own) => {
+                "Not saved: another document is being saved to that file.".to_owned()
+            }
+            FileHolder::Nobody => return false,
         };
         app.state
             .status

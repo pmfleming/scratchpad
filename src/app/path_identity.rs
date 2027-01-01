@@ -78,24 +78,34 @@ impl FilePath {
         if self == other {
             return PathMatch::SameLocation;
         }
-        match (Place::of(self), Place::of(other)) {
-            (Place::Missing, _) | (_, Place::Missing) => PathMatch::Different,
-            (Place::Unknown(_), _) | (_, Place::Unknown(_)) => PathMatch::Unknown,
-            (Place::Found(left), Place::Found(right)) if is_spelled_same(&left, &right) => {
-                PathMatch::SameLocation
-            }
-            (Place::Found(_), Place::Found(_)) => self.compare_files(other),
+        let places = [Place::of(self), Place::of(other)];
+        if let [Place::Found(left), Place::Found(right)] = &places
+            && is_spelled_same(left, right)
+        {
+            return PathMatch::SameLocation;
         }
+        self.compare_files(other, &places)
     }
 
-    /// Compares the files at two places while both are held open.
-    fn compare_files(&self, other: &Self) -> PathMatch {
+    /// Compares the files of two names while both are held open. That can
+    /// succeed where the place of one could not be told.
+    fn compare_files(&self, other: &Self, places: &[Place; 2]) -> PathMatch {
         #[cfg(test)]
         probe_counts::note(|counts| &mut counts.identities);
+        let are_found = places.iter().all(|place| matches!(place, Place::Found(_)));
         match same_file(self.as_path(), other.as_path()) {
             Ok(true) => PathMatch::SameFile,
             Ok(false) => PathMatch::Different,
-            Err(error) if tells_there_is_none(error.kind()) => PathMatch::Different,
+            Err(error) if is_missing(error.kind()) => PathMatch::Different,
+            // Both are there, and the filesystem has no identifiers.
+            Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+                if are_found {
+                    PathMatch::Different
+                } else {
+                    PathMatch::Unknown
+                }
+            }
+            Err(_) if places.contains(&Place::Missing) => PathMatch::Different,
             Err(_) => PathMatch::Unknown,
         }
     }
@@ -125,7 +135,7 @@ fn is_missing(kind: io::ErrorKind) -> bool {
 }
 
 /// Whether failing to identify a file with `kind` is itself an answer: it is
-/// gone, or its filesystem has no identifiers and so no second names.
+/// gone, or its filesystem has no identifiers, so that only its place tells it.
 fn tells_there_is_none(kind: io::ErrorKind) -> bool {
     is_missing(kind) || kind == io::ErrorKind::Unsupported
 }

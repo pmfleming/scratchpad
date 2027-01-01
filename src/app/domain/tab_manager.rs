@@ -8,7 +8,7 @@ mod restored;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use path_owners::{OpenFileAliases, PathOwner};
+pub(crate) use path_owners::{FileHolder, OpenFileAliases, PathOwner};
 pub(crate) use restored::StreamedTabs;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

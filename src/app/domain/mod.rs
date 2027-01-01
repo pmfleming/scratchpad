@@ -21,7 +21,8 @@ pub use tab::WorkspaceTab;
 pub(crate) use tab::{PaneClosing, TabAttentionState};
 pub use tab_manager::TabManager;
 pub(crate) use tab_manager::{
-    DisplayTabSlot, OpenFileAliases, PathOwner, PendingAction, StreamedTabs, active_tab_after_close,
+    DisplayTabSlot, FileHolder, OpenFileAliases, PathOwner, PendingAction, StreamedTabs,
+    active_tab_after_close,
 };
 pub(crate) use view::{
     CaretAnimationState, CodeBandRows, FontsEpoch, LineNumberGalleys, MarkdownStyle,

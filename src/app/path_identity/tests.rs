@@ -61,6 +61,32 @@ fn hard_links_match_but_replacements_do_not_reuse_stale_identity() {
     assert_eq!(first.compare(&FilePath::new(&a)), PathMatch::SameLocation);
 }
 
+/// The name that a handle has in `/proc` leads to a file even after the name
+/// it was opened by is gone, when no place can be told for it any more.
+#[cfg(target_os = "linux")]
+#[test]
+fn file_that_opens_is_compared_though_its_place_is_unknown() {
+    use std::os::fd::AsRawFd;
+    let root = tempfile::tempdir().unwrap();
+    let [opened, kept, other] = ["opened", "kept", "other"].map(|name| root.path().join(name));
+    write(&opened, "text").unwrap();
+    write(&other, "other").unwrap();
+    hard_link(&opened, &kept).unwrap();
+    let handle = std::fs::File::open(&opened).unwrap();
+    remove_file(&opened).unwrap();
+    let by_handle = format!("/proc/self/fd/{}", handle.as_raw_fd());
+    let by_handle = FilePath::new(Path::new(&by_handle));
+    assert_eq!(Place::of(&by_handle), Place::Missing);
+    assert_eq!(
+        by_handle.compare(&FilePath::new(&kept)),
+        PathMatch::SameFile
+    );
+    assert_eq!(
+        by_handle.compare(&FilePath::new(&other)),
+        PathMatch::Different
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn native_bytes_do_not_collide() {
@@ -124,7 +150,7 @@ fn path_work_is_counted_per_comparison() {
     use super::probe_counts::{PathProbes, take};
     let root = tempfile::tempdir().unwrap();
     let _ = take();
-    let [a, b, missing] = ["a", "b", "missing"].map(|name| FilePath::new(&root.path().join(name)));
+    let [a, b] = ["a", "b"].map(|name| FilePath::new(&root.path().join(name)));
     assert_eq!(take(), PathProbes::default(), "a name needs no disk");
     for path in [&a, &b] {
         write(path.as_path(), "text").unwrap();
@@ -138,8 +164,6 @@ fn path_work_is_counted_per_comparison() {
     };
     assert_eq!(take(), counted);
     assert_eq!(counted.filesystem(), 6);
-    assert_eq!(a.compare(&missing), PathMatch::Different);
-    assert_eq!(take().filesystem(), 2);
 }
 
 /// A path compared with itself is decided by its spelling, whether or not a

@@ -7,6 +7,17 @@ use crate::app::{FilePath, PathMatch};
 /// The buffer that has a file open, its tab and the first view of it there.
 pub(crate) type PathOwner = (BufferId, usize, ViewId);
 
+/// Who else has a file open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FileHolder {
+    Nobody,
+    Open(PathOwner),
+    /// A file of the same name is open and may be this one, because one of
+    /// them cannot be looked at. One under another name is not counted: every
+    /// save on a drive that cannot tell its files apart would be in doubt.
+    MaybeOpen,
+}
+
 /// The files open in tabs, each looked at once for the lookups of one sweep:
 /// one batch of paths to open, or the results applied before the event loop
 /// gets a turn. Not kept longer; see `AliasIndex`. The one exception is a
@@ -118,21 +129,37 @@ impl TabManager {
         })
     }
 
-    /// Whether a document other than `own` has a file of the same name open
-    /// that may be the one at `path`, because one of them cannot be looked at.
-    /// One under another name is not searched for: every save on a drive that
-    /// cannot tell its files apart would be in doubt.
+    /// Whether a document other than `own` has the file at `path` open.
     #[must_use]
-    pub(crate) fn may_have_open(&self, path: &FilePath, own: BufferId) -> bool {
-        let Some(name) = path.as_path().file_name() else {
-            return false;
-        };
-        self.path_tab_index.iter().any(|(other, (buffer, ..))| {
-            let other_name = other.as_path().file_name();
-            *buffer != own
-                && other_name.is_some_and(|other| other.eq_ignore_ascii_case(name))
-                && other.compare(path) == PathMatch::Unknown
-        })
+    pub(crate) fn other_holder(&self, path: &FilePath, own: BufferId) -> FileHolder {
+        if let Some(owner) = self.exact_path_owner(path) {
+            return if owner.0 == own {
+                FileHolder::Nobody
+            } else {
+                FileHolder::Open(owner)
+            };
+        }
+        let observed = ObservedPath::again(path);
+        if observed.is_missing() {
+            return FileHolder::Nobody;
+        }
+        let mut aliases = OpenFileAliases::default();
+        let mut holder = FileHolder::Nobody;
+        for (other, buffer) in aliases.follow(self).candidates(&observed) {
+            if *buffer == own {
+                continue;
+            }
+            match (other.compare(path), self.path_tab_index.get(other)) {
+                (PathMatch::SameLocation | PathMatch::SameFile, Some(owner)) => {
+                    return FileHolder::Open(*owner);
+                }
+                (PathMatch::Unknown, _) if is_named_alike(other, path) => {
+                    holder = FileHolder::MaybeOpen;
+                }
+                _ => {}
+            }
+        }
+        holder
     }
 
     /// Whether the buffer indexed as `owner` has the file of `key` open now.
@@ -143,4 +170,12 @@ impl TabManager {
             .and_then(|buffer| buffer.path_key.as_ref())
             .is_some_and(|stored| stored.is_same_file(key))
     }
+}
+
+fn is_named_alike(left: &FilePath, right: &FilePath) -> bool {
+    let name = |path: &FilePath| {
+        let name = path.as_path().file_name()?;
+        Some(name.to_string_lossy().to_lowercase())
+    };
+    name(left) == name(right)
 }

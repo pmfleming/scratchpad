@@ -242,9 +242,9 @@ fn save_as_stops_where_the_file_may_be_open_in_another_tab() {
         folder
     };
     let (locked, other) = (folder("locked"), folder("other"));
-    let doubtful = locked.join("notes.txt");
+    let doubtful = locked.join("été.txt");
     std::fs::write(&doubtful, "open").unwrap();
-    for name in ["NOTES.txt", "another.txt"] {
+    for name in ["ÉTÉ.txt", "another.txt"] {
         std::fs::write(other.join(name), "keep").unwrap();
     }
     let untitled = BufferState::new("Untitled".to_owned(), "new".to_owned(), None);
@@ -252,7 +252,7 @@ fn save_as_stops_where_the_file_may_be_open_in_another_tab() {
         root.path(),
         vec![
             WorkspaceTab::new(untitled),
-            WorkspaceTab::new(saved_buffer("notes.txt", "open", doubtful.clone())),
+            WorkspaceTab::new(saved_buffer("été.txt", "open", doubtful.clone())),
         ],
     );
     let allow = |mode| {
@@ -263,21 +263,68 @@ fn save_as_stops_where_the_file_may_be_open_in_another_tab() {
         allow(0o700);
         return; // Root reads everything.
     }
-    assert!(!save_as(&mut app, 0, &other.join("NOTES.txt")));
+    assert!(!save_as(&mut app, 0, &other.join("ÉTÉ.txt")));
     let status = &app.state.status.current.as_ref().unwrap().text;
     assert!(
-        status.starts_with("Not saved: NOTES.txt may be open"),
+        status.starts_with("Not saved: ÉTÉ.txt may be open"),
         "{status}"
     );
     assert_eq!(app.tab_manager.active_tab_index, 0);
-    assert_eq!(read(&other.join("NOTES.txt")), "keep");
+    assert_eq!(read(&other.join("ÉTÉ.txt")), "keep");
     // Neither a new file nor one of another name is in doubt.
-    for free in [root.path().join("notes.txt"), other.join("another.txt")] {
+    for free in [root.path().join("été.txt"), other.join("another.txt")] {
         assert!(save_as(&mut app, 0, &free), "{free:?}");
         wait_for_background_io(&mut app);
         assert_eq!(read(&free), "new");
     }
     allow(0o700);
+}
+
+#[test]
+fn save_as_to_the_destination_of_another_save_is_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("new.txt");
+    let untitled = |text: &str| {
+        WorkspaceTab::new(BufferState::new(
+            "Untitled".to_owned(),
+            text.to_owned(),
+            None,
+        ))
+    };
+    let mut app = app_with_tabs(root.path(), vec![untitled("first"), untitled("second")]);
+
+    assert!(save_as(&mut app, 0, &path));
+    assert!(!save_as(&mut app, 1, &path));
+    wait_for_background_io(&mut app);
+
+    assert_eq!(read(&path), "first");
+    assert_eq!(buffer_at(&app, 1).path, None);
+    assert!(!save_as(&mut app, 1, &path), "it is open by now");
+}
+
+/// The open files matter only to a file that is there.
+#[test]
+fn save_as_to_a_new_name_looks_at_no_open_file() {
+    use crate::app::path_identity::probe_counts;
+    let root = tempfile::tempdir().unwrap();
+    let mut tabs = vec![WorkspaceTab::new(BufferState::new(
+        "Untitled".to_owned(),
+        "new".to_owned(),
+        None,
+    ))];
+    for index in 0..20 {
+        let folder = root.path().join(index.to_string());
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("README");
+        std::fs::write(&path, "text").unwrap();
+        tabs.push(WorkspaceTab::new(saved_buffer("README", "text", path)));
+    }
+    let mut app = app_with_tabs(root.path(), tabs);
+    let _ = probe_counts::take();
+    assert!(save_as(&mut app, 0, &root.path().join("README")));
+    let work = probe_counts::take();
+    assert_eq!(work.filesystem(), 2, "one look at the new name: {work:?}");
+    wait_for_background_io(&mut app);
 }
 
 #[test]
