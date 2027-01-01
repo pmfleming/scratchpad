@@ -221,7 +221,7 @@ mod tests {
             now += step;
         }
         pending.changed(dir.clone(), now);
-        assert_eq!(pending.take_due(now), [dir.clone()]);
+        assert_eq!(pending.take_due(now), std::slice::from_ref(&dir));
         // One change is waited out as before.
         pending.changed(dir.clone(), now);
         assert!(pending.take_due(now + step).is_empty());
@@ -248,7 +248,11 @@ mod tests {
         std::os::unix::fs::symlink(&b, &alias).unwrap();
         let later = now + DIRECTORY_REVALIDATE;
         let moved = cache.refresh(1, later, [(7, path.as_path())].into_iter());
-        assert_eq!(moved, [b.clone()], "its changes until now are unknown");
+        assert_eq!(
+            moved,
+            std::slice::from_ref(&b),
+            "its changes until now are unknown"
+        );
         assert_eq!(cache.members[&b], vec![7]);
         assert!(!cache.members.contains_key(&a));
     }
