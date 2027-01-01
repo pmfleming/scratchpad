@@ -76,7 +76,7 @@ fn limit_waiting(stream: &Stream) -> io::Result<()> {
 /// Named pipes have no timeouts, so [`pipe`] asks again until time is up.
 #[cfg(target_os = "windows")]
 fn limit_waiting(stream: &Stream) -> io::Result<()> {
-    stream.set_nonblocking(true)
+    pipe::once_taken(|| stream.set_nonblocking(true))
 }
 
 pub(super) fn send_response(stream: &mut Stream, response: &BrokerResponse) -> io::Result<()> {
@@ -122,6 +122,28 @@ mod pipe {
     const PAUSE: Duration = Duration::from_millis(1);
     /// A pipe takes nothing of a part that is larger than its buffer.
     const PART: usize = 256;
+    const ERROR_PIPE_BUSY: i32 = 231;
+
+    /// Does `change` to a pipe. Windows calls a pipe busy and refuses while the
+    /// other end has not taken what was sent: that is waited for.
+    pub(super) fn once_taken(mut change: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+        let started = Instant::now();
+        loop {
+            match change() {
+                Err(error) if is_busy(&error) => {
+                    if started.elapsed() >= CONNECTION_TIMEOUT {
+                        return Err(io::ErrorKind::TimedOut.into());
+                    }
+                    std::thread::sleep(PAUSE);
+                }
+                result => return result,
+            }
+        }
+    }
+
+    fn is_busy(error: &io::Error) -> bool {
+        error.raw_os_error() == Some(ERROR_PIPE_BUSY)
+    }
 
     pub(super) fn read_exact(stream: &mut impl Read, bytes: &mut [u8]) -> io::Result<()> {
         let length = bytes.len();
