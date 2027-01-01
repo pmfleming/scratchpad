@@ -97,6 +97,34 @@ fn text_with_unreadable_bytes_can_be_saved_as_another_file() {
     assert!(read(&other).ends_with("caf\u{fffd}"));
 }
 
+/// The chosen file is a second name of the open one, whose folder cannot be
+/// looked at, so neither Save As nor a copy may replace its bytes.
+#[cfg(unix)]
+#[test]
+fn unreadable_bytes_are_kept_where_the_file_may_be_the_open_one() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("locked");
+    std::fs::create_dir(&folder).unwrap();
+    let (mut app, path) = app_with_lossy_file(&folder);
+    let bytes = std::fs::read(&path).unwrap();
+    let link = root.path().join("link.txt");
+    std::fs::hard_link(&path, &link).unwrap();
+    let (index, tabs) = (app.tab_manager.active_tab_index, app.tab_manager.tabs.len());
+    if !super::lock(&folder) {
+        return;
+    }
+    assert!(!super::save_as(&mut app, index, &link));
+    assert!(!FileController::save_copy_to_path(
+        &mut app,
+        index,
+        link.clone()
+    ));
+    wait_for_background_io(&mut app);
+    super::unlock(&folder);
+    assert_eq!(std::fs::read(&link).unwrap(), bytes);
+    assert_eq!(app.tab_manager.tabs.len(), tabs);
+}
+
 #[test]
 fn a_copy_of_text_that_cannot_be_read_is_refused_and_the_tab_stays() {
     let mut f = SavedBufferFixture::new("a.txt", "old", "old");

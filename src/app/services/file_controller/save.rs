@@ -1,5 +1,4 @@
 use super::FileController;
-use crate::app::FilePath;
 use crate::app::app_state::{
     PendingBackgroundAction, PendingSavePathAction, ScratchpadApp, StatusDomain, StatusSeverity,
 };
@@ -9,6 +8,7 @@ use crate::app::domain::{
     EncodingSource, FileHolder, PendingAction, TextFormatMetadata, WorkspaceTab,
 };
 use crate::app::services::file_service::{ExpectedFile, FileService};
+use crate::app::{FilePath, PathMatch};
 use std::path::{Path, PathBuf};
 
 mod dialog;
@@ -195,14 +195,15 @@ impl FileController {
         true
     }
 
-    /// Whether the file at `path` holds bytes that its encoding could not read
-    /// and the text of tab `index` therefore lacks. Says how to save anyway.
+    /// Whether the file at `path` is, or may be, the one of tab `index` and
+    /// holds bytes that its encoding could not read, which the text therefore
+    /// lacks. Says how to save anyway.
     fn would_lose_unreadable_bytes(app: &mut ScratchpadApp, index: usize, path: &Path) -> bool {
         let buffer = app.tab_manager.tabs.as_slice()[index].active_buffer();
-        let own = buffer.path.as_deref();
-        if !buffer.format.has_decoding_warnings
-            || !own.is_some_and(|own| crate::app::paths_match(own, path))
-        {
+        let may_be_own = |own: &PathBuf| {
+            FilePath::new(own).compare(&FilePath::new(path)) != PathMatch::Different
+        };
+        if !buffer.format.has_decoding_warnings || !buffer.path.as_ref().is_some_and(may_be_own) {
             return false;
         }
         let encoding = &buffer.format.encoding_name;
@@ -287,11 +288,11 @@ impl FileController {
         if format_override.is_none() && Self::would_lose_unreadable_bytes(app, index, &path) {
             return false;
         }
-        if update_buffer_path && Self::is_taken_by_open_file(app, index, &path) {
+        let buffer_id = app.tab_manager.tabs.as_slice()[index].active_buffer().id;
+        if update_buffer_path && Self::is_taken_by_open_file(app, Some(buffer_id), &path) {
             return false;
         }
 
-        let buffer_id = app.tab_manager.tabs.as_slice()[index].active_buffer().id;
         if app
             .state
             .background_io
@@ -338,10 +339,9 @@ impl FileController {
         )
     }
 
-    /// Whether another document has the file at `path` open, or may have: that
-    /// is said, and the document shown if it is known.
-    fn is_taken_by_open_file(app: &mut ScratchpadApp, index: usize, path: &Path) -> bool {
-        let own = app.tab_manager.tabs.as_slice()[index].active_buffer().id;
+    /// Whether a document other than `own` has the file at `path` open, or may
+    /// have: that is said, and the document shown if it is known.
+    fn is_taken_by_open_file(app: &mut ScratchpadApp, own: Option<BufferId>, path: &Path) -> bool {
         let target = FilePath::new(path);
         let message = match app.tab_manager.other_holder(&target, own) {
             FileHolder::Open(owner) => {

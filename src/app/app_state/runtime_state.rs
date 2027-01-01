@@ -152,11 +152,11 @@ impl BackgroundIoState {
     }
 
     /// Whether a document other than `own` is on its way to get `path`.
-    pub(crate) fn is_saving_another_as(&self, path: &FilePath, own: BufferId) -> bool {
+    pub(crate) fn is_saving_another_as(&self, path: &FilePath, own: Option<BufferId>) -> bool {
         self.any_pending(|action| {
             matches!(action, PendingBackgroundAction::SavePath(save)
                 if save.update_buffer_path
-                    && save.buffer_id != own
+                    && Some(save.buffer_id) != own
                     && FilePath::new(&save.expected_path).is_same_file(path))
         })
     }

@@ -234,7 +234,6 @@ fn save_as_to_already_open_path_activates_existing_owner() {
 #[cfg(unix)]
 #[test]
 fn save_as_stops_where_the_file_may_be_open_in_another_tab() {
-    use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();
     let folder = |name: &str| {
         let folder = root.path().join(name);
@@ -255,13 +254,8 @@ fn save_as_stops_where_the_file_may_be_open_in_another_tab() {
             WorkspaceTab::new(saved_buffer("été.txt", "open", doubtful.clone())),
         ],
     );
-    let allow = |mode| {
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).unwrap();
-    };
-    allow(0o000);
-    if std::fs::metadata(&doubtful).is_ok() {
-        allow(0o700);
-        return; // Root reads everything.
+    if !lock(&locked) {
+        return;
     }
     assert!(!save_as(&mut app, 0, &other.join("ÉTÉ.txt")));
     let status = &app.state.status.current.as_ref().unwrap().text;
@@ -270,6 +264,12 @@ fn save_as_stops_where_the_file_may_be_open_in_another_tab() {
         "{status}"
     );
     assert_eq!(app.tab_manager.active_tab_index, 0);
+    assert!(!FileController::save_copy_to_path(
+        &mut app,
+        0,
+        other.join("ÉTÉ.txt")
+    ));
+    assert_eq!(app.tab_manager.tabs.len(), 2, "no copy was left behind");
     assert_eq!(read(&other.join("ÉTÉ.txt")), "keep");
     // Neither a new file nor one of another name is in doubt.
     for free in [root.path().join("été.txt"), other.join("another.txt")] {
@@ -277,7 +277,26 @@ fn save_as_stops_where_the_file_may_be_open_in_another_tab() {
         wait_for_background_io(&mut app);
         assert_eq!(read(&free), "new");
     }
-    allow(0o700);
+    unlock(&locked);
+}
+
+/// Makes the files in `folder` impossible to look at. Root sees them still:
+/// then the folder is left as it was, and this is false.
+#[cfg(unix)]
+fn lock(folder: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let locked = std::fs::metadata(folder.join(".")).is_err();
+    if !locked {
+        unlock(folder);
+    }
+    locked
+}
+
+#[cfg(unix)]
+fn unlock(folder: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 #[test]

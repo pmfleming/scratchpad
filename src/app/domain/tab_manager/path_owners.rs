@@ -129,11 +129,11 @@ impl TabManager {
         })
     }
 
-    /// Whether a document other than `own` has the file at `path` open.
+    /// Whether a document, other than `own` if given, has the file at `path` open.
     #[must_use]
-    pub(crate) fn other_holder(&self, path: &FilePath, own: BufferId) -> FileHolder {
+    pub(crate) fn other_holder(&self, path: &FilePath, own: Option<BufferId>) -> FileHolder {
         if let Some(owner) = self.exact_path_owner(path) {
-            return if owner.0 == own {
+            return if Some(owner.0) == own {
                 FileHolder::Nobody
             } else {
                 FileHolder::Open(owner)
@@ -146,7 +146,7 @@ impl TabManager {
         let mut aliases = OpenFileAliases::default();
         let mut holder = FileHolder::Nobody;
         for (other, buffer) in aliases.follow(self).candidates(&observed) {
-            if *buffer == own {
+            if Some(*buffer) == own {
                 continue;
             }
             match (other.compare(path), self.path_tab_index.get(other)) {

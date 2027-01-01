@@ -462,15 +462,6 @@ impl FileController {
     }
 
     /// Shows the tab that has `path` open; false when none has.
-    pub(super) fn activate_existing_path(app: &mut ScratchpadApp, path: &Path) -> bool {
-        let key = crate::app::FilePath::new(path);
-        let Some(owner) = app.tab_manager.path_owner(&key) else {
-            return false;
-        };
-        Self::activate_open_path(app, path, owner);
-        true
-    }
-
     /// Shows the tab and view of `path`'s owner.
     pub(super) fn activate_open_path(
         app: &mut ScratchpadApp,

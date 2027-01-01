@@ -1,5 +1,5 @@
 use super::SavePathPurpose;
-use super::{FileController, ScratchpadApp, StatusDomain};
+use super::{FileController, ScratchpadApp};
 use crate::app::domain::{BufferState, WorkspaceTab};
 use std::path::PathBuf;
 
@@ -13,11 +13,10 @@ impl FileController {
         if Self::must_wait_to_save(app, index) {
             return false;
         }
-        if Self::activate_existing_path(app, &path) {
-            app.state.status.set_warning_status_in_domain(
-                StatusDomain::File,
-                "Choose a different path for the copy.",
-            );
+        // Asked before there is a copy, which a refusal would leave behind.
+        if Self::is_taken_by_open_file(app, None, &path)
+            || Self::would_lose_unreadable_bytes(app, index, &path)
+        {
             return false;
         }
         app.save_table_views();
