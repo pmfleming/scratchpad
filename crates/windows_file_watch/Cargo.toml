@@ -8,8 +8,9 @@ rust-version = "1.100"
 path = "src/lib.rs"
 
 [dependencies]
-# Version 8 loses changes without a word when its buffer overflows.
-notify = { version = "9.0.0", default-features = false }
+# Version 8 loses changes without a word when its buffer overflows. 9.0.1
+# changes nothing on Windows but brings a second copy of windows-sys.
+notify = { version = "=9.0.0", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows_file_identity = { path = "../windows_file_identity" }
